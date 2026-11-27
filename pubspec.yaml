@@ -1,5 +1,5 @@
-name: nightwhisper
-description: "夜语 · 一个只播你自己文件的 ASMR 播放器"
+name: earhaven
+description: "耳畔 Earhaven · 一个只播你自己文件的 ASMR 播放器"
 publish_to: 'none'
 version: 0.1.0+1
 

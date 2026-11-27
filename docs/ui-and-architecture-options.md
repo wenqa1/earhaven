@@ -119,7 +119,7 @@ Folia（chthollyphile/folia-major，13k star）是 TypeScript/React 的桌面 + 
 
 ```
 ┌─────────────────┐
-│ 夜语             │
+│ 耳畔             │
 │ ┌─────────────┐ │
 │ │  精选 · 雨夜  │ │
 │ └─────────────┘ │

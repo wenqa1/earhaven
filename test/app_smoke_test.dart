@@ -1,8 +1,8 @@
+import 'package:earhaven/app/app.dart';
+import 'package:earhaven/features/settings/application/appearance_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nightwhisper/app/app.dart';
-import 'package:nightwhisper/features/settings/application/appearance_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -18,12 +18,12 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-        child: const NightWhisperApp(),
+        child: const EarhavenApp(),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('夜语'), findsOneWidget);
+    expect(find.text('耳畔'), findsOneWidget);
 
     Finder navLabel(String label) => find.descendant(
       of: find.byType(NavigationBar),

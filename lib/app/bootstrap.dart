@@ -13,7 +13,7 @@ Future<void> bootstrap() async {
   runApp(
     ProviderScope(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-      child: const NightWhisperApp(),
+      child: const EarhavenApp(),
     ),
   );
 }

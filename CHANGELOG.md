@@ -15,3 +15,6 @@
 - 类型化错误与用户文案映射
 - 博主名 / 标签名归一化（全半角、空白、大小写）
 - 单元测试与 GitHub Actions CI
+- 开发者命令行 `tool/dev.dart`（setup / run / preview / check / build）
+- 开发指南、Issue 与 PR 模板、签名配置示例
+- 项目定名 **耳畔 Earhaven**，包名 `com.pcxx.earhaven`

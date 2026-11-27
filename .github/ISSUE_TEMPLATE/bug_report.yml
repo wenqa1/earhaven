@@ -1,0 +1,58 @@
+name: Bug 报告
+description: 播放、连接、界面出问题时用这个
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请先确认用的是最新版本，并在 Issues 里搜过同类问题。
+        涉及 NAS 时，请把地址、账号、密码打码。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 一句话说清现象
+      placeholder: 锁屏 10 分钟后播放停止
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 App，播放一段音频
+        2. 锁屏，等待 10 分钟
+        3. 声音停止，通知栏消失
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      placeholder: 小米 14 / Android 15
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      placeholder: 0.1.0
+  - type: dropdown
+    id: source
+    attributes:
+      label: 音频来源
+      options:
+        - 本地文件
+        - 飞牛 WebDAV
+        - 其它 WebDAV
+        - SMB
+        - SFTP
+        - FTP
+        - 其它
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 有就贴，没有也可以
+      render: shell

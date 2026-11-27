@@ -1,5 +1,5 @@
+import 'package:earhaven/features/settings/domain/appearance.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nightwhisper/features/settings/domain/appearance.dart';
 
 void main() {
   group('AppearanceState', () {
@@ -13,9 +13,7 @@ void main() {
 
     test('copyWith 只改指定字段', () {
       const AppearanceState state = AppearanceState();
-      final AppearanceState next = state.copyWith(
-        homeLayout: HomeLayout.cards,
-      );
+      final AppearanceState next = state.copyWith(homeLayout: HomeLayout.cards);
 
       expect(next.homeLayout, HomeLayout.cards);
       expect(next.temperament, state.temperament);

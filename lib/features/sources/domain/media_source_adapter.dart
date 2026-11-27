@@ -31,7 +31,10 @@ class MediaEntry {
 }
 
 class StreamHandle {
-  const StreamHandle({required this.uri, this.headers = const <String, String>{}});
+  const StreamHandle({
+    required this.uri,
+    this.headers = const <String, String>{},
+  });
 
   final String uri;
   final Map<String, String> headers;
@@ -51,10 +54,7 @@ abstract interface class MediaSourceAdapter {
 
   Future<StreamHandle> open(String path);
 
-  Future<Uint8List?> readSmall(
-    String path, {
-    int maxBytes = 2 * 1024 * 1024,
-  });
+  Future<Uint8List?> readSmall(String path, {int maxBytes = 2 * 1024 * 1024});
 
   Future<void> dispose();
 }

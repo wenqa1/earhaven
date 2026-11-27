@@ -30,7 +30,7 @@ class MethodChannelLocalFiles implements LocalFiles {
   const MethodChannelLocalFiles();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.pcxx.nightwhisper/local_files',
+    'com.pcxx.earhaven/local_files',
   );
 
   @override
@@ -65,16 +65,17 @@ class MethodChannelLocalFiles implements LocalFiles {
       if (raw == null) {
         return const <LocalFileEntry>[];
       }
-      return raw.whereType<Map<Object?, Object?>>().map((
-        Map<Object?, Object?> item,
-      ) {
-        return LocalFileEntry(
-          name: item['name'] as String? ?? '',
-          uri: item['uri'] as String? ?? '',
-          isDirectory: item['isDirectory'] as bool? ?? false,
-          size: (item['size'] as num?)?.toInt() ?? 0,
-        );
-      }).toList(growable: false);
+      return raw
+          .whereType<Map<Object?, Object?>>()
+          .map((Map<Object?, Object?> item) {
+            return LocalFileEntry(
+              name: item['name'] as String? ?? '',
+              uri: item['uri'] as String? ?? '',
+              isDirectory: item['isDirectory'] as bool? ?? false,
+              size: (item['size'] as num?)?.toInt() ?? 0,
+            );
+          })
+          .toList(growable: false);
     } on MissingPluginException {
       return const <LocalFileEntry>[];
     } on PlatformException catch (error) {

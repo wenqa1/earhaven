@@ -134,7 +134,7 @@ class SettingsPage extends ConsumerWidget {
               child: TextButton(
                 onPressed: () => showLicensePage(
                   context: context,
-                  applicationName: '夜语 NightWhisper',
+                  applicationName: '耳畔 Earhaven',
                   applicationVersion: '0.1.0',
                 ),
                 child: const Text('查看许可'),
@@ -244,7 +244,10 @@ class _PendingBadge extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 2,
+      ),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(AppRadii.pill),

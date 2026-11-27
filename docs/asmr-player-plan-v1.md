@@ -1,4 +1,4 @@
-# 夜语 NightWhisper — ASMR 移动播放器 产品与技术方案 v1.0
+# 耳畔 Earhaven — ASMR 移动播放器 产品与技术方案 v1.0
 
 > **本文为过程稿，最终方案以 [final-plan-v2.md](final-plan-v2.md) 为准（已含博主分类与标签系统）。**
 
@@ -204,7 +204,7 @@ lib/
 
 ### 3.3 播放引擎
 
-**单一真相源**：`NightWhisperAudioHandler extends BaseAudioHandler` 持有 `AudioPlayer`、队列、定时器、完成策略。UI 只通过 `PlayerController` 发命令、订阅 `playbackState` / `mediaItem` 流。
+**单一真相源**：`EarhavenAudioHandler extends BaseAudioHandler` 持有 `AudioPlayer`、队列、定时器、完成策略。UI 只通过 `PlayerController` 发命令、订阅 `playbackState` / `mediaItem` 流。
 
 ```
 UI (PlayerController)
@@ -301,7 +301,7 @@ class PlaybackStates extends Table {         // 断点续播
 ### 3.6 文件布局
 
 ```
-<appSupport>/db/nightwhisper.sqlite
+<appSupport>/db/earhaven.sqlite
 <appSupport>/covers/<hash>_t.webp   # 200px 列表
 <appSupport>/covers/<hash>_d.webp   # 640px 播放页
 <appSupport>/covers/<hash>_f.webp   # 1440px 模糊背景
@@ -558,7 +558,7 @@ flutter doctor -v
 
 ### 7.2 工程与签名
 
-- 包名：`com.pcxx.nightwhisper`（待定）；`minSdk 26`、`targetSdk 36`、`compileSdk 36`。
+- 包名：`com.pcxx.earhaven`（待定）；`minSdk 26`、`targetSdk 36`、`compileSdk 36`。
 - 架构：`arm64-v8a` + `armeabi-v7a`（ffmpeg 体积考虑，首发可只出 arm64）。
 - 签名：`android/key.properties`（gitignore）+ `asmr-release.jks`，CI 用环境变量注入。
 - 产物：`flutter build apk --release --split-per-abi`，同时出 universal 便于分享。
@@ -615,7 +615,7 @@ flutter doctor -v
 
 ## 10. 待确认决策
 
-1. **应用名与包名**：暂定「夜语 NightWhisper」/ `com.pcxx.nightwhisper`，是否采用？
+1. **应用名与包名**：暂定「耳畔 Earhaven」/ `com.pcxx.earhaven`，是否采用？
 2. **"看完暂停"语义**：确认是"播完当前停在结尾"，还是"视频试看结束就暂停"？默认按前者实现并做成可配置。
 3. **首发分发方式**：确认只做侧载 APK（可用全盘存储权限 + 忽略电池优化引导），还是也要考虑上架（需改纯 SAF）？
 4. **飞牛 OS 接入方式**：你平时用 WebDAV 还是 SMB？决定 M4 的默认预设顺序。

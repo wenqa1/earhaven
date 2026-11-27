@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.pcxx.nightwhisper"
+    namespace = "com.pcxx.earhaven"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.pcxx.nightwhisper"
+        applicationId = "com.pcxx.earhaven"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 8.0 起；播放器与前台服务的安全下限

@@ -33,7 +33,7 @@ class MethodChannelMediaProbe implements MediaProbe {
   const MethodChannelMediaProbe();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.pcxx.nightwhisper/media_probe',
+    'com.pcxx.earhaven/media_probe',
   );
 
   @override
@@ -65,10 +65,10 @@ class MethodChannelMediaProbe implements MediaProbe {
   @override
   Future<Uint8List?> readEmbeddedCover(String uri) async {
     try {
-      return await _channel.invokeMethod<Uint8List>('readEmbeddedCover', <
-        String,
-        Object?
-      >{'uri': uri});
+      return await _channel.invokeMethod<Uint8List>(
+        'readEmbeddedCover',
+        <String, Object?>{'uri': uri},
+      );
     } on MissingPluginException {
       return null;
     } on PlatformException {

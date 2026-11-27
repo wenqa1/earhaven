@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import 'tokens.dart';
 
 ThemeData buildDarkTheme() {
-  final ColorScheme scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.brand,
-    brightness: Brightness.dark,
-  ).copyWith(
-    primary: AppColors.brand,
-    onPrimary: AppColors.background,
-    secondary: AppColors.accent,
-    surface: AppColors.surface,
-    onSurface: AppColors.textPrimary,
-    error: AppColors.error,
-  );
+  final ColorScheme scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.brand,
+        brightness: Brightness.dark,
+      ).copyWith(
+        primary: AppColors.brand,
+        onPrimary: AppColors.background,
+        secondary: AppColors.accent,
+        surface: AppColors.surface,
+        onSurface: AppColors.textPrimary,
+        error: AppColors.error,
+      );
 
   return _build(
     scheme: scheme,
@@ -23,17 +24,18 @@ ThemeData buildDarkTheme() {
 }
 
 ThemeData buildLightTheme() {
-  final ColorScheme scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.brand,
-    brightness: Brightness.light,
-  ).copyWith(
-    primary: AppColors.brand,
-    onPrimary: Colors.white,
-    secondary: AppColors.accent,
-    surface: AppColors.lightSurface,
-    onSurface: AppColors.lightTextPrimary,
-    error: AppColors.error,
-  );
+  final ColorScheme scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.brand,
+        brightness: Brightness.light,
+      ).copyWith(
+        primary: AppColors.brand,
+        onPrimary: Colors.white,
+        secondary: AppColors.accent,
+        surface: AppColors.lightSurface,
+        onSurface: AppColors.lightTextPrimary,
+        error: AppColors.error,
+      );
 
   return _build(
     scheme: scheme,
@@ -59,9 +61,7 @@ ThemeData _build({
           fontWeight: FontWeight.w500,
         ),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.55),
-        labelSmall: base.textTheme.labelSmall?.copyWith(
-          letterSpacing: 0.2,
-        ),
+        labelSmall: base.textTheme.labelSmall?.copyWith(letterSpacing: 0.2),
       );
 
   return base.copyWith(

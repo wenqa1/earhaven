@@ -10,10 +10,9 @@ final Provider<SharedPreferences> sharedPreferencesProvider =
     });
 
 final NotifierProvider<AppearanceController, AppearanceState>
-appearanceProvider =
-    NotifierProvider<AppearanceController, AppearanceState>(
-      AppearanceController.new,
-    );
+appearanceProvider = NotifierProvider<AppearanceController, AppearanceState>(
+  AppearanceController.new,
+);
 
 class AppearanceController extends Notifier<AppearanceState> {
   static const String _kLayout = 'appearance.homeLayout';

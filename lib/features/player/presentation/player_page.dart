@@ -173,13 +173,14 @@ class PlayerPage extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xl),
                   const Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        _SecondaryAction(icon: Icons.timer_outlined, label: '定时'),
+                        _SecondaryAction(
+                          icon: Icons.timer_outlined,
+                          label: '定时',
+                        ),
                         _SecondaryAction(
                           icon: Icons.speed_rounded,
                           label: '倍速',
@@ -188,10 +189,7 @@ class PlayerPage extends StatelessWidget {
                           icon: Icons.favorite_border,
                           label: '收藏',
                         ),
-                        _SecondaryAction(
-                          icon: Icons.queue_music,
-                          label: '队列',
-                        ),
+                        _SecondaryAction(icon: Icons.queue_music, label: '队列'),
                       ],
                     ),
                   ),
@@ -247,10 +245,7 @@ class _SecondaryAction extends StatelessWidget {
       children: [
         Icon(icon, size: 22, color: color),
         const SizedBox(height: 4),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(color: color),
-        ),
+        Text(label, style: theme.textTheme.labelSmall?.copyWith(color: color)),
       ],
     );
   }

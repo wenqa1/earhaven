@@ -26,7 +26,7 @@ class ImmersiveHome extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('夜语', style: theme.textTheme.headlineSmall),
+              Text('耳畔', style: theme.textTheme.headlineSmall),
               const Spacer(),
               IconButton(
                 onPressed: () => context.go('/library'),

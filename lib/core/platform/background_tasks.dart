@@ -5,10 +5,7 @@ import 'package:flutter/services.dart';
 abstract interface class BackgroundTasks {
   bool get supportsBackgroundWork;
 
-  Future<void> startConversionTask({
-    required String id,
-    required String title,
-  });
+  Future<void> startConversionTask({required String id, required String title});
 
   Future<void> stopTask(String id);
 }
@@ -17,7 +14,7 @@ class MethodChannelBackgroundTasks implements BackgroundTasks {
   const MethodChannelBackgroundTasks();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.pcxx.nightwhisper/background_tasks',
+    'com.pcxx.earhaven/background_tasks',
   );
 
   @override
@@ -29,10 +26,10 @@ class MethodChannelBackgroundTasks implements BackgroundTasks {
     required String title,
   }) async {
     try {
-      await _channel.invokeMethod<void>('startConversionTask', <String, Object?>{
-        'id': id,
-        'title': title,
-      });
+      await _channel.invokeMethod<void>(
+        'startConversionTask',
+        <String, Object?>{'id': id, 'title': title},
+      );
     } on MissingPluginException {
       // M3 接入前台服务后再实现；现在静默跳过。
     } on PlatformException {

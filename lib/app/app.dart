@@ -7,15 +7,15 @@ import '../features/settings/domain/appearance.dart';
 import 'router.dart';
 import 'theme/theme_builder.dart';
 
-class NightWhisperApp extends ConsumerWidget {
-  const NightWhisperApp({super.key});
+class EarhavenApp extends ConsumerWidget {
+  const EarhavenApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appearance = ref.watch(appearanceProvider);
 
     return MaterialApp.router(
-      title: '夜语',
+      title: '耳畔',
       debugShowCheckedModeBanner: false,
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),

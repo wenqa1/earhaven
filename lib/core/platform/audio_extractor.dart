@@ -3,10 +3,7 @@ import 'package:flutter/services.dart';
 import '../errors/app_exception.dart';
 
 class ExtractionRequest {
-  const ExtractionRequest({
-    required this.sourceUri,
-    required this.targetUri,
-  });
+  const ExtractionRequest({required this.sourceUri, required this.targetUri});
 
   final String sourceUri;
   final String targetUri;
@@ -37,7 +34,7 @@ class MethodChannelAudioExtractor implements AudioExtractor {
   const MethodChannelAudioExtractor();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.pcxx.nightwhisper/audio_extractor',
+    'com.pcxx.earhaven/audio_extractor',
   );
 
   @override

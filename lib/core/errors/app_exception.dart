@@ -10,7 +10,8 @@ sealed class AppException implements Exception {
   String get userMessage;
 
   @override
-  String toString() => '$runtimeType($code)${detail == null ? '' : ': $detail'}';
+  String toString() =>
+      '$runtimeType($code)${detail == null ? '' : ': $detail'}';
 }
 
 final class AuthFailed extends AppException {
@@ -50,8 +51,7 @@ final class CertificateRejected extends AppException {
   String get code => 'certificate_rejected';
 
   @override
-  String get userMessage =>
-      'NAS 的证书不被信任。可以在源设置里打开"忽略证书校验"，只对自己的 NAS 使用。';
+  String get userMessage => 'NAS 的证书不被信任。可以在源设置里打开"忽略证书校验"，只对自己的 NAS 使用。';
 }
 
 final class NotFound extends AppException {
