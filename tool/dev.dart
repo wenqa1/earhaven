@@ -70,7 +70,11 @@ Future<void> _build(List<String> args) async {
       ? output
             .listSync()
             .whereType<File>()
-            .where((File file) => file.path.endsWith('.apk'))
+            .where(
+              (File file) =>
+                  file.path.endsWith('.apk') &&
+                  file.uri.pathSegments.last.contains('release'),
+            )
             .toList()
       : <File>[];
 
