@@ -1,0 +1,33 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+dist/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+
+# 项目内部数据（记忆、缓存），不对外
+.workbuddy/
+
+# Android 签名与本地配置（绝对不能提交）
+android/key.properties
+*.jks
+*.keystore
+local.properties
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log

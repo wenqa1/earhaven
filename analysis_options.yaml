@@ -1,0 +1,25 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - lib/generated/**
+    - android/**
+    - ios/**
+  language:
+    strict-casts: true
+  errors:
+    # Flutter 3.47 起 package:flutter/material.dart 被标记废弃，官方建议改用
+    # package:material_ui/material_ui.dart。但 flutter_localizations 目前仍绑定旧库的
+    # MaterialLocalizations 类型，直接迁移会导致本地化委托类型不匹配。
+    # 等官方完成迁移后统一替换；在此之前只屏蔽这一条过渡期警告。
+    deprecated_member_use: ignore
+
+linter:
+  rules:
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+    prefer_final_locals: true
+    avoid_print: true
+    always_declare_return_types: true
+    directives_ordering: true
