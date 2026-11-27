@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="耳畔 Earhaven">
+  <rect width="1200" height="300" rx="24" fill="#0B0F14"/>
+  <rect x="0.5" y="0.5" width="1199" height="299" rx="23.5" fill="none" stroke="#232A36"/>
+
+  <circle cx="1010" cy="150" r="132" fill="#131826"/>
+  <circle cx="1010" cy="150" r="104" fill="none" stroke="#2A2440" stroke-width="1"/>
+  <circle cx="1010" cy="150" r="76" fill="none" stroke="#3A3560" stroke-width="1"/>
+  <circle cx="1010" cy="150" r="48" fill="#241F3A"/>
+  <circle cx="1010" cy="150" r="10" fill="#8E86F0"/>
+  <path d="M1108 74 a52 52 0 1 0 0 104 a40 40 0 1 1 0 -104 Z" fill="#E8C39E" opacity="0.9"/>
+
+  <text x="80" y="112" font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" font-size="56" font-weight="600" fill="#F2F5F9">耳畔</text>
+  <text x="82" y="158" font-family="'Inter','Helvetica Neue',Arial,sans-serif" font-size="24" letter-spacing="7" fill="#8E86F0">EARHAVEN</text>
+  <text x="82" y="202" font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" font-size="18" fill="#9AA4B2">只播你自己文件的 ASMR 播放器</text>
+  <text x="82" y="248" font-family="'Inter','Helvetica Neue',Arial,sans-serif" font-size="12" letter-spacing="2" fill="#6B7686">ANDROID · TABLET · FLUTTER · NAS FIRST</text>
+</svg>

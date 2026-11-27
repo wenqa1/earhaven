@@ -172,7 +172,37 @@ dart run tool/dev.dart build --split
 3. GitHub Release 上传 `dist/` 里的 APK。
 4. iOS 需要 macOS + Xcode，另行处理。
 
-## 8. 提交规范
+## 8. 仓库卫生
+
+### 已经在 `.gitignore` 里屏蔽
+
+- 签名与密钥：`android/key.properties`、`*.jks`、`*.keystore`、`*.p12`、`*.mobileprovision`、`.env*`
+- 本机配置：`local.properties`、`android/.gradle/`、`ios/Pods/`、`ios/Flutter/ephemeral/`
+- 构建产物：`build/`、`dist/`、`*.apk`、`*.aab`、`*.ipa`、`coverage/`
+- 生成物：`.dart_tool/`、`.metadata`、`.flutter-plugins*`
+- 编辑器与系统：`.idea/`、`*.iml`、`.vscode/`、`.DS_Store`
+- 项目内部数据：`.workbuddy/`、`*.log`
+
+`.metadata` 已移出版本控制：它记录本机的 Flutter 迁移状态，每台机器各自生成，提交上来只会在升级时制造无意义 diff。
+
+### 提交前自查
+
+```bash
+git ls-files | grep -Ei '\.apk$|\.aab$|\.jks$|\.keystore$|local\.properties|^\.env|\.metadata$'
+```
+
+没有输出才干净。
+
+### 已经误提交了怎么办
+
+```bash
+git rm --cached <文件>
+git commit -m "chore: 移除不应提交的 <文件>"
+```
+
+文件仍留在本地，只是不再被 Git 跟踪。**如果提交过密钥，必须立即作废并重新生成**——光删文件没用，历史里还能翻到。
+
+## 9. 提交规范
 
 - 前缀：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:`。
 - 一个 PR 只做一件事；提交前跑 `dart run tool/dev.dart check`。
