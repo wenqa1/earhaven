@@ -17,6 +17,7 @@ local.properties
 # ---------------------------------------------------------------------------
 build/
 dist/
+/.local/
 out/
 *.apk
 *.aab
@@ -83,3 +84,55 @@ ios/**/*.xcuserstate
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---------------------------------------------------------------------------
+# Private media, local databases, and machine credentials
+# ---------------------------------------------------------------------------
+*.mp3
+*.m4a
+*.m4b
+*.aac
+*.flac
+*.ogg
+*.opus
+*.wav
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.webm
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.pem
+*.pkey
+*.asc
+*.token
+*.credentials
+secrets.*
+credentials.*
+**/local.properties
+**/key.properties
+**/*keystore*
+**/*signing-key*
+# Keep workspace-local state out of every nested project
+**/.local/**
+**/build/**
+**/dist/**
+
+# Private workspace notes and superseded planning drafts kept locally
+/AGENTS.md
+/.codex/
+/docs/asmr-player-plan-v1.md
+/docs/final-plan-v2.md
+/docs/ui-and-architecture-options.md
+*.key
+*.pfx
+*.ovpn
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+/private/
+android/.kotlin/
