@@ -26,6 +26,16 @@ dart format --output=none --set-exit-if-changed lib test tool
 flutter build apk --debug
 ```
 
+资料库表定义变更后，重新生成 Drift 代码并验证版本快照。
+
+```powershell
+dart run build_runner build
+dart run drift_dev make-migrations
+flutter test test/data/database test/features/library
+```
+
+`app_database.g.dart` 与版本快照随源代码提交，普通检出可直接构建。已发布的快照保持固定，后续变更需递增 `schemaVersion` 并补充显式迁移和数据保留测试。数据库关系与删除语义见 [资料库持久化](adr/0003-library-database.md)。
+
 日常开发可使用：
 
 ```powershell
@@ -44,10 +54,12 @@ lib/
   app/                 启动、路由、主题和应用 Shell
   core/                跨功能错误、平台接口与纯工具
   design/              共享视觉组件
+  data/database/       Drift 表、数据库连接与版本策略
   features/            首页、资料库、播放器、设置与来源功能
 android/               Android 原生配置
 assets/                应用素材
 test/                  Flutter 单元与界面测试
+drift_schemas/         已提交的数据库版本快照
 tool/                  开发者命令
 .local/                本机工具链、缓存、状态和临时目录，不入库
 docs/work-tasks/       从工程基线到发布的任务和验收条件
