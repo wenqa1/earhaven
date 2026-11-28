@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../application/appearance_controller.dart';
@@ -112,17 +113,22 @@ class SettingsPage extends ConsumerWidget {
             child: SizedBox.shrink(),
           ),
           const SizedBox(height: AppSpacing.md),
-          const _SettingCard(
-            title: '本地文件夹',
-            subtitle: 'Android 走 SAF 授权，iOS 走文件导入',
-            trailing: _PendingBadge('M2'),
-            child: SizedBox.shrink(),
+          _SettingCard(
+            title: '本机音频',
+            subtitle: '选择音频并复制到应用，重复内容自动跳过',
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push('/import/audio'),
+                child: const Text('管理与导入音频'),
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.xl),
           const _SectionTitle('关于'),
           const _SettingCard(
             title: '版本',
-            subtitle: '0.1.0 · M0 工程骨架',
+            subtitle: '0.1.0 · 开发预览',
             child: SizedBox.shrink(),
           ),
           const SizedBox(height: AppSpacing.md),

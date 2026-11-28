@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/home/presentation/home_page.dart';
+import '../features/importing/presentation/audio_import_page.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/player/presentation/player_page.dart';
 import '../features/settings/presentation/settings_page.dart';
@@ -15,6 +16,11 @@ final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/home',
   routes: [
+    GoRoute(
+      path: '/import/audio',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => const AudioImportPage(),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => AppShell(shell: shell),
       branches: [

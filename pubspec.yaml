@@ -28,6 +28,7 @@ dependencies:
   # 工具
   collection: ^1.19.1
   crypto: ^3.0.6
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:

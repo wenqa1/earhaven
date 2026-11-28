@@ -74,6 +74,7 @@ ios/**/*.xcuserstate
 # 项目内部数据（记忆、缓存、日志），不对外
 # ---------------------------------------------------------------------------
 .workbuddy/
+/gh-profile/
 *.log
 *.orig
 *.rej
@@ -110,6 +111,9 @@ desktop.ini
 *.asc
 *.token
 *.credentials
+*.credential
+*.dpapi
+*.secret
 secrets.*
 credentials.*
 **/local.properties
