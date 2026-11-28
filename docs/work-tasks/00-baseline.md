@@ -2,35 +2,33 @@
 
 ## 目标
 
-让整个项目只有一个可信的 Flutter 工程入口，所有依赖、构建和测试都在 本地工作区内运行。
+让项目只有一个 Flutter 工程入口，并确保依赖、工具链、构建、测试和临时数据都在 E 盘工作区内运行。
 
-## 任务
+## 当前状态
 
-| ID | 内容 | 状态 | 交付物与验收 |
+| ID | 任务 | 状态 | 验收依据 |
 |---|---|---|---|
-| T0-01 | 对比根目录 Flutter 工程和 `rebuild/` 原型，确定唯一工程根 | 完成 | 记录保留、迁移、归档和删除范围。最终只有一个入口可运行 |
-| T0-02 | 把可复用 UI、测试、素材和脚本迁移到唯一工程 | 完成 | 首页、资料库、设置、播放和导入原型的有效行为不丢失 |
-| T0-03 | 归档 WorkBuddy 旧来源、旧 APK 和截图，仅保留审计需要的文件 | 进行中 | 归档不参与构建，个人媒体和凭据全部排除 |
-| T0-04 | 统一 `pubspec.yaml`、`android/`、`ios/`、`lib/`、`test/`、`tool/` 和 `docs/` | 完成 | 任何脚本都只从工作区根目录运行 |
-| T0-05 | 检查 Git 状态、`.gitignore`、分支和提交边界 | 进行中 | 构建产物、密钥、本机配置和个人数据不会被跟踪 |
-| T0-06 | 固定 Flutter、Dart、Android SDK、Gradle、JDK 和缓存路径 | 进行中 | `.local/env.ps1` 可复现，`flutter doctor` 结果记录在本机状态目录 |
-| T0-07 | 建立 CI 基础检查 | 进行中 | analyze、test、格式、依赖审计和 Android 构建均能在 GitHub Actions 运行 |
-| T0-08 | 形成 Android v1.0 范围和设备矩阵 | 待执行 | 明确首发必须项、暂缓项、最低 Android 版本、手机/平板尺寸和真实测试设备 |
-| T0-09 | 为每个里程碑建立完成证据目录 | 待执行 | `docs/verification/` 中按版本保存命令输出、截图和实机记录 |
+| T0-01 | 确定唯一 Flutter 工程根并整合有效原型 | 完成 | 仓库根目录是唯一 Flutter 工程入口，`rebuild/` 重复工程已移除 |
+| T0-02 | 清理旧 WorkBuddy 来源和重复构建产物，保留必要归档 | 进行中 | 旧来源归档及仓库个人媒体、凭据排查尚未全部完成 |
+| T0-03 | 固定 E 盘工具链、缓存、临时目录和依赖路径 | 完成 | `.local/env.ps1` 固定 Flutter、Android SDK、JDK、Pub、Gradle 路径 |
+| T0-04 | 锁定 Android v1.0 首发范围和设备矩阵 | 完成 | [Android v1.0 首发范围](../android-v1-scope.md)，真实设备与 NAS 仍待实测 |
+| T0-05 | 建立 CI 与 PR 检查门禁 | 完成 | main 分支检查工作流已通过，PR 自动检查与合并门禁已配置 |
 
-## 当前已知风险
+## 工程约定
 
-根目录 `lib/` 的 feature-first 工程被选为唯一工程根。`rebuild/` 是单独可运行原型，已对照确认根工程中的首页与设置基线，移除重复工程目录以避免依赖、路由、测试和发布配置分叉。
+- 唯一 Flutter 工程根为仓库根目录，页面和功能按 [重建方案](../rebuild-plan.md) 组织。
+- Flutter SDK、Android SDK、JDK、依赖缓存、模拟器数据、临时文件和构建产物都放在仓库的 `.local/` 或 `build/` 下。
+- 加载 `.local/env.ps1` 后再运行 Flutter、Gradle、ADB 等命令。工具路径不得通过目录联接指向工作区外。
+- `.local/` 中的本机配置、个人媒体、NAS 凭据、签名文件和会话记录不得进入 Git。
 
-## 退出条件
+## 已验证结果
 
-- 在根目录执行一次标准命令即可完成分析、测试和构建。
-- 代码审查者只需进入一个 Flutter 工程就能找到应用入口。
-- 旧来源不再被构建脚本或依赖解析引用。
+- Flutter 分析、11 项测试、Dart 格式检查和 Android Debug APK 构建均通过。Debug APK 位于工作区 `build/`。
+- 修正 `.local/env.ps1` 的 PATH 过滤后，`adb.exe` 只解析到工作区 Android SDK 的 `platform-tools`，`flutter doctor` 不再报告重复 ADB。
+- Android API 36 x86_64 模拟器镜像下载未能开始，下载包保持 0 字节，因此尚无可用 AVD。
 
-## 本轮执行记录
+## 尚未完成
 
-- 根目录和旧原型的 `flutter analyze` 均通过，根目录 11 项、原型 7 项测试通过。
-- 根目录 CI 扩展为格式、分析、测试、Android Debug APK 构建和历史凭据扫描。
-- E 盘 Flutter 3.50.1、Dart 3.14.0、JDK 21 与 Android SDK 路径已由 `.local/env.ps1` 固定；依赖解析在 E 盘 Pub 缓存执行。
-- T0-03 的旧来源目录归档与清理仍待处理。T0-07 需等 GitHub Actions 实际跑通后完成。
+- 只读检查并归档旧 WorkBuddy 来源，确认仓库没有个人媒体、凭据或生成物。处理前保留来源可追溯性。
+- 获取 Android 真机和飞牛测试环境，按 [Android v1.0 首发范围](../android-v1-scope.md) 完成实测。
+- 为后续里程碑建立验证记录，并保存命令结果、截图和真机/NAS 测试证据。

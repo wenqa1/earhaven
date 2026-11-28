@@ -6,10 +6,11 @@
 
 1. [MASTER-TASKLIST.md](MASTER-TASKLIST.md) 查看全部任务、优先级和状态。
 2. [00-baseline.md](00-baseline.md) 处理当前最先要解决的工程边界。
-3. [01-architecture.md](01-architecture.md) 到 [08-quality.md](08-quality.md) 按阶段执行功能和验证。
-4. [06-visual-direction.md](06-visual-direction.md) 查看用户截图、Apple Music/Spotify 交互参考如何转化为 EarHaven 规范。
-5. [09-release.md](09-release.md) 作为正式发布闸门。
-6. [10-post-release.md](10-post-release.md) 作为上线后的持续维护清单。
+3. [Android v1.0 首发范围](../android-v1-scope.md) 明确 Android 首发边界和设备矩阵。
+4. [01-architecture.md](01-architecture.md) 到 [08-quality.md](08-quality.md) 按阶段执行功能和验证。
+5. [06-visual-direction.md](06-visual-direction.md) 查看用户截图、Apple Music/Spotify 交互参考如何转化为 EarHaven 规范。
+6. [09-release.md](09-release.md) 作为正式发布闸门。
+7. [10-post-release.md](10-post-release.md) 作为上线后的持续维护清单。
 
 ## 当前基线
 

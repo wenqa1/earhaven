@@ -4,6 +4,7 @@
 |---|---|
 | 这款播放器准备解决什么问题？ | [重建方案](rebuild-plan.md) |
 | 哪些功能已经有原型，离首发还有多远？ | [任务与验收清单](work-tasks/MASTER-TASKLIST.md) |
+| Android v1.0 包含什么，如何验收？ | [Android 首发范围](android-v1-scope.md) |
 | 如何在本机启动、测试和构建？ | [开发指南](DEVELOPMENT.md) |
 | 提交改动后怎样进入主分支？ | [PR 检查与合并规则](github-pr-policy.md) |
 | 首页、资料库和播放页采用什么设计？ | [静听视觉方向](work-tasks/06-visual-direction.md) |
