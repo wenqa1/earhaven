@@ -106,11 +106,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
           const _SectionTitle('媒体源'),
-          const _SettingCard(
+          _SettingCard(
             title: '飞牛 NAS',
-            subtitle: 'WebDAV · 默认端口 5005 / 5006',
-            trailing: _PendingBadge('M4'),
-            child: SizedBox.shrink(),
+            subtitle: '连接自己的 WebDAV 来源，测试连接并选择目录',
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push('/sources/webdav'),
+                child: const Text('管理 WebDAV 来源'),
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           _SettingCard(
@@ -189,13 +194,11 @@ class _SettingCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
-    this.trailing,
   });
 
   final String title;
   final String subtitle;
   final Widget child;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +224,6 @@ class _SettingCard extends StatelessWidget {
                   ),
                 ),
               ),
-              ?trailing,
             ],
           ),
           const SizedBox(height: 2),
@@ -235,34 +237,6 @@ class _SettingCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           child,
         ],
-      ),
-    );
-  }
-}
-
-class _PendingBadge extends StatelessWidget {
-  const _PendingBadge(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 2,
-      ),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-      ),
-      child: Text(
-        label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
       ),
     );
   }

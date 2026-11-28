@@ -14,7 +14,7 @@ void main() {
     return database;
   }
 
-  test('creates the version-one media library schema on first open', () async {
+  test('creates the current media library schema on first open', () async {
     final database = createDatabase();
     final tableNames = await database
         .customSelect(
@@ -45,32 +45,101 @@ void main() {
         'track_covers',
       ]),
     );
-    expect(schemaVersion, 1);
+    expect(schemaVersion, 2);
   });
 
+  for (final version in [1, 2]) {
+    test(
+      'the committed version $version snapshot opens as the current database',
+      () async {
+        final snapshot = jsonDecode(
+          await File('drift_schemas/app_database/drift_schema_v$version.json')
+              .readAsString(),
+        ) as Map<String, dynamic>;
+        final schema = snapshot['fixed_sql'] as List<dynamic>;
+        final database = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (raw) {
+              for (final entity in schema.cast<Map<String, dynamic>>()) {
+                final sql = (entity['sql'] as List<dynamic>)
+                    .cast<Map<String, dynamic>>()
+                    .singleWhere(
+                      (statement) => statement['dialect'] == 'sqlite',
+                    );
+                raw.execute(sql['sql'] as String);
+              }
+              raw.execute('PRAGMA user_version = $version');
+            },
+          ),
+        );
+        addTearDown(database.close);
+        await database.validateDatabaseSchema();
+      },
+    );
+  }
+
   test(
-    'the committed version-one snapshot matches the generated database',
+    'upgrading version one adds credential references and preserves user data',
     () async {
       final snapshot = jsonDecode(
         await File('drift_schemas/app_database/drift_schema_v1.json')
             .readAsString(),
       ) as Map<String, dynamic>;
-      final schema = snapshot['fixed_sql'] as List<dynamic>;
       final database = AppDatabase.forTesting(
         NativeDatabase.memory(
           setup: (raw) {
-            for (final entity in schema.cast<Map<String, dynamic>>()) {
-              final sql = (entity['sql'] as List<dynamic>)
+            for (final entity
+                in (snapshot['fixed_sql'] as List)
+                    .cast<Map<String, dynamic>>()) {
+              final statement = (entity['sql'] as List)
                   .cast<Map<String, dynamic>>()
-                  .singleWhere((statement) => statement['dialect'] == 'sqlite');
-              raw.execute(sql['sql'] as String);
+                  .singleWhere((sql) => sql['dialect'] == 'sqlite');
+              raw.execute(statement['sql'] as String);
             }
+            raw.execute(
+              "INSERT INTO media_sources (id, kind, name, root_uri) VALUES ('source', 'local', '本机', 'earhaven://owned-audio')",
+            );
+            raw.execute(
+              "INSERT INTO tracks (id, title, is_favorite) VALUES ('rain', '雨声', 1)",
+            );
+            raw.execute(
+              "INSERT INTO track_locations (id, track_id, source_id, locator) VALUES ('location', 'rain', 'source', 'rain.mp3')",
+            );
+            raw.execute(
+              "INSERT INTO playback_progress (track_location_id, position_ms) VALUES ('location', 12345)",
+            );
+            raw.execute(
+              "INSERT INTO playlists (id, name) VALUES ('night', '夜晚')",
+            );
+            raw.execute(
+              "INSERT INTO playlist_entries (playlist_id, track_id, position) VALUES ('night', 'rain', 0)",
+            );
             raw.execute('PRAGMA user_version = 1');
           },
         ),
       );
       addTearDown(database.close);
       await database.validateDatabaseSchema();
+      final source = await database.select(database.mediaSources).getSingle();
+      expect(source.credentialRef, isNull);
+      expect(
+        (await database.select(database.tracks).getSingle()).isFavorite,
+        isTrue,
+      );
+      expect(
+        (await database.select(database.playbackProgress).getSingle())
+            .positionMs,
+        12345,
+      );
+      expect(
+        (await database.select(database.playlistEntries).getSingle()).trackId,
+        'rain',
+      );
+      expect(
+        (await database.customSelect('PRAGMA user_version').getSingle())
+            .read<int>('user_version'),
+        2,
+      );
     },
   );
 
@@ -178,7 +247,7 @@ void main() {
         final version = await retry
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.read<int>('user_version'), 1);
+        expect(version.read<int>('user_version'), 2);
       } finally {
         await retry.close();
       }
@@ -286,7 +355,7 @@ void main() {
       final version = await restored
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.read<int>('user_version'), 2);
+      expect(version.read<int>('user_version'), 3);
     } finally {
       await restored.close();
     }
@@ -367,7 +436,7 @@ class _FutureDatabase extends AppDatabase {
   _FutureDatabase(File file) : super.forTesting(NativeDatabase(file));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 }
 
 class _InterruptedDatabase extends AppDatabase {

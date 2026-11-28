@@ -6,6 +6,7 @@ import '../features/importing/presentation/audio_import_page.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/player/presentation/player_page.dart';
 import '../features/settings/presentation/settings_page.dart';
+import '../features/sources/presentation/webdav_sources_page.dart';
 import 'shell/app_shell.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(
@@ -16,6 +17,11 @@ final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/home',
   routes: [
+    GoRoute(
+      path: '/sources/webdav',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => const WebDavSourcesPage(),
+    ),
     GoRoute(
       path: '/import/audio',
       parentNavigatorKey: _rootNavigatorKey,

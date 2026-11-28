@@ -13,7 +13,7 @@ class DriftAudioLibrary implements AudioLibrary {
   Stream<List<LibraryAudio>> watchAudio() {
     return _database
         .customSelect(
-          'SELECT t.id, t.title, l.locator, l.size_bytes '
+          'SELECT t.id, l.id AS location_id, t.title, l.locator, l.size_bytes '
           'FROM tracks t JOIN track_locations l ON l.track_id = t.id '
           'WHERE l.source_id = ? ORDER BY t.created_at DESC, t.id',
           variables: [const Variable(sourceId)],
@@ -25,6 +25,7 @@ class DriftAudioLibrary implements AudioLibrary {
             for (final row in rows)
               LibraryAudio(
                 id: row.read<String>('id'),
+                locationId: row.read<String>('location_id'),
                 title: row.read<String>('title'),
                 locator: row.read<String>('locator'),
                 sizeBytes: row.read<int>('size_bytes'),

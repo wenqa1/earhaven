@@ -30,7 +30,7 @@ flutter build apk --debug
 
 ```powershell
 dart run build_runner build
-dart run drift_dev make-migrations
+dart run drift_dev schema dump lib/data/database/app_database.dart drift_schemas/app_database
 flutter test test/data/database test/features/library
 ```
 

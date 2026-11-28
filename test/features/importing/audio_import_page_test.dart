@@ -124,6 +124,7 @@ class _AudioLibraryFake implements AudioLibrary {
       ...audio,
       LibraryAudio(
         id: digest,
+        locationId: digest,
         title: title,
         locator: digest,
         sizeBytes: sizeBytes,
