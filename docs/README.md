@@ -1,16 +1,11 @@
-# 文档索引
+# EarHaven 文档
 
-| 文档 | 内容 | 适合谁 |
-|---|---|---|
-| [final-plan-v2.md](final-plan-v2.md) | 最终方案：功能范围、UI、架构、数据模型、里程碑 | 所有人先看这份 |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | 环境、命令、目录地图、常见任务、发布流程 | 开发者 |
-| [fnos-connection-guide.md](fnos-connection-guide.md) | 飞牛 NAS 三步接通与排错表 | 使用者 |
-| [ui-and-architecture-options.md](ui-and-architecture-options.md) | 三套 UI / 三套架构的取舍过程 | 想了解为什么这么选的人 |
-| [ios-and-opensource.md](ios-and-opensource.md) | iOS 平台差异、上架门槛、许可证与仓库卫生 | 准备发布的人 |
-| [adr/](adr/) | 架构决策记录，每次大改写半页 | 维护者 |
-
-## 阅读顺序
-
-1. 想用：先看飞牛连接指南，再装 APK。
-2. 想改：先看最终方案第 2、4、5 节，再看开发指南。
-3. 想发布：看 iOS 与开源说明，尤其是许可证与签名部分。
+| 想了解什么 | 从这里开始 |
+|---|---|
+| 这款播放器准备解决什么问题？ | [重建方案](rebuild-plan.md) |
+| 哪些功能已经有原型，离首发还有多远？ | [任务与验收清单](work-tasks/MASTER-TASKLIST.md) |
+| 如何在本机启动、测试和构建？ | [开发指南](DEVELOPMENT.md) |
+| 提交改动后怎样进入主分支？ | [PR 检查与合并规则](github-pr-policy.md) |
+| 首页、资料库和播放页采用什么设计？ | [静听视觉方向](work-tasks/06-visual-direction.md) |
+| 为什么按功能拆分代码，哪些能力需要原生支持？ | [工程结构](adr/0001-single-package-feature-first.md) · [平台接口](adr/0002-platform-abstractions.md) |
+| 后续如何验证飞牛 NAS 连接？ | [WebDAV 连接参考](fnos-connection-guide.md) |
