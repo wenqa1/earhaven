@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/local_playback_coordinator.dart';
+import '../../../app/local_playback_navigation.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../design/components/empty_state.dart';
 import '../../library/application/library_providers.dart';
@@ -13,6 +13,7 @@ class AudioImportPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pageContext = context;
     final state = ref.watch(audioImportProvider);
     final controller = ref.read(audioImportProvider.notifier);
     final result = state.result;
@@ -111,42 +112,38 @@ class AudioImportPage extends ConsumerWidget {
                         ),
                       );
                     }
+                    final playable = audio
+                        .where((track) => track.isAvailable)
+                        .toList();
                     return ListView.builder(
                       itemCount: audio.length,
                       itemBuilder: (context, index) {
                         final track = audio[index];
                         return ListTile(
                           key: ValueKey(track.id),
+                          enabled: track.isAvailable,
                           leading: const Icon(Icons.audio_file_outlined),
                           title: Text(track.title),
                           subtitle: Text(
-                            '${(track.sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB',
+                            track.isAvailable
+                                ? '${(track.sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB'
+                                : '文件不可用，重新导入可恢复',
                           ),
-                          trailing: const Icon(Icons.play_arrow_rounded),
-                          onTap: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final started = await ref
-                                .read(localPlaybackCoordinatorProvider)
-                                .playLibraryQueue(
-                                  audio,
-                                  index: index,
-                                  onPersistenceError: (message, retry) {
-                                    if (!messenger.mounted) return;
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(message),
-                                        action: SnackBarAction(
-                                          label: '重试',
-                                          onPressed: retry,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                );
-                            if (started && context.mounted) {
-                              context.push('/player');
-                            }
-                          },
+                          trailing: Icon(
+                            track.isAvailable
+                                ? Icons.play_arrow_rounded
+                                : Icons.folder_off_outlined,
+                          ),
+                          onTap: !track.isAvailable
+                              ? null
+                              : () => playLocalAudioAndOpen(
+                                  context: pageContext,
+                                  coordinator: ref.read(
+                                    localPlaybackCoordinatorProvider,
+                                  ),
+                                  audio: playable,
+                                  index: playable.indexOf(track),
+                                ),
                         );
                       },
                     );

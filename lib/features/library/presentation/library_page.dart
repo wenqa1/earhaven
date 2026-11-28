@@ -124,6 +124,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           LibraryView.playlists => Icons.queue_music,
                         }),
                         title: Text(group.name),
+                        onTap: _view == LibraryView.playlists
+                            ? () => context.push(
+                                '/library/playlists/${Uri.encodeComponent(group.id)}',
+                              )
+                            : null,
                         subtitle: Text('${group.trackCount} 条音频'),
                         trailing: _view == LibraryView.playlists
                             ? PopupMenuButton<String>(

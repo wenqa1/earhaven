@@ -1,6 +1,7 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:earhaven/data/database/app_database.dart';
+import 'package:earhaven/features/library/data/drift_audio_library.dart';
 import 'package:earhaven/features/library/data/drift_library_repository.dart';
 import 'package:earhaven/features/library/domain/library_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +83,50 @@ void main() {
       expect(await database.select(database.playlistEntries).get(), isEmpty);
     },
   );
+
+  test('membership preserves insertion order and survives retried adds and removals', () async {
+    final audio = DriftAudioLibrary(database);
+    for (final key in ['a', 'b', 'c']) {
+      await audio.registerAudio(digest: key * 64, title: key, sizeBytes: 10);
+    }
+    final id = await repository.createPlaylist('夜晚');
+    final other = await repository.createPlaylist('另一个列表');
+    String track(String key) => 'import-${key * 64}';
+    final details = repository.watchPlaylist(id);
+    expect((await details.first)!.members, isEmpty);
+    final populated = details.firstWhere((value) => value!.members.length == 2);
+    await Future.wait([
+      repository.addLocalTrack(id, track('c')),
+      repository.addLocalTrack(id, track('a')),
+      repository.addLocalTrack(id, track('c')),
+    ]);
+    expect((await populated)!.members.map((member) => member.title), [
+      'c',
+      'a',
+    ]);
+    await repository.addLocalTrack(other, track('c'));
+    await repository.removeTrack(id, track('c'));
+    await repository.addLocalTrack(id, track('b'));
+    await repository.addLocalTrack(id, track('c'));
+    final members = (await details.first)!.members;
+    expect(members.map((member) => member.title), ['a', 'b', 'c']);
+    expect(members.last.audio?.locator, 'c' * 64);
+    expect(
+      (await repository.watchPlaylist(other).first)!.members.single.id,
+      track('c'),
+    );
+    expect(await audio.watchAudio().first, hasLength(3));
+    await (database.update(database.trackLocations)
+          ..where((row) => row.trackId.equals(track('b'))))
+        .write(const TrackLocationsCompanion(isAvailable: Value(false)));
+    expect((await details.first)!.members[1].audio, isNull);
+    await expectLater(
+      repository.addLocalTrack(other, track('b')),
+      throwsStateError,
+    );
+    await repository.deletePlaylist(id);
+    expect(await details.first, isNull);
+  });
 
   test(
     'same folder name in different sources remains separately identifiable',

@@ -1,4 +1,6 @@
 import 'package:earhaven/app/app.dart';
+import 'package:earhaven/features/home/application/home_providers.dart';
+import 'package:earhaven/features/home/domain/home_library.dart';
 import 'package:earhaven/features/library/application/library_providers.dart';
 import 'package:earhaven/features/library/domain/library_repository.dart';
 import 'package:earhaven/features/settings/application/appearance_controller.dart';
@@ -21,6 +23,9 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
+          homeLibraryProvider.overrideWith(
+            (ref) => Stream.value(const HomeLibrarySnapshot()),
+          ),
           for (final view in LibraryView.values)
             libraryGroupsProvider(view).overrideWith((ref) => Stream.value([])),
         ],
@@ -32,7 +37,7 @@ void main() {
     expect(find.text('耳畔'), findsOneWidget);
 
     Finder navLabel(String label) => find.descendant(
-      of: find.byType(NavigationBar),
+      of: find.byKey(const ValueKey('mobile-navigation')),
       matching: find.text(label),
     );
 

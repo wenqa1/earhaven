@@ -57,7 +57,7 @@ class SettingsPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
           _SettingCard(
             title: '视觉气质',
-            subtitle: '只换颜色与密度，不改布局',
+            subtitle: '为界面选择雾紫、珊瑚红或青蓝配色',
             child: SegmentedButton<AppTemperament>(
               showSelectedIcon: false,
               segments: const <ButtonSegment<AppTemperament>>[

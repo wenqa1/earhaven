@@ -25,10 +25,10 @@
 
 - Flutter 分析、11 项测试、Dart 格式检查和 Android Debug APK 构建均通过。Debug APK 位于工作区 `build/`。
 - 修正 `.local/env.ps1` 的 PATH 过滤后，`adb.exe` 只解析到工作区 Android SDK 的 `platform-tools`，`flutter doctor` 不再报告重复 ADB。
-- Android API 36 x86_64 模拟器镜像下载未能开始，下载包保持 0 字节，因此尚无可用 AVD。
+- GitHub Actions 的 API 29 x86_64 模拟器已运行 Android 原生测试，验证音频解码、暂停、拖动、SQLite 进度保存和系统安全存储。
 
 ## 尚未完成
 
 - 旧 WorkBuddy 已跟踪源码已归档到本地 `.local/archive/` 并通过 ZIP 完整性检查。旧目录的未跟踪输出与本机状态尚待整理，清单中的 T0-02 继续保留为进行中。
-- 获取 Android 真机和飞牛测试环境，按 [Android v1.0 首发范围](../android-v1-scope.md) 完成实测。
+- 飞牛的根目录认证与一级目录浏览已通过。红米 K60、小米平板 8 Pro 的后台播放与设备交互按 [Android v1.0 首发范围](../android-v1-scope.md) 完成实测。
 - 为后续里程碑建立验证记录，并保存命令结果、截图和真机/NAS 测试证据。
