@@ -22,7 +22,7 @@ flutter doctor -v
 flutter pub get
 flutter analyze
 flutter test
-dart format --output=none --set-exit-if-changed lib test tool
+dart format --output=none --set-exit-if-changed lib test tool integration_test
 flutter build apk --debug
 ```
 
@@ -32,6 +32,12 @@ flutter build apk --debug
 dart run build_runner build
 dart run drift_dev schema dump lib/data/database/app_database.dart drift_schemas/app_database
 flutter test test/data/database test/features/library
+```
+
+连接 Android 设备后，运行以下命令检验真实插件及首页点播流程。测试使用合成音频、隔离的 SQLite 库和专用的安全存储命名空间。
+
+```powershell
+flutter test integration_test/android_smoke_test.dart -d emulator-5554
 ```
 
 本机导入与界面交互的回归测试位于 `test/features/importing/`，使用临时文件与选择器替身。Android 系统选择器及云盘文档提供者仍需连接设备实测。

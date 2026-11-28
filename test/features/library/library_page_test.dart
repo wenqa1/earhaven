@@ -97,7 +97,7 @@ void main() {
   });
 }
 
-class _LibraryFake implements LibraryRepository {
+class _LibraryFake extends Fake implements LibraryRepository {
   final _changes = StreamController<List<LibraryGroup>>.broadcast();
   List<LibraryGroup> groups = [];
   bool failSave = false;

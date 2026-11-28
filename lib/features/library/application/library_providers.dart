@@ -13,9 +13,15 @@ final libraryGroupsProvider = StreamProvider.autoDispose
       return ref.watch(libraryRepositoryProvider).watchGroups(view);
     });
 
+final playlistDetailProvider = StreamProvider.autoDispose
+    .family<PlaylistDetail?, String>((ref, id) {
+      return ref.watch(libraryRepositoryProvider).watchPlaylist(id);
+    });
+
 final retryLibraryProvider = Provider<void Function()>((ref) {
   return () {
     ref.invalidate(appDatabaseProvider);
     ref.invalidate(libraryGroupsProvider);
+    ref.invalidate(playlistDetailProvider);
   };
 });

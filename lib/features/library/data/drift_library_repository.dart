@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 
 import '../../../data/database/app_database.dart';
+import '../domain/audio_library.dart';
 import '../domain/library_repository.dart';
+import 'drift_audio_library.dart';
 
 class DriftLibraryRepository implements LibraryRepository {
   DriftLibraryRepository(this._database);
@@ -85,6 +87,95 @@ class DriftLibraryRepository implements LibraryRepository {
     await (_database.delete(
       _database.playlists,
     )..where((playlist) => playlist.id.equals(id))).go();
+  }
+
+  @override
+  Stream<PlaylistDetail?> watchPlaylist(String id) {
+    return _database
+        .customSelect(
+          'SELECT p.name, t.id, t.title, l.id AS location_id, l.locator, l.size_bytes '
+          'FROM playlists p '
+          'LEFT JOIN playlist_entries e ON e.playlist_id = p.id '
+          'LEFT JOIN tracks t ON t.id = e.track_id '
+          'LEFT JOIN track_locations l ON l.id = ('
+          'SELECT MIN(id) FROM track_locations WHERE track_id = t.id '
+          'AND source_id = ? AND is_available) '
+          'WHERE p.id = ? ORDER BY e.position',
+          variables: [const Variable(DriftAudioLibrary.sourceId), Variable(id)],
+          readsFrom: {
+            _database.playlists,
+            _database.playlistEntries,
+            _database.tracks,
+            _database.trackLocations,
+          },
+        )
+        .watch()
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          final members = <PlaylistMember>[];
+          for (final row in rows) {
+            final trackId = row.readNullable<String>('id');
+            if (trackId == null) continue;
+            final title = row.read<String>('title');
+            final locationId = row.readNullable<String>('location_id');
+            members.add(
+              PlaylistMember(
+                id: trackId,
+                title: title,
+                audio: locationId == null
+                    ? null
+                    : LibraryAudio(
+                        id: trackId,
+                        locationId: locationId,
+                        title: title,
+                        locator: row.read<String>('locator'),
+                        sizeBytes: row.readNullable<int>('size_bytes') ?? 0,
+                      ),
+              ),
+            );
+          }
+          return PlaylistDetail(
+            name: rows.first.read<String>('name'),
+            members: members,
+          );
+        });
+  }
+
+  @override
+  Future<void> addLocalTrack(String playlistId, String trackId) {
+    return _database.transaction(() async {
+      final available =
+          await (_database.select(_database.trackLocations)
+                ..where(
+                  (row) =>
+                      row.trackId.equals(trackId) &
+                      row.sourceId.equals(DriftAudioLibrary.sourceId) &
+                      row.isAvailable,
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (available == null) throw StateError('Local audio is unavailable');
+      await _database.customInsert(
+        'INSERT INTO playlist_entries (playlist_id, track_id, position) '
+        'SELECT ?, ?, COALESCE(MAX(position), -1) + 1 FROM playlist_entries '
+        'WHERE playlist_id = ? ON CONFLICT(playlist_id, track_id) DO NOTHING',
+        variables: [
+          Variable(playlistId),
+          Variable(trackId),
+          Variable(playlistId),
+        ],
+        updates: {_database.playlistEntries},
+      );
+    });
+  }
+
+  @override
+  Future<void> removeTrack(String playlistId, String trackId) async {
+    await (_database.delete(_database.playlistEntries)..where(
+          (row) =>
+              row.playlistId.equals(playlistId) & row.trackId.equals(trackId),
+        ))
+        .go();
   }
 
   String _validateName(String name) {

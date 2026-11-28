@@ -5,6 +5,7 @@ class LibraryAudio {
     required this.title,
     required this.locator,
     required this.sizeBytes,
+    this.isAvailable = true,
   });
 
   final String id;
@@ -12,6 +13,7 @@ class LibraryAudio {
   final String title;
   final String locator;
   final int sizeBytes;
+  final bool isAvailable;
 }
 
 abstract interface class AudioLibrary {

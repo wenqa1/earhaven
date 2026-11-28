@@ -4,9 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../design/components/cover_art.dart';
-import '../application/player_controller.dart';
 import '../application/player_providers.dart';
 import '../domain/playback.dart';
+import 'playback_queue_sheet.dart';
 
 class PlayerPage extends ConsumerWidget {
   const PlayerPage({super.key});
@@ -198,7 +198,7 @@ class PlayerPage extends ConsumerWidget {
                           TextButton.icon(
                             onPressed: track == null
                                 ? null
-                                : () => _showQueue(context, controller),
+                                : () => showPlaybackQueue(context, controller),
                             icon: const Icon(Icons.queue_music),
                             label: const Text('队列'),
                           ),
@@ -310,39 +310,3 @@ String _time(Duration value) {
       ? '${value.inHours}:$minutes:$seconds'
       : '$minutes:$seconds';
 }
-
-Future<void> _showQueue(
-  BuildContext context,
-  PlayerController controller,
-) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  builder: (_) => Consumer(
-    builder: (context, ref, child) {
-      final state = ref.watch(playerStateProvider).value ?? controller.state;
-      return SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.55,
-          child: ListView.builder(
-            itemCount: state.queue.length,
-            itemBuilder: (context, index) => ListTile(
-              selected: index == state.queueIndex,
-              leading: Icon(
-                index == state.queueIndex ? Icons.graphic_eq : Icons.audiotrack,
-              ),
-              title: Text(
-                state.queue[index].title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () {
-                controller.skipToQueueItem(index);
-                Navigator.pop(context);
-              },
-            ),
-          ),
-        ),
-      );
-    },
-  ),
-);

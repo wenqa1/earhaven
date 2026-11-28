@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:audio_service/audio_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' hide Column, isNull;
+import 'package:drift/native.dart';
+import 'package:earhaven/app/app.dart';
 import 'package:earhaven/app/local_playback_coordinator.dart';
 import 'package:earhaven/core/security/credential_store.dart';
 import 'package:earhaven/data/database/app_database.dart';
@@ -18,7 +20,9 @@ import 'package:earhaven/features/library/data/drift_audio_library.dart';
 import 'package:earhaven/features/player/application/player_controller.dart';
 import 'package:earhaven/features/player/application/player_providers.dart';
 import 'package:earhaven/features/player/domain/playback.dart';
+import 'package:earhaven/features/player/presentation/mini_player.dart';
 import 'package:earhaven/features/player/presentation/player_page.dart';
+import 'package:earhaven/features/settings/application/appearance_controller.dart';
 import 'package:earhaven/features/sources/application/webdav_providers.dart';
 import 'package:earhaven/features/sources/domain/webdav_source.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _stepTimeout = Duration(seconds: 15);
 
@@ -56,10 +61,20 @@ void main() {
           ),
         ),
       );
-      final container = ProviderContainer(
-        overrides: [credentialStoreProvider.overrideWithValue(credentials)],
+      // Keep the test's recently imported track independent of the device library.
+      final temp = await getTemporaryDirectory();
+      final testFolder = await temp.createTemp('earhaven-native-smoke-');
+      final database = AppDatabase.forTesting(
+        NativeDatabase(File(p.join(testFolder.path, 'library.sqlite'))),
       );
-      final database = container.read(appDatabaseProvider);
+      final preferences = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          credentialStoreProvider.overrideWithValue(credentials),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+      );
       final player = container.read(playerControllerProvider);
       final coordinator = container.read(localPlaybackCoordinatorProvider);
       final sourceRepository = container.read(webDavRepositoryProvider);
@@ -72,7 +87,7 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(home: PlayerPage()),
+            child: const EarhavenApp(),
           ),
         );
         final support = await _bounded(getApplicationSupportDirectory());
@@ -123,10 +138,12 @@ void main() {
             .toList();
         expect(audio, hasLength(1));
 
-        final started = await _bounded(
-          coordinator.playLibraryQueue(audio, index: 0),
-        );
-        expect(started, isTrue);
+        final playFromHome = find.byKey(const ValueKey('home-featured-play'));
+        await _waitForWidget(tester, playFromHome, 'new import on home');
+        await tester.ensureVisible(playFromHome);
+        await tester.tap(playFromHome);
+        await _waitForWidget(tester, find.byType(PlayerPage), 'full player');
+        expect(player.state.currentTrack?.locationId, audio.single.locationId);
         await _waitForPlayer(
           player,
           () =>
@@ -144,7 +161,15 @@ void main() {
         );
         report['advancedPositionMs'] = player.state.position.inMilliseconds;
 
-        await player.pause();
+        final pause = find.byTooltip('暂停');
+        await _waitForWidget(tester, pause, 'pause control');
+        await tester.ensureVisible(pause);
+        await tester.tap(pause);
+        await _waitForPlayer(
+          player,
+          () => !player.state.playing,
+          'pause from player',
+        );
         expect(player.state.playing, isFalse);
         expect(player.state.error, isNull);
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -180,6 +205,75 @@ void main() {
         );
         expect(trackRow.durationMs, greaterThan(0));
         report['savedPositionMs'] = progress.positionMs;
+
+        await tester.tap(find.byTooltip('收起'));
+        final mini = find.byType(MiniPlayer);
+        await _waitForWidget(tester, mini, 'mini player on home');
+        final miniTitle = find.descendant(
+          of: mini,
+          matching: find.text(audio.single.title),
+        );
+        expect(miniTitle, findsOneWidget);
+
+        final miniQueue = find.descendant(
+          of: mini,
+          matching: find.byTooltip('播放队列'),
+        );
+        await tester.tap(miniQueue);
+        final queueSheet = find.byType(BottomSheet);
+        await _waitForWidget(tester, queueSheet, 'queue from mini player');
+        final currentQueueItem = find.descendant(
+          of: queueSheet,
+          matching: find.widgetWithText(ListTile, audio.single.title),
+        );
+        expect(currentQueueItem, findsOneWidget);
+        expect(tester.widget<ListTile>(currentQueueItem).selected, isTrue);
+        expect(player.state.queue, hasLength(1));
+        final sheetTop = tester.getTopLeft(queueSheet);
+        await tester.tapAt(sheetTop + const Offset(24, -24));
+        final queueDismissal = Stopwatch()..start();
+        while (queueSheet.evaluate().isNotEmpty &&
+            queueDismissal.elapsed < _stepTimeout) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(queueSheet, findsNothing);
+        expect(mini, findsOneWidget);
+        report['miniPlayerQueueRoundTrip'] = true;
+
+        final miniPlay = find.descendant(
+          of: mini,
+          matching: find.byTooltip('播放'),
+        );
+        await _waitForWidget(tester, miniPlay, 'mini player resume control');
+        final resumePosition = player.state.position;
+        await tester.tap(miniPlay);
+        await _waitForPlayer(
+          player,
+          () => player.state.playing && player.state.position > resumePosition,
+          'resume from mini player',
+        );
+        final miniPause = find.descendant(
+          of: mini,
+          matching: find.byTooltip('暂停'),
+        );
+        await _waitForWidget(tester, miniPause, 'mini player pause control');
+        await tester.tap(miniPause);
+        await _waitForPlayer(
+          player,
+          () => !player.state.playing,
+          'pause from mini player',
+        );
+        expect(player.state.phase, PlaybackPhase.ready);
+        report['miniPlayerPauseResume'] = true;
+
+        await tester.tap(miniTitle);
+        await _waitForWidget(
+          tester,
+          find.byType(PlayerPage),
+          'reopened player',
+        );
+        report['homeToPlayerAndBack'] = true;
+        report['miniPlayerTitleOpensPlayer'] = true;
 
         final resumed = Stopwatch()..start();
         await player.play();
@@ -264,6 +358,9 @@ void main() {
         await cleanup('dispose native audio player', player.dispose);
         container.dispose();
         await cleanup('close fixture database connection', database.close);
+        await cleanup('remove isolated database', () async {
+          await testFolder.delete(recursive: true);
+        });
         expect(
           cleanupFailures,
           isEmpty,
@@ -272,9 +369,23 @@ void main() {
       }
       report['fixtureCleanup'] = true;
       binding.reportData = report;
+      debugPrint('Native smoke report ${jsonEncode(report)}');
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
+}
+
+Future<void> _waitForWidget(
+  WidgetTester tester,
+  Finder finder,
+  String step,
+) async {
+  final watch = Stopwatch()..start();
+  while (finder.evaluate().isEmpty && watch.elapsed < _stepTimeout) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(finder, findsOneWidget, reason: step);
+  await tester.pump(const Duration(milliseconds: 350));
 }
 
 Future<T> _bounded<T>(Future<T> operation) => operation.timeout(_stepTimeout);

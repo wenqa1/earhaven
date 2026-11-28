@@ -17,8 +17,8 @@ class EarhavenApp extends ConsumerWidget {
     return MaterialApp.router(
       title: '耳畔',
       debugShowCheckedModeBanner: false,
-      theme: buildLightTheme(),
-      darkTheme: buildDarkTheme(),
+      theme: buildLightTheme(appearance.temperament),
+      darkTheme: buildDarkTheme(appearance.temperament),
       themeMode: appearance.themeMode.toMaterial(),
       routerConfig: appRouter,
       locale: const Locale('zh', 'CN'),

@@ -68,9 +68,15 @@ class LocalPlaybackCoordinator with WidgetsBindingObserver {
     List<LibraryAudio> audio, {
     required int index,
     void Function(String, VoidCallback)? onPersistenceError,
+    VoidCallback? onPlaybackStarted,
+    bool Function()? isRequestActive,
   }) async {
+    if (_disposed || isRequestActive?.call() == false) return false;
     final request = ++_request;
     final transportRevision = player.transportRevision;
+    bool current() =>
+        _current(request, transportRevision) &&
+        isRequestActive?.call() != false;
     if (onPersistenceError != null) _onPersistenceError = onPersistenceError;
     final selected = List<LibraryAudio>.unmodifiable(audio);
     try {
@@ -86,12 +92,12 @@ class LocalPlaybackCoordinator with WidgetsBindingObserver {
       _observe(player.state);
       _saveCurrent();
       final root = await storageDirectory();
-      if (!_current(request, transportRevision)) return false;
+      if (!current()) return false;
       await _writes;
-      if (!_current(request, transportRevision)) return false;
+      if (!current()) return false;
       final locationId = selected[index].locationId;
       final stored = await getProgressStore().readPosition(locationId);
-      if (!_current(request, transportRevision)) return false;
+      if (!current()) return false;
       final position = _pending[locationId]?.position ?? stored;
       final queue = [
         for (final track in selected)
@@ -105,19 +111,22 @@ class LocalPlaybackCoordinator with WidgetsBindingObserver {
       unawaited(
         player.playQueue(queue, initialIndex: index, initialPosition: position),
       );
+      onPlaybackStarted?.call();
       return true;
     } catch (_) {
-      if (_current(request, transportRevision)) {
-        _onPersistenceError?.call(
-          '暂时无法读取这段音频或播放进度，请重试。',
-          () => unawaited(
+      if (current()) {
+        _onPersistenceError?.call('暂时无法读取这段音频或播放进度，请重试。', () {
+          if (!current()) return;
+          unawaited(
             playLibraryQueue(
               selected,
               index: index,
               onPersistenceError: onPersistenceError,
+              onPlaybackStarted: onPlaybackStarted,
+              isRequestActive: isRequestActive,
             ),
-          ),
-        );
+          );
+        });
       }
       return false;
     }

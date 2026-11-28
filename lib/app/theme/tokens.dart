@@ -15,6 +15,9 @@ class AppColors {
   static const Color textSecondary = Color(0xFF9AA4B2);
   static const Color textTertiary = Color(0xFF6B7686);
 
+  static const Color recordEdge = Color(0xFF48454D);
+  static const Color coralSeed = Color(0xFFAA3F41);
+  static const Color tealSeed = Color(0xFF316B77);
   static const Color brand = Color(0xFF8E86F0);
   static const Color accent = Color(0xFFE8C39E);
   static const Color success = Color(0xFF4ADE80);
