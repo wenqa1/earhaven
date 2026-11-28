@@ -45,6 +45,8 @@ class MediaSources extends Table {
 
   TextColumn get rootUri => text()();
 
+  TextColumn get credentialRef => text().nullable()();
+
   BoolColumn get isEnabled => boolean().withDefault(const Constant(true))();
 
   DateTimeColumn get lastScannedAt => dateTime().nullable()();
@@ -304,7 +306,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -315,9 +317,15 @@ class AppDatabase extends _$AppDatabase {
         await customStatement('PRAGMA user_version = $schemaVersion');
       });
     },
-    // Version 1 is the first persisted schema. Unknown versions must leave the
-    // existing file intact until an explicit migration has been implemented.
     onUpgrade: (migrator, from, to) async {
+      if (from == 1 && to == 2) {
+        await transaction(() async {
+          await migrator.addColumn(mediaSources, mediaSources.credentialRef);
+          await customStatement('PRAGMA user_version = 2');
+        });
+        return;
+      }
+      // Keep unsupported schemas intact until an explicit migration exists.
       throw StateError(
         'Unsupported library schema migration from $from to $to',
       );

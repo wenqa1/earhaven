@@ -725,6 +725,17 @@ class $MediaSourcesTable extends MediaSources
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _credentialRefMeta = const VerificationMeta(
+    'credentialRef',
+  );
+  @override
+  late final GeneratedColumn<String> credentialRef = GeneratedColumn<String>(
+    'credential_ref',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isEnabledMeta = const VerificationMeta(
     'isEnabled',
   );
@@ -782,6 +793,7 @@ class $MediaSourcesTable extends MediaSources
     kind,
     name,
     rootUri,
+    credentialRef,
     isEnabled,
     lastScannedAt,
     createdAt,
@@ -827,6 +839,15 @@ class $MediaSourcesTable extends MediaSources
       );
     } else if (isInserting) {
       context.missing(_rootUriMeta);
+    }
+    if (data.containsKey('credential_ref')) {
+      context.handle(
+        _credentialRefMeta,
+        credentialRef.isAcceptableOrUnknown(
+          data['credential_ref']!,
+          _credentialRefMeta,
+        ),
+      );
     }
     if (data.containsKey('is_enabled')) {
       context.handle(
@@ -880,6 +901,10 @@ class $MediaSourcesTable extends MediaSources
         DriftSqlType.string,
         data['${effectivePrefix}root_uri'],
       )!,
+      credentialRef: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}credential_ref'],
+      ),
       isEnabled: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_enabled'],
@@ -910,6 +935,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
   final String kind;
   final String name;
   final String rootUri;
+  final String? credentialRef;
   final bool isEnabled;
   final DateTime? lastScannedAt;
   final DateTime createdAt;
@@ -919,6 +945,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
     required this.kind,
     required this.name,
     required this.rootUri,
+    this.credentialRef,
     required this.isEnabled,
     this.lastScannedAt,
     required this.createdAt,
@@ -931,6 +958,9 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
     map['kind'] = Variable<String>(kind);
     map['name'] = Variable<String>(name);
     map['root_uri'] = Variable<String>(rootUri);
+    if (!nullToAbsent || credentialRef != null) {
+      map['credential_ref'] = Variable<String>(credentialRef);
+    }
     map['is_enabled'] = Variable<bool>(isEnabled);
     if (!nullToAbsent || lastScannedAt != null) {
       map['last_scanned_at'] = Variable<DateTime>(lastScannedAt);
@@ -946,6 +976,9 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
       kind: Value(kind),
       name: Value(name),
       rootUri: Value(rootUri),
+      credentialRef: credentialRef == null && nullToAbsent
+          ? const Value.absent()
+          : Value(credentialRef),
       isEnabled: Value(isEnabled),
       lastScannedAt: lastScannedAt == null && nullToAbsent
           ? const Value.absent()
@@ -965,6 +998,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
       kind: serializer.fromJson<String>(json['kind']),
       name: serializer.fromJson<String>(json['name']),
       rootUri: serializer.fromJson<String>(json['rootUri']),
+      credentialRef: serializer.fromJson<String?>(json['credentialRef']),
       isEnabled: serializer.fromJson<bool>(json['isEnabled']),
       lastScannedAt: serializer.fromJson<DateTime?>(json['lastScannedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -979,6 +1013,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
       'kind': serializer.toJson<String>(kind),
       'name': serializer.toJson<String>(name),
       'rootUri': serializer.toJson<String>(rootUri),
+      'credentialRef': serializer.toJson<String?>(credentialRef),
       'isEnabled': serializer.toJson<bool>(isEnabled),
       'lastScannedAt': serializer.toJson<DateTime?>(lastScannedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -991,6 +1026,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
     String? kind,
     String? name,
     String? rootUri,
+    Value<String?> credentialRef = const Value.absent(),
     bool? isEnabled,
     Value<DateTime?> lastScannedAt = const Value.absent(),
     DateTime? createdAt,
@@ -1000,6 +1036,9 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
     kind: kind ?? this.kind,
     name: name ?? this.name,
     rootUri: rootUri ?? this.rootUri,
+    credentialRef: credentialRef.present
+        ? credentialRef.value
+        : this.credentialRef,
     isEnabled: isEnabled ?? this.isEnabled,
     lastScannedAt: lastScannedAt.present
         ? lastScannedAt.value
@@ -1013,6 +1052,9 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
       kind: data.kind.present ? data.kind.value : this.kind,
       name: data.name.present ? data.name.value : this.name,
       rootUri: data.rootUri.present ? data.rootUri.value : this.rootUri,
+      credentialRef: data.credentialRef.present
+          ? data.credentialRef.value
+          : this.credentialRef,
       isEnabled: data.isEnabled.present ? data.isEnabled.value : this.isEnabled,
       lastScannedAt: data.lastScannedAt.present
           ? data.lastScannedAt.value
@@ -1029,6 +1071,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
           ..write('kind: $kind, ')
           ..write('name: $name, ')
           ..write('rootUri: $rootUri, ')
+          ..write('credentialRef: $credentialRef, ')
           ..write('isEnabled: $isEnabled, ')
           ..write('lastScannedAt: $lastScannedAt, ')
           ..write('createdAt: $createdAt, ')
@@ -1043,6 +1086,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
     kind,
     name,
     rootUri,
+    credentialRef,
     isEnabled,
     lastScannedAt,
     createdAt,
@@ -1056,6 +1100,7 @@ class MediaSource extends DataClass implements Insertable<MediaSource> {
           other.kind == this.kind &&
           other.name == this.name &&
           other.rootUri == this.rootUri &&
+          other.credentialRef == this.credentialRef &&
           other.isEnabled == this.isEnabled &&
           other.lastScannedAt == this.lastScannedAt &&
           other.createdAt == this.createdAt &&
@@ -1067,6 +1112,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
   final Value<String> kind;
   final Value<String> name;
   final Value<String> rootUri;
+  final Value<String?> credentialRef;
   final Value<bool> isEnabled;
   final Value<DateTime?> lastScannedAt;
   final Value<DateTime> createdAt;
@@ -1077,6 +1123,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
     this.kind = const Value.absent(),
     this.name = const Value.absent(),
     this.rootUri = const Value.absent(),
+    this.credentialRef = const Value.absent(),
     this.isEnabled = const Value.absent(),
     this.lastScannedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1088,6 +1135,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
     required String kind,
     required String name,
     required String rootUri,
+    this.credentialRef = const Value.absent(),
     this.isEnabled = const Value.absent(),
     this.lastScannedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1102,6 +1150,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
     Expression<String>? kind,
     Expression<String>? name,
     Expression<String>? rootUri,
+    Expression<String>? credentialRef,
     Expression<bool>? isEnabled,
     Expression<DateTime>? lastScannedAt,
     Expression<DateTime>? createdAt,
@@ -1113,6 +1162,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
       if (kind != null) 'kind': kind,
       if (name != null) 'name': name,
       if (rootUri != null) 'root_uri': rootUri,
+      if (credentialRef != null) 'credential_ref': credentialRef,
       if (isEnabled != null) 'is_enabled': isEnabled,
       if (lastScannedAt != null) 'last_scanned_at': lastScannedAt,
       if (createdAt != null) 'created_at': createdAt,
@@ -1126,6 +1176,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
     Value<String>? kind,
     Value<String>? name,
     Value<String>? rootUri,
+    Value<String?>? credentialRef,
     Value<bool>? isEnabled,
     Value<DateTime?>? lastScannedAt,
     Value<DateTime>? createdAt,
@@ -1137,6 +1188,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
       kind: kind ?? this.kind,
       name: name ?? this.name,
       rootUri: rootUri ?? this.rootUri,
+      credentialRef: credentialRef ?? this.credentialRef,
       isEnabled: isEnabled ?? this.isEnabled,
       lastScannedAt: lastScannedAt ?? this.lastScannedAt,
       createdAt: createdAt ?? this.createdAt,
@@ -1159,6 +1211,9 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
     }
     if (rootUri.present) {
       map['root_uri'] = Variable<String>(rootUri.value);
+    }
+    if (credentialRef.present) {
+      map['credential_ref'] = Variable<String>(credentialRef.value);
     }
     if (isEnabled.present) {
       map['is_enabled'] = Variable<bool>(isEnabled.value);
@@ -1185,6 +1240,7 @@ class MediaSourcesCompanion extends UpdateCompanion<MediaSource> {
           ..write('kind: $kind, ')
           ..write('name: $name, ')
           ..write('rootUri: $rootUri, ')
+          ..write('credentialRef: $credentialRef, ')
           ..write('isEnabled: $isEnabled, ')
           ..write('lastScannedAt: $lastScannedAt, ')
           ..write('createdAt: $createdAt, ')
@@ -5950,6 +6006,7 @@ typedef $$MediaSourcesTableCreateCompanionBuilder =
       required String kind,
       required String name,
       required String rootUri,
+      Value<String?> credentialRef,
       Value<bool> isEnabled,
       Value<DateTime?> lastScannedAt,
       Value<DateTime> createdAt,
@@ -5962,6 +6019,7 @@ typedef $$MediaSourcesTableUpdateCompanionBuilder =
       Value<String> kind,
       Value<String> name,
       Value<String> rootUri,
+      Value<String?> credentialRef,
       Value<bool> isEnabled,
       Value<DateTime?> lastScannedAt,
       Value<DateTime> createdAt,
@@ -6018,6 +6076,11 @@ class $$MediaSourcesTableFilterComposer
 
   ColumnFilters<String> get rootUri => $composableBuilder(
     column: $table.rootUri,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get credentialRef => $composableBuilder(
+    column: $table.credentialRef,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6096,6 +6159,11 @@ class $$MediaSourcesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get credentialRef => $composableBuilder(
+    column: $table.credentialRef,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isEnabled => $composableBuilder(
     column: $table.isEnabled,
     builder: (column) => ColumnOrderings(column),
@@ -6137,6 +6205,11 @@ class $$MediaSourcesTableAnnotationComposer
 
   GeneratedColumn<String> get rootUri =>
       $composableBuilder(column: $table.rootUri, builder: (column) => column);
+
+  GeneratedColumn<String> get credentialRef => $composableBuilder(
+    column: $table.credentialRef,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<bool> get isEnabled =>
       $composableBuilder(column: $table.isEnabled, builder: (column) => column);
@@ -6210,6 +6283,7 @@ class $$MediaSourcesTableTableManager
                 Value<String> kind = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<String> rootUri = const Value.absent(),
+                Value<String?> credentialRef = const Value.absent(),
                 Value<bool> isEnabled = const Value.absent(),
                 Value<DateTime?> lastScannedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -6220,6 +6294,7 @@ class $$MediaSourcesTableTableManager
                 kind: kind,
                 name: name,
                 rootUri: rootUri,
+                credentialRef: credentialRef,
                 isEnabled: isEnabled,
                 lastScannedAt: lastScannedAt,
                 createdAt: createdAt,
@@ -6232,6 +6307,7 @@ class $$MediaSourcesTableTableManager
                 required String kind,
                 required String name,
                 required String rootUri,
+                Value<String?> credentialRef = const Value.absent(),
                 Value<bool> isEnabled = const Value.absent(),
                 Value<DateTime?> lastScannedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -6242,6 +6318,7 @@ class $$MediaSourcesTableTableManager
                 kind: kind,
                 name: name,
                 rootUri: rootUri,
+                credentialRef: credentialRef,
                 isEnabled: isEnabled,
                 lastScannedAt: lastScannedAt,
                 createdAt: createdAt,

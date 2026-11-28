@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/local_playback_coordinator.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../design/components/empty_state.dart';
 import '../../library/application/library_providers.dart';
@@ -120,6 +122,31 @@ class AudioImportPage extends ConsumerWidget {
                           subtitle: Text(
                             '${(track.sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB',
                           ),
+                          trailing: const Icon(Icons.play_arrow_rounded),
+                          onTap: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final started = await ref
+                                .read(localPlaybackCoordinatorProvider)
+                                .playLibraryQueue(
+                                  audio,
+                                  index: index,
+                                  onPersistenceError: (message, retry) {
+                                    if (!messenger.mounted) return;
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(message),
+                                        action: SnackBarAction(
+                                          label: '重试',
+                                          onPressed: retry,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                );
+                            if (started && context.mounted) {
+                              context.push('/player');
+                            }
+                          },
                         );
                       },
                     );
