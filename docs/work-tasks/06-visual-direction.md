@@ -41,6 +41,12 @@
 - [Spotify 播放队列](https://support.spotify.com/us/article/now-playing/)
 - [Spotify 资料库排序与筛选](https://support.spotify.com/us/article/sort-and-filter/)
 
+## Flutter 设计案例在这一版的取舍
+
+首页把上次听到的位置放在最醒目的卡片里。「卡片」布局将最近导入排成封面在上、标题在下的唱片架，列数由可用宽度和字号共同决定。歌名不会因为封面大小不同而打乱阅读顺序。[Flutter UI 示例与组件目录](https://blog.csdn.net/kongTy/article/details/120218937)
+
+底栏只在播放与暂停图标切换时做短淡入淡出。队列面板用标题、条目数和浅色选中背景交代当前上下文，支持拖动、点遮罩和关闭按钮。开启系统的减少动态效果后，状态图标和队列不做过渡。面板和底栏均使用 Flutter 自带组件。[Flutter UI 进阶中的微交互、层次与性能](https://zhuanlan.zhihu.com/p/2058473129350112226)
+
 ## 落到 EarHaven 的页面结构
 
 ### 首页

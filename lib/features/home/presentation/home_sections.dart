@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -148,13 +149,17 @@ class HomeFeaturedAudio extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stacked = immersive || constraints.maxWidth < 450;
+            final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final stacked =
+                immersive || textScale >= 1.5 || constraints.maxWidth < 280;
             final cover = CoverArt(
               seed: seed,
               size: immersive
                   ? constraints.maxWidth.clamp(120, 240)
                   : stacked
                   ? 88
+                  : constraints.maxWidth < 450
+                  ? 96
                   : 128,
               radius: AppRadii.sm,
             );
@@ -226,26 +231,43 @@ class HomeRecentAudio extends StatelessWidget {
           if (cards)
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = constraints.maxWidth < 560
-                    ? 1
-                    : constraints.maxWidth < 920
-                    ? 2
-                    : 3;
-                final width =
-                    (constraints.maxWidth - AppSpacing.md * (columns - 1)) /
-                    columns;
-                return Wrap(
-                  spacing: AppSpacing.md,
-                  runSpacing: AppSpacing.md,
+                final textScale =
+                    MediaQuery.textScalerOf(context).scale(16) / 16;
+                final minimumWidth = 160 * textScale.clamp(1.0, 2.0);
+                final columns =
+                    ((constraints.maxWidth + AppSpacing.md) /
+                            (minimumWidth + AppSpacing.md))
+                        .floor()
+                        .clamp(1, 4);
+                final tracks = data.recent.take(12).toList(growable: false);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final track in data.recent)
-                      SizedBox(
-                        width: width,
-                        child: _AudioCard(
-                          track: track,
-                          onTap: () => onPlay(track),
+                    for (var column = 0; column < columns; column++) ...[
+                      if (column > 0) const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (
+                              var index = column;
+                              index < tracks.length;
+                              index += columns
+                            )
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.md,
+                                ),
+                                child: _AudioCard(
+                                  track: tracks[index],
+                                  order: index,
+                                  onTap: () => onPlay(tracks[index]),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ],
                   ],
                 );
               },
@@ -269,33 +291,67 @@ class HomeRecentAudio extends StatelessWidget {
 }
 
 class _AudioCard extends StatelessWidget {
-  const _AudioCard({required this.track, required this.onTap});
+  const _AudioCard({
+    required this.track,
+    required this.order,
+    required this.onTap,
+  });
   final LibraryAudio track;
+  final int order;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      key: ValueKey('home-audio-${track.locationId}'),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CoverArt(seed: track.id, size: 64),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                track.title,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '播放${track.title}',
+    sortKey: OrdinalSortKey(order.toDouble()),
+    onTap: onTap,
+    excludeSemantics: true,
+    child: Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('home-audio-${track.locationId}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
+                  children: [
+                    CoverArt(
+                      seed: track.id,
+                      size: constraints.maxWidth,
+                      radius: AppRadii.sm,
+                    ),
+                    Positioned(
+                      right: AppSpacing.sm,
+                      bottom: AppSpacing.sm,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surface
+                              .withValues(alpha: 0.9),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: Icon(Icons.play_arrow_rounded, size: 20),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  track.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.sm),
-            const Icon(Icons.play_arrow_rounded),
-          ],
+          ),
         ),
       ),
     ),

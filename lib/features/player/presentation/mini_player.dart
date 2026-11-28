@@ -115,10 +115,16 @@ class MiniPlayer extends ConsumerWidget {
                 ),
                 tooltip: state.playing ? '暂停' : '播放',
                 onPressed: controller.togglePlayPause,
-                icon: Icon(
-                  state.playing
-                      ? Icons.pause_circle_outline_rounded
-                      : Icons.play_circle_outline_rounded,
+                icon: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : AppDurations.state,
+                  child: Icon(
+                    state.playing
+                        ? Icons.pause_circle_outline_rounded
+                        : Icons.play_circle_outline_rounded,
+                    key: ValueKey(state.playing),
+                  ),
                 ),
               ),
               IconButton(

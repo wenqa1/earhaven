@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:earhaven/app/local_playback_coordinator.dart';
 import 'package:earhaven/app/theme/theme_builder.dart';
+import 'package:earhaven/design/components/cover_art.dart';
 import 'package:earhaven/features/home/application/home_providers.dart';
 import 'package:earhaven/features/home/domain/home_library.dart';
 import 'package:earhaven/features/home/presentation/home_page.dart';
@@ -175,6 +176,119 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'record shelf changes actual columns with width and text size then resumes the tapped audio',
+    (tester) async {
+      final tracks = List.generate(12, (index) {
+        final id = String.fromCharCode(97 + index);
+        return audio(
+          id,
+          title: index == 0 ? '雨夜森林与轻声耳语的完整录音以及适合睡前收听的自然环境声音' : '音频 $id',
+        );
+      });
+      final harness = await _Harness.create(
+        tester,
+        layout: HomeLayout.cards,
+        data: HomeLibrarySnapshot(
+          recent: tracks,
+          resume: HomeResumeAudio(
+            audio: tracks[1],
+            position: const Duration(seconds: 42),
+            duration: const Duration(minutes: 2),
+          ),
+        ),
+      );
+      final featuredCover = find.byType(CoverArt).first;
+      final featuredTitle = find.text(tracks[1].title).first;
+      expect(
+        tester.getTopLeft(featuredTitle).dx,
+        greaterThan(tester.getBottomRight(featuredCover).dx),
+      );
+      Finder card(String id) => find.byKey(ValueKey('home-audio-location-$id'));
+      Future<void> showShelf() async {
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(card('a'), 300, maxScrolls: 20);
+        await tester.pumpAndSettle();
+      }
+
+      await showShelf();
+      final first = tester.getRect(card('a'));
+      final second = tester.getRect(card('b'));
+      expect(first.top, closeTo(second.top, 1));
+      expect(second.left, greaterThan(first.right));
+      final cover = find.descendant(
+        of: card('a'),
+        matching: find.byType(CoverArt),
+      );
+      final title = find.descendant(
+        of: card('a'),
+        matching: find.text(tracks.first.title),
+      );
+      expect(
+        tester.getTopLeft(title).dy,
+        greaterThan(tester.getBottomLeft(cover).dy),
+      );
+      expect(
+        tester.getTopLeft(card('d')).dy,
+        lessThan(tester.getTopLeft(card('c')).dy),
+      );
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        expect(find.bySemanticsLabel('播放音频 b'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+
+      harness.textScale.value = 2;
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(featuredTitle).dy,
+        greaterThan(tester.getBottomLeft(featuredCover).dy),
+      );
+      await showShelf();
+      expect(
+        tester.getTopLeft(card('b')).dx,
+        closeTo(tester.getTopLeft(card('a')).dx, 1),
+      );
+      expect(
+        tester.getTopLeft(card('b')).dy,
+        greaterThan(tester.getBottomLeft(card('a')).dy),
+      );
+
+      tester.view.physicalSize = const Size(960, 720);
+      harness.textScale.value = 1;
+      await showShelf();
+      expect(
+        tester.getTopLeft(card('d')).dy,
+        closeTo(tester.getTopLeft(card('a')).dy, 1),
+      );
+      expect(
+        tester.getTopLeft(card('d')).dx,
+        greaterThan(tester.getTopLeft(card('c')).dx),
+      );
+      expect(
+        tester.getTopLeft(card('e')).dx,
+        closeTo(tester.getTopLeft(card('a')).dx, 1),
+      );
+      await tester.tap(card('b'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放页面'), findsOneWidget);
+      expect(harness.player.state.currentTrack?.trackId, 'b');
+      expect(harness.player.state.position, const Duration(seconds: 42));
+      expect(harness.player.state.queue, hasLength(12));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 LibraryAudio audio(String id, {String? title}) => LibraryAudio(
@@ -186,13 +300,21 @@ LibraryAudio audio(String id, {String? title}) => LibraryAudio(
 );
 
 class _Harness {
-  _Harness(this.tester, this.engine, this.player, this.container, this.router);
+  _Harness(
+    this.tester,
+    this.engine,
+    this.player,
+    this.container,
+    this.router,
+    this.textScale,
+  );
 
   final WidgetTester tester;
   final FakeEngine engine;
   final PlayerController player;
   final ProviderContainer container;
   final GoRouter router;
+  final ValueNotifier<double> textScale;
 
   static Future<_Harness> create(
     WidgetTester tester, {
@@ -245,7 +367,8 @@ class _Harness {
         ),
       ],
     );
-    final harness = _Harness(tester, engine, player, container, router);
+    final scale = ValueNotifier(textScale);
+    final harness = _Harness(tester, engine, player, container, router, scale);
     addTearDown(harness.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -253,10 +376,14 @@ class _Harness {
         child: MaterialApp.router(
           theme: buildDarkTheme(),
           routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(textScale)),
-            child: child!,
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: scale,
+            builder: (context, value, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(value)),
+              child: child!,
+            ),
+            child: child,
           ),
         ),
       ),
@@ -274,6 +401,7 @@ class _Harness {
     await disposing;
     container.dispose();
     router.dispose();
+    textScale.dispose();
     await tester.runAsync(player.dispose);
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
