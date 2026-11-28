@@ -34,6 +34,8 @@ dart run drift_dev make-migrations
 flutter test test/data/database test/features/library
 ```
 
+本机导入与界面交互的回归测试位于 `test/features/importing/`，使用临时文件与选择器替身。Android 系统选择器及云盘文档提供者仍需连接设备实测。
+
 `app_database.g.dart` 与版本快照随源代码提交，普通检出可直接构建。已发布的快照保持固定，后续变更需递增 `schemaVersion` 并补充显式迁移和数据保留测试。数据库关系与删除语义见 [资料库持久化](adr/0003-library-database.md)。
 
 日常开发可使用：

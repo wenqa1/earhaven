@@ -52,6 +52,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: TextButton.icon(
+              onPressed: () => context.push('/import/audio'),
+              icon: const Icon(Icons.audio_file_outlined),
+              label: const Text('本机音频与导入'),
+            ),
+          ),
           SizedBox(
             height: 48,
             child: ListView.separated(

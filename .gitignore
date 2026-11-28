@@ -110,6 +110,9 @@ desktop.ini
 *.asc
 *.token
 *.credentials
+*.credential
+*.dpapi
+*.secret
 secrets.*
 credentials.*
 **/local.properties
