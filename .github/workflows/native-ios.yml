@@ -22,34 +22,57 @@ concurrency:
   group: native-ios-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-
 jobs:
   ios-simulator:
-    name: iOS 26.2 launch UI test
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+    name: iOS 26.5 launch UI test
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - name: Check out source
         uses: actions/checkout@v6
 
-      - name: Run the launch UI test on iOS 26.2
-        timeout-minutes: 25
+      - name: Boot the iOS 26.5 Simulator
+        id: boot-ios26
+        timeout-minutes: 10
         run: |
           xcodebuild -version
+          xcrun simctl list runtimes
+          device="$(xcrun simctl create EarHaven-iOS26 \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+            com.apple.CoreSimulator.SimRuntime.iOS-26-5)"
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$device" -b
+
+      - name: Run the launch UI test on iOS 26.5
+        timeout-minutes: 25
+        env:
+          SIMULATOR_DEVICE: ${{ steps.boot-ios26.outputs.device }}
+        run: |
           xcodebuild test \
             -project native/ios/EarHaven.xcodeproj \
             -scheme EarHaven \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
             -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" \
             -parallel-testing-enabled NO
+
+      - name: Upload the iOS UI test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: earhaven-ios-ui-test
+          path: ${{ runner.temp }}/EarHaven.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
 
   ios-minimum-version:
     name: iOS 16.4 startup
     runs-on: macos-15-intel
     timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out source
         uses: actions/checkout@v6
