@@ -4,7 +4,33 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain checkArchitecture :data:testDebugUnitTest :data:lintDebug :features:lintDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A2 数据模型与迁移
+## 本轮 · A3 播放引擎与后台播放
+
+- Android 由 Media3 前台服务统一处理应用、通知和系统媒体命令。播放页显示当前模式，可切换播完暂停、连续播放和单曲循环。普通第三方应用无法读取播放队列。系统停止命令保存断点并停止解码，再次播放时从同一音频位置继续。Room 2 → 3 迁移保留队列和各 `AudioLocation` 的进度。
+- iOS 由 AVPlayer、AVAudioSession 和系统媒体控制接管本机音频播放。Core Data 在暂停、跳转和退到后台时保存断点。自然播完将对应位置归零。过期加载和播完回调无法覆盖新音频或更新的跳转。耳机断开和音频中断会暂停，由用户决定何时继续。
+
+### 2026-11-30 验证
+
+- A0–A2 在各自基线重跑 Android 构建、Lint、单测和 API 26 覆盖安装。A2 的 5 项 Room 设备测试通过。Flutter 格式检查、静态分析和 133 项测试通过。A0、A1、A2 的 iOS 16.4 启动和 iOS 26.5 测试均通过。 [A0 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318426480) · [A1 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318433447) · [A2 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318441344)
+- Android `3f4a7eb` 通过模块边界、35 项单测、6 项 API 26 Room 设备测试和 Debug 构建。Lint 为 0 错误、12 条警告。SHA-256 前缀为 `26E48F2545CC` 的 APK 从旧断点 `73,296 ms` 起播，并复验暂停、拖动、队列切换、后台播放、强停恢复、通知的播放与切曲、普通控制器连接被拒和系统停止后续播。该提交的 GitHub CI 也通过了 API 26 Room 测试。 [Android CI](https://github.com/wenqa1/earhaven/actions/runs/46324526417)
+- A3 Android 前一版 `6B7F0E61EE23` 的 API 26 回归覆盖系统选择器导入与判重、三种播放模式、缺失音源恢复重试、临时焦点归还后保持暂停，以及 360 dp 双倍字号和 960 dp 横屏。验收使用合成音频。
+- iOS `f5cf6b9` 的模块边界、24 项 Swift 包测试、iOS 16.4 安装启动及建库、iOS 26.5 的 2 项 XCTest 均通过。播放用例验证 AVPlayer 播放、暂停、拖动、断点落盘、重启恢复和播完归零。 [iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46322584564)
+- A3 双端状态为 📱 待真机验收。红米 K60 和小米平板 8 Pro 的锁屏与系统通知，以及 iPhone 和 iPad 的后台播放，均需验收 30 分钟连续播放、实际声音、蓝牙控制、拔耳机和通话中断。真实飞牛 NAS 在 A6 验收。
+- 下一项 A4 实现互斥的倒计时、播完当前和播完列表。先扩展 Android 现有倒计时和两端的播放会话，再用可注入时钟验证 10 秒渐弱、音量恢复、优先级、取消和杀进程恢复。
+
+### 播放交互的源码对照
+
+GitHub Stars 按 2026-11-30 快照降序列出。三个项目均使用 GPL-3.0。维护日期取对应分支的提交。
+
+| 项目 | Stars 与维护 | 对照和应用 |
+|---|---|---|
+| ArchiveTune | 8,992，`main` 分支 2026-11-23 有提交 | 核对播放与重复模式入口及媒体通知。耳畔把模式放在播放控件旁，由同一会话处理系统通知和应用操作。 [播放页截图](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_2.jpg) · [Media3 服务](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/app/src/main/kotlin/moe/rukamori/archivetune/playback/MusicService.kt#L1403) |
+| OuterTune | 5,472，`lite` 分支 2026-10-12 更新说明，项目声明停止活跃开发 | 核对当前条目标记和按索引点播。耳畔由播放服务发布当前队列和索引，队列页与系统切曲同步。 [队列截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/assets/gallery/queue_expanded.png) · [队列源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/player/Queue.kt#L810-L830) |
+| Voice | 3,326，`main` 分支 2026-11-29 有提交 | 核对书籍位置与章节进度的关联。耳畔将进度存到 `AudioLocation`，从真实资料库恢复原文件与断点。 [播放截图](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png) · [进度源码](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/core/playback/impl/src/main/kotlin/voice/core/playback/PlayerControllerImpl.kt#L67-L93) |
+
+Apple Music 用于核对从迷你播放器展开后续播放列表的操作。网易云音乐官方商店图用于核对进入播放页前后的封面和标题层级。 [Apple Music 队列指南](https://support.apple.com/en-us/109336) · [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362)
+
+## 此前 · A2 数据模型与迁移
 
 - Android 的资料库、导入与播放服务共用一套 Room 库。A2 是第一版 Room 模型，沿用 `native_library.db`，从原 SQLite 磁盘版本 `1` 在单一事务内升级到 `2`。失败会回滚。旧音频内容哈希保留为去重键和本机文件名，音频、位置和封面使用 UUID。队列顺序、当前音频、封面引用和各位置的断点随数据迁移。 [导出的 Room 模型](../native/android/data/schemas/com.pcxx.earhaven.nativeapp.data.db.LibraryDatabase/2.json)
 - iOS 首次落盘使用 Core Data 模型 `1`。先验证现有库的模型版本，已知模型在临时副本中迁移成功后替换，遇到未知版本时保留原库。A1 的 iOS 库只存在内存中，迁移测试使用独立的后继模型。 [Core Data 模型](../native/ios/EarHavenCore/Sources/EarHavenData/CoreData/LibrarySchema.swift)
@@ -49,14 +75,14 @@ Apple Music 用于对照从迷你播放条进入播放页和队列的路径，�
 
 ## Android 功能路线 · 后台、锁屏、耳机、音频焦点与睡眠定时
 
-现有 Media3 会话已覆盖应用内播放、队列和恢复。按任务文件进入播放阶段后，接入并验收后台播放、系统锁屏控制、通知动作、耳机按键、音频焦点变化和睡眠定时。保持资料库、当前队列和断点在前后台切换中一致。
+A3 的 Media3 会话覆盖应用内播放、队列、系统媒体命令和断点恢复。锁屏、耳机和通话留待真机验收。A4 将把三种睡眠定时接到同一播放会话。
 
 | 顺序 | 功能闭环 | 状态 |
 |---|---|---|
 | 1 | 首页入库、真实封面点播、收听进度和返回 | API 26 模拟器验收通过，真机与正式签名升级待验 |
 | 2 | 同一实际播放队列、点选、上下一条和重开恢复 | API 26 模拟器验收通过，真机待验 |
 | 3 | 资料库搜索与管理，导入异常、重复和权限反馈 | API 26 模拟器验收通过，真机待验 |
-| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | 对应 A3 / A4，按双端任务顺序推进 |
+| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | A3 的模拟器验证通过，真机待验。A4 定时关闭待做 |
 | 5 | 本机视频导入、音轨提取与 MP3 导出 | 待做 |
 | 6 | 自动选帧、手动选帧和相册封面 | 待做 |
 | 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 原生版待做，真实 NAS 待验 |
