@@ -1,19 +1,25 @@
 # EarHaven 原生 Android 路线图
 
-Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin 和 Jetpack Compose。仓库根目录的 Flutter 客户端作为迁移基线。iOS 计划采用 SwiftUI。
+Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin 和 Jetpack Compose。仓库根目录的 Flutter 客户端作为迁移基线。SwiftUI 工程位于 [`native/ios`](../native/ios)。
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 下一项 · Android 后台、锁屏、耳机、音频焦点与睡眠定时
+## 本轮 · A0 原生工程复验
 
-现有 Media3 会话已覆盖应用内播放、队列和恢复。下一轮接入并验收后台播放、系统锁屏控制、通知动作、耳机按键、音频焦点变化和睡眠定时。保持资料库、当前队列和断点在前后台切换中一致。
+- 2026-11-30 在隔离检出重新运行 `testDebugUnitTest`、`lintDebug` 和 `assembleDebug`，16 项单测通过，Lint 0 错误、11 条警告，Debug APK 构建通过。
+- API 26 模拟器使用独立测试用户，从系统选择器导入合成 WAV，完成播放、拖动、系统媒体键暂停和恢复、查看队列、返回首页及重启续播。已安装包的 170 个非签名条目与本轮构建一致，两份 APK 的调试签名各自生成。红米 K60、小米平板 8 Pro、锁屏、通知按钮、耳机和音频焦点待验。
+- 双端工程进度按《GPT-MASTER》推进。A0 还需核对远端 Android 构建与 iOS 16.4 模拟器启动，之后进入 A1 架构与模块边界。
+
+## Android 功能路线 · 后台、锁屏、耳机、音频焦点与睡眠定时
+
+现有 Media3 会话已覆盖应用内播放、队列和恢复。按任务文件进入播放阶段后，接入并验收后台播放、系统锁屏控制、通知动作、耳机按键、音频焦点变化和睡眠定时。保持资料库、当前队列和断点在前后台切换中一致。
 
 | 顺序 | 功能闭环 | 状态 |
 |---|---|---|
 | 1 | 首页入库、真实封面点播、收听进度和返回 | API 26 模拟器验收通过，真机与正式签名升级待验 |
 | 2 | 同一实际播放队列、点选、上下一条和重开恢复 | API 26 模拟器验收通过，真机待验 |
 | 3 | 资料库搜索与管理，导入异常、重复和权限反馈 | API 26 模拟器验收通过，真机待验 |
-| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | 下一轮 |
+| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | 对应 A3 / A4，按双端任务顺序推进 |
 | 5 | 本机视频导入、音轨提取与 MP3 导出 | 待做 |
 | 6 | 自动选帧、手动选帧和相册封面 | 待做 |
 | 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 原生版待做，真实 NAS 待验 |

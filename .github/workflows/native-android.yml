@@ -7,7 +7,9 @@ on:
       - 'native/android/**'
       - '.github/workflows/native-android.yml'
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'codex/**'
     paths:
       - 'native/android/**'
       - '.github/workflows/native-android.yml'
@@ -38,7 +40,7 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 

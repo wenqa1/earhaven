@@ -25,7 +25,7 @@ concurrency:
 jobs:
   ios-simulator:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -38,25 +38,76 @@ jobs:
       - name: Initialize CoreSimulator service
         run: xcrun simctl list > /dev/null
 
-      - name: Download the iOS 16.4 Simulator runtime
-        run: |
-          xcodebuild -downloadPlatform iOS -exportPath "$RUNNER_TEMP" -buildVersion 16.4
-          runtime="$(find "$RUNNER_TEMP" -maxdepth 1 -type f -iname '*.dmg' -print -quit)"
-          if [[ -z "$runtime" ]]; then
-            echo "The iOS 16.4 Simulator runtime package was not downloaded." >&2
-            exit 1
-          fi
-          xcodebuild -importPlatform "$runtime"
-
-      - name: Verify iOS 16.4 Simulator runtime
-        run: xcrun simctl list runtimes | grep -Eq 'iOS 16\.4'
-
-      - name: Build and launch on iOS 16.4
+      - name: Build the app and UI test bundle
+        id: simulator-build
+        timeout-minutes: 20
         run: >-
-          xcodebuild test
+          xcodebuild build-for-testing
           -project native/ios/EarHaven.xcodeproj
           -scheme EarHaven
-          -destination 'platform=iOS Simulator,name=iPhone 14,OS=16.4'
+          -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
+          -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
+
+      - name: Download the iOS 16.4 Simulator runtime
+        timeout-minutes: 20
+        run: |
+          runtime_dir="$RUNNER_TEMP/ios-16.4-runtime"
+          mkdir -p "$runtime_dir"
+          xcodebuild -downloadPlatform iOS -exportPath "$runtime_dir" -buildVersion 16.4
+          shopt -s nullglob
+          images=("$runtime_dir"/*.dmg)
+          if [[ "${#images[@]}" -ne 1 ]]; then
+            echo 'Expected one iOS 16.4 Simulator runtime package.' >&2
+            exit 1
+          fi
+          xcodebuild -importPlatform "${images[0]}"
+
+      - name: Install and launch on iOS 16.4
+        timeout-minutes: 10
+        run: |
+          # Check the minimum supported iOS major version independently of XCTest.
+          app="$RUNNER_TEMP/EarHavenDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          minimum_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
+          if [[ "$minimum_os" != '16.0' ]]; then
+            echo "Expected a minimum deployment target of iOS 16.0, found $minimum_os." >&2
+            exit 1
+          fi
+
+          xcrun simctl shutdown all
+          device="$(xcrun simctl create EarHaven-iOS16 \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-14 \
+            com.apple.CoreSimulator.SimRuntime.iOS-16-4)"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          launch="$(xcrun simctl launch "$device" "$bundle_id")"
+          echo "$launch"
+          pid="${launch##*: }"
+          if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+            echo 'Simulator did not report a process ID for EarHaven.' >&2
+            exit 1
+          fi
+          sleep 5
+          kill -0 "$pid"
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/earhaven-ios16-launch.png"
+
+      - name: Upload the iOS 16.4 launch screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: earhaven-ios16-launch
+          path: ${{ runner.temp }}/earhaven-ios16-launch.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Run the launch UI test on iOS 26.5
+        if: ${{ !cancelled() && steps.simulator-build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: >-
+          xcodebuild test-without-building
+          -project native/ios/EarHaven.xcodeproj
+          -scheme EarHaven
+          -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
           -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
           -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult"
           -parallel-testing-enabled NO
