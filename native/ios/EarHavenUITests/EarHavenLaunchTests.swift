@@ -6,5 +6,6 @@ final class EarHavenLaunchTests: XCTestCase {
         app.activate()
 
         XCTAssertTrue(app.staticTexts["home.brand"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["home.storage-setup-error"].exists)
     }
 }

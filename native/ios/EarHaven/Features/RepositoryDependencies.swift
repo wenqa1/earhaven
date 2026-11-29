@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RepositoryDependencies: Sendable {
     let audio: any AudioRepository
+    let audioLocations: any AudioLocationRepository
     let creators: any CreatorRepository
     let tags: any TagRepository
     let playlists: any PlaylistRepository

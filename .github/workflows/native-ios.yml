@@ -173,6 +173,12 @@ jobs:
           fi
           sleep 5
           kill -0 "$pid"
+          data_dir="$(xcrun simctl get_app_container "$SIMULATOR_DEVICE" "$bundle_id" data)"
+          store="$data_dir/Library/Application Support/EarHaven.sqlite"
+          if [[ ! -f "$store" ]] || [[ "$(sqlite3 -readonly "$store" 'SELECT COUNT(*) FROM ZCREATOR')" != 1 ]]; then
+            echo 'EarHaven did not initialize its library on iOS 16.4.' >&2
+            exit 1
+          fi
           xcrun simctl io "$SIMULATOR_DEVICE" screenshot "$RUNNER_TEMP/earhaven-ios16-launch.png"
 
       - name: Upload the iOS 16.4 launch screenshot

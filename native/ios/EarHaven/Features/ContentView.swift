@@ -3,6 +3,7 @@ import UIKit
 
 struct ContentView: View {
     let playbackSetupMessage: String?
+    let storageSetupMessage: String?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -13,6 +14,13 @@ struct ContentView: View {
             Text("耳畔")
                 .font(.title2.weight(.semibold))
                 .accessibilityIdentifier("home.brand")
+
+            if let storageSetupMessage {
+                Text(storageSetupMessage)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("home.storage-setup-error")
+            }
 
             if let playbackSetupMessage {
                 Text(playbackSetupMessage)

@@ -18,7 +18,7 @@ def main() -> int:
     composition_root = app / "EarHavenApp.swift"
     layers = {
         sources / "EarHavenDomain": set(),
-        sources / "EarHavenData": {"EarHavenDomain"},
+        sources / "EarHavenData": {"CoreData", "EarHavenDomain", "Foundation"},
         app: {"Combine", "EarHavenDomain", "Foundation", "SwiftUI", "UIKit"},
     }
     violations = []
