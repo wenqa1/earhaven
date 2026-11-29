@@ -1,0 +1,60 @@
+name: Native iOS
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native/ios/**'
+      - '.github/workflows/native-ios.yml'
+  push:
+    branches:
+      - main
+      - 'codex/**'
+    paths:
+      - 'native/ios/**'
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Verify Xcode 26
+        run: |
+          xcodebuild -version
+          xcodebuild -version | grep -Eq '^Xcode 26\.'
+
+      - name: Download the iOS 16.4 Simulator runtime
+        run: |
+          xcodebuild -runFirstLaunch
+          xcodebuild -downloadPlatform iOS -exportPath "$RUNNER_TEMP" -buildVersion 16.4
+          runtime="$(find "$RUNNER_TEMP" -maxdepth 1 -type f -iname '*.dmg' -print -quit)"
+          if [[ -z "$runtime" ]]; then
+            echo "The iOS 16.4 Simulator runtime package was not downloaded." >&2
+            exit 1
+          fi
+          xcodebuild -importPlatform "$runtime"
+
+      - name: Verify iOS 16.4 Simulator runtime
+        run: xcrun simctl list runtimes | grep -Eq 'iOS 16\.4'
+
+      - name: Build and launch on iOS 16.4
+        run: >-
+          xcodebuild test
+          -project native/ios/EarHaven.xcodeproj
+          -scheme EarHaven
+          -destination 'platform=iOS Simulator,name=iPhone 14,OS=16.4'
+          -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
+          -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult"
+          -parallel-testing-enabled NO
