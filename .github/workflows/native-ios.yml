@@ -22,35 +22,52 @@ concurrency:
   group: native-ios-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
 jobs:
   ios-simulator:
-    runs-on: macos-26
-    timeout-minutes: 75
+    name: iOS 26.2 launch UI test
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v6
 
-      - name: Verify Xcode 26
+      - name: Run the launch UI test on iOS 26.2
+        timeout-minutes: 25
         run: |
           xcodebuild -version
-          xcodebuild -version | grep -Eq '^Xcode 26\.'
+          xcodebuild test \
+            -project native/ios/EarHaven.xcodeproj \
+            -scheme EarHaven \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" \
+            -parallel-testing-enabled NO
 
-      - name: Initialize CoreSimulator service
-        run: xcrun simctl list > /dev/null
+  ios-minimum-version:
+    name: iOS 16.4 startup
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
 
-      - name: Build the app and UI test bundle
-        id: simulator-build
-        timeout-minutes: 20
-        run: >-
-          xcodebuild build-for-testing
-          -project native/ios/EarHaven.xcodeproj
-          -scheme EarHaven
-          -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
-          -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
+      - name: Build the app for iOS Simulator
+        timeout-minutes: 10
+        run: |
+          xcodebuild -version
+          xcodebuild build \
+            -project native/ios/EarHaven.xcodeproj \
+            -scheme EarHaven \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
 
       - name: Download the iOS 16.4 Simulator runtime
-        timeout-minutes: 20
+        timeout-minutes: 10
         run: |
+          xcrun simctl list > /dev/null
           runtime_dir="$RUNNER_TEMP/ios-16.4-runtime"
           mkdir -p "$runtime_dir"
           xcodebuild -downloadPlatform iOS -exportPath "$runtime_dir" -buildVersion 16.4
@@ -62,26 +79,37 @@ jobs:
           fi
           xcodebuild -importPlatform "${images[0]}"
 
-      - name: Install and launch on iOS 16.4
-        timeout-minutes: 10
+      - name: Boot the iOS 16.4 Simulator
+        id: boot-ios16
+        timeout-minutes: 15
         run: |
-          # Check the minimum supported iOS major version independently of XCTest.
+          device="$(xcrun simctl create EarHaven-iOS16 \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-14 \
+            com.apple.CoreSimulator.SimRuntime.iOS-16-4)"
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$device" -b
+
+      - name: Install EarHaven
+        timeout-minutes: 5
+        env:
+          SIMULATOR_DEVICE: ${{ steps.boot-ios16.outputs.device }}
+        run: |
           app="$RUNNER_TEMP/EarHavenDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app"
-          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
           minimum_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
           if [[ "$minimum_os" != '16.0' ]]; then
             echo "Expected a minimum deployment target of iOS 16.0, found $minimum_os." >&2
             exit 1
           fi
+          xcrun simctl install "$SIMULATOR_DEVICE" "$app"
 
-          xcrun simctl shutdown all
-          device="$(xcrun simctl create EarHaven-iOS16 \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-14 \
-            com.apple.CoreSimulator.SimRuntime.iOS-16-4)"
-          trap 'xcrun simctl shutdown "$device" || true' EXIT
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          launch="$(xcrun simctl launch "$device" "$bundle_id")"
+      - name: Launch EarHaven and capture its home screen
+        timeout-minutes: 5
+        env:
+          SIMULATOR_DEVICE: ${{ steps.boot-ios16.outputs.device }}
+        run: |
+          info_plist="$RUNNER_TEMP/EarHavenDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app/Info.plist"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info_plist")"
+          launch="$(xcrun simctl launch "$SIMULATOR_DEVICE" "$bundle_id")"
           echo "$launch"
           pid="${launch##*: }"
           if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
@@ -90,7 +118,7 @@ jobs:
           fi
           sleep 5
           kill -0 "$pid"
-          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/earhaven-ios16-launch.png"
+          xcrun simctl io "$SIMULATOR_DEVICE" screenshot "$RUNNER_TEMP/earhaven-ios16-launch.png"
 
       - name: Upload the iOS 16.4 launch screenshot
         uses: actions/upload-artifact@v7
@@ -99,15 +127,3 @@ jobs:
           path: ${{ runner.temp }}/earhaven-ios16-launch.png
           if-no-files-found: error
           retention-days: 7
-
-      - name: Run the launch UI test on iOS 26.5
-        if: ${{ !cancelled() && steps.simulator-build.outcome == 'success' }}
-        timeout-minutes: 20
-        run: >-
-          xcodebuild test-without-building
-          -project native/ios/EarHaven.xcodeproj
-          -scheme EarHaven
-          -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
-          -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData"
-          -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult"
-          -parallel-testing-enabled NO

@@ -15,15 +15,15 @@ Android Studio 可直接打开 `native/android`。原生依赖、界面依据与
 
 ## iOS 原生客户端
 
-SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0。A0 提供启动页和系统音频会话配置，工程当前只使用 Apple SDK。安装 Xcode 26 与 iOS 26.5 模拟器后，从仓库根目录运行。
+SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0。A0 提供启动页和系统音频会话配置，工程当前只使用 Apple SDK。安装 Xcode 26.3 与 iOS 26.2 模拟器后，从仓库根目录运行。
 
 ```bash
 xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
   -parallel-testing-enabled NO
 ```
 
-原生 iOS CI 使用同一次构建，在 iOS 16.4 安装并启动应用，保留首页截图，同时在 iOS 26.5 运行首页界面测试。验收以对应提交的 CI 结果和启动截图为准。
+原生 iOS CI 使用 Xcode 26.3 分别验证两个版本。在 iOS 16.4 安装并启动应用并保留首页截图，在 iOS 26.2 运行首页界面测试。验收以对应提交的 CI 结果和启动截图为准。
 
 ## 旧 Flutter 版本的回归
 
