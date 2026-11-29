@@ -18,8 +18,10 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     private var transportStatus: NSKeyValueObservation?
     private var timeObserver: Any?
     private var itemNotifications: [NSObjectProtocol] = []
+    private var endObserver: NSObjectProtocol?
     private var artwork: UIImage?
     private var pendingCheckpoints: [String: PlaybackProgress] = [:]
+    private var writingCheckpoint: PlaybackProgress?
     private var checkpointWrite: Task<Void, Never>?
     private var lastQueuedCheckpoint: PlaybackProgress?
     private lazy var system = SystemPlaybackControls { [weak self] command in
@@ -39,6 +41,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         restoration?.cancel()
         artworkLoad?.cancel()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         for token in itemNotifications { NotificationCenter.default.removeObserver(token) }
     }
 
@@ -124,8 +127,13 @@ final class AVPlayerPlaybackSession: PlaybackSession {
                 let position: Int64
                 if let pending = pendingCheckpoints[track.location.id] {
                     position = pending.positionMs
+                } else if let writingCheckpoint, writingCheckpoint.audioLocationID == track.location.id {
+                    position = writingCheckpoint.positionMs
                 } else {
-                    position = try await progress.get(id: track.location.id)?.positionMs ?? 0
+                    let saved = try await progress.get(id: track.location.id)
+                    guard !Task.isCancelled, machine.matches(sessionID) else { return }
+                    if let saved { machine.checkpointSaved(saved) }
+                    position = saved?.positionMs ?? 0
                 }
                 guard !Task.isCancelled, machine.matches(sessionID) else { return }
                 machine.restore(positionMs: position, sessionID: sessionID)
@@ -166,18 +174,32 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.sample(sessionID: sessionID) }
         }
-        let notifications = NotificationCenter.default
         itemNotifications = [
-            notifications.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.ended(sessionID: sessionID) }
-            },
-            notifications.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(
+                forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
+            ) { [weak self] _ in
                 Task { @MainActor in self?.fail(.unreadableAudio, sessionID: sessionID) }
             },
         ]
+        observeEnd(of: item, sessionID: sessionID, seekSequence: machine.seekSequence)
+    }
+
+    private func observeEnd(of item: AVPlayerItem, sessionID: UInt64, seekSequence: UInt64) {
+        removeEndObserver()
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.ended(sessionID: sessionID, seekSequence: seekSequence) }
+        }
+    }
+
+    private func removeEndObserver() {
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
     }
 
     private func detachItem() {
+        removeEndObserver()
         itemStatus = nil
         transportStatus = nil
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -218,7 +240,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     private func resumeIfReady(sessionID: UInt64) {
-        guard machine.matches(sessionID), machine.isPrepared, machine.state.isPlayRequested else { return }
+        guard machine.matches(sessionID), machine.isPrepared, !machine.isSeeking, machine.state.isPlayRequested else { return }
         do {
             try audioSession.setActive(true)
             player.play()
@@ -229,13 +251,18 @@ final class AVPlayerPlaybackSession: PlaybackSession {
 
     private func seek(to positionMs: Int64) async {
         let sessionID = machine.state.sessionID
-        guard let duration = machine.state.durationMs,
+        guard let duration = machine.state.durationMs, let item = player.currentItem,
               let sequence = machine.beginSeek(sessionID: sessionID) else { return }
         let position = min(max(0, positionMs), max(0, duration - 1))
-        player.currentItem?.cancelPendingSeeks()
+        // Rebind before resuming so each end notification belongs to one seek generation.
+        removeEndObserver()
+        player.pause()
+        item.cancelPendingSeeks()
         let finished = await seekPlayer(to: position)
         if machine.finishSeek(sequence: sequence, positionMs: finished ? position : nil, sessionID: sessionID) {
+            observeEnd(of: item, sessionID: sessionID, seekSequence: sequence)
             if finished { saveCurrent(force: true) }
+            resumeIfReady(sessionID: sessionID)
             publish()
         }
     }
@@ -259,8 +286,9 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         publish()
     }
 
-    private func ended(sessionID: UInt64) {
-        guard let completion = machine.end(sessionID: sessionID) else { return }
+    private func ended(sessionID: UInt64, seekSequence: UInt64) {
+        let position = player.currentItem.flatMap { milliseconds(from: $0.currentTime()) }
+        guard let completion = machine.end(sessionID: sessionID, seekSequence: seekSequence, positionMs: position) else { return }
         player.pause()
         enqueue(completion.checkpoint)
         if let nextIndex = completion.nextIndex { select(index: nextIndex, play: true) } else { publish() }
@@ -296,11 +324,18 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     private func writeCheckpoints() async {
-        defer { checkpointWrite = nil }
+        defer {
+            writingCheckpoint = nil
+            checkpointWrite = nil
+        }
         while let (id, checkpoint) = pendingCheckpoints.first {
             pendingCheckpoints.removeValue(forKey: id)
-            do { try await progress.save(checkpoint) }
-            catch {
+            writingCheckpoint = checkpoint
+            do {
+                try await progress.save(checkpoint)
+                machine.checkpointSaved(checkpoint)
+                publish()
+            } catch {
                 if pendingCheckpoints[id] == nil { pendingCheckpoints[id] = checkpoint }
                 return
             }

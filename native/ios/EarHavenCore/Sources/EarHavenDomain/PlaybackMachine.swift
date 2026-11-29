@@ -1,9 +1,11 @@
 public struct PlaybackMachine: Sendable {
     public private(set) var state = PlaybackState()
     public private(set) var isPrepared = false
+    public private(set) var seekSequence: UInt64 = 0
     private var tracks: [PlaybackTrack] = []
     private var pendingSeek: UInt64?
-    private var seekSequence: UInt64 = 0
+
+    public var isSeeking: Bool { pendingSeek != nil }
 
     public var currentTrack: PlaybackTrack? {
         state.currentIndex.map { tracks[$0] }
@@ -25,6 +27,7 @@ public struct PlaybackMachine: Sendable {
         state.sessionID &+= 1
         state.currentIndex = index
         state.locationID = track.location.id
+        state.persistedPositionMs = nil
         state.durationMs = track.audio.durationMs
         state.status = .buffering
         state.failure = nil
@@ -98,6 +101,11 @@ public struct PlaybackMachine: Sendable {
         return PlaybackProgress(audioLocationID: locationID, positionMs: state.positionMs)
     }
 
+    public mutating func checkpointSaved(_ progress: PlaybackProgress) {
+        guard state.locationID == progress.audioLocationID else { return }
+        state.persistedPositionMs = progress.positionMs
+    }
+
     public mutating func fail(_ reason: PlaybackFailure, sessionID: UInt64) {
         guard matches(sessionID), state.status != .ended else { return }
         state.status = .failed
@@ -117,9 +125,13 @@ public struct PlaybackMachine: Sendable {
         public let nextIndex: Int?
     }
 
-    public mutating func end(sessionID: UInt64) -> Completion? {
-        guard matches(sessionID), isPrepared,
+    public mutating func end(sessionID: UInt64, seekSequence: UInt64, positionMs: Int64?) -> Completion? {
+        guard matches(sessionID), isPrepared, pendingSeek == nil, seekSequence == self.seekSequence,
               let index = state.currentIndex, let locationID = state.locationID else { return nil }
+        if let duration = state.durationMs, duration > 0 {
+            let tolerance = min(50, duration / 10)
+            guard let positionMs, positionMs >= duration - tolerance else { return nil }
+        }
         var nextIndex: Int?
         if state.isPlayRequested {
             switch state.completionMode {

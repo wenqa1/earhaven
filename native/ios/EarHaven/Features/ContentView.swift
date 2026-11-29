@@ -1,4 +1,5 @@
 import EarHavenDomain
+import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -129,6 +130,12 @@ private struct PlaybackHome: View {
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.environment["EARHAVEN_UI_TEST_OBSERVE_CHECKPOINT"] == "1",
+                   let persistedPosition = state.persistedPositionMs {
+                    Text(timeLabel(persistedPosition)).accessibilityIdentifier("test.persisted-position")
+                }
+                #endif
             }
             ViewThatFits(in: .horizontal) {
                 HStack { transport; Spacer(); modePicker }

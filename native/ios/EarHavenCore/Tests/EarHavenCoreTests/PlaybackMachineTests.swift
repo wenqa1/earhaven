@@ -18,7 +18,7 @@ final class PlaybackMachineTests: XCTestCase {
         machine.sample(positionMs: 7_000, sessionID: previous)
         machine.fail(.unreadableAudio, sessionID: previous)
         XCTAssertFalse(machine.finishSeek(sequence: seek, positionMs: 7_000, sessionID: previous))
-        XCTAssertNil(machine.end(sessionID: previous))
+        XCTAssertNil(machine.end(sessionID: previous, seekSequence: machine.seekSequence, positionMs: 8_000))
         XCTAssertEqual(machine.state, expected)
         XCTAssertNil(machine.checkpoint())
     }
@@ -59,7 +59,7 @@ final class PlaybackMachineTests: XCTestCase {
     func testDefaultSingleCompletionWritesZeroAndIgnoresLateSamples() throws {
         var machine = PlaybackMachine()
         let session = try start(&machine)
-        let completion = try XCTUnwrap(machine.end(sessionID: session))
+        let completion = try XCTUnwrap(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000))
         XCTAssertEqual(completion.checkpoint, PlaybackProgress(audioLocationID: "a-location", positionMs: 0))
         XCTAssertNil(completion.nextIndex)
         machine.sample(positionMs: 8_000, sessionID: session)
@@ -73,19 +73,19 @@ final class PlaybackMachineTests: XCTestCase {
         var machine = PlaybackMachine()
         machine.setCompletionMode(.continuous)
         var session = try start(&machine)
-        XCTAssertEqual(machine.end(sessionID: session)?.nextIndex, 1)
+        XCTAssertEqual(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000)?.nextIndex, 1)
         session = try XCTUnwrap(machine.select(index: 1, play: true))
         machine.prepared(positionMs: 4_000, durationMs: 8_000, sessionID: session)
-        let final = try XCTUnwrap(machine.end(sessionID: session))
+        let final = try XCTUnwrap(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000))
         XCTAssertEqual(final.checkpoint.audioLocationID, "b-location")
         XCTAssertNil(final.nextIndex)
 
         machine.setCompletionMode(.repeatOne)
         session = try start(&machine)
-        XCTAssertEqual(machine.end(sessionID: session)?.nextIndex, 0)
+        XCTAssertEqual(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000)?.nextIndex, 0)
         session = try start(&machine)
         machine.pause()
-        let paused = try XCTUnwrap(machine.end(sessionID: session))
+        let paused = try XCTUnwrap(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000))
         XCTAssertEqual(paused.checkpoint.positionMs, 0)
         XCTAssertNil(paused.nextIndex)
     }
@@ -102,10 +102,43 @@ final class PlaybackMachineTests: XCTestCase {
         XCTAssertTrue(machine.finishSeek(sequence: latest, positionMs: 3_000, sessionID: session))
         XCTAssertEqual(machine.checkpoint()?.positionMs, 3_000)
 
-        let interruptedByEnd = try XCTUnwrap(machine.beginSeek(sessionID: session))
-        XCTAssertEqual(machine.end(sessionID: session)?.checkpoint.positionMs, 0)
-        XCTAssertFalse(machine.finishSeek(sequence: interruptedByEnd, positionMs: 4_000, sessionID: session))
-        XCTAssertEqual(machine.state.positionMs, 0)
+        XCTAssertEqual(machine.state.status, .playing)
+    }
+
+    func testDelayedEndOnTheSameItemCannotOverrideASeek() throws {
+        var machine = PlaybackMachine()
+        let session = try start(&machine)
+        let old = machine.seekSequence
+        let seeking = try XCTUnwrap(machine.beginSeek(sessionID: session))
+
+        XCTAssertNil(machine.end(sessionID: session, seekSequence: old, positionMs: 8_000))
+        XCTAssertNil(machine.end(sessionID: session, seekSequence: seeking, positionMs: 8_000))
+        XCTAssertTrue(machine.finishSeek(sequence: seeking, positionMs: 2_000, sessionID: session))
+        XCTAssertNil(machine.end(sessionID: session, seekSequence: old, positionMs: 8_000))
+        XCTAssertNil(machine.end(sessionID: session, seekSequence: seeking, positionMs: 2_000))
+        XCTAssertEqual(machine.checkpoint()?.positionMs, 2_000)
+        XCTAssertEqual(machine.state.status, .playing)
+
+        let actualEnd = machine.end(sessionID: session, seekSequence: seeking, positionMs: 7_999)
+        XCTAssertEqual(actualEnd?.checkpoint.positionMs, 0)
+        XCTAssertEqual(machine.state.status, .ended)
+    }
+
+    func testCheckpointConfirmationBelongsToTheActiveLocation() throws {
+        var machine = PlaybackMachine()
+        let first = try start(&machine)
+        let saved = try XCTUnwrap(machine.checkpoint())
+        machine.checkpointSaved(saved)
+        XCTAssertEqual(machine.state.persistedPositionMs, 4_000)
+
+        let second = try XCTUnwrap(machine.select(index: 1, play: false))
+        XCTAssertFalse(first == second)
+        machine.checkpointSaved(saved)
+        XCTAssertNil(machine.state.persistedPositionMs)
+
+        machine.prepared(positionMs: 2_000, durationMs: 8_000, sessionID: second)
+        machine.checkpointSaved(try XCTUnwrap(machine.checkpoint()))
+        XCTAssertEqual(machine.state.persistedPositionMs, 2_000)
     }
 
     private func start(_ machine: inout PlaybackMachine) throws -> UInt64 {

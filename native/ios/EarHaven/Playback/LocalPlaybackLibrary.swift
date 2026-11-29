@@ -95,7 +95,7 @@ actor LocalPlaybackLibrary {
     #if DEBUG && targetEnvironment(simulator)
     private static func makeSimulatorFixture(id: UUID) throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("A3 audio \(id.uuidString).wav")
-        let frames = 9 * 8_000
+        let frames = 20 * 8_000
         var wav = Data("RIFF".utf8)
         func append<Integer: FixedWidthInteger>(_ value: Integer) {
             var littleEndian = value.littleEndian

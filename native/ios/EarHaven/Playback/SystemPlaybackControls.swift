@@ -98,6 +98,10 @@ final class SystemPlaybackControls {
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: audioSession, queue: .main) { event in
                 guard let reason = event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                       reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+                if let oldRoute = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription {
+                    let activeOutputs = Set(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.uid))
+                    guard oldRoute.outputs.contains(where: { !activeOutputs.contains($0.uid) }) else { return }
+                }
                 Task { @MainActor in await send(.pause) }
             },
         ]
