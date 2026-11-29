@@ -8,7 +8,10 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 - Android 将领域契约、内存数据实现和 Compose 页面拆成独立模块。当前导入与续播继续使用原有本地资料库，由 Hilt 为播放器 ViewModel 提供数据入口。
 - iOS 使用本地 Swift Package 隔离领域与数据层，由应用入口组装仓库协议并传给 SwiftUI。A1 的依赖规则和检查命令见[原生模块边界](native-architecture.md)。
-- A1 的双端构建与运行回归以实际检查结果为准。A1 验收后进入 A2，建立 Room、Core Data 数据模型与迁移。
+- Android A1 的 [模块边界、单测、Lint 和 Debug CI](https://github.com/wenqa1/earhaven/actions/runs/46306987310) 已通过。API 26 用 A0 的真实 Debug APK 导入两段合成音频并保存队列，将 A1 覆盖安装后核对文件、SQLite 与 01:30 续播点，再测试播放、进度跳转、切曲、重启和新增导入。
+- A0 [PR #7](https://github.com/wenqa1/earhaven/pull/7) 的播放修复已同步到 A1。播放服务负责保存后台进度与队列，缓冲失败保留已有断点，媒体会话断开后可以再次点播。同步后的 Android 本地 31 项单测通过，Lint 0 错误、12 条警告，Debug 构建通过。
+- iOS 的边界脚本和 4 项 Swift 包测试通过。在 iOS 26.5 的 XCTest 中确认 `home.brand`。iOS 16.4 已在 A1 编译、安装并核对首页。 [Native iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46309258175)
+- 下一项为 A2 数据模型与迁移，按任务文件实现 Room 和 Core Data 并验证资料保留与标签合并。
 
 ## 上轮 · A0 原生工程复验
 

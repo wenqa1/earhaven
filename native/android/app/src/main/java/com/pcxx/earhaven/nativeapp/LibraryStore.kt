@@ -23,8 +23,9 @@ import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.security.MessageDigest
 
-internal data class LibrarySnapshot(
-    val items: List<AudioItem>,
+internal data class LibrarySnapshot(val items: List<AudioItem>, val playback: SavedPlayback)
+
+internal data class SavedPlayback(
     val currentId: String?,
     val positionMs: Long,
     val queueIds: List<String>,
@@ -37,7 +38,7 @@ internal data class PlaybackCheckpoint(
     val queueIds: List<String>? = null,
 )
 
-/** All calls are made on PlayerModel's single storage executor. */
+/** Callers perform database and file work on their storage executors. */
 internal class LibraryStore(context: Context) : AutoCloseable {
     private val app = context.applicationContext
     private val database = LibraryDatabase(app)
@@ -69,20 +70,27 @@ internal class LibraryStore(context: Context) : AutoCloseable {
                 )
             }
         }
-        val currentId = db.rawQuery(
-            "SELECT audio_id FROM player_state WHERE singleton = 1",
-            null,
-        ).use { if (it.moveToFirst()) it.getString(0) else null }
-        val queueIds = mutableListOf<String>()
-        db.rawQuery("SELECT audio_id FROM play_queue ORDER BY position", null).use {
-            while (it.moveToNext()) queueIds += it.getString(0)
+        return LibrarySnapshot(items, readPlayback())
+    }
+
+    fun readPlayback(): SavedPlayback {
+        val db = database.readableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            val currentId = db.rawQuery(
+                "SELECT audio_id FROM player_state WHERE singleton = 1",
+                null,
+            ).use { if (it.moveToFirst()) it.getString(0) else null }
+            val queueIds = mutableListOf<String>()
+            db.rawQuery("SELECT audio_id FROM play_queue ORDER BY position", null).use {
+                while (it.moveToNext()) queueIds += it.getString(0)
+            }
+            val playback = SavedPlayback(currentId, currentId?.let(::readPosition) ?: 0L, queueIds)
+            db.setTransactionSuccessful()
+            return playback
+        } finally {
+            db.endTransaction()
         }
-        return LibrarySnapshot(
-            items = items,
-            currentId = currentId,
-            positionMs = currentId?.let(::readPosition) ?: 0L,
-            queueIds = queueIds,
-        )
     }
 
     fun readPosition(id: String): Long = database.readableDatabase.rawQuery(
@@ -261,7 +269,7 @@ internal class LibraryStore(context: Context) : AutoCloseable {
         arrayOf(id, "$id.jpg"),
     ).use { it.moveToFirst() }
 
-    fun save(checkpoint: PlaybackCheckpoint): Boolean {
+    fun save(checkpoint: PlaybackCheckpoint, updateCurrent: Boolean = true): Boolean {
         val db = database.writableDatabase
         db.beginTransaction()
         try {
@@ -280,6 +288,10 @@ internal class LibraryStore(context: Context) : AutoCloseable {
                 },
                 SQLiteDatabase.CONFLICT_REPLACE,
             )
+            if (!updateCurrent) {
+                db.setTransactionSuccessful()
+                return true
+            }
             db.insertWithOnConflict(
                 "player_state", null,
                 ContentValues().apply {
