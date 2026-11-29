@@ -20,7 +20,7 @@ SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0�
 ```bash
 xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5,arch=arm64' \
-  -arch arm64 \
+  ONLY_ACTIVE_ARCH=YES \
   -parallel-testing-enabled NO
 ```
 
