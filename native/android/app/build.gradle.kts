@@ -53,7 +53,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.work.runtime)
     ksp(libs.hilt.compiler)
-    ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
 }

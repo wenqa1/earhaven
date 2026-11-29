@@ -17,12 +17,17 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 @UnstableApi
+@AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
+    @Inject internal lateinit var libraryStore: LibraryStore
+
     private var exoPlayer: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private var sleepTimer: SleepTimer? = null
@@ -43,7 +48,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         exoPlayer = player
-        playbackCheckpoints = ServicePlaybackCheckpoints(player, LibraryStore(applicationContext))
+        playbackCheckpoints = ServicePlaybackCheckpoints(player, libraryStore)
 
         val serviceTimer = SleepTimer(
             preferences = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE),
@@ -261,6 +266,5 @@ private class ServicePlaybackCheckpoints(
         handler.removeCallbacks(retry)
         player.removeListener(this)
         saveCurrent()
-        playbackCheckpointWrites.execute { store.close() }
     }
 }

@@ -474,7 +474,7 @@ internal class PlayerModel @Inject constructor(
         val tracksById = library.associateBy(AudioItem::id)
         val items = ids.mapNotNull { id ->
             val track = tracksById[id] ?: return@mapNotNull null
-            val file = store.audioFile(id)
+            val file = store.audioFile(id) ?: return@mapNotNull null
             if (!file.isFile) return@mapNotNull null
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.title)
@@ -777,7 +777,6 @@ internal class PlayerModel @Inject constructor(
         val future = controllerFuture
         controllerFuture = null
         future?.let(MediaController::releaseFuture)
-        storage.execute { store.close() }
         storage.shutdown()
         super.onCleared()
     }

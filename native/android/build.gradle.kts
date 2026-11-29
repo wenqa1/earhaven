@@ -20,7 +20,7 @@ val allowedProjectDependencies = mapOf(
 
 val productionClasspaths = mapOf(
     ":domain" to listOf("compileClasspath", "runtimeClasspath"),
-    ":data" to listOf("compileClasspath"),
+    ":data" to listOf("debugCompileClasspath"),
     ":features" to listOf("debugCompileClasspath"),
     ":app" to listOf("debugCompileClasspath"),
 )

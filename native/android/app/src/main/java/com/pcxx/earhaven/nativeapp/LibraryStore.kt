@@ -1,9 +1,6 @@
 package com.pcxx.earhaven.nativeapp
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaFormat
@@ -13,6 +10,13 @@ import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.inspector.MediaExtractorCompat
+import com.pcxx.earhaven.nativeapp.data.toAudioItem
+import com.pcxx.earhaven.nativeapp.data.db.AudioEntity
+import com.pcxx.earhaven.nativeapp.data.db.AudioLocationEntity
+import com.pcxx.earhaven.nativeapp.data.db.CoverEntity
+import com.pcxx.earhaven.nativeapp.data.db.LibraryDatabase
+import com.pcxx.earhaven.nativeapp.data.db.PlaybackProgressEntity
+import com.pcxx.earhaven.nativeapp.data.db.PlayerStateEntity
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
 import java.io.File
@@ -22,6 +26,8 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.Callable
 
 internal data class LibrarySnapshot(val items: List<AudioItem>, val playback: SavedPlayback)
 
@@ -39,9 +45,9 @@ internal data class PlaybackCheckpoint(
 )
 
 /** Callers perform database and file work on their storage executors. */
-internal class LibraryStore(context: Context) : AutoCloseable {
+internal class LibraryStore(context: Context, private val database: LibraryDatabase) {
     private val app = context.applicationContext
-    private val database = LibraryDatabase(app)
+    private val dao = database.libraryDao()
     private val audioDirectory = File(app.filesDir, "imported_audio")
     private val artworkDirectory = File(app.filesDir, "audio_artwork")
 
@@ -52,58 +58,41 @@ internal class LibraryStore(context: Context) : AutoCloseable {
 
     fun load(): LibrarySnapshot {
         cleanupOrphans()
-        val db = database.readableDatabase
-        val items = mutableListOf<AudioItem>()
-        db.rawQuery(
-            "SELECT id, title, artist, duration_ms, artwork_name FROM audio " +
-                "ORDER BY imported_at DESC, id",
-            null,
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val artwork = cursor.getString(4)?.let { File(artworkDirectory, it) }
-                items += AudioItem(
-                    id = cursor.getString(0),
-                    title = cursor.getString(1),
-                    artist = cursor.getString(2),
-                    durationMs = cursor.getLong(3),
-                    artworkPath = artwork?.takeIf(File::isFile)?.absolutePath,
-                )
+        return database.runInTransaction(Callable {
+            val covers = dao.selectedCovers().associateBy(CoverEntity::audioId)
+            val items = dao.listAudio().map { audio ->
+                val artwork = covers[audio.id]?.path?.let { childFile(artworkDirectory, it) }
+                audio.toAudioItem(artwork?.takeIf(File::isFile)?.absolutePath)
             }
-        }
-        return LibrarySnapshot(items, readPlayback())
+            LibrarySnapshot(items, readSavedPlayback())
+        })
     }
 
-    fun readPlayback(): SavedPlayback {
-        val db = database.readableDatabase
-        db.beginTransactionNonExclusive()
-        try {
-            val currentId = db.rawQuery(
-                "SELECT audio_id FROM player_state WHERE singleton = 1",
-                null,
-            ).use { if (it.moveToFirst()) it.getString(0) else null }
-            val queueIds = mutableListOf<String>()
-            db.rawQuery("SELECT audio_id FROM play_queue ORDER BY position", null).use {
-                while (it.moveToNext()) queueIds += it.getString(0)
-            }
-            val playback = SavedPlayback(currentId, currentId?.let(::readPosition) ?: 0L, queueIds)
-            db.setTransactionSuccessful()
-            return playback
-        } finally {
-            db.endTransaction()
-        }
+    fun readPlayback(): SavedPlayback = database.runInTransaction(Callable(::readSavedPlayback))
+
+    private fun readSavedPlayback(): SavedPlayback {
+        val currentId = dao.readCurrent()
+        return SavedPlayback(currentId, currentId?.let(::savedPosition) ?: 0L, dao.readQueue())
     }
 
-    fun readPosition(id: String): Long = database.readableDatabase.rawQuery(
-        "SELECT p.position_ms, a.duration_ms FROM playback_progress p " +
-            "JOIN audio a ON a.id = p.audio_id WHERE p.audio_id = ?",
-        arrayOf(id),
-    ).use {
-        if (it.moveToFirst()) resumePosition(it.getLong(0), it.getLong(1)) else 0L
+    fun readPosition(id: String): Long = database.runInTransaction(Callable { savedPosition(id) })
+
+    private fun savedPosition(id: String): Long {
+        val location = dao.localLocation(id) ?: return 0L
+        val progress = dao.readProgress(location.id) ?: return 0L
+        return resumePosition(progress.positionMs, dao.audio(id)?.durationMs ?: 0L)
     }
 
-    fun audioFile(id: String): File {
-        require(id.matches(Regex("[a-f0-9]{64}"))) { "Invalid audio identifier" }
-        return File(audioDirectory, id)
+    fun audioFile(id: String): File? = dao.localLocation(id)?.takeIf { it.isAvailable }?.localPath
+        ?.let { childFile(audioDirectory, it) }
+
+    private fun importedFile(dedupeKey: String): File {
+        require(dedupeKey.matches(Regex("[a-f0-9]{64}"))) { "Invalid audio content identifier" }
+        return File(audioDirectory, dedupeKey)
+    }
+
+    private fun childFile(directory: File, name: String): File? = File(directory, name).takeIf {
+        name.isNotEmpty() && name != "." && name != ".." && it.name == name
     }
 
     fun importFile(uri: Uri, name: String, cancelled: () -> Boolean): ImportOutcome = synchronized(importRecoveryLock) {
@@ -132,11 +121,12 @@ internal class LibraryStore(context: Context) : AutoCloseable {
             }
             if (cancelled()) throw InterruptedIOException("Import cancelled")
             copiedId = copied.id
-            target = audioFile(copied.id)
-            val db = database.writableDatabase
-            val exists = db.rawQuery("SELECT 1 FROM audio WHERE id = ?", arrayOf(copied.id))
-                .use { it.moveToFirst() }
-            if (exists && target.isFile) return ImportOutcome.Duplicate
+            target = importedFile(copied.id)
+            val existing = dao.audioByDedupeKey(copied.id)
+            val location = existing?.let { dao.localLocationAt(it.id, copied.id) }
+            if (location?.localPath == copied.id && location.isAvailable && target.isFile) {
+                return ImportOutcome.Duplicate
+            }
             if (target.exists() && !target.isFile) throw ImportFileException(ImportOutcome.SaveFailed)
             if (target.isFile && sha256File(target) != copied.id) {
                 throw IOException("Existing audio copy does not match its content identifier")
@@ -158,30 +148,42 @@ internal class LibraryStore(context: Context) : AutoCloseable {
             }
             val artworkName = "${copied.id}.jpg"
             val hadArtwork = File(artworkDirectory, artworkName).isFile
-            val writtenArtworkName = writeArtwork(copied.id, metadata.artwork)
+            val selectedCover = existing?.let { dao.selectedCover(it.id) }
+            val writtenArtworkName = if (selectedCover == null || selectedCover.path == artworkName) {
+                writeArtwork(copied.id, metadata.artwork)
+            } else null
             if (writtenArtworkName != null) {
                 artwork = File(artworkDirectory, writtenArtworkName)
                 artworkCreated = !hadArtwork && artwork.isFile
             }
             if (cancelled()) throw InterruptedIOException("Import cancelled")
-            val values = ContentValues().apply {
-                put("id", copied.id)
-                put("title", metadata.title)
-                put("artist", metadata.artist)
-                put("duration_ms", metadata.durationMs)
-                put("artwork_name", writtenArtworkName)
-                put("imported_at", System.currentTimeMillis())
-            }
-            val inserted = db.insertWithOnConflict("audio", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
-            if (!inserted && !isRegistered(copied.id)) throw ImportFileException(ImportOutcome.SaveFailed)
+            val now = System.currentTimeMillis()
+            val newAudio = database.runInTransaction(Callable {
+                val registered = dao.audioByDedupeKey(copied.id)
+                val audioId = registered?.id ?: UUID.randomUUID().toString()
+                if (registered == null) {
+                    dao.upsertAudio(AudioEntity(audioId, metadata.title, metadata.artist, metadata.durationMs,
+                        "local_audio", copied.id, "auto", null, now))
+                }
+                val registeredLocation = dao.localLocationAt(audioId, copied.id)
+                dao.upsertLocation(registeredLocation?.copy(isAvailable = true) ?: AudioLocationEntity(
+                    UUID.randomUUID().toString(), audioId, copied.id, null, null, true, now,
+                ))
+                if (writtenArtworkName != null && dao.selectedCover(audioId) == null) {
+                    dao.upsertCover(CoverEntity(UUID.randomUUID().toString(), audioId, "auto",
+                        writtenArtworkName, null, true, now))
+                    dao.updateCoverMode(audioId, "auto")
+                }
+                registered == null
+            })
             marker.delete()
             marker = null
-            return if (inserted) ImportOutcome.Imported else ImportOutcome.Restored
+            return if (newAudio) ImportOutcome.Imported else ImportOutcome.Restored
         } finally {
             temporary.delete()
             val id = copiedId
             if (id != null) {
-                val registered = runCatching { isRegistered(id) }.getOrNull()
+                val registered = runCatching { dao.hasLocalPath(id) }.getOrNull()
                 if (registered == true) {
                     marker?.delete()
                 } else if (registered == false) {
@@ -229,21 +231,14 @@ internal class LibraryStore(context: Context) : AutoCloseable {
     /** Import and recovery share a process-wide lock, so pending files cannot be live here. */
     private fun cleanupOrphans() = synchronized(importRecoveryLock) {
         // With the process-wide lock held, any marker here belongs to an interrupted import.
-        val db = database.readableDatabase
-        val registeredIds = mutableSetOf<String>()
-        db.rawQuery("SELECT id FROM audio", null).use { cursor ->
-            while (cursor.moveToNext()) registeredIds += cursor.getString(0)
-        }
-        val referencedArtwork = mutableSetOf<String>()
-        db.rawQuery("SELECT artwork_name FROM audio WHERE artwork_name IS NOT NULL", null).use { cursor ->
-            while (cursor.moveToNext()) referencedArtwork += cursor.getString(0)
-        }
+        val registeredIds = dao.localPaths().toHashSet()
+        val referencedArtwork = dao.artworkPaths().toHashSet()
         audioDirectory.listFiles()
             ?.mapNotNull { file -> pendingImportId(file.name)?.let { it to file } }
             ?.forEach { (id, marker) ->
                 var audioRemoved = !shouldDeletePendingImport(id, registeredIds)
                 if (!audioRemoved) {
-                    val audio = audioFile(id)
+                    val audio = importedFile(id)
                     audioRemoved = !audio.exists() || audio.delete()
                 }
                 val artworkName = "$id.jpg"
@@ -259,73 +254,20 @@ internal class LibraryStore(context: Context) : AutoCloseable {
             ?.forEach(File::delete)
     }
 
-    private fun isRegistered(id: String): Boolean = database.readableDatabase.rawQuery(
-        "SELECT 1 FROM audio WHERE id = ?",
-        arrayOf(id),
-    ).use { it.moveToFirst() }
+    private fun hasArtworkReference(id: String): Boolean = dao.hasArtworkPath("$id.jpg")
 
-    private fun hasArtworkReference(id: String): Boolean = database.readableDatabase.rawQuery(
-        "SELECT 1 FROM audio WHERE id = ? AND artwork_name = ?",
-        arrayOf(id, "$id.jpg"),
-    ).use { it.moveToFirst() }
-
-    fun save(checkpoint: PlaybackCheckpoint, updateCurrent: Boolean = true): Boolean {
-        val db = database.writableDatabase
-        db.beginTransaction()
-        try {
-            val exists = db.rawQuery(
-                "SELECT 1 FROM audio WHERE id = ?",
-                arrayOf(checkpoint.audioId),
-            ).use { it.moveToFirst() }
-            if (!exists) return false
+    fun save(checkpoint: PlaybackCheckpoint, updateCurrent: Boolean = true): Boolean =
+        database.runInTransaction(Callable {
+            val location = dao.localLocation(checkpoint.audioId) ?: return@Callable false
             val position = boundedPosition(checkpoint.positionMs, checkpoint.durationMs)
-            db.insertWithOnConflict(
-                "playback_progress", null,
-                ContentValues().apply {
-                    put("audio_id", checkpoint.audioId)
-                    put("position_ms", position)
-                    put("updated_at", System.currentTimeMillis())
-                },
-                SQLiteDatabase.CONFLICT_REPLACE,
-            )
-            if (!updateCurrent) {
-                db.setTransactionSuccessful()
-                return true
+            dao.upsertProgress(PlaybackProgressEntity(location.id, position, System.currentTimeMillis()))
+            if (updateCurrent) {
+                dao.upsertPlayerState(PlayerStateEntity(1, checkpoint.audioId))
+                if (checkpoint.durationMs > 0) dao.updateDuration(checkpoint.audioId, checkpoint.durationMs)
+                checkpoint.queueIds?.let(dao::replaceQueue)
             }
-            db.insertWithOnConflict(
-                "player_state", null,
-                ContentValues().apply {
-                    put("singleton", 1)
-                    put("audio_id", checkpoint.audioId)
-                },
-                SQLiteDatabase.CONFLICT_REPLACE,
-            )
-            if (checkpoint.durationMs > 0) {
-                db.update("audio", ContentValues().apply {
-                    put("duration_ms", checkpoint.durationMs)
-                }, "id = ?", arrayOf(checkpoint.audioId))
-            }
-            checkpoint.queueIds?.let { ids ->
-                db.delete("play_queue", null, null)
-                db.compileStatement(
-                    "INSERT OR IGNORE INTO play_queue(position, audio_id) " +
-                        "SELECT ?, id FROM audio WHERE id = ?",
-                ).use { insert ->
-                    ids.distinct().forEachIndexed { index, id ->
-                        insert.bindLong(1, index.toLong())
-                        insert.bindString(2, id)
-                        insert.executeInsert()
-                    }
-                }
-            }
-            db.setTransactionSuccessful()
-            return true
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    override fun close() = database.close()
+            true
+        })
 
     fun displayName(uri: Uri, ordinal: Int): String {
         val name = try {
@@ -471,22 +413,3 @@ internal fun boundedPosition(positionMs: Long, durationMs: Long): Long =
 
 internal fun resumePosition(positionMs: Long, durationMs: Long): Long =
     if (positionMs < 0 || durationMs > 0 && positionMs >= durationMs) 0 else positionMs
-
-private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "native_library.db", null, 1) {
-    override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
-
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE audio (id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, " +
-            "duration_ms INTEGER NOT NULL DEFAULT 0 CHECK(duration_ms >= 0), artwork_name TEXT, imported_at INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE playback_progress (audio_id TEXT PRIMARY KEY REFERENCES audio(id) ON DELETE CASCADE, " +
-            "position_ms INTEGER NOT NULL CHECK(position_ms >= 0), updated_at INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE player_state (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), " +
-            "audio_id TEXT REFERENCES audio(id) ON DELETE SET NULL)")
-        db.execSQL("CREATE TABLE play_queue (position INTEGER PRIMARY KEY CHECK(position >= 0), " +
-            "audio_id TEXT NOT NULL UNIQUE REFERENCES audio(id) ON DELETE CASCADE)")
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw IOException("Unsupported library schema upgrade")
-    }
-}

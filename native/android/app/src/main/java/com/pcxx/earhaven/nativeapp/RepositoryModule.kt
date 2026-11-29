@@ -1,15 +1,8 @@
 package com.pcxx.earhaven.nativeapp
 
-import com.pcxx.earhaven.nativeapp.data.InMemoryAudioRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryCoverRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryCreatorRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryImportJobRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryMediaSourceRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryPlaybackProgressRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryPlaylistRepository
-import com.pcxx.earhaven.nativeapp.data.InMemorySettingsRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryTagRepository
-import com.pcxx.earhaven.nativeapp.data.InMemoryThemeRepository
+import android.app.Application
+import com.pcxx.earhaven.nativeapp.data.RoomRepositories
+import com.pcxx.earhaven.nativeapp.data.db.LibraryDatabase
 import com.pcxx.earhaven.nativeapp.domain.AudioRepository
 import com.pcxx.earhaven.nativeapp.domain.CoverRepository
 import com.pcxx.earhaven.nativeapp.domain.CreatorRepository
@@ -24,6 +17,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 @Module
@@ -31,41 +25,46 @@ import javax.inject.Singleton
 internal object RepositoryModule {
     @Provides
     @Singleton
-    fun audioRepository(): AudioRepository = InMemoryAudioRepository()
+    fun repositories(application: Application, database: LibraryDatabase): RoomRepositories =
+        RoomRepositories(database, File(application.filesDir, "audio_artwork"))
 
     @Provides
     @Singleton
-    fun creatorRepository(): CreatorRepository = InMemoryCreatorRepository()
+    fun audioRepository(repositories: RoomRepositories): AudioRepository = repositories.audio
 
     @Provides
     @Singleton
-    fun tagRepository(): TagRepository = InMemoryTagRepository()
+    fun creatorRepository(repositories: RoomRepositories): CreatorRepository = repositories.creators
 
     @Provides
     @Singleton
-    fun playlistRepository(): PlaylistRepository = InMemoryPlaylistRepository()
+    fun tagRepository(repositories: RoomRepositories): TagRepository = repositories.tags
 
     @Provides
     @Singleton
-    fun playbackProgressRepository(): PlaybackProgressRepository = InMemoryPlaybackProgressRepository()
+    fun playlistRepository(repositories: RoomRepositories): PlaylistRepository = repositories.playlists
 
     @Provides
     @Singleton
-    fun coverRepository(): CoverRepository = InMemoryCoverRepository()
+    fun playbackProgressRepository(repositories: RoomRepositories): PlaybackProgressRepository = repositories.progress
 
     @Provides
     @Singleton
-    fun importJobRepository(): ImportJobRepository = InMemoryImportJobRepository()
+    fun coverRepository(repositories: RoomRepositories): CoverRepository = repositories.covers
 
     @Provides
     @Singleton
-    fun mediaSourceRepository(): MediaSourceRepository = InMemoryMediaSourceRepository()
+    fun importJobRepository(repositories: RoomRepositories): ImportJobRepository = repositories.importJobs
 
     @Provides
     @Singleton
-    fun settingsRepository(): SettingsRepository = InMemorySettingsRepository()
+    fun mediaSourceRepository(repositories: RoomRepositories): MediaSourceRepository = repositories.mediaSources
 
     @Provides
     @Singleton
-    fun themeRepository(): ThemeRepository = InMemoryThemeRepository()
+    fun settingsRepository(repositories: RoomRepositories): SettingsRepository = repositories.settings
+
+    @Provides
+    @Singleton
+    fun themeRepository(repositories: RoomRepositories): ThemeRepository = repositories.themes
 }
