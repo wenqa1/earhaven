@@ -15,11 +15,12 @@ Android Studio 可直接打开 `native/android`。原生依赖、界面依据与
 
 ## iOS 原生客户端
 
-SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0。A0 提供启动页和系统音频会话配置，工程当前只使用 Apple SDK。安装 Xcode 26.6 与 iOS 26.5 模拟器后，从仓库根目录运行。
+SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0。A0 提供启动页和系统音频会话配置，工程当前只使用 Apple SDK。在 Apple Silicon Mac 安装 Xcode 26.6 与 iOS 26.5 模拟器后，从仓库根目录运行。
 
 ```bash
 xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5,arch=arm64' \
+  -arch arm64 \
   -parallel-testing-enabled NO
 ```
 

@@ -62,7 +62,8 @@ jobs:
             -project native/ios/EarHaven.xcodeproj \
             -scheme EarHaven \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
+            -arch arm64 \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE,arch=arm64" \
             -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
             -parallel-testing-enabled NO
 
@@ -84,7 +85,7 @@ jobs:
           xcodebuild test-without-building \
             -project native/ios/EarHaven.xcodeproj \
             -scheme EarHaven \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE,arch=arm64" \
             -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
             -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" \
             -parallel-testing-enabled NO
