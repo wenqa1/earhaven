@@ -1,5 +1,20 @@
 # 开发指南
 
+## Android 原生客户端
+
+从仓库根目录进入 `native/android`，使用 JDK 21 和 Android SDK 36 调用项目 Gradle Wrapper。工作区脚本在存在时配置本机工具链和缓存，新克隆可通过标准环境变量配置 JDK 与 SDK。
+
+```powershell
+if (Test-Path .\.local\env.ps1) { . .\.local\env.ps1 }
+Set-Location native/android
+.\gradlew.bat --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+.\gradlew.bat :app:installDebug
+```
+
+Android Studio 可直接打开 `native/android`。原生依赖、界面依据与迁移范围见[原生客户端说明](native-clients.md)。
+
+## 旧 Flutter 版本的回归
+
 本指南对应仓库根目录的唯一 Flutter 工程。Windows 本机工具链、Pub/Gradle 缓存、Android SDK、临时文件和构建输出均按项目约定放在 仓库根目录 内。
 
 ## 环境
@@ -22,9 +37,27 @@ flutter doctor -v
 flutter pub get
 flutter analyze
 flutter test
-dart format --output=none --set-exit-if-changed lib test tool
+dart format --output=none --set-exit-if-changed lib test tool integration_test
 flutter build apk --debug
 ```
+
+资料库表定义变更后，重新生成 Drift 代码并验证版本快照。
+
+```powershell
+dart run build_runner build
+dart run drift_dev schema dump lib/data/database/app_database.dart drift_schemas/app_database
+flutter test test/data/database test/features/library
+```
+
+连接 Android 设备后，运行以下命令检验真实插件及首页点播流程。测试使用合成音频、隔离的 SQLite 库和专用的安全存储命名空间。
+
+```powershell
+flutter test integration_test/android_smoke_test.dart -d emulator-5554
+```
+
+本机导入与界面交互的回归测试位于 `test/features/importing/`，使用临时文件与选择器替身。Android 系统选择器及云盘文档提供者仍需连接设备实测。
+
+`app_database.g.dart` 与版本快照随源代码提交，普通检出可直接构建。已发布的快照保持固定，后续变更需递增 `schemaVersion` 并补充显式迁移和数据保留测试。数据库关系与删除语义见 [资料库持久化](adr/0003-library-database.md)。
 
 日常开发可使用：
 
@@ -44,10 +77,12 @@ lib/
   app/                 启动、路由、主题和应用 Shell
   core/                跨功能错误、平台接口与纯工具
   design/              共享视觉组件
+  data/database/       Drift 表、数据库连接与版本策略
   features/            首页、资料库、播放器、设置与来源功能
 android/               Android 原生配置
 assets/                应用素材
 test/                  Flutter 单元与界面测试
+drift_schemas/         已提交的数据库版本快照
 tool/                  开发者命令
 .local/                本机工具链、缓存、状态和临时目录，不入库
 docs/work-tasks/       从工程基线到发布的任务和验收条件

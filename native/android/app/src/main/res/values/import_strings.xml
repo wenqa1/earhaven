@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_in_progress">导入中</string>
+    <string name="import_processing">处理中</string>
+    <string name="import_refresh_in_progress">刷新中</string>
+    <string name="import_picker_unavailable">无法打开文件选择器</string>
+    <string name="import_result_title">导入结果</string>
+    <string name="import_result_close">关闭导入结果</string>
+    <string name="import_result_summary">成功 %1$d 条，重复 %2$d 条，失败 %3$d 条</string>
+    <string name="import_result_reselect">重新选择音频</string>
+    <string name="import_library_refresh_failed">资料库暂时无法刷新。</string>
+    <string name="import_library_refresh">刷新资料库</string>
+    <string name="import_item_imported">已导入</string>
+    <string name="import_item_restored">已恢复 · 已补回资料库中的音频</string>
+    <string name="import_item_duplicate">重复 · 资料库中已有相同音频</string>
+    <string name="import_item_permission_denied">失败 · 没有读取权限</string>
+    <string name="import_item_read_failed">失败 · 无法读取文件</string>
+    <string name="import_item_empty_file">失败 · 文件为空</string>
+    <string name="import_item_invalid_audio">失败 · 无法识别为可播放的音频</string>
+    <string name="import_item_save_failed">失败 · 保存到资料库时出错</string>
+</resources>

@@ -1,0 +1,99 @@
+# EarHaven 原生 Android 路线图
+
+Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin 和 Jetpack Compose。仓库根目录的 Flutter 客户端作为迁移基线。iOS 计划采用 SwiftUI。
+
+每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
+
+## 下一项 · Android 后台、锁屏、耳机、音频焦点与睡眠定时
+
+现有 Media3 会话已覆盖应用内播放、队列和恢复。下一轮接入并验收后台播放、系统锁屏控制、通知动作、耳机按键、音频焦点变化和睡眠定时。保持资料库、当前队列和断点在前后台切换中一致。
+
+| 顺序 | 功能闭环 | 状态 |
+|---|---|---|
+| 1 | 首页入库、真实封面点播、收听进度和返回 | API 26 模拟器验收通过，真机与正式签名升级待验 |
+| 2 | 同一实际播放队列、点选、上下一条和重开恢复 | API 26 模拟器验收通过，真机待验 |
+| 3 | 资料库搜索与管理，导入异常、重复和权限反馈 | API 26 模拟器验收通过，真机待验 |
+| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | 下一轮 |
+| 5 | 本机视频导入、音轨提取与 MP3 导出 | 待做 |
+| 6 | 自动选帧、手动选帧和相册封面 | 待做 |
+| 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 原生版待做，真实 NAS 待验 |
+| 8 | 系统主题、设置持久化、平板分栏和 Android 发布 | 待做 |
+
+## 本轮 · 资料库导入结果与失败恢复
+
+- 系统选择器多选后的每个文件都保留清理后的显示名和明确结果。已导入、已恢复、重复、无读取权限、无法读取、空文件、无法识别音频、保存失败分别映射到可读状态。批次汇总显示成功、重复和失败数量。
+- 失败批次提供「重新选择音频」。选择器取消后保留原报告、资料库搜索词、列表位置和当前播放。资料库刷新失败有独立的「刷新资料库」动作。播放中的导入只刷新资料库，不重建现有 Media3 队列。
+- 导入检测使用与 Media3 1.11.1 相同的 `MediaExtractorCompat`，在应用私有副本上确认音轨和非空样本。目标哈希路径被目录占用时报告保存失败，避免伪装成已恢复。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| 单测、Lint 与构建 | `testDebugUnitTest` 15 项通过，`lintDebug` 0 个错误、14 个警告，`assembleDebug` 通过。最终 APK SHA-256 前缀为 `12575bb2eca3`，与 API 26 验收机已安装包一致。 |
+| 混合导入 | 系统选择器一批选入长文件名 MP3、同字节改名副本、0 字节 MP3 和损坏 MP3。报告显示「成功 1 条，重复 1 条，失败 2 条」，逐项文件名和原因可见。有效音频的内嵌标题写入资料库，副本哈希与源文件一致。 |
+| 重选、取消与可播放格式 | 取消重选后原报告和 `ImportMix` 搜索词保留。重新选择 PCM WAV、AAC M4A、FLAC 和 IMA ADPCM WAV，报告显示成功 4 条。应用私有副本都已入库，原播放队列仍为四条。 |
+| 播放中导入 | 导入时「潮汐落日」从约 64,891 ms 继续到 79,658 ms，媒体会话仍为四条队列，导入结果关闭后暂停在 64,750 ms 以上，资料库新增一条。 |
+| 来源权限与读取失败 | 安装本地隔离的 DocumentsProvider，分别让一个文件抛出权限异常、另一个文件返回读取异常。报告显示「没有读取权限」和「无法读取文件」，不显示 URI、文档 ID 或异常原文，资料库和队列未变化。 |
+| 布局与可达性 | 普通手机、360 dp 双倍字号、约 500 × 260 dp 矮横屏、800 dp 竖屏及 1,200 dp 横屏均可看到关闭和重选。长文件名在普通手机和 2× 竖屏中换行完整显示，短横屏已验证可滚动到操作区。 |
+| 待验 | 红米 K60、小米平板 8 Pro、TalkBack、锁屏与通知端到端操作、耳机、音频焦点、睡眠定时、API 36 手势导航、正式签名升级、iOS 和真实 NAS。 |
+
+## 上轮 · 播放队列与 Media3 同步
+
+- 迷你播放条和全屏播放器共用实际播放队列。按 Media3 当前项定位队列、在既有顺序跳转和移动「下一条」，重开后恢复顺序、当前音频和断点。
+- 导入完成只更新资料库列表，当前 Media3 队列、播放和进度保持不变。
+- 验证 API 26 模拟器的队列顺序、点选、上一首、下一首、封面滑动、播放中导入、冷启动恢复、2× 大字短屏及平板窗口。真机和系统体验待验。
+
+## 上轮 · 首页、真实导入与续听
+
+- 首页改为「收听」与「最近」。空库提供系统文件选择入口。导入后封面、标题和作者来自本机数据库。有播放记录才显示续听卡。
+- 续听卡的封面与标题打开播放器，右侧按钮用于播放或暂停。准备时显示加载状态。最近加入横滑限八项，「查看全部」进入可滚动的完整列表。
+- 全屏播放转场与浏览布局分开测量，避免打开播放器时重算退出页面的列表视口。系统返回先回原列表，再回首页概览。系统关闭动画后直接切换。
+- 首页使用「静听」定稿图标。启动图标资源来自项目自有素材。
+- 全屏播放的错误提示避开系统导航区。播放事件和进度读取校验当前音频 ID。上一条自然播完并前进到下一条时，重新点播上一条会从头开始。
+
+### 验证结果
+
+| 检查 | 本轮结果 |
+|---|---|
+| 单测、Lint 与构建 | `testDebugUnitTest` 四项通过，`lintDebug` 0 个错误、14 个警告，`assembleDebug` 通过。核对了验收机安装包与最终 APK 的 SHA-256。 |
+| 空库和系统导入 | 独立 API 26 模拟器从空库通过系统选择器多选四段合成 MP3。四个应用私有副本按源文件 SHA-256 对照，列表显示内嵌封面与标题。 |
+| 播放与续听 | 点封面播放，实测暂停位置保持，点卡片打开仍为暂停，点独立播放按钮从断点继续。拖动到约 1 分 40 秒，队列切换后选回同条恢复该位置。强制结束并重开，首页保留当前条目和断点，点播放继续。 |
+| 交互与布局 | 手机检查横滑封面、「查看全部」、搜索聚焦及清除和系统返回。360 dp、2× 字号和关闭动画模式检查首页、列表、播放器控制与返回，默认动画另复验滚动位置。平板窗口 800 dp 竖屏、1,200 dp 横屏观察首页和旋转，横屏检查队列打开及返回。 |
+| 播放失败与自动切歌 | 旧曲处于暂停或播放时分别点选一段文件缺失的测试音频。全屏提示完整显示在三键导航栏上方，新曲显示 00:00，数据库没有写入该曲进度。恢复测试文件后，切回旧曲保留断点。旧曲自然播完后自动播放下一条，重新点选旧曲从 00:00 开始。 |
+| 覆盖安装 | 在独立 API 26 模拟器上用同签名、同版本号的两份不同 Debug APK 覆盖安装。在安装前、新包首次启动前、首次启动后三个时点核对四段音频与四张封面的 SHA-256，以及四条资料库记录和 SQLite 完整性。断点在三个时点均为 98,162 ms，点播放后从约 98 秒继续。 |
+| 待验 | API 36 手势导航（本地镜像安装未完成）、红米 K60、小米平板 8 Pro、TalkBack、息屏长播、蓝牙与通知动作、正式签名升级，以及 iOS 和原生 WebDAV 的真实 NAS 测试。 |
+
+早期的一次 API 26 覆盖安装后，数据库仍在，私有音频与封面目录丢失。安装器日志中的旧代码缓存 inode 当时与应用 `files` 目录的 inode 相同。之后的同包覆盖和不同 Debug 构建覆盖复验均保留了媒体数据，正式签名包仍需独立验证升级。
+
+## 参考来源
+
+GitHub 仓库搜索用 `android music player language:Kotlin` 和 `android music player compose language:Kotlin`，按 Stars 降序筛选，再按本机资料库与播放流程的相关性选择。下列星数为 2026-11-29 的检索快照。维护判断依据分支提交或项目声明，不用仓库更新时间代替。EarHaven 的界面代码、品牌和封面独立实现。
+
+| 项目 | Stars、许可证与维护 | 核对路径和适用点 |
+|---|---|---|
+| [OuterTune](https://github.com/OuterTune/OuterTune) | 5,467，GPL-3.0。README 声明停止活跃开发。 | [截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/README.md#screenshots) · [首页](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt#L130) · [迷你条](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/player/MiniPlayer.kt#L76)。用于对照内容、迷你条和播放器的层级。 |
+| [Retro Music Player](https://github.com/RetroMusicPlayer/RetroMusicPlayer) | 5,427，GPL-3.0。`dev` 分支头提交日期为 2026-11-20。 | [截图](https://github.com/RetroMusicPlayer/RetroMusicPlayer/tree/dev/fastlane/metadata/android/en-US/images/phoneScreenshots) · [首页](https://github.com/RetroMusicPlayer/RetroMusicPlayer/blob/dev/app/src/main/java/code/name/monkey/retromusic/fragments/home/HomeFragment.kt) · [迷你条](https://github.com/RetroMusicPlayer/RetroMusicPlayer/blob/dev/app/src/main/java/code/name/monkey/retromusic/fragments/other/MiniPlayerFragment.kt)。本轮采用真实内容先行、封面与标题分层的组织。 |
+| [APlayer](https://github.com/rRemix/APlayer) | 1,877，GPL-3.0。`compose` 分支头提交日期为 2026-11-27。 | [截图](https://github.com/rRemix/APlayer/tree/compose/screenshoots) · [最近加入](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/ui/screen/LastAddedScreen.kt#L108) · [底栏](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/ui/widget/app/BottomBar.kt#L106)。本轮采用密度适中的最近列表、封面配标题和按曲目 ID 保留列表身份。 |
+| [Symphony](https://github.com/zyrouge/symphony) | 1,724，AGPL-3.0。`main` 分支头为 2025-06-14。 | [截图](https://github.com/zyrouge/symphony/blob/dd04b872b8b4e6dd56172c053a5776c4d56ad080/media/screenshots.png) · [队列](https://github.com/zyrouge/symphony/blob/dd04b872b8b4e6dd56172c053a5776c4d56ad080/app/src/main/java/io/github/zyrouge/symphony/ui/view/Queue.kt#L54)。作为下一轮定位当前项的参考。 |
+| [MusicApp-KMP](https://github.com/SEAbdulbasit/MusicApp-KMP) | 1,213，MIT。主分支在 2026 年 9 月有提交，定位为样例。 | [预览与源码](https://github.com/SEAbdulbasit/MusicApp-KMP/blob/3048f024f6670bc05a509772dd9461a6c189ce37/shared/src/commonMain/kotlin/musicapp/playerview/PlayerView.kt#L164)。核对紧凑播放条及方封面与外容器的圆角比例。 |
+
+网易云音乐用于对照音频浏览入口、底栏与封面标题的层级。Apple Music 的官方队列流程用于对照从底部播放器打开全屏、再打开后续播放列表的路径。 [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362) · [Apple Music iPhone 队列指南](https://support.apple.com/en-mt/guide/iphone/ipha4521ef7d/ios)
+
+### 队列交互的源码对照
+
+- OuterTune 的 `lite` 分支头为 2026-10-12 的 README 更新。展开队列在实际列表中显示当前项，点选按索引切换。本轮沿用这两项交互，并用项目自身的圆角、封面和强调色实现。 [展开队列截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/assets/gallery/queue_expanded.png) · [队列点选](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/player/Queue.kt#L810-L830)
+- APlayer 对照保存条目顺序和恢复当前音频的路径。Symphony 对照队列首次展开时按当前索引定位。 [APlayer 保存与恢复](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/service/PlayQueueStore.kt#L23-L62) · [Symphony 队列定位](https://github.com/zyrouge/symphony/blob/dd04b872b8b4e6dd56172c053a5776c4d56ad080/app/src/main/java/io/github/zyrouge/symphony/ui/view/Queue.kt#L54-L61)
+- Apple Music 用于对照底部播放条入口及「下一首播放」紧接当前项的操作。网易云音乐的官方商店图用于对照封面、标题和其他信息的层级。 [Apple Music 队列指南](https://support.apple.com/en-us/109336) · [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362)
+
+### 导入交互的源码对照
+
+使用 2026-11-29 的 GitHub Stars 快照，按 Stars 降序列出。维护日期取对应分支头提交，按 UTC 记。
+
+| 项目 | Stars、许可证与维护 | 源码、截图与设计借鉴 |
+|---|---|---|
+| OuterTune | 5,467，GPL-3.0。`lite` 分支在 2026-10-12 更新 README，项目声明停止活跃开发。 | M3U 导入显示成功和失败的条目，并允许再次选择文件。耳畔把这套反馈用于本机音频，展示成功、重复、失败计数与逐项状态。有失败时可重新打开系统文件选择器。 [导入源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/dialog/ImportM3uDialog.kt#L159-L252) · [资料库截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/assets/gallery/library_songs.png) |
+| Auxio | 4,529，GPL-3.0。`dev` 分支在 2026-11-15 更新依赖。 | 元数据提取区分没有元数据、非音频和文件提供方失败。耳畔逐项提示无权限、读取失败或音频无法识别，能读取音轨但缺少标题时使用文件名。 [识别源码](https://github.com/OxygenCobalt/Auxio/blob/9e18f5fe660a76e0df91194a2b1bf7bba1952aee/musikr/src/main/java/org/oxycblt/musikr/metadata/MetadataExtractor.kt#L37-L54) · [曲库截图](https://github.com/OxygenCobalt/Auxio/blob/9e18f5fe660a76e0df91194a2b1bf7bba1952aee/fastlane/metadata/android/en-US/images/phoneScreenshots/shot1.png) |
+| Gramophone | 2,417，GPL-3.0。`beta` 分支在 2026-11-18 更新翻译。 | 扫描器按文件回调汇总进度，曲库行先显示标题再给辅助信息。耳畔在批量导入期间显示处理状态，结束后用紧凑的两行列表展示文件名和结果。 [扫描源码](https://github.com/FoedusProgramme/Gramophone/blob/f8eb02d9f92e98c4876dbfed7519948752765cd3/app/src/main/java/org/akanework/gramophone/logic/utils/SdScanner.kt#L102-L126) · [曲库截图](https://github.com/FoedusProgramme/Gramophone/blob/f8eb02d9f92e98c4876dbfed7519948752765cd3/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_1.jpg) |
+| APlayer | 1,877，GPL-3.0。`compose` 分支在 2026-11-27 提交修复。 | 资料库查询遇到系统字段兼容问题时缩小查询范围并重试。耳畔提供单独的「刷新资料库」操作，恢复列表时保留本批导入结果。 [查询源码](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/repo/MediaStoreLibrary.kt#L102-L137) · [首页截图](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/screenshoots/1-home.png) |
+
+Apple Music 桌面端提供本地文件或文件夹入库入口。网易云音乐官方商店图用于对照音频内容的呈现和入口层级。 [Apple Music Windows 导入指南](https://support.apple.com/guide/music-windows/import-items-already-on-your-computer-mus3081/windows) · [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362)
