@@ -6,9 +6,10 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 ## 本轮 · A0 原生工程复验
 
-- 2026-11-30 在隔离检出重新运行 `testDebugUnitTest`、`lintDebug` 和 `assembleDebug`，16 项单测通过，Lint 0 错误、11 条警告，Debug APK 构建通过。
-- API 26 模拟器使用独立测试用户，从系统选择器导入合成 WAV，完成播放、拖动、系统媒体键暂停和恢复、查看队列、返回首页及重启续播。已安装包的 170 个非签名条目与本轮构建一致，两份 APK 的调试签名各自生成。红米 K60、小米平板 8 Pro、锁屏、通知按钮、耳机和音频焦点待验。
-- 双端工程进度按《GPT-MASTER》推进。A0 还需核对远端 Android 构建与 iOS 16.4 模拟器启动，之后进入 A1 架构与模块边界。
+- 2026-11-30 在 E 盘干净检出运行 `testDebugUnitTest`、`lintDebug` 和 `assembleDebug`。16 项单测通过，Lint 0 错误、11 条警告，Debug APK 构建通过。Android 工程与构建工作流和 [通过的 Android CI](https://github.com/wenqa1/earhaven/actions/runs/46297248600) 内容一致。
+- 用与构建产物 SHA-256 相同的 APK 在独立 API 26 模拟器复验。系统选择器导入两段合成 WAV，验证播放、暂停、点击进度条跳转、队列切换、返回、系统媒体键与重启续播。抽查 360 dp 双倍字号和 960 dp 横屏。旧 Flutter 基线的静态分析和 11 项测试通过。
+- iOS 的最低版本为 16.0，已在 iOS 16.4 模拟器实测安装并打开「耳畔」首页。[启动作业与截图](https://github.com/wenqa1/earhaven/actions/runs/46302351539/job/141469888014)。iOS 26.5 由 `simctl` 安装启动后执行 `testHomeShowsEarHavenBrand`，1 项通过。[Native iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46302351539) 两个作业均通过。
+- A0 双端工程已验收。接续 A1 架构与模块边界。红米 K60、小米平板 8 Pro、iPhone、iPad、实际声音输出、锁屏与耳机行为、睡眠定时和真实飞牛 NAS 待验。
 
 ## Android 功能路线 · 后台、锁屏、耳机、音频焦点与睡眠定时
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../application/appearance_controller.dart';
@@ -56,7 +57,7 @@ class SettingsPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
           _SettingCard(
             title: '视觉气质',
-            subtitle: '只换颜色与密度，不改布局',
+            subtitle: '为界面选择雾紫、珊瑚红或青蓝配色',
             child: SegmentedButton<AppTemperament>(
               showSelectedIcon: false,
               segments: const <ButtonSegment<AppTemperament>>[
@@ -105,24 +106,34 @@ class SettingsPage extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
           const _SectionTitle('媒体源'),
-          const _SettingCard(
+          _SettingCard(
             title: '飞牛 NAS',
-            subtitle: 'WebDAV · 默认端口 5005 / 5006',
-            trailing: _PendingBadge('M4'),
-            child: SizedBox.shrink(),
+            subtitle: '连接自己的 WebDAV 来源，测试连接并选择目录',
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push('/sources/webdav'),
+                child: const Text('管理 WebDAV 来源'),
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
-          const _SettingCard(
-            title: '本地文件夹',
-            subtitle: 'Android 走 SAF 授权，iOS 走文件导入',
-            trailing: _PendingBadge('M2'),
-            child: SizedBox.shrink(),
+          _SettingCard(
+            title: '本机音频',
+            subtitle: '选择音频并复制到应用，重复内容自动跳过',
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push('/import/audio'),
+                child: const Text('管理与导入音频'),
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.xl),
           const _SectionTitle('关于'),
           const _SettingCard(
             title: '版本',
-            subtitle: '0.1.0 · M0 工程骨架',
+            subtitle: '0.1.0 · 开发预览',
             child: SizedBox.shrink(),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -183,13 +194,11 @@ class _SettingCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
-    this.trailing,
   });
 
   final String title;
   final String subtitle;
   final Widget child;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -215,7 +224,6 @@ class _SettingCard extends StatelessWidget {
                   ),
                 ),
               ),
-              ?trailing,
             ],
           ),
           const SizedBox(height: 2),
@@ -229,34 +237,6 @@ class _SettingCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           child,
         ],
-      ),
-    );
-  }
-}
-
-class _PendingBadge extends StatelessWidget {
-  const _PendingBadge(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 2,
-      ),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-      ),
-      child: Text(
-        label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
       ),
     );
   }

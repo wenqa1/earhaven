@@ -4,30 +4,27 @@
 
 <h1 align="center">耳畔 · EarHaven</h1>
 
-<p align="center">把自己的声音，留给自己的片刻。</p>
+<p align="center">为睡前听 ASMR 的人设计的 Android 播放器。</p>
 
-耳畔是一款面向个人音频收藏的播放器。当前优先开发 Android 原生客户端，采用 Kotlin 与 Jetpack Compose。iOS 客户端计划使用 Swift 与 SwiftUI。
+## 原生客户端
 
-## Android 原生客户端
+Android 使用 Kotlin 和 Jetpack Compose，支持从系统选择器导入本机音频、浏览资料库、播放队列和断点续播。SwiftUI 工程已在 iOS 16.4 验证启动。原生功能与验收记录见[开发指南](docs/DEVELOPMENT.md)和[路线图](docs/native-android-roadmap.md)。
 
-当前原生版已接入本机音频选择、内容去重、资料库、播放队列、进度续播和完整播放页面。远程 WebDAV、视频转 MP3、播放列表跨版本迁移、锁屏媒体会话及商店发布材料还需逐项完成和验收。详细范围见[原生客户端路线](docs/native-clients.md)。
+## Flutter 基线预览
 
-构建需要 JDK 21 和 Android SDK 36。工作区本地脚本可在有该文件时配置工具链与缓存，新克隆也可以直接通过标准环境变量配置 SDK 和 JDK。
+![耳畔首页的三种布局设计：列表、沉浸与卡片](docs/assets/preview.svg)
 
-```powershell
-if (Test-Path .\.local\env.ps1) { . .\.local\env.ps1 }
-Set-Location native/android
-.\gradlew.bat --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+从首页导入本机音频，点一条开始播放。下次打开时，「继续收听」会显示上次听到的位置。可以在 **设置 → 外观** 选择列表、沉浸或卡片布局，切换配色和深浅主题。
+
+在 **资料库 → 列表** 中可新建播放列表、添加或移除音频，再按列表顺序点播。播放页提供睡眠定时。使用飞牛或其他 WebDAV 服务时，可以在 **设置 → 媒体源** 保存连接并浏览目录，远程播放仍在开发中。
+
+## 在 Android 上运行 Flutter 基线
+
+按[开发指南](docs/DEVELOPMENT.md)配置 Flutter 和 Android 环境，连接手机或启动模拟器，在仓库根目录运行：
+
+```sh
+flutter pub get
+flutter run
 ```
 
-安装到已连接的 Android 设备或模拟器：
-
-```powershell
-.\gradlew.bat :app:installDebug
-```
-
-Android Studio 可直接打开 `native/android`。
-
-## 项目文档
-
-[开发指南](docs/DEVELOPMENT.md) · [原生客户端设计和验收](docs/native-clients.md) · [任务清单](docs/work-tasks/MASTER-TASKLIST.md) · [参与贡献](CONTRIBUTING.md) · [Apache 2.0 许可证](LICENSE)
+[项目文档](docs/README.md) · [参与贡献](CONTRIBUTING.md) · [Apache 2.0 许可证](LICENSE)

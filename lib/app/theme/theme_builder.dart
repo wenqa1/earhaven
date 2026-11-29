@@ -1,46 +1,40 @@
 import 'package:flutter/material.dart';
 
+import '../../features/settings/domain/appearance.dart';
 import 'tokens.dart';
 
-ThemeData buildDarkTheme() {
-  final ColorScheme scheme =
-      ColorScheme.fromSeed(
-        seedColor: AppColors.brand,
-        brightness: Brightness.dark,
-      ).copyWith(
-        primary: AppColors.brand,
-        onPrimary: AppColors.background,
-        secondary: AppColors.accent,
-        surface: AppColors.surface,
-        onSurface: AppColors.textPrimary,
-        error: AppColors.error,
-      );
+ThemeData buildDarkTheme([
+  AppTemperament temperament = AppTemperament.library,
+]) => _appearanceTheme(temperament, Brightness.dark);
 
+ThemeData buildLightTheme([
+  AppTemperament temperament = AppTemperament.library,
+]) => _appearanceTheme(temperament, Brightness.light);
+
+ThemeData _appearanceTheme(AppTemperament temperament, Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final seed = switch (temperament) {
+    AppTemperament.library => AppColors.brand,
+    AppTemperament.cloud => AppColors.coralSeed,
+    AppTemperament.night => AppColors.tealSeed,
+  };
+  var scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+  if (temperament == AppTemperament.library) {
+    scheme = scheme.copyWith(
+      primary: dark ? AppColors.brand : scheme.primary,
+      onPrimary: dark ? AppColors.background : scheme.onPrimary,
+      secondary: dark ? AppColors.accent : scheme.secondary,
+      surface: dark ? AppColors.surface : AppColors.lightSurface,
+      onSurface: dark ? AppColors.textPrimary : AppColors.lightTextPrimary,
+      error: dark ? AppColors.error : scheme.error,
+    );
+  }
   return _build(
     scheme: scheme,
-    background: AppColors.background,
-    border: AppColors.border,
-  );
-}
-
-ThemeData buildLightTheme() {
-  final ColorScheme scheme =
-      ColorScheme.fromSeed(
-        seedColor: AppColors.brand,
-        brightness: Brightness.light,
-      ).copyWith(
-        primary: AppColors.brand,
-        onPrimary: Colors.white,
-        secondary: AppColors.accent,
-        surface: AppColors.lightSurface,
-        onSurface: AppColors.lightTextPrimary,
-        error: AppColors.error,
-      );
-
-  return _build(
-    scheme: scheme,
-    background: AppColors.lightBackground,
-    border: AppColors.lightBorder,
+    background: temperament == AppTemperament.library
+        ? (dark ? AppColors.background : AppColors.lightBackground)
+        : scheme.surfaceContainerLowest,
+    border: dark ? AppColors.border : AppColors.lightBorder,
   );
 }
 
