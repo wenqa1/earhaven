@@ -3,6 +3,7 @@ import EarHavenDomain
 import Foundation
 
 public struct PersistentRepositories: Sendable {
+    private let store: LibraryStore
     public let audio: any AudioRepository
     public let audioLocations: any AudioLocationRepository
     public let creators: any CreatorRepository
@@ -20,6 +21,7 @@ public struct PersistentRepositories: Sendable {
     }
 
     init(store: LibraryStore) {
+        self.store = store
         audio = CoreDataRepository<AudioItem>(store: store)
         audioLocations = CoreDataRepository<AudioLocation>(store: store)
         creators = CoreDataRepository<Creator>(store: store)
@@ -31,6 +33,17 @@ public struct PersistentRepositories: Sendable {
         mediaSources = CoreDataRepository<MediaSource>(store: store)
         settings = CoreDataSettingsRepository(store: store)
         themes = CoreDataRepository<Theme>(store: store)
+    }
+
+    public func saveImportedTrack(_ track: PlaybackTrack) async throws {
+        guard try libraryUUID(track.audio.id) == libraryUUID(track.location.audioID) else {
+            throw LibraryStoreError.invalidValue("AudioLocation.audioID")
+        }
+        try await store.write { context in
+            let now = Date()
+            try context.persist(track.audio, now: now)
+            try context.persist(track.location, now: now)
+        }
     }
 }
 
@@ -65,9 +78,7 @@ struct CoreDataRepository<Record: CoreDataRecord>: Repository {
 
     func save(_ record: Record) async throws {
         try await store.write { context in
-            let now = Date()
-            let row = try context.upsert(Record.entity, id: record.id, now: now)
-            try record.write(to: row, in: context, now: now)
+            try context.persist(record, now: Date())
         }
     }
 
@@ -162,5 +173,12 @@ private struct CoreDataSettingsRepository: SettingsRepository {
             let row = try context.upsert(.sleepSettings, id: Self.settingsID, now: Date())
             row.setValue(settings.defaultSleepMinutes, forKey: "defaultSleepMinutes")
         }
+    }
+}
+
+private extension NSManagedObjectContext {
+    func persist<Record: CoreDataRecord>(_ record: Record, now: Date) throws {
+        let row = try upsert(Record.entity, id: record.id, now: now)
+        try record.write(to: row, in: self, now: now)
     }
 }

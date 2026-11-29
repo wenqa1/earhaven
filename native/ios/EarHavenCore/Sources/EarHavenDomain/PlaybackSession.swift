@@ -1,15 +1,49 @@
 public protocol PlaybackSession: Sendable {
     /// Each subscription receives the current snapshot followed by updates.
     func observeState() async -> AsyncStream<PlaybackState>
+    func send(_ command: PlaybackCommand) async
+}
+
+public struct PlaybackTrack: Equatable, Sendable {
+    public let audio: AudioItem
+    public let location: AudioLocation
+
+    public init(audio: AudioItem, location: AudioLocation) {
+        self.audio = audio
+        self.location = location
+    }
+}
+
+public enum PlaybackCommand: Sendable {
+    case loadQueue([PlaybackTrack], startAt: Int, play: Bool)
+    case play, pause, toggle, previous, next
+    case seek(positionMs: Int64)
+    case setCompletionMode(PlaybackCompletionMode)
+    case timerExpired
+    case checkpoint
+}
+
+public enum PlaybackCompletionMode: Hashable, Sendable {
+    case single, continuous, repeatOne
+}
+
+public enum PlaybackFailure: Equatable, Sendable {
+    case unavailableLocation, unreadableCheckpoint, unreadableAudio, unavailableAudioSession
 }
 
 public struct PlaybackState: Equatable, Sendable {
-    public let queue: [AudioItem]
-    public let currentIndex: Int?
-    public let positionMs: Int64
-    public let durationMs: Int64?
-    public let status: PlaybackStatus
-    public let sleepTimer: SleepTimerState
+    public internal(set) var queue: [AudioItem]
+    public internal(set) var currentIndex: Int?
+    public internal(set) var positionMs: Int64
+    public internal(set) var durationMs: Int64?
+    public internal(set) var status: PlaybackStatus
+    public internal(set) var sleepTimer: SleepTimerState
+    public internal(set) var completionMode: PlaybackCompletionMode = .single
+    public internal(set) var locationID: String?
+    public internal(set) var sessionID: UInt64 = 0
+    public internal(set) var isPlayRequested = false
+    public internal(set) var canSeek = false
+    public internal(set) var failure: PlaybackFailure?
 
     public var current: AudioItem? {
         currentIndex.map { queue[$0] }

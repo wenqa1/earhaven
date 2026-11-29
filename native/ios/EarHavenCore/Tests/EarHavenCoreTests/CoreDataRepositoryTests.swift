@@ -5,6 +5,29 @@ import Foundation
 import XCTest
 
 final class CoreDataRepositoryTests: XCTestCase {
+    func testImportedAudioAndLocationCommitTogetherAndRollBackTogether() async throws {
+        let database = PersistentRepositories(store: try temporaryStore())
+        let audio = AudioItem(id: UUID().uuidString, title: "Import")
+        let invalid = AudioLocation(id: UUID().uuidString, audioID: audio.id, address: .local(path: ""))
+        do {
+            try await database.saveImportedTrack(PlaybackTrack(audio: audio, location: invalid))
+            XCTFail("The invalid audio location was committed")
+        } catch {
+            XCTAssertEqual(error as? LibraryStoreError, .invalidValue("localPath"))
+        }
+        let afterFailure = try await database.audio.get(id: audio.id)
+        let rejected = try await database.audioLocations.get(id: invalid.id)
+        XCTAssertNil(afterFailure)
+        XCTAssertNil(rejected)
+
+        let location = AudioLocation(id: UUID().uuidString, audioID: audio.id, address: .local(path: "ImportedAudio/tone.wav"))
+        try await database.saveImportedTrack(PlaybackTrack(audio: audio, location: location))
+        let savedAudio = try await database.audio.get(id: audio.id)
+        let savedLocation = try await database.audioLocations.get(id: location.id)
+        XCTAssertEqual(savedAudio, audio)
+        XCTAssertEqual(savedLocation, location)
+    }
+
     func testCreatorRemovalReassignsAudioAndKeepsItsRelations() async throws {
         let store = try temporaryStore()
         let database = PersistentRepositories(store: store)

@@ -1,0 +1,146 @@
+public struct PlaybackMachine: Sendable {
+    public private(set) var state = PlaybackState()
+    public private(set) var isPrepared = false
+    private var tracks: [PlaybackTrack] = []
+    private var pendingSeek: UInt64?
+    private var seekSequence: UInt64 = 0
+
+    public var currentTrack: PlaybackTrack? {
+        state.currentIndex.map { tracks[$0] }
+    }
+
+    public init() {}
+
+    public mutating func replaceQueue(_ queue: [PlaybackTrack], startAt index: Int, play: Bool) -> UInt64? {
+        guard queue.indices.contains(index) else { return nil }
+        tracks = queue
+        state.queue = queue.map(\.audio)
+        return select(index: index, play: play)
+    }
+
+    public mutating func select(index: Int, play: Bool) -> UInt64? {
+        guard tracks.indices.contains(index) else { return nil }
+        let track = tracks[index]
+        if state.locationID != track.location.id { state.positionMs = 0 }
+        state.sessionID &+= 1
+        state.currentIndex = index
+        state.locationID = track.location.id
+        state.durationMs = track.audio.durationMs
+        state.status = .buffering
+        state.failure = nil
+        state.isPlayRequested = play
+        state.canSeek = false
+        isPrepared = false
+        pendingSeek = nil
+        return state.sessionID
+    }
+
+    public func matches(_ sessionID: UInt64) -> Bool {
+        state.currentIndex != nil && state.sessionID == sessionID
+    }
+
+    public mutating func restore(positionMs: Int64, sessionID: UInt64) {
+        guard matches(sessionID), !isPrepared, state.status != .failed else { return }
+        state.positionMs = max(0, positionMs)
+    }
+
+    public mutating func prepared(positionMs: Int64, durationMs: Int64?, sessionID: UInt64) {
+        guard matches(sessionID), !isPrepared, state.status != .failed else { return }
+        isPrepared = true
+        state.durationMs = durationMs ?? state.durationMs
+        state.positionMs = clamped(positionMs)
+        state.canSeek = (state.durationMs ?? 0) > 0
+        state.status = state.isPlayRequested ? .buffering : .paused
+    }
+
+    public mutating func requestPlay() {
+        guard currentTrack != nil, state.status != .ended, state.status != .failed else { return }
+        state.isPlayRequested = true
+        if state.status != .playing { state.status = .buffering }
+    }
+
+    public mutating func pause() {
+        state.isPlayRequested = false
+        if state.status == .playing || state.status == .buffering { state.status = .paused }
+    }
+
+    public mutating func transport(isPlaying: Bool, sessionID: UInt64) {
+        guard matches(sessionID), isPrepared else { return }
+        if state.isPlayRequested {
+            state.status = isPlaying ? .playing : .buffering
+        } else {
+            state.status = .paused
+        }
+    }
+
+    public mutating func sample(positionMs: Int64, sessionID: UInt64) {
+        guard matches(sessionID), isPrepared, pendingSeek == nil, positionMs >= 0 else { return }
+        state.positionMs = clamped(positionMs)
+    }
+
+    public mutating func beginSeek(sessionID: UInt64) -> UInt64? {
+        guard matches(sessionID), isPrepared, state.canSeek else { return nil }
+        seekSequence &+= 1
+        pendingSeek = seekSequence
+        return seekSequence
+    }
+
+    @discardableResult
+    public mutating func finishSeek(sequence: UInt64, positionMs: Int64?, sessionID: UInt64) -> Bool {
+        guard matches(sessionID), isPrepared, pendingSeek == sequence else { return false }
+        pendingSeek = nil
+        if let positionMs { state.positionMs = clamped(positionMs) }
+        return true
+    }
+
+    public func checkpoint() -> PlaybackProgress? {
+        guard isPrepared, pendingSeek == nil, let locationID = state.locationID else { return nil }
+        return PlaybackProgress(audioLocationID: locationID, positionMs: state.positionMs)
+    }
+
+    public mutating func fail(_ reason: PlaybackFailure, sessionID: UInt64) {
+        guard matches(sessionID), state.status != .ended else { return }
+        state.status = .failed
+        state.failure = reason
+        state.canSeek = false
+        state.isPlayRequested = false
+        isPrepared = false
+        pendingSeek = nil
+    }
+
+    public mutating func setCompletionMode(_ mode: PlaybackCompletionMode) {
+        state.completionMode = mode
+    }
+
+    public struct Completion: Equatable, Sendable {
+        public let checkpoint: PlaybackProgress
+        public let nextIndex: Int?
+    }
+
+    public mutating func end(sessionID: UInt64) -> Completion? {
+        guard matches(sessionID), isPrepared,
+              let index = state.currentIndex, let locationID = state.locationID else { return nil }
+        var nextIndex: Int?
+        if state.isPlayRequested {
+            switch state.completionMode {
+            case .single: break
+            case .continuous:
+                if tracks.indices.contains(index + 1) { nextIndex = index + 1 }
+            case .repeatOne: nextIndex = index
+            }
+        }
+        state.positionMs = 0
+        state.status = .ended
+        state.canSeek = false
+        state.isPlayRequested = false
+        isPrepared = false
+        pendingSeek = nil
+        return Completion(checkpoint: PlaybackProgress(audioLocationID: locationID, positionMs: 0), nextIndex: nextIndex)
+    }
+
+    private func clamped(_ positionMs: Int64) -> Int64 {
+        let positionMs = max(0, positionMs)
+        guard let durationMs = state.durationMs, durationMs > 0 else { return positionMs }
+        return min(positionMs, durationMs)
+    }
+}

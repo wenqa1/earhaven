@@ -16,16 +16,21 @@ def main() -> int:
     sources = ios / "EarHavenCore" / "Sources"
     app = ios / "EarHaven"
     composition_root = app / "EarHavenApp.swift"
+    playback = app / "Playback"
     layers = {
         sources / "EarHavenDomain": set(),
         sources / "EarHavenData": {"CoreData", "EarHavenDomain", "Foundation"},
-        app: {"Combine", "EarHavenDomain", "Foundation", "SwiftUI", "UIKit"},
+        app: {"Combine", "EarHavenDomain", "Foundation", "SwiftUI", "UniformTypeIdentifiers"},
     }
     violations = []
 
     for directory, allowed in layers.items():
         for file in sorted(directory.rglob("*.swift")):
-            allowed_in_file = allowed | {"AVFAudio", "EarHavenData"} if file == composition_root else allowed
+            allowed_in_file = allowed
+            if file == composition_root:
+                allowed_in_file = allowed | {"EarHavenData"}
+            elif playback in file.parents:
+                allowed_in_file = allowed | {"AVFAudio", "AVFoundation", "MediaPlayer", "UIKit"}
             text = file.read_text(encoding="utf-8")
             for match in IMPORT.finditer(text):
                 module = match.group(1)

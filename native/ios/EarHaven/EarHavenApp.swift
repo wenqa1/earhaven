@@ -1,36 +1,50 @@
-import AVFAudio
 import EarHavenData
+import Foundation
 import SwiftUI
 
 @main
+@MainActor
 struct EarHavenApp: App {
     private let repositories: RepositoryDependencies?
+    private let model: PlaybackHomeModel?
     private let playbackSetupMessage: String?
 
     init() {
-        do {
-            let persistent = try PersistentRepositories()
-            repositories = RepositoryDependencies(
-                audio: persistent.audio,
-                audioLocations: persistent.audioLocations,
-                creators: persistent.creators,
-                tags: persistent.tags,
-                playlists: persistent.playlists,
-                playbackProgress: persistent.playbackProgress,
-                covers: persistent.covers,
-                importJobs: persistent.importJobs,
-                mediaSources: persistent.mediaSources,
-                settings: persistent.settings,
-                themes: persistent.themes
-            )
-        } catch {
+        guard let persistent = try? PersistentRepositories() else {
             repositories = nil
+            model = nil
+            playbackSetupMessage = nil
+            return
         }
-
+        repositories = RepositoryDependencies(
+            audio: persistent.audio,
+            audioLocations: persistent.audioLocations,
+            creators: persistent.creators,
+            tags: persistent.tags,
+            playlists: persistent.playlists,
+            playbackProgress: persistent.playbackProgress,
+            covers: persistent.covers,
+            importJobs: persistent.importJobs,
+            mediaSources: persistent.mediaSources,
+            settings: persistent.settings,
+            themes: persistent.themes
+        )
+        let library = LocalPlaybackLibrary(audio: persistent.audio, locations: persistent.audioLocations) { track in
+            try await persistent.saveImportedTrack(track)
+        }
+        let lastLocationKey = "lastPlaybackLocationID"
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            let session = try AVPlayerPlaybackSession(progress: persistent.playbackProgress) { locationID in
+                UserDefaults.standard.set(locationID, forKey: lastLocationKey)
+            }
+            model = PlaybackHomeModel(
+                session: session, loadTracks: { try await library.availableTracks() },
+                importAudio: { try await library.importAudio(from: $0) },
+                lastLocation: { UserDefaults.standard.string(forKey: lastLocationKey) }
+            )
             playbackSetupMessage = nil
         } catch {
+            model = nil
             playbackSetupMessage = "后台音频暂不可用，请重新打开应用。"
         }
     }
@@ -38,6 +52,7 @@ struct EarHavenApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(
+                model: model,
                 playbackSetupMessage: playbackSetupMessage,
                 storageSetupMessage: repositories == nil ? "无法打开本地资料库，请重新打开应用。" : nil
             )
