@@ -33,6 +33,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
+      - name: Check Swift module boundaries and repository behavior
+        timeout-minutes: 5
+        run: |
+          python3 native/ios/scripts/check_module_boundaries.py
+          xcrun swift test --package-path native/ios/EarHavenCore \
+            --scratch-path "$RUNNER_TEMP/EarHavenCoreBuild" \
+            --explicit-target-dependency-import-check error
+
       - name: Boot the iOS 26.5 Simulator
         id: boot-ios26
         timeout-minutes: 10

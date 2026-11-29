@@ -1,4 +1,4 @@
-package com.pcxx.earhaven.nativeapp
+package com.pcxx.earhaven.nativeapp.features
 
 import android.animation.ValueAnimator
 import android.graphics.BitmapFactory
@@ -82,13 +82,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NowPlaying(track: AudioItem, model: PlayerModel, onClose: () -> Unit, onQueue: () -> Unit) {
+internal fun NowPlaying(track: AudioItem, model: PlayerPresentation, onClose: () -> Unit, onQueue: () -> Unit) {
     val motion = ValueAnimator.areAnimatorsEnabled()
     val density = LocalDensity.current
     val closeDistance = with(density) { 86.dp.toPx() }
@@ -292,7 +293,7 @@ private fun PlayerCover(
 @Composable
 private fun PlayerDetails(
     track: AudioItem,
-    model: PlayerModel,
+    model: PlayerPresentation,
     canGoBack: Boolean,
     canGoForward: Boolean,
     onSleepTimer: () -> Unit,
@@ -369,7 +370,7 @@ internal fun SleepTimerControl(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SleepTimerSheet(model: PlayerModel, onDismiss: () -> Unit) {
+internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
     val active = model.sleepTimerRemainingMs > 0L
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),

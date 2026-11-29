@@ -1,4 +1,4 @@
-package com.pcxx.earhaven.nativeapp
+package com.pcxx.earhaven.nativeapp.features
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +32,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pcxx.earhaven.nativeapp.domain.ImportItem
+import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
+import com.pcxx.earhaven.nativeapp.domain.ImportReport
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

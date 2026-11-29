@@ -1,4 +1,4 @@
-package com.pcxx.earhaven.nativeapp
+package com.pcxx.earhaven.nativeapp.domain
 
 data class AudioItem(
     val id: String,

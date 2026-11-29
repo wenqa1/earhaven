@@ -13,6 +13,8 @@ import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.inspector.MediaExtractorCompat
+import com.pcxx.earhaven.nativeapp.domain.AudioItem
+import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException

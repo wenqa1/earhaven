@@ -45,4 +45,7 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Build, test and lint native Android
-        run: bash ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: >-
+          bash ./gradlew --no-daemon --console=plain
+          checkArchitecture :domain:check :data:test :features:lintDebug
+          :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

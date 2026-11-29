@@ -1,5 +1,8 @@
 package com.pcxx.earhaven.nativeapp
 
+import com.pcxx.earhaven.nativeapp.domain.ImportItem
+import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
+import com.pcxx.earhaven.nativeapp.domain.ImportReport
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException

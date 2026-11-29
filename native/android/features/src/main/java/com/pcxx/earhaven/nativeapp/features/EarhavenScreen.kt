@@ -1,4 +1,4 @@
-package com.pcxx.earhaven.nativeapp
+package com.pcxx.earhaven.nativeapp.features
 
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -108,6 +108,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.pcxx.earhaven.nativeapp.domain.AudioItem
+import com.pcxx.earhaven.nativeapp.domain.playNextDestination
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -123,7 +125,7 @@ private val SelectedSurface = Color(0xFF3A2D25)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EarhavenScreen(model: PlayerModel) {
+fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var homeFeed by rememberSaveable { mutableIntStateOf(0) }
     var libraryQuery by rememberSaveable { mutableStateOf("") }
@@ -246,6 +248,7 @@ fun EarhavenScreen(model: PlayerModel) {
                     snackbarHost = { SnackbarHost(snackbar) },
                     topBar = {
                         ScreenHeader(
+                            launcherIcon = launcherIcon,
                             title = if (tab == 0) "耳畔" else "资料库",
                             selectedTab = tab,
                             importStatus = importStatus,
@@ -340,6 +343,7 @@ fun EarhavenScreen(model: PlayerModel) {
 
 @Composable
 private fun ScreenHeader(
+    launcherIcon: Int,
     title: String,
     selectedTab: Int,
     importStatus: String?,
@@ -355,7 +359,7 @@ private fun ScreenHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
+            painter = painterResource(launcherIcon),
             contentDescription = null,
             modifier = Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)),
         )
@@ -402,7 +406,7 @@ private fun ScreenHeader(
 
 @Composable
 private fun ListeningHome(
-    model: PlayerModel,
+    model: PlayerPresentation,
     feed: Int,
     onFeed: (Int) -> Unit,
     homeScroll: LazyListState,
@@ -640,7 +644,7 @@ private fun EmptyLibraryCard(importStatus: String?, canPickAudio: Boolean, onImp
 }
 
 @Composable
-private fun ContinueListeningCard(track: AudioItem, model: PlayerModel, onOpenPlayer: () -> Unit) {
+private fun ContinueListeningCard(track: AudioItem, model: PlayerPresentation, onOpenPlayer: () -> Unit) {
     val playing = model.playing
     val preparing = model.isPreparing
     val duration = model.durationMs
@@ -899,7 +903,7 @@ private fun MiniTransportButton(playing: Boolean, onToggle: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FullPlayer(track: AudioItem, model: PlayerModel) {
+private fun FullPlayer(track: AudioItem, model: PlayerPresentation) {
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val sideBySide = maxWidth > 700.dp && maxWidth > maxHeight
@@ -933,7 +937,7 @@ private fun FullPlayer(track: AudioItem, model: PlayerModel) {
 }
 
 @Composable
-private fun PlayerDetails(track: AudioItem, model: PlayerModel, onSleepTimer: () -> Unit) {
+private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTimer: () -> Unit) {
     var dragPosition by remember(track.id) { mutableStateOf<Float?>(null) }
     val duration = model.durationMs.coerceAtLeast(0L)
     val position = dragPosition?.toLong() ?: model.positionMs.coerceIn(0L, duration)
@@ -984,7 +988,7 @@ private fun PlayerDetails(track: AudioItem, model: PlayerModel, onSleepTimer: ()
 }
 
 @Composable
-private fun QueueContents(model: PlayerModel, onClose: () -> Unit) {
+private fun QueueContents(model: PlayerPresentation, onClose: () -> Unit) {
     val queue = model.playbackQueue
     val currentId = model.queueCurrentId
     val currentIndex = queue.indexOfFirst { it.id == currentId }

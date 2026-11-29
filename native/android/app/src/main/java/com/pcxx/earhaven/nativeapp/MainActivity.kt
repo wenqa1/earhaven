@@ -7,7 +7,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
+import com.pcxx.earhaven.nativeapp.features.EarhavenScreen
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -17,7 +20,7 @@ class MainActivity : ComponentActivity() {
         )
         val player = ViewModelProvider(this)[PlayerModel::class.java]
         setContent {
-            EarhavenScreen(player)
+            EarhavenScreen(player, R.mipmap.ic_launcher)
         }
     }
 }

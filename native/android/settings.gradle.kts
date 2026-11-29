@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "EarHavenNative"
-include(":app")
+include(":app", ":domain", ":data", ":features")

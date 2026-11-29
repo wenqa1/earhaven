@@ -1,5 +1,6 @@
 package com.pcxx.earhaven.nativeapp
 
+import com.pcxx.earhaven.nativeapp.domain.playNextDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

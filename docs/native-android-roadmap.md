@@ -4,7 +4,13 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A0 原生工程复验
+## 本轮 · A1 架构与模块边界
+
+- Android 将领域契约、内存数据实现和 Compose 页面拆成独立模块。当前导入与续播继续使用原有本地资料库，由 Hilt 为播放器 ViewModel 提供数据入口。
+- iOS 使用本地 Swift Package 隔离领域与数据层，由应用入口组装仓库协议并传给 SwiftUI。A1 的依赖规则和检查命令见[原生模块边界](native-architecture.md)。
+- A1 的双端构建与运行回归以实际检查结果为准。A1 验收后进入 A2，建立 Room、Core Data 数据模型与迁移。
+
+## 上轮 · A0 原生工程复验
 
 - 2026-11-30 在 E 盘干净检出运行 `testDebugUnitTest`、`lintDebug` 和 `assembleDebug`。16 项单测通过，Lint 0 错误、11 条警告，Debug APK 构建通过。Android 工程与构建工作流和 [通过的 Android CI](https://github.com/wenqa1/earhaven/actions/runs/46297248600) 内容一致。
 - 用与构建产物 SHA-256 相同的 APK 在独立 API 26 模拟器复验。系统选择器导入两段合成 WAV，验证播放、暂停、点击进度条跳转、队列切换、返回、系统媒体键与重启续播。抽查 360 dp 双倍字号和 960 dp 横屏。旧 Flutter 基线的静态分析和 11 项测试通过。

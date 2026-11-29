@@ -1,8 +1,22 @@
 import AVFAudio
+import EarHavenData
+import EarHavenDomain
 import SwiftUI
 
 @main
 struct EarHavenApp: App {
+    private let repositories = RepositoryDependencies(
+        audio: InMemoryRepository<AudioItem>(),
+        creators: InMemoryRepository<Creator>(),
+        tags: InMemoryRepository<Tag>(),
+        playlists: InMemoryRepository<Playlist>(),
+        playbackProgress: InMemoryRepository<PlaybackProgress>(),
+        covers: InMemoryRepository<Cover>(),
+        importJobs: InMemoryRepository<ImportJob>(),
+        mediaSources: InMemoryRepository<MediaSource>(),
+        settings: InMemorySettingsRepository(),
+        themes: InMemoryRepository<Theme>()
+    )
     private let playbackSetupMessage: String?
 
     init() {
@@ -17,6 +31,7 @@ struct EarHavenApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(playbackSetupMessage: playbackSetupMessage)
+                .environment(\.repositories, repositories)
         }
     }
 }

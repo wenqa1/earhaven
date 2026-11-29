@@ -1,4 +1,4 @@
-package com.pcxx.earhaven.nativeapp
+package com.pcxx.earhaven.nativeapp.features
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas

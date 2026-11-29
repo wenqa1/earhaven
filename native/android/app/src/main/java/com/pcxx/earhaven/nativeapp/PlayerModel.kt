@@ -27,48 +27,59 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.pcxx.earhaven.nativeapp.domain.AudioItem
+import com.pcxx.earhaven.nativeapp.domain.ImportItem
+import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
+import com.pcxx.earhaven.nativeapp.domain.ImportReport
+import com.pcxx.earhaven.nativeapp.domain.playNextDestination
+import com.pcxx.earhaven.nativeapp.features.PlayerPresentation
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import java.io.InterruptedIOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import javax.inject.Inject
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlayerModel(application: Application) : AndroidViewModel(application) {
-    var tracks: List<AudioItem> by mutableStateOf(emptyList())
+@HiltViewModel
+internal class PlayerModel @Inject constructor(
+    application: Application,
+    private val store: LibraryStore,
+) : AndroidViewModel(application), PlayerPresentation {
+    override var tracks: List<AudioItem> by mutableStateOf(emptyList())
         private set
-    var current: AudioItem? by mutableStateOf(null)
+    override var current: AudioItem? by mutableStateOf(null)
         private set
-    var playing: Boolean by mutableStateOf(false)
+    override var playing: Boolean by mutableStateOf(false)
         private set
-    var positionMs: Long by mutableLongStateOf(0L)
+    override var positionMs: Long by mutableLongStateOf(0L)
         private set
-    var durationMs: Long by mutableLongStateOf(0L)
+    override var durationMs: Long by mutableLongStateOf(0L)
         private set
-    var notice: String? by mutableStateOf(null)
+    override var notice: String? by mutableStateOf(null)
         private set
-    var sleepTimerRemainingMs: Long by mutableLongStateOf(0L)
+    override var sleepTimerRemainingMs: Long by mutableLongStateOf(0L)
         private set
-    internal var importReport: ImportReport? by mutableStateOf(null)
+    override var importReport: ImportReport? by mutableStateOf(null)
         private set
 
     private var loadingLibrary by mutableStateOf(true)
     private var importing by mutableStateOf(false)
     private var importBatchId = 0L
     private var preparing by mutableStateOf(false)
-    val busy: Boolean get() = loadingLibrary || importing || preparing
-    val isPreparing: Boolean get() = preparing
-    val isImporting: Boolean get() = importing
-    val playbackQueue: List<AudioItem> by derivedStateOf {
+    override val busy: Boolean get() = loadingLibrary || importing || preparing
+    override val isPreparing: Boolean get() = preparing
+    override val isImporting: Boolean get() = importing
+    override val playbackQueue: List<AudioItem> by derivedStateOf {
         val tracksById = tracks.associateBy(AudioItem::id)
         queueIds.mapNotNull(tracksById::get)
     }
-    var queueCurrentId: String? by mutableStateOf(null)
+    override var queueCurrentId: String? by mutableStateOf(null)
         private set
-    var canEditQueue: Boolean by mutableStateOf(false)
+    override var canEditQueue: Boolean by mutableStateOf(false)
         private set
 
     private val app = application.applicationContext
-    private val store = LibraryStore(app)
     private val storage = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { command -> main.post(command) }
@@ -314,7 +325,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importFiles(uris: List<Uri>) {
+    override fun importFiles(uris: List<Uri>) {
         if (cleared || importing || uris.isEmpty()) return
         importing = true
         val batchId = ++importBatchId
@@ -347,11 +358,11 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearImportReport() {
+    override fun clearImportReport() {
         importReport = null
     }
 
-    fun retryLibraryRefresh() {
+    override fun retryLibraryRefresh() {
         val report = importReport ?: return
         if (cleared || importing || !report.libraryRefreshFailed) return
         importing = true
@@ -365,7 +376,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun play(id: String) {
+    override fun play(id: String) {
         select(id, tracks.map { it.id })
     }
 
@@ -492,7 +503,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         queueDirty = true
     }
 
-    fun playFromQueue(id: String) {
+    override fun playFromQueue(id: String) {
         if (cleared || id !in queueIds) return
         val remote = mediaController
         if (remote == null || remote.mediaItemCount == 0) {
@@ -527,7 +538,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun moveQueueItemNext(id: String) {
+    override fun moveQueueItemNext(id: String) {
         val remote = controllerForCurrentItem() ?: return
         if (cleared || !canEditQueue || !remote.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
         val itemIndex = remote.queueIndexOf(id) ?: return
@@ -551,7 +562,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         remote.play()
     }
 
-    fun toggle() {
+    override fun toggle() {
         if (cleared) return
         transportRevision++
         val remote = mediaController
@@ -578,12 +589,12 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startSleepTimer(minutes: Int) {
+    override fun startSleepTimer(minutes: Int) {
         if (sleepTimerDurationMs(minutes) == null) return
         requestSleepTimer(SleepTimerRequest.Start(minutes))
     }
 
-    fun cancelSleepTimer() {
+    override fun cancelSleepTimer() {
         requestSleepTimer(SleepTimerRequest.Cancel)
     }
 
@@ -625,7 +636,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }, mainExecutor)
     }
 
-    fun seek(ms: Long) {
+    override fun seek(ms: Long) {
         if (cleared || current == null) return
         val target = boundedPosition(ms, durationMs)
         val remote = mediaController
@@ -664,8 +675,8 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun next() = skip(1)
-    fun previous() = skip(-1)
+    override fun next() = skip(1)
+    override fun previous() = skip(-1)
 
     private fun skip(offset: Int) {
         if (cleared) return
@@ -684,7 +695,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         playQueuePosition(remote, target, 0L)
     }
 
-    fun clearNotice() {
+    override fun clearNotice() {
         notice = null
     }
 
@@ -774,10 +785,4 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         storage.shutdown()
         super.onCleared()
     }
-}
-
-internal fun playNextDestination(currentIndex: Int, itemIndex: Int, itemCount: Int): Int? {
-    if (currentIndex !in 0 until itemCount || itemIndex !in 0 until itemCount) return null
-    if (itemIndex == currentIndex || itemIndex == currentIndex + 1) return null
-    return if (itemIndex < currentIndex) currentIndex else currentIndex + 1
 }
