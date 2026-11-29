@@ -86,7 +86,10 @@ internal class SessionPlaybackPlayer(player: Player, private val engine: Android
         return Futures.immediateVoidFuture()
     }
 
-    override fun handleStop() = handleSetPlayWhenReady(false)
+    override fun handleStop(): ListenableFuture<*> {
+        engine.stop()
+        return Futures.immediateVoidFuture()
+    }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         when {

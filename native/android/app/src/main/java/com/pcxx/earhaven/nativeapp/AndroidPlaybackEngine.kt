@@ -116,7 +116,15 @@ internal class AndroidPlaybackEngine(
             else -> {
                 loadFailed = false
                 notice = null
-                if (policy.completed || player.playbackState == Player.STATE_ENDED) {
+                if (player.playbackState == Player.STATE_IDLE) {
+                    // ExoPlayer.stop retains the installed source and position for prepare.
+                    if (policy.completed) {
+                        policy.seek(0L, actualDuration(active))
+                        player.seekTo(0L)
+                    }
+                    active.ready = false
+                    player.prepare()
+                } else if (policy.completed || player.playbackState == Player.STATE_ENDED) {
                     if (!canSeek(active)) {
                         startLoad(Selection.QUEUE, active.item.id, playWhenReady = true)
                         return
@@ -128,6 +136,14 @@ internal class AndroidPlaybackEngine(
                 publish()
             }
         }
+    }
+
+    fun stop() {
+        interrupt()
+        save()
+        if (player.playWhenReady) player.pause()
+        player.stop()
+        publish()
     }
 
     fun seek(positionMs: Long) {
@@ -327,12 +343,14 @@ internal class AndroidPlaybackEngine(
 
     private fun canSeek(active: InstalledPlayback): Boolean = active.ready && !waitingForSource &&
         nativeIdentity() == active.identity && player.playerError == null &&
-        player.playbackState != Player.STATE_BUFFERING && player.isCurrentMediaItemSeekable
+        (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED) &&
+        player.isCurrentMediaItemSeekable
 
     private fun actualDuration(active: InstalledPlayback): Long = player.duration.takeIf { it > 0L }
         ?: active.item.durationMs.coerceAtLeast(0L)
 
     private fun checkpoint(): PlaybackCheckpoint? {
+        if (player.playbackState == Player.STATE_IDLE) return null
         val active = installed?.takeIf { it.identity == nativeIdentity() } ?: return null
         val state = when {
             player.playerError != null -> CheckpointPlaybackState.FAILED
@@ -365,7 +383,7 @@ internal class AndroidPlaybackEngine(
             waitingForSource -> PlaybackStatus.BUFFERING
             error || loadFailed -> PlaybackStatus.ERROR
             !matching -> PlaybackStatus.IDLE
-            policy.completed -> PlaybackStatus.ENDED
+            policy.completed && player.playbackState != Player.STATE_IDLE -> PlaybackStatus.ENDED
             player.playbackState == Player.STATE_BUFFERING -> PlaybackStatus.BUFFERING
             player.isPlaying -> PlaybackStatus.PLAYING
             else -> PlaybackStatus.PAUSED
@@ -382,7 +400,7 @@ internal class AndroidPlaybackEngine(
             locationId = active?.identity?.locationId,
             mode = mode,
             playWhenReady = playWhenReady,
-            canEditQueue = matching && !waitingForSource && queue.size > 1,
+            canEditQueue = matching && !waitingForSource && player.playbackState != Player.STATE_IDLE && queue.size > 1,
             canSeek = active?.let(::canSeek) == true,
             notice = notice,
         ))

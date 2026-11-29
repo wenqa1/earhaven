@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
 import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.UUID
 import javax.inject.Inject
 
 internal const val PLAY_AUDIO_ACTION = "com.pcxx.earhaven.nativeapp.PLAY_AUDIO"
@@ -82,14 +83,16 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         mediaSession = MediaSession.Builder(this, engine.sessionPlayer)
-            .setId("earhaven-player")
+            // Media3 addresses immutable notification actions to this live session ID.
+            .setId("earhaven-player-${UUID.randomUUID()}")
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
             .build()
         engine.restore()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        mediaSession.takeIf { isAllowedController(controllerInfo) }
 
     override fun onDestroy() {
         sleepTimer.close()
@@ -102,11 +105,18 @@ class PlaybackService : MediaSessionService() {
     private fun isAppController(controller: MediaSession.ControllerInfo): Boolean =
         controller.uid == Process.myUid() && controller.packageName == packageName
 
+    // Media3's notification controller connects in-process with the app UID.
+    private fun isAllowedController(controller: MediaSession.ControllerInfo): Boolean =
+        isAppController(controller) || controller.isTrusted
+
     private inner class SessionCallback : MediaSession.Callback {
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
+            if (!isAllowedController(controller)) {
+                return Futures.immediateFuture(MediaSession.ConnectionResult.reject())
+            }
             val isApp = isAppController(controller)
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             if (isApp) customActions.forEach { action -> sessionCommands.add(SessionCommand(action, Bundle.EMPTY)) }
