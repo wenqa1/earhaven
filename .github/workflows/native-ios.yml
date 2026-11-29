@@ -26,7 +26,7 @@ jobs:
   ios-simulator:
     name: iOS 26.5 launch UI test
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -45,12 +45,35 @@ jobs:
           printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
           xcrun simctl bootstatus "$device" -b
 
-      - name: Run the launch UI test on iOS 26.5
-        timeout-minutes: 25
+      - name: Build the app and UI test bundle
+        timeout-minutes: 10
         env:
           SIMULATOR_DEVICE: ${{ steps.boot-ios26.outputs.device }}
         run: |
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project native/ios/EarHaven.xcodeproj \
+            -scheme EarHaven \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
+            -parallel-testing-enabled NO
+
+      - name: Install and open EarHaven on iOS 26.5
+        timeout-minutes: 5
+        env:
+          SIMULATOR_DEVICE: ${{ steps.boot-ios26.outputs.device }}
+        run: |
+          app="$RUNNER_TEMP/EarHavenDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          xcrun simctl install "$SIMULATOR_DEVICE" "$app"
+          xcrun simctl launch "$SIMULATOR_DEVICE" "$bundle_id"
+
+      - name: Assert the home screen on iOS 26.5
+        timeout-minutes: 15
+        env:
+          SIMULATOR_DEVICE: ${{ steps.boot-ios26.outputs.device }}
+        run: |
+          xcodebuild test-without-building \
             -project native/ios/EarHaven.xcodeproj \
             -scheme EarHaven \
             -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \

@@ -23,7 +23,7 @@ xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
   -parallel-testing-enabled NO
 ```
 
-原生 iOS CI 在 Intel runner 上用 Xcode 26.3 验证 iOS 16.4，安装并启动应用，保留首页截图。界面测试在 Apple Silicon runner 上用 Xcode 26.6 和 iOS 26.5 执行，保留 XCTest 结果。 将 `earhaven-ios-ui-test` 解压到 `EarHaven.xcresult` 目录即可用 Xcode 打开。
+原生 iOS CI 在 Intel runner 上用 Xcode 26.3 验证 iOS 16.4，安装并启动应用，保留首页截图。在 Apple Silicon runner 上，CI 用 Xcode 26.6 编译，在 iOS 26.5 模拟器上安装并打开应用，再执行首页 XCTest 断言。 将 `earhaven-ios-ui-test` 解压到 `EarHaven.xcresult` 目录即可用 Xcode 打开。
 
 ## 旧 Flutter 版本的回归
 
