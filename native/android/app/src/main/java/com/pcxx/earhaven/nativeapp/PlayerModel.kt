@@ -7,14 +7,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.util.Log
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -31,6 +30,7 @@ import java.io.File
 import java.io.InterruptedIOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayerModel(application: Application) : AndroidViewModel(application) {
@@ -80,20 +80,17 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     )
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var connectionRequested = false
     @Volatile
     private var cleared = false
-    private var prepared = false
     private var desiredPlaying = false
     private var completed = false
     private var validPosition = false
     private var seekInFlight = false
     private var requestedSeek: Long? = null
     private var queueIds: List<String> by mutableStateOf(emptyList())
-    private var queueDirty = false
+    private var selectionQueue: List<String>? = null
     private var generation = 0L
     private var transportRevision = 0L
-    private var lastSavedAt = 0L
     private var pendingSleepTimerRequest: SleepTimerRequest? = null
     private var sleepTimerRequestRevision = 0L
 
@@ -111,10 +108,17 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingPlayback: QueuedPlayback? = null
 
+    private val sessionListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (mediaController !== controller) return
+            mediaController = null
+            connectionFailed()
+        }
+    }
+
     private val controllerListener = object : Player.Listener {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             syncQueueFromController()
-            if (queueDirty && controllerForCurrentItem() != null) persist()
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
@@ -124,7 +128,6 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val remote = controllerForCurrentItem() ?: return
-            prepared = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
             preparing = playbackState == Player.STATE_BUFFERING
             durationMs = remote.duration.takeUnless { it == C.TIME_UNSET || it < 0L }
                 ?: current?.durationMs?.coerceAtLeast(0L)
@@ -135,18 +138,16 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
                     validPosition = true
                     requestedSeek?.let { sendSeek(it) }
                     if (desiredPlaying) remote.play()
-                    persist()
                 }
                 Player.STATE_ENDED -> {
                     desiredPlaying = false
                     playing = false
-                    completed = true
-                    validPosition = true
+                    completed = isVerifiedPlaybackEnd(remote.currentPosition, remote.duration)
+                    validPosition = completed
                     seekInFlight = false
                     requestedSeek = null
-                    positionMs = durationMs
+                    positionMs = remote.currentPosition.coerceAtLeast(0L)
                     main.removeCallbacks(positionTicker)
-                    persist()
                 }
             }
         }
@@ -161,7 +162,6 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             } else {
                 main.removeCallbacks(positionTicker)
                 if (!seekInFlight) positionMs = remote.currentPosition.coerceAtLeast(0L)
-                if (!preparing && (validPosition || completed)) persist()
             }
         }
 
@@ -171,7 +171,6 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
                 desiredPlaying = playWhenReady
             }
-            if (!playWhenReady && !preparing && (validPosition || completed)) persist()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -181,12 +180,9 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
                 syncQueueFromController()
                 return
             }
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) completed = true
-            persist(includeQueue = false)
             generation++
             readControllerItem(remote, selected)
             syncQueueFromController()
-            persist()
         }
 
         override fun onPositionDiscontinuity(
@@ -197,8 +193,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 positionMs = readNativePosition() ?: return
                 if (positionMs == 0L || positionMs < durationMs) completed = false
-                validPosition = prepared
-                if (prepared) persist()
+                validPosition = true
             }
         }
 
@@ -211,10 +206,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         override fun run() {
             val remote = controllerForCurrentItem() ?: return
             if (cleared || !remote.isPlaying) return
-            if (!seekInFlight) {
-                positionMs = remote.currentPosition.coerceAtLeast(0L)
-                if (SystemClock.elapsedRealtime() - lastSavedAt >= 5_000) persist()
-            }
+            if (!seekInFlight) positionMs = remote.currentPosition.coerceAtLeast(0L)
             main.postDelayed(this, 250)
         }
     }
@@ -222,19 +214,24 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     init {
         sleepTimer.restore()
         connectToSession()
+        viewModelScope.launch {
+            playbackCheckpointSaveFailed.collect { failed ->
+                if (failed) notice = "播放进度暂未保存，继续播放或再次暂停时会重试。"
+            }
+        }
         storage.execute {
             try {
+                awaitPlaybackCheckpointWrites()
                 val saved = store.load()
                 publish {
                     tracks = saved.items
                     if (generation == 0L) {
-                        current = saved.items.firstOrNull { it.id == saved.currentId }
-                        val registeredIds = saved.items.mapTo(HashSet(), AudioItem::id)
-                        val savedQueue = saved.queueIds.filter { it in registeredIds }
-                        queueIds = if (current == null || current?.id in savedQueue) savedQueue else saved.items.map(AudioItem::id)
+                        val playback = saved.playback
+                        current = saved.items.firstOrNull { it.id == playback.currentId }
+                        queueIds = restoredQueue(playback, saved.items)
                         queueCurrentId = current?.id
                         durationMs = current?.durationMs ?: 0L
-                        positionMs = saved.positionMs
+                        positionMs = playback.positionMs
                         validPosition = current != null
                     }
                     loadingLibrary = false
@@ -250,38 +247,53 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun connectToSession() {
-        if (cleared || connectionRequested || mediaController != null) return
-        connectionRequested = true
-        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
+        if (cleared || controllerFuture != null || mediaController != null) return
+        val future = try {
+            val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+            MediaController.Builder(app, token).setListener(sessionListener).buildAsync()
+        } catch (_: Exception) {
+            connectionFailed()
+            return
+        }
         controllerFuture = future
         future.addListener({
-            if (cleared) {
-                MediaController.releaseFuture(future)
+            if (controllerFuture !== future || cleared) return@addListener
+            controllerFuture = null
+            val connected = try {
+                future.get()
+            } catch (_: Exception) {
+                connectionFailed()
                 return@addListener
             }
-            try {
-                val connected = future.get()
-                if (cleared) {
-                    connected.release()
-                    return@addListener
-                }
-                mediaController = connected
-                connected.addListener(controllerListener)
-                dispatchPendingSleepTimerRequest()
-                val pending = pendingPlayback
-                if (pending != null && pending.request == generation) {
-                    pendingPlayback = null
-                    installPlayback(pending)
-                } else if (!preparing) {
-                    restoreQueueWhenConnected()
-                }
-            } catch (_: Exception) {
-                connectionRequested = false
-                controllerFuture = null
-                publish { notice = "播放控制服务暂时不可用，请重试。" }
+            if (!connected.isConnected) {
+                connected.release()
+                connectionFailed()
+                return@addListener
+            }
+            mediaController = connected
+            connected.addListener(controllerListener)
+            dispatchPendingSleepTimerRequest()
+            val pending = pendingPlayback
+            pendingPlayback = null
+            if (pending != null && pending.request == generation) {
+                installPlayback(pending)
+            } else if (!preparing) {
+                restoreQueueWhenConnected()
             }
         }, mainExecutor)
+    }
+
+    private fun connectionFailed() {
+        if (pendingPlayback?.request == generation) validPosition = true
+        if (preparing || pendingPlayback != null) generation++
+        pendingPlayback = null
+        preparing = false
+        desiredPlaying = false
+        playing = false
+        seekInFlight = false
+        canEditQueue = false
+        main.removeCallbacks(positionTicker)
+        notice = "播放控制服务暂时不可用，请重试。"
     }
 
     private fun restoreQueueWhenConnected() {
@@ -289,29 +301,50 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         if (loadingLibrary) return
         if (remote.mediaItemCount > 0) {
             val selected = tracks.firstOrNull { it.id == remote.currentMediaItem?.mediaId }
-            if (selected != null) readControllerItem(remote, selected)
+            if (selected != null) {
+                selectionQueue = null
+                readControllerItem(remote, selected)
+            }
             syncQueueFromController()
-            if (selected != null) persist()
             return
         }
-        val savedId = current?.id ?: return
-        if (queueIds.isEmpty()) return
+        if (selectionQueue != null || tracks.isEmpty()) return
         val request = generation
-        val ids = queueIds.toList()
-        val position = positionMs
-        val library = tracks.toList()
+        val library = tracks
         storage.execute {
-            val result = runCatching { loadMediaItems(ids, savedId, position, library, request) }
+            val result = runCatching {
+                awaitPlaybackCheckpointWrites()
+                val playback = store.readPlayback()
+                val selected = library.firstOrNull { it.id == playback.currentId } ?: return@runCatching null
+                loadMediaItems(restoredQueue(playback, library), selected.id, playback.positionMs, library, request) to selected
+            }
             publish {
                 if (request != generation || mediaController !== remote || remote.mediaItemCount != 0) return@publish
-                result.onSuccess { playback ->
-                    remote.setMediaItems(playback.mediaItems, playback.selectedIndex, playback.positionMs)
+                result.onSuccess { restored ->
+                    if (restored == null) return@onSuccess
+                    val (playback, selected) = restored
+                    val startPosition = requestedSeek?.takeIf { current?.id == selected.id } ?: playback.positionMs
+                    remote.setMediaItems(playback.mediaItems, playback.selectedIndex, startPosition)
+                    readControllerItem(remote, selected)
                     syncQueueFromController()
+                    remote.prepare()
                 }.onFailure {
                     notice = "最近播放的音频暂时不可用，请重新导入。"
                 }
             }
         }
+    }
+
+    private fun restoredQueue(playback: SavedPlayback, library: List<AudioItem>): List<String> {
+        val registered = library.mapTo(HashSet(), AudioItem::id)
+        val queue = playback.queueIds.filter { it in registered }
+        val currentId = playback.currentId ?: return queue
+        return if (currentId in registered && currentId !in queue) library.map(AudioItem::id) else queue
+    }
+
+    private fun readSavedPosition(id: String): Long {
+        awaitPlaybackCheckpointWrites()
+        return store.readPosition(id)
     }
 
     fun importFiles(uris: List<Uri>) {
@@ -376,41 +409,42 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             notice = "这条音频已不可用，请重新导入。"
             return
         }
-        val hasCurrentPosition = current?.id == id && validPosition && !completed
-        val wasCompleted = current?.id == id && validPosition && completed
-        val savedPosition = if (hasCurrentPosition) positionMs else 0L
-        persist()
+        val sameItem = current?.id == id
+        val requestedStart = if (sameItem) {
+            requestedSeek ?: when {
+                validPosition && completed -> 0L
+                validPosition && controllerForCurrentItem()?.playbackState == Player.STATE_READY -> readNativePosition()
+                else -> null
+            }
+        } else null
+        val displayedPosition = if (sameItem) positionMs else 0L
         generation++
         val request = generation
         current = item
         canEditQueue = false
-        positionMs = savedPosition
+        positionMs = requestedStart ?: displayedPosition
         durationMs = item.durationMs.coerceAtLeast(0L)
         validPosition = false
         completed = false
         desiredPlaying = true
         preparing = true
-        prepared = false
         notice = null
         seekInFlight = false
         requestedSeek = null
         val selectedQueue = if (id in queue) queue.distinct() else queue.distinct() + id
+        selectionQueue = selectedQueue
+        pendingPlayback = null
         val selectedLibrary = tracks
         storage.execute {
             val result = runCatching {
-                val resumePosition = if (hasCurrentPosition || wasCompleted) savedPosition else store.readPosition(id)
+                val resumePosition = requestedStart ?: readSavedPosition(id)
                 loadMediaItems(selectedQueue, id, resumePosition, selectedLibrary, request)
             }
             publish {
                 if (request != generation) return@publish
                 result.onSuccess { playback ->
                     positionMs = playback.positionMs
-                    if (mediaController == null) {
-                        pendingPlayback = playback.copy(request = request)
-                        connectToSession()
-                    } else {
-                        installPlayback(playback.copy(request = request))
-                    }
+                    installPlayback(playback)
                 }.onFailure {
                     pendingPlayback = null
                     playbackFailed()
@@ -455,6 +489,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (playback.request != generation) return
+        selectionQueue = null
         remote.setMediaItems(playback.mediaItems, playback.selectedIndex, playback.positionMs)
         syncQueueFromController()
         remote.prepare()
@@ -465,10 +500,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         current = track
         durationMs = remote.duration.takeUnless { it == C.TIME_UNSET || it < 0L } ?: track.durationMs.coerceAtLeast(0L)
         positionMs = remote.currentPosition.coerceAtLeast(0L)
-        prepared = remote.playbackState == Player.STATE_READY || remote.playbackState == Player.STATE_ENDED
-        preparing = remote.playbackState == Player.STATE_BUFFERING
-        completed = remote.playbackState == Player.STATE_ENDED
-        validPosition = prepared || (remote.playbackState == Player.STATE_IDLE && remote.playerError == null)
+        val state = remote.playbackState
+        preparing = state == Player.STATE_BUFFERING
+        completed = state == Player.STATE_ENDED && isVerifiedPlaybackEnd(positionMs, remote.duration)
+        validPosition = state == Player.STATE_READY || completed || (state == Player.STATE_IDLE && remote.playerError == null)
         desiredPlaying = !completed && remote.playWhenReady
         playing = remote.isPlaying
         requestedSeek = null
@@ -487,9 +522,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         queueCurrentId = remote.currentMediaItem?.mediaId?.takeIf { it in updatedIds }
         canEditQueue = queueCurrentId != null && queueCurrentId == current?.id &&
             remote.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)
-        if (updatedIds == queueIds) return
-        queueIds = updatedIds
-        queueDirty = true
+        if (updatedIds != queueIds) queueIds = updatedIds
     }
 
     fun playFromQueue(id: String) {
@@ -513,7 +546,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         val request = ++generation
         val transport = transportRevision
         storage.execute {
-            val result = runCatching { store.readPosition(id) }
+            val result = runCatching { readSavedPosition(id) }
             publish {
                 if (request != generation || transport != transportRevision || mediaController !== remote) return@publish
                 val index = remote.queueIndexOf(id)
@@ -534,7 +567,6 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         val destination = playNextDestination(remote.currentMediaItemIndex, itemIndex, remote.mediaItemCount) ?: return
         remote.moveMediaItem(itemIndex, destination)
         syncQueueFromController()
-        if (queueDirty) persist()
     }
 
     private fun MediaController.queueIndexOf(id: String): Int? =
@@ -574,7 +606,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
         if (id == null) {
             notice = "请先导入一段音频。"
         } else {
-            select(id, queueIds.ifEmpty { tracks.map(AudioItem::id) })
+            select(id, selectionQueue ?: queueIds.ifEmpty { tracks.map(AudioItem::id) })
         }
     }
 
@@ -628,13 +660,12 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     fun seek(ms: Long) {
         if (cleared || current == null) return
         val target = boundedPosition(ms, durationMs)
-        val remote = mediaController
-        if (remote == null || !prepared) {
+        val remote = controllerForCurrentItem()
+        if (remote == null || preparing) {
             requestedSeek = target
             if (validPosition) {
                 positionMs = target
                 completed = false
-                persist()
             }
             return
         }
@@ -656,7 +687,6 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
             completed = false
             validPosition = true
             seekInFlight = false
-            persist()
             if (desiredPlaying) remote.play()
         } catch (_: Exception) {
             seekInFlight = false
@@ -691,11 +721,9 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     private fun playbackFailed() {
         val position = readNativePosition()
         if (position != null) positionMs = position
-        if (validPosition) persist()
         desiredPlaying = false
         playing = false
         preparing = false
-        prepared = false
         seekInFlight = false
         requestedSeek = null
         validPosition = false
@@ -715,32 +743,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun readNativePosition(): Long? = try {
-        controllerForCurrentItem()?.currentPosition?.coerceAtLeast(0L)
+        controllerForCurrentItem()?.takeIf { it.isConnected && it.playerError == null }
+            ?.currentPosition?.coerceAtLeast(0L)
     } catch (_: IllegalStateException) {
         null
-    }
-
-    private fun checkpoint(includeQueue: Boolean): PlaybackCheckpoint? {
-        val item = current ?: return null
-        if (!validPosition || preparing || seekInFlight) return null
-        val position = if (completed) 0L else readNativePosition() ?: positionMs
-        return PlaybackCheckpoint(item.id, position, durationMs, if (includeQueue) queueIds.toList() else null)
-    }
-
-    private fun persist(includeQueue: Boolean = queueDirty) {
-        val checkpoint = checkpoint(includeQueue) ?: return
-        if (includeQueue) queueDirty = false
-        lastSavedAt = SystemClock.elapsedRealtime()
-        storage.execute {
-            try {
-                store.save(checkpoint)
-            } catch (_: Exception) {
-                publish {
-                    queueDirty = true
-                    notice = "播放进度暂未保存，继续播放或再次暂停时会重试。"
-                }
-            }
-        }
     }
 
     private fun publish(action: () -> Unit) {
@@ -748,29 +754,19 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        val last = checkpoint(includeQueue = true)
         cleared = true
         generation++
         pendingPlayback = null
         main.removeCallbacks(positionTicker)
         sleepTimer.close()
-        mediaController?.removeListener(controllerListener)
-        controllerFuture?.let(MediaController::releaseFuture)
+        val controller = mediaController
         mediaController = null
+        controller?.removeListener(controllerListener)
+        controller?.release()
+        val future = controllerFuture
         controllerFuture = null
-        if (last != null) {
-            storage.execute {
-                try {
-                    store.save(last)
-                } catch (_: Exception) {
-                    Log.w("EarHaven", "Unable to save playback position during shutdown")
-                } finally {
-                    store.close()
-                }
-            }
-        } else {
-            storage.execute { store.close() }
-        }
+        future?.let(MediaController::releaseFuture)
+        storage.execute { store.close() }
         storage.shutdown()
         super.onCleared()
     }
