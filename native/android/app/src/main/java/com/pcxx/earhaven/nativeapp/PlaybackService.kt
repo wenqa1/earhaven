@@ -1,270 +1,170 @@
 package com.pcxx.earhaven.nativeapp
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.Log as Media3Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import java.util.concurrent.Executors
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+
+internal const val PLAY_AUDIO_ACTION = "com.pcxx.earhaven.nativeapp.PLAY_AUDIO"
+internal const val PLAY_QUEUE_AUDIO_ACTION = "com.pcxx.earhaven.nativeapp.PLAY_QUEUE_AUDIO"
+internal const val SET_PLAYBACK_MODE_ACTION = "com.pcxx.earhaven.nativeapp.SET_PLAYBACK_MODE"
+internal const val CLEAR_PLAYBACK_NOTICE_ACTION = "com.pcxx.earhaven.nativeapp.CLEAR_PLAYBACK_NOTICE"
+internal const val EXTRA_AUDIO_ID = "audio_id"
+internal const val EXTRA_PLAYBACK_MODE = "playback_mode"
 
 @UnstableApi
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
     @Inject internal lateinit var libraryStore: LibraryStore
+    @Inject internal lateinit var playbackSession: AndroidPlaybackSession
 
-    private var exoPlayer: ExoPlayer? = null
+    private lateinit var engine: AndroidPlaybackEngine
+    private lateinit var sleepTimer: SleepTimer
     private var mediaSession: MediaSession? = null
-    private var sleepTimer: SleepTimer? = null
-    private var playbackCheckpoints: ServicePlaybackCheckpoints? = null
-
-    private val setSleepTimerCommand = SessionCommand(SET_SLEEP_TIMER_ACTION, Bundle.EMPTY)
-    private val cancelSleepTimerCommand = SessionCommand(CANCEL_SLEEP_TIMER_ACTION, Bundle.EMPTY)
+    private val customActions = listOf(
+        PLAY_AUDIO_ACTION,
+        PLAY_QUEUE_AUDIO_ACTION,
+        SET_PLAYBACK_MODE_ACTION,
+        CLEAR_PLAYBACK_NOTICE_ACTION,
+        SET_SLEEP_TIMER_ACTION,
+        CANCEL_SLEEP_TIMER_ACTION,
+    )
 
     override fun onCreate() {
         super.onCreate()
-        val audioAttributes = AudioAttributes.Builder()
+        // Media3 logs source exceptions with file paths or content URIs. Report only error codes.
+        Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
+        val attributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setPauseAtEndOfMediaItems(true)
             .build()
-        exoPlayer = player
-        playbackCheckpoints = ServicePlaybackCheckpoints(player, libraryStore)
-
-        val serviceTimer = SleepTimer(
+        engine = AndroidPlaybackEngine(player, libraryStore, playbackSession)
+        sleepTimer = SleepTimer(
             preferences = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE),
             handler = Handler(Looper.getMainLooper()),
-            onTick = {},
-            onFinished = { player.pause() },
+            onTick = { remaining ->
+                val state = if (remaining > 0L) SleepTimerState.Countdown(remaining) else SleepTimerState.Off
+                playbackSession.update { it.copy(sleepTimer = state) }
+            },
+            onFinished = { engine.setPlaying(false) },
+        ).also { it.restore() }
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        sleepTimer = serviceTimer
-        serviceTimer.restore()
-
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, engine.sessionPlayer)
             .setId("earhaven-player")
-            .setCallback(object : MediaSession.Callback {
-                override fun onConnectAsync(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                ): ListenableFuture<MediaSession.ConnectionResult> {
-                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                    if (controller.packageName == packageName) {
-                        commands.add(setSleepTimerCommand)
-                        commands.add(cancelSleepTimerCommand)
-                    }
-                    return Futures.immediateFuture(
-                        MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                            .setAvailableSessionCommands(commands.build())
-                            .build(),
-                    )
-                }
-
-                override fun onCustomCommand(
-                    session: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    customCommand: SessionCommand,
-                    args: Bundle,
-                ): ListenableFuture<SessionResult> {
-                    if (controller.packageName != packageName) {
-                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
-                    }
-                    val resultCode = when (customCommand.customAction) {
-                        SET_SLEEP_TIMER_ACTION -> {
-                            val durationMs = sleepTimerDurationMs(args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0))
-                            if (durationMs == null) {
-                                SessionResult.RESULT_ERROR_BAD_VALUE
-                            } else {
-                                sleepTimer?.start(durationMs)
-                                SessionResult.RESULT_SUCCESS
-                            }
-                        }
-                        CANCEL_SLEEP_TIMER_ACTION -> {
-                            sleepTimer?.cancel()
-                            SessionResult.RESULT_SUCCESS
-                        }
-                        else -> SessionResult.RESULT_ERROR_NOT_SUPPORTED
-                    }
-                    return Futures.immediateFuture(SessionResult(resultCode))
-                }
-            })
+            .setSessionActivity(openApp)
+            .setCallback(SessionCallback())
             .build()
+        engine.restore()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
-        sleepTimer?.close()
-        sleepTimer = null
-        playbackCheckpoints?.close()
-        playbackCheckpoints = null
+        sleepTimer.close()
         mediaSession?.release()
         mediaSession = null
-        exoPlayer?.release()
-        exoPlayer = null
+        engine.close()
         super.onDestroy()
     }
-}
 
-// Retain submission order across service instances, including the last checkpoint at shutdown.
-private val playbackCheckpointWrites = Executors.newSingleThreadExecutor()
-private val checkpointSaveFailure = MutableStateFlow(false)
-internal val playbackCheckpointSaveFailed = checkpointSaveFailure.asStateFlow()
+    private fun isAppController(controller: MediaSession.ControllerInfo): Boolean =
+        controller.uid == Process.myUid() && controller.packageName == packageName
 
-internal fun awaitPlaybackCheckpointWrites() {
-    playbackCheckpointWrites.submit {}.get()
-}
-
-@UnstableApi
-private class ServicePlaybackCheckpoints(
-    private val player: Player,
-    private val store: LibraryStore,
-) : Player.Listener {
-    private val handler = Handler(player.applicationLooper)
-    private val policy = PlaybackCheckpointPolicy()
-    private var queueIds = emptyList<String>()
-    private var latestCheckpoint: PlaybackCheckpoint? = null
-    private var currentWriteRevision = 0L
-    private var closed = false
-    private val retry = Runnable { saveCurrent(retrying = true) }
-    // These two values belong to the checkpoint executor.
-    private var savedCurrent: PlaybackCheckpoint? = null
-    private var savedQueue: List<String>? = null
-    private val ticker = Runnable {
-        saveCurrent()
-        scheduleTick()
-    }
-
-    init {
-        player.addListener(this)
-    }
-
-    override fun onPositionDiscontinuity(
-        oldPosition: Player.PositionInfo,
-        newPosition: Player.PositionInfo,
-        reason: Int,
-    ) {
-        val oldId = oldPosition.mediaItem?.mediaId ?: return
-        val previous = policy.departed(
-            oldId,
-            newPosition.mediaItem?.mediaId,
-            oldPosition.positionMs,
-            reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
-        ) ?: return
-        latestCheckpoint = latestCheckpoint?.let { current ->
-            if (current.audioId == previous.audioId) current.copy(positionMs = previous.positionMs) else current
+    private inner class SessionCallback : MediaSession.Callback {
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val isApp = isAppController(controller)
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            if (isApp) customActions.forEach { action -> sessionCommands.add(SessionCommand(action, Bundle.EMPTY)) }
+            val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_RELEASE)
+                .removeIf(Player.COMMAND_CHANGE_MEDIA_ITEMS, !isApp)
+                .build()
+            return Futures.immediateFuture(
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailableSessionCommands(sessionCommands.build())
+                    .setAvailablePlayerCommands(playerCommands)
+                    .build(),
+            )
         }
-        playbackCheckpointWrites.execute {
-            try {
-                if (store.save(previous, updateCurrent = false) && savedCurrent?.audioId == previous.audioId) {
-                    savedCurrent = null
-                }
-            } catch (_: Exception) {
-                Log.w("EarHaven", "Unable to save the previous track's progress")
-            }
-        }
-    }
 
-    override fun onEvents(player: Player, events: Player.Events) {
-        if (events.contains(Player.EVENT_TIMELINE_CHANGED)) {
-            queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        }
-        // Replacement, seek and transition callbacks in a batch have settled by onEvents.
-        val checkpointChanged = events.containsAny(
-            Player.EVENT_TIMELINE_CHANGED,
-            Player.EVENT_MEDIA_ITEM_TRANSITION,
-            Player.EVENT_POSITION_DISCONTINUITY,
-            Player.EVENT_PLAYBACK_STATE_CHANGED,
-            Player.EVENT_PLAY_WHEN_READY_CHANGED,
-            Player.EVENT_IS_PLAYING_CHANGED,
-            Player.EVENT_PLAYER_ERROR,
-        )
-        if (checkpointChanged) {
-            saveCurrent()
-            scheduleTick()
-        }
-    }
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> = Futures.immediateFailedFuture(UnsupportedOperationException())
 
-    private fun scheduleTick() {
-        handler.removeCallbacks(ticker)
-        if (player.isPlaying) handler.postDelayed(ticker, 5_000L)
-    }
-
-    private fun saveCurrent(retrying: Boolean = false) {
-        val currentId = player.currentMediaItem?.mediaId
-        val position = player.currentPosition.coerceAtLeast(0L)
-        val duration = player.duration.coerceAtLeast(0L)
-        val state = when {
-            player.playerError != null -> CheckpointPlaybackState.FAILED
-            player.playbackState == Player.STATE_READY -> CheckpointPlaybackState.READY
-            player.playbackState == Player.STATE_ENDED && isVerifiedPlaybackEnd(position, duration) ->
-                CheckpointPlaybackState.ENDED
-            else -> CheckpointPlaybackState.WAITING
-        }
-        val candidate = policy.current(currentId, position, duration, queueIds, state)
-        if (candidate != null) latestCheckpoint = candidate
-        val finalWrite = closed
-        val checkpoint = candidate ?: latestCheckpoint?.takeIf { retrying || finalWrite } ?: return
-        handler.removeCallbacks(retry)
-        val revision = ++currentWriteRevision
-        playbackCheckpointWrites.execute {
-            // A terminal attempt stays on the writer so the next session reads after both tries.
-            repeat(if (finalWrite) 2 else 1) {
-                try {
-                    writeCurrent(checkpoint)
-                    return@execute
-                } catch (_: Exception) {
-                    Log.w("EarHaven", "Unable to save playback progress")
-                }
-            }
-            if (finalWrite) {
-                checkpointSaveFailure.value = true
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val result = if (isAppController(controller)) {
+                handleCustomCommand(customCommand.customAction, args)
             } else {
-                handler.post {
-                    if (closed || revision != currentWriteRevision) return@post
-                    if (retrying) checkpointSaveFailure.value = true
-                    else handler.postDelayed(retry, 250L)
-                }
+                SessionError.ERROR_PERMISSION_DENIED
             }
+            return Futures.immediateFuture(SessionResult(result))
         }
     }
 
-    private fun writeCurrent(checkpoint: PlaybackCheckpoint) {
-        if (checkpoint == savedCurrent) {
-            checkpointSaveFailure.value = false
-            return
+    private fun handleCustomCommand(action: String, args: Bundle): Int {
+        when (action) {
+            PLAY_AUDIO_ACTION, PLAY_QUEUE_AUDIO_ACTION -> {
+                val id = args.getString(EXTRA_AUDIO_ID)?.takeIf(String::isNotBlank)
+                    ?: return SessionResult.RESULT_ERROR_BAD_VALUE
+                if (action == PLAY_AUDIO_ACTION) engine.selectAudio(id)
+                else if (!engine.selectQueuedAudio(id)) return SessionResult.RESULT_ERROR_BAD_VALUE
+            }
+            SET_PLAYBACK_MODE_ACTION -> {
+                val mode = PlaybackMode.entries.firstOrNull { it.name == args.getString(EXTRA_PLAYBACK_MODE) }
+                    ?: return SessionResult.RESULT_ERROR_BAD_VALUE
+                engine.setMode(mode)
+            }
+            SET_SLEEP_TIMER_ACTION -> {
+                val duration = sleepTimerDurationMs(args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0))
+                    ?: return SessionResult.RESULT_ERROR_BAD_VALUE
+                sleepTimer.start(duration)
+            }
+            CANCEL_SLEEP_TIMER_ACTION -> sleepTimer.cancel()
+            CLEAR_PLAYBACK_NOTICE_ACTION -> engine.clearNotice()
+            else -> return SessionResult.RESULT_ERROR_NOT_SUPPORTED
         }
-        val queueToSave = checkpoint.queueIds.takeUnless { it == savedQueue }
-        if (store.save(checkpoint.copy(queueIds = queueToSave))) {
-            savedCurrent = checkpoint
-            savedQueue = checkpoint.queueIds
-            checkpointSaveFailure.value = false
-        }
-    }
-
-    fun close() {
-        closed = true
-        handler.removeCallbacks(ticker)
-        handler.removeCallbacks(retry)
-        player.removeListener(this)
-        saveCurrent()
+        return SessionResult.RESULT_SUCCESS
     }
 }

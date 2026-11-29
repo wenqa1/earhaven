@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -126,6 +127,7 @@ private val SelectedSurface = Color(0xFF3A2D25)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
+    val playback by model.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var homeFeed by rememberSaveable { mutableIntStateOf(0) }
     var libraryQuery by rememberSaveable { mutableStateOf("") }
@@ -176,7 +178,7 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
     val canPickAudio = importStatus == null && !pickerOpen
     val importReport = model.importReport.takeUnless { model.isImporting }
     val hasModalSheet = showQueue || importReport != null
-    val current = model.current
+    val current = playback.current
     val fullPlayer = showPlayer && current != null
     val view = LocalView.current
     SideEffect {
@@ -190,10 +192,11 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
     BackHandler(enabled = !fullPlayer && !hasModalSheet && tab == 0 && homeFeed == 1 && model.tracks.isNotEmpty()) {
         homeFeed = 0
     }
-    LaunchedEffect(model.notice) {
-        val message = model.notice ?: return@LaunchedEffect
+    val notice = playback.notice ?: model.notice
+    LaunchedEffect(notice) {
+        val message = notice ?: return@LaunchedEffect
         snackbar.showSnackbar(message)
-        if (model.notice == message) model.clearNotice()
+        if ((model.state.value.notice ?: model.notice) == message) model.clearNotice()
     }
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -263,10 +266,10 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                     bottomBar = {
                         BottomControls(
                             current = current,
-                            playing = model.playing,
+                            playing = playback.playing,
                             selectedTab = tab,
-                            positionMs = model.positionMs,
-                            durationMs = model.durationMs,
+                            positionMs = playback.positionMs,
+                            durationMs = playback.durationMs,
                             onTab = { tab = it },
                             onPlayer = { showPlayer = true },
                             onToggle = model::toggle,
@@ -418,8 +421,9 @@ private fun ListeningHome(
     onTrack: (AudioItem) -> Unit,
     onOpenPlayer: () -> Unit,
 ) {
+    val playback by model.state.collectAsState()
     val tracks = model.tracks
-    val current = model.current
+    val current = playback.current
     val motion = ValueAnimator.areAnimatorsEnabled()
     val recentCovers = remember(tracks) { tracks.take(8) }
     BoxWithConstraints(Modifier.widthIn(max = 1000.dp).fillMaxSize()) {
@@ -645,10 +649,11 @@ private fun EmptyLibraryCard(importStatus: String?, canPickAudio: Boolean, onImp
 
 @Composable
 private fun ContinueListeningCard(track: AudioItem, model: PlayerPresentation, onOpenPlayer: () -> Unit) {
-    val playing = model.playing
-    val preparing = model.isPreparing
-    val duration = model.durationMs
-    val position = model.positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
+    val playback by model.state.collectAsState()
+    val playing = playback.playing
+    val preparing = playback.preparing
+    val duration = playback.durationMs
+    val position = playback.positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
     val fraction = if (duration > 0L) (position.toDouble() / duration).toFloat() else 0f
     val status = when {
         preparing -> "正在准备"
@@ -938,9 +943,10 @@ private fun FullPlayer(track: AudioItem, model: PlayerPresentation) {
 
 @Composable
 private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTimer: () -> Unit) {
-    var dragPosition by remember(track.id) { mutableStateOf<Float?>(null) }
-    val duration = model.durationMs.coerceAtLeast(0L)
-    val position = dragPosition?.toLong() ?: model.positionMs.coerceIn(0L, duration)
+    val playback by model.state.collectAsState()
+    var dragPosition by remember(playback.sessionId, playback.canSeek) { mutableStateOf<Float?>(null) }
+    val duration = playback.durationMs.coerceAtLeast(0L)
+    val position = dragPosition?.toLong() ?: playback.positionMs.coerceIn(0L, duration)
     Text(track.title, fontFamily = FontFamily.Serif, fontSize = 29.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
     if (track.artist.isNotBlank()) {
         Spacer(Modifier.height(8.dp))
@@ -950,10 +956,10 @@ private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTi
     Slider(
         value = position.toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-        enabled = duration > 0,
+        enabled = playback.canSeek && duration > 0,
         onValueChange = { dragPosition = it },
         onValueChangeFinished = {
-            dragPosition?.let { model.seek(it.toLong()) }
+            if (playback.canSeek) dragPosition?.let { model.seek(it.toLong()) }
             dragPosition = null
         },
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "播放进度" },
@@ -968,19 +974,19 @@ private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTi
         SymbolButton(PlayerSymbol.Previous, "上一条", model::previous, enabled = index > 0)
         Surface(
             onClick = model::toggle,
-            modifier = Modifier.size(80.dp).semantics { contentDescription = if (model.playing) "暂停" else "播放" },
+            modifier = Modifier.size(80.dp).semantics { contentDescription = if (playback.playing) "暂停" else "播放" },
             shape = CircleShape,
             color = Ember,
             contentColor = Color.White,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                PlayerGlyph(if (model.playing) PlayerSymbol.Pause else PlayerSymbol.Play, Color.White, Modifier.size(32.dp))
+                PlayerGlyph(if (playback.playing) PlayerSymbol.Pause else PlayerSymbol.Play, Color.White, Modifier.size(32.dp))
             }
         }
         SymbolButton(PlayerSymbol.Next, "下一条", model::next, enabled = index >= 0 && index < model.tracks.lastIndex)
     }
     SleepTimerControl(
-        remainingMs = model.sleepTimerRemainingMs,
+        remainingMs = playback.timerRemainingMs,
         onClick = onSleepTimer,
         modifier = Modifier.padding(top = 14.dp),
     )
@@ -989,8 +995,9 @@ private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTi
 
 @Composable
 private fun QueueContents(model: PlayerPresentation, onClose: () -> Unit) {
-    val queue = model.playbackQueue
-    val currentId = model.queueCurrentId
+    val playback by model.state.collectAsState()
+    val queue = playback.queue
+    val currentId = playback.current?.id
     val currentIndex = queue.indexOfFirst { it.id == currentId }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
     var locatedCurrent by rememberSaveable { mutableStateOf(currentIndex >= 0) }
@@ -1031,20 +1038,20 @@ private fun QueueContents(model: PlayerPresentation, onClose: () -> Unit) {
             ) {
                 itemsIndexed(queue, key = { _, track -> track.id }) { index, track ->
                     val current = index == currentIndex
-                    val hasPlayerDetails = current && track.id == model.current?.id
+                    val hasPlayerDetails = current && track.id == playback.current?.id
                     val status = when {
-                        hasPlayerDetails && model.isPreparing -> "正在准备"
-                        current && model.playing -> "正在播放"
+                        hasPlayerDetails && playback.preparing -> "正在准备"
+                        current && playback.playing -> "正在播放"
                         current -> "已暂停"
                         currentIndex >= 0 && index == currentIndex + 1 -> "下一条"
                         else -> null
                     }
-                    val canMoveNext = model.canEditQueue && playNextDestination(currentIndex, index, queue.size) != null
+                    val canMoveNext = playback.canEditQueue && playNextDestination(currentIndex, index, queue.size) != null
                     QueueTrackRow(
                         track = track,
                         current = current,
                         status = status,
-                        durationMs = if (hasPlayerDetails && model.durationMs > 0) model.durationMs else track.durationMs,
+                        durationMs = if (hasPlayerDetails && playback.durationMs > 0) playback.durationMs else track.durationMs,
                         onPlay = {
                             model.playFromQueue(track.id)
                             onClose()

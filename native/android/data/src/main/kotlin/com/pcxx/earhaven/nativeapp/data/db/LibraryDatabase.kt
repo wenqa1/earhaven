@@ -24,7 +24,7 @@ import androidx.room.RoomDatabase
         PlayerStateEntity::class,
         PlayQueueEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -35,7 +35,7 @@ abstract class LibraryDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = DATABASE_NAME): LibraryDatabase =
             Room.databaseBuilder(context.applicationContext, LibraryDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

@@ -215,12 +215,19 @@ data class MediaSourceEntity(
             childColumns = ["audioId"],
             onDelete = ForeignKey.SET_NULL,
         ),
+        ForeignKey(
+            entity = AudioLocationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["locationId"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
-    indices = [Index("audioId")],
+    indices = [Index("audioId"), Index("locationId")],
 )
 data class PlayerStateEntity(
     @PrimaryKey val singleton: Int,
     val audioId: String?,
+    val locationId: String? = null,
 )
 
 @Entity(

@@ -3,22 +3,15 @@ package com.pcxx.earhaven.nativeapp.features
 import android.net.Uri
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import com.pcxx.earhaven.nativeapp.domain.ImportReport
+import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
+import com.pcxx.earhaven.nativeapp.domain.PlaybackSession
 
-interface PlayerPresentation {
+interface PlayerPresentation : PlaybackSession {
     val tracks: List<AudioItem>
-    val current: AudioItem?
-    val playing: Boolean
-    val positionMs: Long
-    val durationMs: Long
     val notice: String?
-    val sleepTimerRemainingMs: Long
     val importReport: ImportReport?
     val busy: Boolean
-    val isPreparing: Boolean
     val isImporting: Boolean
-    val playbackQueue: List<AudioItem>
-    val queueCurrentId: String?
-    val canEditQueue: Boolean
 
     fun importFiles(uris: List<Uri>)
     fun clearImportReport()
@@ -27,6 +20,7 @@ interface PlayerPresentation {
     fun playFromQueue(id: String)
     fun moveQueueItemNext(id: String)
     fun toggle()
+    fun setPlaybackMode(mode: PlaybackMode)
     fun startSleepTimer(minutes: Int)
     fun cancelSleepTimer()
     fun seek(ms: Long)

@@ -44,6 +44,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +79,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
+import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -90,6 +95,7 @@ import kotlin.math.abs
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NowPlaying(track: AudioItem, model: PlayerPresentation, onClose: () -> Unit, onQueue: () -> Unit) {
+    val playback by model.state.collectAsState()
     val motion = ValueAnimator.areAnimatorsEnabled()
     val density = LocalDensity.current
     val closeDistance = with(density) { 86.dp.toPx() }
@@ -154,8 +160,8 @@ internal fun NowPlaying(track: AudioItem, model: PlayerPresentation, onClose: ()
                 val wide = maxWidth >= 580.dp && maxWidth > maxHeight
                 val artworkSize = if (wide) minOf(420.dp, maxWidth * 0.46f, maxHeight - 24.dp)
                 else minOf(380.dp, maxWidth, (maxHeight - 280.dp).coerceAtLeast(110.dp))
-                val queue = model.playbackQueue
-                val trackIndex = if (track.id == model.queueCurrentId) {
+                val queue = playback.queue
+                val trackIndex = if (track.id == playback.current?.id) {
                     queue.indexOfFirst { it.id == track.id }
                 } else {
                     -1
@@ -167,7 +173,7 @@ internal fun NowPlaying(track: AudioItem, model: PlayerPresentation, onClose: ()
                     PlayerCover(
                         track = track,
                         queue = queue,
-                        playing = model.playing,
+                        playing = playback.playing,
                         canGoBack = canGoBack,
                         canGoForward = canGoForward,
                         onPrevious = model::previous,
@@ -298,6 +304,7 @@ private fun PlayerDetails(
     canGoForward: Boolean,
     onSleepTimer: () -> Unit,
 ) {
+    val playback by model.state.collectAsState()
     Text(
         track.title,
         modifier = Modifier.semantics { heading() },
@@ -311,7 +318,7 @@ private fun PlayerDetails(
     if (track.artist.isNotBlank()) {
         Text(track.artist, Modifier.padding(top = 4.dp), color = SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    PlaybackProgress(track.id, model.durationMs, model.positionMs, model::seek)
+    PlaybackProgress(playback.sessionId, playback.durationMs, playback.positionMs, playback.canSeek, model::seek)
     Row(
         Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
@@ -319,8 +326,8 @@ private fun PlayerDetails(
     ) {
         PlayerControl(PlayerSymbol.Previous, "上一条", model::previous, enabled = canGoBack, iconSize = 26.dp, buttonSize = 52.dp)
         PlayerControl(
-            if (model.playing) PlayerSymbol.Pause else PlayerSymbol.Play,
-            if (model.playing) "暂停" else "播放",
+            if (playback.playWhenReady) PlayerSymbol.Pause else PlayerSymbol.Play,
+            if (playback.playWhenReady) "暂停" else "播放",
             model::toggle,
             tint = AppBackground,
             fill = Accent,
@@ -329,12 +336,55 @@ private fun PlayerDetails(
         )
         PlayerControl(PlayerSymbol.Next, "下一条", model::next, enabled = canGoForward, iconSize = 26.dp, buttonSize = 52.dp)
     }
+    PlaybackModeControl(playback.mode, model::setPlaybackMode)
     SleepTimerControl(
-        remainingMs = model.sleepTimerRemainingMs,
+        remainingMs = playback.timerRemainingMs,
         onClick = onSleepTimer,
-        modifier = Modifier.padding(top = 14.dp),
+        modifier = Modifier.padding(top = 8.dp),
     )
 }
+
+@Composable
+private fun PlaybackModeControl(mode: PlaybackMode, onMode: (PlaybackMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Surface(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { contentDescription = "播放模式，${mode.label}" },
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White.copy(alpha = 0.07f),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("播放模式", Modifier.weight(1f), color = PrimaryText, style = MaterialTheme.typography.labelLarge)
+                Text(mode.label, color = Accent, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PlaybackMode.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label, fontWeight = if (choice == mode) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = {
+                        expanded = false
+                        onMode(choice)
+                    },
+                    modifier = Modifier.semantics { selected = choice == mode },
+                )
+            }
+        }
+    }
+}
+
+private val PlaybackMode.label: String
+    get() = when (this) {
+        PlaybackMode.SINGLE -> "播完暂停"
+        PlaybackMode.CONTINUOUS -> "连续播放"
+        PlaybackMode.REPEAT_ONE -> "单曲循环"
+    }
 
 @Composable
 internal fun SleepTimerControl(
@@ -371,14 +421,15 @@ internal fun SleepTimerControl(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
-    val active = model.sleepTimerRemainingMs > 0L
+    val playback by model.state.collectAsState()
+    val active = playback.timerRemainingMs > 0L
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("睡眠定时", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            if (active) "剩余 ${formatSleepTimer(model.sleepTimerRemainingMs)}，到点暂停当前播放。" else "播放会在倒计时结束时暂停。",
+            if (active) "剩余 ${formatSleepTimer(playback.timerRemainingMs)}，到点暂停当前播放。" else "播放会在倒计时结束时暂停。",
             color = SecondaryText,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -391,7 +442,7 @@ internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
                     },
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = if (active && model.sleepTimerRemainingMs in (minutes * 60_000L - 1_000L)..(minutes * 60_000L + 1_000L)) {
+                    color = if (active && playback.timerRemainingMs in (minutes * 60_000L - 1_000L)..(minutes * 60_000L + 1_000L)) {
                         Accent.copy(alpha = 0.24f)
                     } else {
                         Color.White.copy(alpha = 0.07f)
@@ -423,8 +474,8 @@ internal fun formatSleepTimer(milliseconds: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaybackProgress(trackId: String, duration: Long, position: Long, onSeek: (Long) -> Unit) {
-    var scrubFraction by remember(trackId) { mutableStateOf<Float?>(null) }
+private fun PlaybackProgress(sessionId: String?, duration: Long, position: Long, canSeek: Boolean, onSeek: (Long) -> Unit) {
+    var scrubFraction by remember(sessionId, canSeek) { mutableStateOf<Float?>(null) }
     val fraction = scrubFraction ?: if (duration > 0L) (position.toDouble() / duration).coerceIn(0.0, 1.0).toFloat() else 0f
     val value = scrubFraction?.let { (it.toDouble() * duration).toLong() } ?: position
     val motion = ValueAnimator.areAnimatorsEnabled()
@@ -440,10 +491,10 @@ private fun PlaybackProgress(trackId: String, duration: Long, position: Long, on
         value = fraction,
         onValueChange = { scrubFraction = it },
         onValueChangeFinished = {
-            scrubFraction?.let { onSeek((it.toDouble() * duration).toLong()) }
+            if (canSeek) scrubFraction?.let { onSeek((it.toDouble() * duration).toLong()) }
             scrubFraction = null
         },
-        enabled = duration > 0L,
+        enabled = canSeek && duration > 0L,
         interactionSource = interactions,
         modifier = Modifier.fillMaxWidth().padding(top = 7.dp).semantics { contentDescription = "播放进度" },
         thumb = {

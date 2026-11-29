@@ -219,8 +219,8 @@ abstract class LibraryDao {
     @Query("DELETE FROM media_source WHERE id = :id")
     abstract fun deleteMediaSource(id: String)
 
-    @Query("SELECT audioId FROM player_state WHERE singleton = 1")
-    abstract fun readCurrent(): String?
+    @Query("SELECT * FROM player_state WHERE singleton = 1")
+    abstract fun readPlayerState(): PlayerStateEntity?
 
     @Upsert
     abstract fun upsertPlayerState(state: PlayerStateEntity)

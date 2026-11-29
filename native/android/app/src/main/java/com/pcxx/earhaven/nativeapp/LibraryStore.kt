@@ -1,11 +1,14 @@
 package com.pcxx.earhaven.nativeapp
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Process
 import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.media3.common.util.UnstableApi
@@ -35,13 +38,17 @@ internal data class SavedPlayback(
     val currentId: String?,
     val positionMs: Long,
     val queueIds: List<String>,
+    val locationId: String?,
 )
+
+internal data class PlaybackSource(val locationId: String, val uri: Uri)
 
 internal data class PlaybackCheckpoint(
     val audioId: String,
     val positionMs: Long,
     val durationMs: Long,
     val queueIds: List<String>? = null,
+    val locationId: String? = null,
 )
 
 /** Callers perform database and file work on their storage executors. */
@@ -71,20 +78,49 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
     fun readPlayback(): SavedPlayback = database.runInTransaction(Callable(::readSavedPlayback))
 
     private fun readSavedPlayback(): SavedPlayback {
-        val currentId = dao.readCurrent()
-        return SavedPlayback(currentId, currentId?.let(::savedPosition) ?: 0L, dao.readQueue())
+        val active = dao.readPlayerState()
+        val audioId = active?.audioId
+        val locationId = active?.locationId
+        val position = if (audioId != null && locationId != null) savedPosition(audioId, locationId) else 0L
+        return SavedPlayback(audioId, position, dao.readQueue(), locationId)
     }
 
-    fun readPosition(id: String): Long = database.runInTransaction(Callable { savedPosition(id) })
+    fun readPosition(audioId: String, locationId: String): Long = database.runInTransaction(Callable {
+        savedPosition(audioId, locationId)
+    })
 
-    private fun savedPosition(id: String): Long {
-        val location = dao.localLocation(id) ?: return 0L
-        val progress = dao.readProgress(location.id) ?: return 0L
-        return resumePosition(progress.positionMs, dao.audio(id)?.durationMs ?: 0L)
+    private fun savedPosition(audioId: String, locationId: String): Long {
+        if (dao.location(locationId)?.audioId != audioId) return 0L
+        val progress = dao.readProgress(locationId) ?: return 0L
+        return resumePosition(progress.positionMs, dao.audio(audioId)?.durationMs ?: 0L)
     }
 
-    fun audioFile(id: String): File? = dao.localLocation(id)?.takeIf { it.isAvailable }?.localPath
-        ?.let { childFile(audioDirectory, it) }
+    fun resolveAudio(audioId: String, preferredLocationId: String? = null): PlaybackSource? {
+        val locations = dao.listLocations(audioId).filter { it.isAvailable && it.localPath != null }
+        return locations.sortedByDescending { it.id == preferredLocationId }.firstNotNullOfOrNull { location ->
+            location.localPath?.let(::playableUri)?.let { PlaybackSource(location.id, it) }
+        }
+    }
+
+    private fun playableUri(path: String): Uri? {
+        if (path.startsWith("content://")) {
+            val uri = Uri.parse(path)
+            val granted = app.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri == uri } ||
+                app.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!granted) return null
+            val readable = try {
+                app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } == true
+            } catch (_: IOException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+            return uri.takeIf { readable }
+        }
+        val file = childFile(audioDirectory, path)?.takeIf(File::isFile) ?: return null
+        return Uri.fromFile(file)
+    }
 
     private fun importedFile(dedupeKey: String): File {
         require(dedupeKey.matches(Regex("[a-f0-9]{64}"))) { "Invalid audio content identifier" }
@@ -258,11 +294,12 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
 
     fun save(checkpoint: PlaybackCheckpoint, updateCurrent: Boolean = true): Boolean =
         database.runInTransaction(Callable {
-            val location = dao.localLocation(checkpoint.audioId) ?: return@Callable false
+            val location = checkpoint.locationId?.let(dao::location) ?: return@Callable false
+            if (location.audioId != checkpoint.audioId) return@Callable false
             val position = boundedPosition(checkpoint.positionMs, checkpoint.durationMs)
             dao.upsertProgress(PlaybackProgressEntity(location.id, position, System.currentTimeMillis()))
             if (updateCurrent) {
-                dao.upsertPlayerState(PlayerStateEntity(1, checkpoint.audioId))
+                dao.upsertPlayerState(PlayerStateEntity(1, checkpoint.audioId, location.id))
                 if (checkpoint.durationMs > 0) dao.updateDuration(checkpoint.audioId, checkpoint.durationMs)
                 checkpoint.queueIds?.let(dao::replaceQueue)
             }

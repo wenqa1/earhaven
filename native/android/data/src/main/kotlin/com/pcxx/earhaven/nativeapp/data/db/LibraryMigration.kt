@@ -59,6 +59,20 @@ internal val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+internal val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE player_state ADD COLUMN locationId TEXT REFERENCES audio_location(id) ON DELETE SET NULL")
+        db.execSQL("CREATE INDEX index_player_state_locationId ON player_state(locationId)")
+        db.execSQL("""
+            UPDATE player_state SET locationId = (
+                SELECT id FROM audio_location
+                WHERE audioId = player_state.audioId AND localPath IS NOT NULL
+                ORDER BY isAvailable DESC, createdAt, id LIMIT 1
+            )
+        """.trimIndent())
+    }
+}
+
 private fun createLegacyIdMap(db: SupportSQLiteDatabase) {
     db.execSQL("""
         CREATE TEMP TABLE migration_audio_ids (

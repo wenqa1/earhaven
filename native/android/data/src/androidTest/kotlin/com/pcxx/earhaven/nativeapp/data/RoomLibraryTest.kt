@@ -1,8 +1,12 @@
 package com.pcxx.earhaven.nativeapp.data
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pcxx.earhaven.nativeapp.data.db.LibraryDatabase
+import com.pcxx.earhaven.nativeapp.data.db.MIGRATION_1_2
 import com.pcxx.earhaven.nativeapp.data.db.PlaybackProgressEntity
 import com.pcxx.earhaven.nativeapp.data.db.PlayerStateEntity
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
@@ -78,7 +82,7 @@ class RoomLibraryTest {
                 repositories.importJobs.save(job)
                 repositories.settings.save(sleep)
                 repositories.themes.save(theme)
-                db.libraryDao().upsertPlayerState(PlayerStateEntity(1, audio.id))
+                db.libraryDao().upsertPlayerState(PlayerStateEntity(1, audio.id, remote.id))
                 db.libraryDao().replaceQueue(listOf(audio.id))
             }
 
@@ -101,7 +105,7 @@ class RoomLibraryTest {
                 assertEquals(job, repositories.importJobs.get(job.id))
                 assertEquals(sleep, repositories.settings.get())
                 assertEquals(theme, repositories.themes.get(theme.id))
-                assertEquals(audio.id, db.libraryDao().readCurrent())
+                assertEquals(PlayerStateEntity(1, audio.id, remote.id), db.libraryDao().readPlayerState())
                 assertEquals(listOf(audio.id), db.libraryDao().readQueue())
                 assertTrue(runCatching { repositories.audio.saveLocation(local.copy(id = id())) }.isFailure)
                 assertEquals(setOf(local, remote), repositories.audio.locations(audio.id).toSet())
@@ -152,13 +156,60 @@ class RoomLibraryTest {
             assertNull(dao.selectedCover(beta.id))
             assertEquals(PlaybackProgressEntity(alphaLocation.id, 16_004, timestamp), dao.readProgress(alphaLocation.id))
             assertEquals(PlaybackProgressEntity(betaLocation.id, 66_006, timestamp + 1), dao.readProgress(betaLocation.id))
-            assertEquals(beta.id, dao.readCurrent())
+            assertEquals(PlayerStateEntity(1, beta.id, betaLocation.id), dao.readPlayerState())
             assertEquals(listOf(beta.id, alpha.id), dao.readQueue())
             db.openHelper.readableDatabase.query("SELECT position FROM play_queue ORDER BY position").use { positions ->
                 val ordered = buildList { while (positions.moveToNext()) add(positions.getInt(0)) }
                 assertEquals(listOf(2, 7), ordered)
             }
-            assertEquals(2, db.openHelper.readableDatabase.version)
+            assertEquals(3, db.openHelper.readableDatabase.version)
+            assertForeignKeys(db)
+        }
+    }
+
+    @Test
+    fun roomTwoUpgradeBindsCurrentTrackToItsPreviouslySelectedLocation() {
+        val oldHash = "d".repeat(64)
+        createLegacy().use { legacy ->
+            legacy.execSQL("INSERT INTO audio VALUES (?, 'Fixture', 'Test', 90000, NULL, ?)",
+                arrayOf<Any>(oldHash, timestamp))
+            legacy.execSQL("INSERT INTO playback_progress VALUES (?, 27000, ?)", arrayOf<Any>(oldHash, timestamp))
+            legacy.execSQL("INSERT INTO player_state VALUES (1, ?)", arrayOf(oldHash))
+        }
+        val roomTwo = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(name)
+            .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("The v1 fixture should already exist")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    check(oldVersion == 1 && newVersion == 2)
+                    MIGRATION_1_2.migrate(db)
+                }
+            })
+            .build()
+        val alternateLocationId = id()
+        val originalLocationId = FrameworkSQLiteOpenHelperFactory().create(roomTwo).use { helper ->
+            val db = helper.writableDatabase
+            val (audioId, locationId) = db.query("SELECT audioId, id FROM audio_location").use { locations ->
+                check(locations.moveToFirst())
+                locations.getString(0) to locations.getString(1)
+            }
+            db.execSQL("INSERT INTO audio_location VALUES (?, ?, 'other-copy', NULL, NULL, 1, ?)",
+                arrayOf<Any>(alternateLocationId, audioId, timestamp + 1))
+            db.execSQL("INSERT INTO playback_progress VALUES (?, 12000, ?)",
+                arrayOf<Any>(alternateLocationId, timestamp + 1))
+            assertEquals(2, db.version)
+            locationId
+        }
+        open().useDatabase { db ->
+            val dao = db.libraryDao()
+            val audio = dao.listAudio().single()
+            assertEquals(PlayerStateEntity(1, audio.id, originalLocationId), dao.readPlayerState())
+            assertEquals(27_000L, dao.readProgress(originalLocationId)?.positionMs)
+            assertEquals(12_000L, dao.readProgress(alternateLocationId)?.positionMs)
+            dao.upsertPlayerState(PlayerStateEntity(1, audio.id, alternateLocationId))
+            dao.deleteLocation(alternateLocationId)
+            assertEquals(PlayerStateEntity(1, audio.id), dao.readPlayerState())
+            assertEquals(27_000L, dao.readProgress(originalLocationId)?.positionMs)
             assertForeignKeys(db)
         }
     }

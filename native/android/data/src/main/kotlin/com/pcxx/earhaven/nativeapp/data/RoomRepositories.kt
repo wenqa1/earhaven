@@ -240,7 +240,11 @@ private fun AudioLocation.toEntity(): AudioLocationEntity {
     val path = localPath
     val url = webDavUrl
     if (path != null) {
-        require(isFileName(path) && url == null && sourceId == null)
+        val contentUri = path.startsWith("content://") && runCatching {
+            val address = URI(path)
+            !address.rawAuthority.isNullOrBlank() && address.rawUserInfo == null
+        }.getOrDefault(false)
+        require((isFileName(path) || contentUri) && url == null && sourceId == null)
     } else {
         require(url != null && sourceId != null)
         val address = runCatching { URI(url) }.getOrNull()
