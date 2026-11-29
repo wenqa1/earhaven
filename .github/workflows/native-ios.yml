@@ -35,6 +35,9 @@ jobs:
           xcodebuild -version
           xcodebuild -version | grep -Eq '^Xcode 26\.'
 
+      - name: Initialize CoreSimulator service
+        run: xcrun simctl list > /dev/null
+
       - name: Download the iOS 16.4 Simulator runtime
         run: |
           xcodebuild -downloadPlatform iOS -exportPath "$RUNNER_TEMP" -buildVersion 16.4
