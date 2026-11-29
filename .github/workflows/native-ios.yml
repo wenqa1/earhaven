@@ -37,7 +37,6 @@ jobs:
 
       - name: Download the iOS 16.4 Simulator runtime
         run: |
-          xcodebuild -runFirstLaunch
           xcodebuild -downloadPlatform iOS -exportPath "$RUNNER_TEMP" -buildVersion 16.4
           runtime="$(find "$RUNNER_TEMP" -maxdepth 1 -type f -iname '*.dmg' -print -quit)"
           if [[ -z "$runtime" ]]; then
