@@ -2,9 +2,36 @@
 
 Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin 和 Jetpack Compose。仓库根目录的 Flutter 客户端作为迁移基线。SwiftUI 工程位于 [`native/ios`](../native/ios)。
 
-每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
+每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain checkArchitecture :data:testDebugUnitTest :data:lintDebug :features:lintDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A1 架构与模块边界
+## 本轮 · A2 数据模型与迁移
+
+- Android 的资料库、导入与播放服务共用一套 Room 库。A2 是第一版 Room 模型，沿用 `native_library.db`，从原 SQLite 磁盘版本 `1` 在单一事务内升级到 `2`。失败会回滚。旧音频内容哈希保留为去重键和本机文件名，音频、位置和封面使用 UUID。队列顺序、当前音频、封面引用和各位置的断点随数据迁移。 [导出的 Room 模型](../native/android/data/schemas/com.pcxx.earhaven.nativeapp.data.db.LibraryDatabase/2.json)
+- iOS 首次落盘使用 Core Data 模型 `1`。先验证现有库的模型版本，已知模型在临时副本中迁移成功后替换，遇到未知版本时保留原库。A1 的 iOS 库只存在内存中，迁移测试使用独立的后继模型。 [Core Data 模型](../native/ios/EarHavenCore/Sources/EarHavenData/CoreData/LibrarySchema.swift)
+- 两端按音频位置保存续播。删除博主后，音频移入「未归类」并保留播放列表和标签关联。合并标签在一个事务内保留不重复的音频关联。媒体来源用 `credentialRef` 引用安全存储，仍有关联位置时会拒绝删除来源。
+
+### 本轮验证
+
+- A0、A1 在各自提交上复跑 Android 单测、Lint 和 Debug 构建，分别通过 21 和 31 项单测。独立 API 26 模拟器复跑导入、暂停、跳转、队列、后台保存、重启和 A0 → A1 覆盖安装，并核对 360 dp 双倍字号和 960 dp 宽屏。Flutter 基线静态分析通过，133 项测试通过。 [A0 iOS 复验](https://github.com/wenqa1/earhaven/actions/runs/46313017434) · [A1 iOS 复验](https://github.com/wenqa1/earhaven/actions/runs/46313026760)
+- A2 Android 在 `bee87e6` 通过模块检查、31 项单测、5 项 API 26 Room 设备测试和 Debug 构建。本地 Lint 为 0 错误、23 条警告。设备测试覆盖全部表、SQLite 1 → Room 2、异常回滚、未归类、标签并集、位置去重及播放列表回滚。CI 用 API 26 执行同一组数据测试。 [Android CI](https://github.com/wenqa1/earhaven/actions/runs/46316033382)
+- API 26 从 A1 覆盖到 A2，本地 Debug APK SHA-256 前缀为 `D27B27870499`。四条原音频及选中封面的字节哈希保持一致，队列顺序和两个断点保留。Beta 从 `31,048 ms` 起播。验证暂停、跳转、切曲、强停重启、继续导入及同字节文件判重。合成素材和验收截图留在本地。
+- A2 最终包在 360 dp 双倍字号和 960 dp 横屏复验了曲库封面、续听点、队列打开和系统返回。双倍字号的长作者名会显示省略号。
+- A2 iOS 在 `26340b0` 通过导入边界与 15 项 Swift 包测试，其中 11 项覆盖真实 Core Data SQLite。iOS 16.4 安装启动后，从应用沙盒查询到新库和「未归类」记录。iOS 26.5 的首页 XCTest 通过。 [iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46316216827)
+- 下一项为 A3 播放引擎与后台播放。用统一的 `PlaybackSession` 接入 UI、媒体命令和中断，继续使用按位置保存的续播数据。红米 K60、小米平板 8 Pro、iPhone、iPad 与真实飞牛 NAS 的对应验收仍待实机执行。 [A2 草稿 PR #9](https://github.com/wenqa1/earhaven/pull/9)
+
+### 开源参考
+
+2026-11-30 核对 GitHub Stars、许可证、提交、截图和源码。三个项目均使用 GPL-3.0，本轮复用了交互思路和数据关系。
+
+| 项目 | Stars 与维护情况 | 本轮对照 |
+|---|---|---|
+| OuterTune | 5,471，`lite` 分支 2026-10-12 有提交，仓库说明已停止活跃开发 | 队列用封面和底色区分当前项，DAO 按存储顺序恢复。EarHaven 在迁移后用原队列条目和顺序呈现现有队列页。 [队列截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/assets/gallery/queue_expanded.png) · [队列 DAO](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/db/daos/QueueDao.kt) |
+| Voice | 3,325，`main` 分支 2026-11-29 有提交 | 续听入口展示封面与已播进度，播放层将位置和章节关联。EarHaven 将断点绑定到声音所在位置，升级后从首页继续播放。 [首页截图](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.png) · [进度更新](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/core/playback/impl/src/main/kotlin/voice/core/playback/playstate/PositionUpdater.kt) |
+| APlayer | 1,877，`compose` 分支 2026-11-27 有提交 | 曲库行用真实封面、标题和作者。身份迁移保留旧曲目关系。EarHaven 保留旧库封面和元数据，并保留源文件内容哈希。 [曲库截图](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/fastlane/metadata/android/en-US/images/phoneScreenshots/01.jpg) · [身份迁移](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/data/db/SongIdentityMigration.kt) |
+
+Apple Music 用于对照从迷你播放条进入播放页和队列的路径，网易云音乐用于对照首页音频条目的封面与文字层级。 [Apple Music 队列指南](https://support.apple.com/en-us/109336) · [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362)
+
+## 此前 · A1 架构与模块边界
 
 - Android 将领域契约、内存数据实现和 Compose 页面拆成独立模块。当前导入与续播继续使用原有本地资料库，由 Hilt 为播放器 ViewModel 提供数据入口。
 - iOS 使用本地 Swift Package 隔离领域与数据层，由应用入口组装仓库协议并传给 SwiftUI。A1 的依赖规则和检查命令见[原生模块边界](native-architecture.md)。
