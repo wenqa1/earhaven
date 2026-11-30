@@ -9,8 +9,9 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from ai_github import (BOT, GitHub, Stale, changed_files, exact_association, latest_ci, manual_allowed,
-                       passed_ci, positive_number, public_repository, read_pull, same_run, trusted_author, valid_sha)
+from ai_github import (BOT, CI_PATH, METADATA_PATH, GitHub, Stale, changed_files, exact_association, latest_ci,
+                       manual_allowed, passed_ci, positive_number, public_repository, read_pull, resolve_workflow_pull,
+                       same_run, trusted_author, valid_sha, workflow_path)
 from ai_model import (RISK_NAMES, SYSTEM_PROMPT, Unavailable, bounded_input, checked_report, model_endpoint,
                       plain_markdown, request_model)
 from issue_triage import related_issues
@@ -22,7 +23,7 @@ REVIEW_INTERVAL_SECONDS = 600
 MAX_CANDIDATE_JOBS_PER_DAY = 12
 PR_STATUS = {"等待自动检查", "自动检查失败", "AI 初审完成", "AI 初审不可用", "等待 Codex 审核"}
 RISK_LABELS = {"风险：" + name for name in RISK_NAMES.values()}
-STAMP = re.compile(r"^<!-- earhaven:ai-review (pull|issue) ([a-zA-Z0-9:-]+) ([^- ]+) ([^ ]+) -->$")
+STAMP = re.compile(r"^<!-- earhaven:ai-review (pull|issue) ([a-zA-Z0-9:-]+) ([^- ]+) ([^ ]+)(?: ([a-f0-9]{64}))? -->$")
 MEMO = re.compile(r"[a-f0-9]{64}:[0-9]{1,10}:(?:started|unavailable|complete)\Z")
 
 
@@ -72,7 +73,8 @@ def reports_for(github, target):
 
 def already_present(stamp, target):
     return bool(stamp and stamp[1] == target["kind"] and stamp[2] == target["revision"]
-                and stamp[3] == (target["base_sha"] or "issue"))
+                and stamp[3] == (target["base_sha"] or "issue")
+                and (stamp[5] or "") == target.get("metadata", ""))
 
 
 def update_report(github, target, message, *, statuses=(), memo=None):
@@ -81,7 +83,8 @@ def update_report(github, target, message, *, statuses=(), memo=None):
     if memo is None:
         memo = read_memo(stamp)
     revision, kind, base = target["revision"], target["kind"], target["base_sha"] or "issue"
-    body = f"<!-- earhaven:ai-review {kind} {revision} {base} {memo} -->\n\n{message}"
+    metadata = f" {target['metadata']}" if kind == "pull" else ""
+    body = f"<!-- earhaven:ai-review {kind} {revision} {base} {memo}{metadata} -->\n\n{message}"
     if kind == "pull":
         selection = {*statuses, "风险：" + RISK_NAMES[target["risk"]]}
         current = {label["name"] for label in github.call("GET", endpoint).get("labels", [])}
@@ -108,9 +111,14 @@ def fallback(github, target, reason, *, statuses=(), memo=None):
     update_report(github, target, f"{heading(target)}\n\n{reason}", statuses=statuses, memo=memo)
 
 
+def pull_metadata(pull):
+    evidence = [pull.get("title"), pull.get("body"), bool(pull.get("draft"))]
+    return hashlib.sha256(json.dumps(evidence, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def target_for_pull(pull, risk, *, run=None, manual=False):
     return {"kind": "pull", "number": positive_number(pull["number"]), "revision": pull["head"]["sha"],
-            "base_sha": pull["base"]["sha"], "ci_run": run["id"] if run else 0, "risk": risk, "manual": manual}
+            "base_sha": pull["base"]["sha"], "metadata": pull_metadata(pull), "ci_run": run["id"] if run else 0, "risk": risk, "manual": manual}
 
 
 def prepare(github, event, event_name, repository, enabled, *, actor="", triggering_actor="", ref=""):
@@ -137,30 +145,31 @@ def prepare(github, event, event_name, repository, enabled, *, actor="", trigger
         if not manual and not trusted_author(issue):
             return None
         return {"kind": "issue", "number": number, "revision": revision, "base_sha": "", "ci_run": 0,
-                "risk": "unknown", "manual": manual}
+                "risk": "unknown", "manual": manual, "metadata": ""}
 
+    source = activity = None
+    latest_run = None
     if event_name == "workflow_run":
         run = event.get("workflow_run") or {}
-        refs = run.get("pull_requests") or []
-        if run.get("event") != "pull_request" or not valid_sha(run.get("head_sha")) or len(refs) != 1:
+        source, activity = workflow_path(run), event.get("action")
+        if (source not in {CI_PATH, METADATA_PATH} or activity not in {"requested", "completed"}
+                or (source == METADATA_PATH and activity != "completed")):
             return None
-        pull = read_pull(github, positive_number(refs[0].get("number")), repository, branch, head=run["head_sha"])
-        if not exact_association(run, pull) or not same_run(run, latest_ci(github, pull)):
+        pull = resolve_workflow_pull(github, run, repository, branch)
+        if pull is None:
             return None
-    elif event_name == "pull_request_target":
-        expected = event["pull_request"]["head"]["sha"]
-        if not valid_sha(expected):
-            return None
-        pull = read_pull(github, positive_number(event.get("number")), repository, branch, head=expected)
-        run = None
-    else:
+        if source == CI_PATH:
+            latest_run = latest_ci(github, pull)
+            if latest_run and not same_run(run, latest_run):
+                return None
+    elif manual:
         expected = trigger.get("revision")
         if not valid_sha(expected):
             raise ValueError("Use the full PR commit SHA")
         pull = read_pull(github, number, repository, branch, head=expected)
         run = latest_ci(github, pull)
-        if run and not exact_association(run, pull):
-            run = None
+    else:
+        return None
     number = positive_number(pull["number"])
     try:
         _, paths = changed_files(github, pull)
@@ -168,20 +177,30 @@ def prepare(github, event, event_name, repository, enabled, *, actor="", trigger
     except Unavailable:
         risk = "unknown"
     target = target_for_pull(pull, risk, run=run, manual=manual)
-    read_pull(github, number, repository, branch, head=target["revision"], base=target["base_sha"])
+    current = read_pull(github, number, repository, branch, head=target["revision"], base=target["base_sha"])
+    if pull_metadata(current) != target["metadata"]:
+        raise Stale
+
     if pull.get("draft"):
         fallback(github, target, "草稿 PR，待转为正式提交后再进入审核。")
-    elif event_name == "pull_request_target":
+    elif source == METADATA_PATH:
         _, stamp = reports_for(github, target)
-        if event.get("action") == "edited" and already_present(stamp, target):
-            fallback(github, target, "PR 说明已更新，请按当前说明在 Codex 审核。", statuses={"等待 Codex 审核"})
-        elif not already_present(stamp, target) or event.get("action") == "ready_for_review":
-            if not public_repository(pull["head"].get("repo"), repository):
-                fallback(github, target, "外部提交。请在 GitHub 核对当前提交的检查，并在 Codex 中审核。", statuses={"等待 Codex 审核"})
-            else:
+        if not already_present(stamp, target):
+            fallback(github, target, "PR 说明或草稿状态已更新，请在 GitHub 核对检查结果，并按当前说明在 Codex 审核。",
+                     statuses={"等待 Codex 审核"})
+    elif activity == "requested":
+        _, stamp = reports_for(github, target)
+        if not already_present(stamp, target) and (not latest_run or latest_run.get("status") != "completed"):
+            if public_repository(pull["head"].get("repo"), repository):
                 fallback(github, target, "正在等待当前提交的自动检查。", statuses={"等待自动检查"})
-    elif run is None:
-        fallback(github, target, "自动检查与当前提交的关系无法确定，请在 Codex 中核对。", statuses={"AI 初审不可用", "等待 Codex 审核"})
+            else:
+                fallback(github, target, "外部提交。请在 GitHub 核对当前提交的检查，并在 Codex 中审核。", statuses={"等待 Codex 审核"})
+    elif run is None or not exact_association(run, pull) or (source == CI_PATH and latest_run is None):
+        previous, stamp = reports_for(github, target)
+        pending = "正在等待当前提交的自动检查" in (previous or {}).get("body", "")
+        if not already_present(stamp, target) or pending:
+            fallback(github, target, "自动检查与当前提交的关系无法确定，请在 Codex 中核对。",
+                     statuses={"AI 初审不可用", "等待 Codex 审核"})
     elif not passed_ci(github, run):
         if run.get("conclusion") not in {"cancelled", "skipped"}:
             fallback(github, target, "自动检查失败或缺少原生构建的通过记录，请先查看检查结果。", statuses={"自动检查失败"})
@@ -278,22 +297,15 @@ def completed_report(target, result):
     return "\n\n".join(lines)
 
 
-def rolling_budget(github, run_id):
-    today = datetime.now(timezone.utc).date().isoformat()
-    response = github.call("GET", f"/actions/workflows/ai-review.yml/runs?created={today}&per_page=100")
-    if response.get("total_count", 0) > 100:
-        return False
-    total = 0
-    for run in response.get("workflow_runs", []):
-        if run.get("id") == run_id or run.get("event") == "pull_request_target":
-            continue
-        # Count candidate jobs conservatively, including GitHub reruns.
-        job_list = github.call("GET", f"/actions/runs/{positive_number(run['id'])}/jobs?filter=all&per_page=100")
-        total += sum(job.get("name") == "Optional model review" and job.get("conclusion") not in {"skipped", "cancelled"}
-                     for job in job_list.get("jobs", []))
-        if total >= MAX_CANDIDATE_JOBS_PER_DAY:
-            return False
-    return True
+def rolling_budget(github):
+    today = datetime.now(timezone.utc).date().isoformat() + "T"
+    # The environment belongs exclusively to eligible model jobs. Its deployment
+    # history includes this job and bypasses status-only workflow runs.
+    deployments = github.call("GET", "/deployments?environment=ai-review&per_page=100")
+    if not isinstance(deployments, list):
+        raise Unavailable("无法确认今日模型审核用量。")
+    used = sum(item.get("created_at", "").startswith(today) for item in deployments)
+    return used <= MAX_CANDIDATE_JOBS_PER_DAY
 
 
 def review(github, target, event, repository, config):
@@ -305,7 +317,8 @@ def review(github, target, event, repository, config):
         if is_pull:
             item = read_pull(github, target["number"], repository, branch, head=target["revision"], base=target["base_sha"])
             local = public_repository(item["head"].get("repo"), repository)
-            if item.get("draft") or not public_repository(item["head"].get("repo")) or (not target["manual"] and not local):
+            if (item.get("draft") or pull_metadata(item) != target["metadata"]
+                    or not public_repository(item["head"].get("repo")) or (not target["manual"] and not local)):
                 raise Stale
             return item, None
         issue, _, supplements, revision = issue_context(github, target["number"])
@@ -358,7 +371,7 @@ def review(github, target, event, repository, config):
         now = int(time.time())
         if len(old) == 3 and now - int(old[1]) < REVIEW_INTERVAL_SECONDS:
             raise Unavailable("最近已尝试初审此条目，等待维护者在 Codex 中核对。")
-        if not rolling_budget(github, positive_number(config.get("GITHUB_RUN_ID"))):
+        if not rolling_budget(github):
             raise Unavailable("今日模型审核次数已达到上限，请在 Codex 中核对。")
         confirm_evidence()
         memo = f"{fingerprint}:{now}:started"
@@ -403,11 +416,12 @@ def main():
                         output.write(f"{name}={value}\n")
             print("Review eligibility checked")
         elif sys.argv[1] == "review":
-            target = {name: os.environ[f"AI_REVIEW_{name.upper()}"] for name in ("kind", "number", "revision", "base_sha", "ci_run", "manual", "risk")}
+            target = {name: os.environ[f"AI_REVIEW_{name.upper()}"] for name in ("kind", "number", "revision", "base_sha", "metadata", "ci_run", "manual", "risk")}
             target["number"] = positive_number(target["number"])
             target["manual"] = target["manual"] == "true"
             if (target["kind"] not in {"pull", "issue"} or target["risk"] not in RISK_NAMES
-                    or (target["kind"] == "pull" and not (valid_sha(target["revision"]) and valid_sha(target["base_sha"])))
+                    or (target["kind"] == "pull" and not (valid_sha(target["revision"]) and valid_sha(target["base_sha"])
+                                                               and re.fullmatch(r"[a-f0-9]{64}", target["metadata"])))
                     or (target["kind"] == "issue" and not TIMESTAMP.fullmatch(target["revision"]))):
                 raise ValueError("Invalid review target")
             print(f"Optional model result: {review(github, target, event, repository, os.environ)}")

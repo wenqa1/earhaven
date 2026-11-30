@@ -22,8 +22,12 @@ class FakeGitHub:
 
     def call(self, method, endpoint, payload=None):
         if endpoint == "/pulls/17":
-            return {"state": "open", "base": {"ref": "main", "sha": self.base}, "head": {"sha": self.sha},
+            return {"number": 17, "state": "open",
+                    "base": {"ref": "main", "sha": self.base, "repo": {"full_name": REPOSITORY, "private": False}},
+                    "head": {"sha": self.sha, "repo": {"full_name": "guest/earhaven", "private": False}},
                     "changed_files": self.changed_files}
+        if endpoint.startswith("/pulls?"):
+            return [self.call("GET", "/pulls/17")]
         if endpoint == "/pulls/17/files?per_page=100&page=1":
             return self.files
         if endpoint == "/collaborators/owner/permission":
@@ -39,10 +43,12 @@ class FakeGitHub:
 
 
 class ReviewGateTests(unittest.TestCase):
-    def automatic(self, api, *, base=BASE):
-        event = {"number": 17, "repository": {"default_branch": "main"},
-                 "pull_request": {"head": {"sha": HEAD}, "base": {"sha": base}}}
-        return evaluate(api, event, "pull_request_target", "contributor", "refs/heads/main", REPOSITORY, "100")
+    def automatic(self, api, *, fork=False):
+        run = {"path": ".github/workflows/ci.yml", "event": "pull_request", "status": "completed",
+               "head_sha": HEAD, "head_branch": "doc", "pull_requests": [] if fork else [{"number": 17}],
+               "head_repository": {"full_name": "guest/earhaven", "private": False, "owner": {"login": "guest"}}}
+        event = {"repository": {"default_branch": "main"}, "workflow_run": run}
+        return evaluate(api, event, "workflow_run", "contributor", "refs/heads/main", REPOSITORY, "100")
 
     def manual(self, api, *, ref="refs/heads/main", head=HEAD, triggering_actor=None):
         event = {"repository": {"default_branch": "main"}, "inputs": {"pr_number": "17", "head_sha": head, "base_sha": BASE}}
@@ -50,7 +56,7 @@ class ReviewGateTests(unittest.TestCase):
 
     def test_regular_fork_change_sets_success_on_head(self):
         api = FakeGitHub([{"filename": "README.md"}])
-        self.assertEqual(self.automatic(api), "success")
+        self.assertEqual(self.automatic(api, fork=True), "success")
         self.assertEqual(api.posts[0]["context"], CONTEXT)
 
     def test_renamed_review_policy_cannot_pass_automatically(self):
@@ -89,14 +95,24 @@ class ReviewGateTests(unittest.TestCase):
         for description in (confirmation_description(18, BASE), confirmation_description(17, OTHER)):
             status["description"] = description
             self.assertEqual(self.automatic(api), "failure")
+        status["description"] = confirmation_description(17, BASE)
         api.base = OTHER
         with self.assertRaises(ValueError):
             self.manual(api)
-        self.assertEqual(self.automatic(api), "stale")
+        self.assertEqual(self.automatic(api), "failure")
 
     def test_maintain_role_is_accepted_when_permission_is_write(self):
         api = FakeGitHub([{"filename": "SECURITY.md"}], permission="write", role_name="maintain")
         self.assertEqual(self.manual(api), "success")
+
+    def test_new_main_commit_invalidates_previous_confirmation(self):
+        status = {"context": CONTEXT, "state": "success", "creator": {"login": "github-actions[bot]"},
+                  "description": confirmation_description(17, BASE)}
+        api = FakeGitHub([{"filename": "SECURITY.md"}], statuses=[status])
+        api.base = OTHER
+        event = {"repository": {"default_branch": "main"}, "after": OTHER}
+        self.assertEqual(evaluate(api, event, "push", "owner", "refs/heads/main", REPOSITORY, "102"), "refreshed")
+        self.assertEqual(api.posts[-1]["state"], "failure")
 
     def test_non_maintainer_cannot_rerun_a_manual_confirmation(self):
         api = FakeGitHub([{"filename": "SECURITY.md"}])

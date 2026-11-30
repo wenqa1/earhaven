@@ -7,6 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from ai_github import Stale, resolve_workflow_pull
 from review_paths import affects_security, valid_path
 
 CONTEXT = "EarHaven / review policy"
@@ -71,8 +72,55 @@ def matches_version(pull, branch, head, base):
             and pull["head"]["sha"] == head and pull["base"]["sha"] == base)
 
 
+def publish_policy(github, number, branch, head, base, repository, run_id, *, manual=False):
+    pull = github.call("GET", f"/pulls/{number}")
+    if not matches_version(pull, branch, head, base):
+        if manual:
+            raise ValueError("PR is closed, or its head or target branch changed")
+        return "stale"
+    paths = paths_for_pull(github, number, pull.get("changed_files"))
+    sensitive = any(affects_security(path) for path in paths)
+    if manual or (sensitive and already_confirmed(github, head, number, base)):
+        state, description = "success", confirmation_description(number, base)
+    elif sensitive:
+        state, description = "failure", "Review or permission changes require maintainer confirmation"
+    else:
+        state, description = "success", "Review policy passed for this commit"
+    latest = github.call("GET", f"/pulls/{number}")
+    if not matches_version(latest, branch, head, base):
+        if manual:
+            raise ValueError("PR changed during confirmation")
+        return "stale"
+    github.call("POST", f"/statuses/{head}", {
+        "context": CONTEXT, "state": state, "description": description,
+        "target_url": f"https://github.com/{repository}/actions/runs/{run_id}",
+    })
+    return state
+
+
+def refresh_pr_policies(github, branch, base, repository, run_id):
+    """Main advancing invalidates acknowledgements tied to its former commit."""
+    for page in range(1, 11):
+        pulls = github.call("GET", f"/pulls?state=open&base={quote(branch, safe='')}&per_page=100&page={page}")
+        if not isinstance(pulls, list):
+            raise ValueError("GitHub did not provide open pull requests")
+        for pull in pulls:
+            number, head = pull.get("number"), (pull.get("head") or {}).get("sha")
+            if type(number) is not int or number < 1 or not isinstance(head, str) or not SHA.fullmatch(head):
+                raise ValueError("Open pull request has invalid revision metadata")
+            publish_policy(github, number, branch, head, base, repository, run_id)
+        if len(pulls) < 100:
+            return "refreshed"
+    raise ValueError("Too many open pull requests to refresh review policy")
+
+
 def evaluate(github, event, event_name, actor, ref, repository, run_id, *, triggering_actor=None):
     default_branch = event["repository"]["default_branch"]
+    if event_name == "push":
+        base = event.get("after")
+        if ref != f"refs/heads/{default_branch}" or not isinstance(base, str) or not SHA.fullmatch(base):
+            return "stale"
+        return refresh_pr_policies(github, default_branch, base, repository, run_id)
     manual = event_name == "workflow_dispatch"
     if manual:
         if ref != f"refs/heads/{default_branch}":
@@ -84,37 +132,25 @@ def evaluate(github, event, event_name, actor, ref, repository, run_id, *, trigg
         number_text = event["inputs"]["pr_number"]
         expected_sha = event["inputs"]["head_sha"]
         expected_base = event["inputs"]["base_sha"]
+    elif event_name == "workflow_run":
+        run = event.get("workflow_run") or {}
+        if run.get("status") != "completed":
+            return "stale"
+        try:
+            candidate = resolve_workflow_pull(github, run, repository, default_branch)
+        except Stale:
+            return "stale"
+        if not candidate:
+            return "stale"
+        number_text = candidate["number"]
+        expected_sha = candidate["head"]["sha"]
+        expected_base = candidate["base"]["sha"]
     else:
-        number_text = event.get("number")
-        expected_sha = event["pull_request"]["head"]["sha"]
-        expected_base = event["pull_request"]["base"]["sha"]
+        raise ValueError("Unexpected review policy event")
     if (not re.fullmatch(r"[1-9][0-9]*", str(number_text)) or not SHA.fullmatch(expected_sha)
             or not SHA.fullmatch(expected_base)):
         raise ValueError("Expected a PR number and full head and base SHAs")
-    number = int(number_text)
-    pull = github.call("GET", f"/pulls/{number}")
-    if not matches_version(pull, default_branch, expected_sha, expected_base):
-        if manual:
-            raise ValueError("PR is closed, or its head or target branch changed")
-        return "stale"
-    paths = paths_for_pull(github, number, pull.get("changed_files"))
-    sensitive = any(affects_security(path) for path in paths)
-    if manual or (sensitive and already_confirmed(github, expected_sha, number, expected_base)):
-        state, description = "success", confirmation_description(number, expected_base)
-    elif sensitive:
-        state, description = "failure", "Review or permission changes require maintainer confirmation"
-    else:
-        state, description = "success", "Review policy passed for this commit"
-    latest = github.call("GET", f"/pulls/{number}")
-    if not matches_version(latest, default_branch, expected_sha, expected_base):
-        if manual:
-            raise ValueError("PR changed during confirmation")
-        return "stale"
-    github.call("POST", f"/statuses/{expected_sha}", {
-        "context": CONTEXT, "state": state, "description": description,
-        "target_url": f"https://github.com/{repository}/actions/runs/{run_id}",
-    })
-    return state
+    return publish_policy(github, int(number_text), default_branch, expected_sha, expected_base, repository, run_id, manual=manual)
 
 
 def main():

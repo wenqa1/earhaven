@@ -2,7 +2,7 @@
 
 import re
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from ai_model import Unavailable, json_request
 from review_paths import valid_path
@@ -88,8 +88,43 @@ def read_pull(github, number, repository, branch, *, head=None, base=None):
     return pull
 
 
+CI_PATH = ".github/workflows/ci.yml"
+METADATA_PATH = ".github/workflows/pr-metadata.yml"
+
+
+def workflow_path(run):
+    return run.get("path", "").partition("@")[0]
+
+
+def resolve_workflow_pull(github, run, repository, branch):
+    """Resolve trusted GitHub metadata. Forks may omit pull_requests on a run."""
+    head = run.get("head_sha")
+    if workflow_path(run) not in {CI_PATH, METADATA_PATH} or run.get("event") != "pull_request" or not valid_sha(head):
+        return None
+    refs = run.get("pull_requests") or []
+    if len(refs) == 1:
+        return read_pull(github, positive_number(refs[0].get("number")), repository, branch, head=head)
+    if refs:
+        return None
+    origin = run.get("head_repository") or {}
+    login = (origin.get("owner") or {}).get("login")
+    source = run.get("head_branch")
+    if (not public_repository(origin) or not isinstance(login, str) or not login
+            or not isinstance(source, str) or not source):
+        return None
+    query = urlencode({"state": "open", "base": branch, "head": f"{login}:{source}", "per_page": 10})
+    candidates = github.call("GET", f"/pulls?{query}")
+    if not isinstance(candidates, list) or len(candidates) >= 10:
+        return None
+    matching = [item for item in candidates if (item.get("head") or {}).get("sha") == head
+                and public_repository(item["head"].get("repo"), origin.get("full_name"))]
+    if len(matching) != 1:
+        return None
+    return read_pull(github, positive_number(matching[0].get("number")), repository, branch, head=head)
+
+
 def exact_association(run, pull):
-    if (run.get("path", "").partition("@")[0] != ".github/workflows/ci.yml"
+    if (workflow_path(run) != CI_PATH
             or run.get("event") != "pull_request" or run.get("status") != "completed"
             or run.get("head_sha") != pull["head"]["sha"]):
         return False

@@ -37,15 +37,15 @@ SwiftUI 工程位于 `native/ios`。在 macOS 上用 Xcode 打开 `native/ios/Ea
 
 当前主分支规则集需要 `Flutter checks` 和 `Secret scan`。迁移版本保留 `Flutter checks` 这个状态名，由它转交 `Native checks` 的结果。兼容任务只读取检查结论，实际构建使用 Kotlin 和 SwiftUI。`Secret scan` 继续检查凭据和私有文件。
 
-可信的 `Review policy` 从默认分支运行。普通 PR 会自动收到绑定当前提交的 `EarHaven / review policy` 状态。更改工作流、审核规则、权限配置等敏感内容时，维护者先独立审核，再从 Actions 的 `Review policy` 页面选 **Run workflow → main**，填入 `pr_number`、`head_sha` 和 `base_sha`。确认同时绑定 PR 编号、贡献提交和目标分支提交。版本发生变化后，按当前的两个完整 SHA 重新审核。
+CI 或 PR 元数据任务完成后，可信的 `Review policy` 从默认分支运行。能准确定位当前 PR 时，它会发布绑定提交的 `EarHaven / review policy` 状态。更改工作流、审核规则、权限配置等敏感内容时，维护者先独立审核，再从 Actions 的 `Review policy` 页面选 **Run workflow → main**，填入 `pr_number`、`head_sha` 和 `base_sha`。确认同时绑定 PR 编号、贡献提交和目标分支提交。版本发生变化后，按当前的两个完整 SHA 重新审核。
 
 正式切换时，先确认新工作流已经进入默认分支，并用测试 PR 上的当前提交验证 `Native checks`、`Secret scan` 和 `EarHaven / review policy` 三项都正常出结果。再由维护者批准规则集变更，用上述三个已验证的检查替代过渡配置。保留 PR 流程、禁止强推和删除、要求解决讨论，以及适用于单维护者的审核方式。
 
 ## 依赖检查
 
-仓库使用 Dependabot 跟踪 GitHub Actions 的固定版本。新增 Gradle 或 Swift 依赖时，需要在 PR 写用途、许可、项目维护情况和对两端构建的影响。
+仓库配置了 Dependabot 每周检查 GitHub Actions 及 `native/android` 的 Gradle 依赖版本。新增 Gradle 或 Swift 依赖时，需要在 PR 写用途、许可、项目维护情况和对两端构建的影响。
 
-GitHub 的依赖图已查询验证，Dependabot 漏洞提醒已开启，Actions 变量 `DEPENDENCY_REVIEW_ENABLED` 已设为 `true`。涉及依赖文件的 PR 会触发 GitHub 依赖差异审查。Dependabot 每周检查 GitHub Actions 版本。Gradle 或 Swift 的实际依赖覆盖以仓库依赖图和工作流结果为准。
+GitHub 的依赖图已查询验证，Dependabot 漏洞提醒已开启，Actions 变量 `DEPENDENCY_REVIEW_ENABLED` 已设为 `true`。涉及依赖文件的 PR 会触发 GitHub 依赖差异审查。本次依赖差异通过记录覆盖到了 GitHub Actions。Gradle 与 Swift 的漏洞扫描覆盖需要实际依赖进入仓库依赖图后确认。
 
 ## 可选的 AI 初审怎么配置
 

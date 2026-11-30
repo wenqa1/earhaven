@@ -35,7 +35,7 @@ jobs:
             ndk;28.2.13676358
       - name: Build, run all JVM tests and lint
         run: >-
-          bash ./gradlew --no-daemon --console=plain --continue
+          bash ./gradlew --no-daemon --no-parallel --max-workers=4 --console=plain --continue
           :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Require a Lint report and check security findings
         if: ${{ !cancelled() }}

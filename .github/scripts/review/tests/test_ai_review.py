@@ -1,6 +1,7 @@
 import copy
 import unittest
 from unittest.mock import patch
+from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.parse import unquote
 
@@ -39,6 +40,7 @@ class FakeGitHub:
         self.labels = set()
         self.comments = {13: [], 15: []}
         self.permission = "admin"
+        self.deployments = []
         self.writes = []
 
     def pages(self, endpoint, max_pages=10):
@@ -50,6 +52,8 @@ class FakeGitHub:
 
     def call(self, method, endpoint, payload=None):
         if method == "GET":
+            if endpoint.startswith("/pulls?"):
+                return [copy.deepcopy(self.pull)]
             if endpoint == "/pulls/13":
                 return copy.deepcopy(self.pull)
             if endpoint == "/issues/13":
@@ -66,8 +70,8 @@ class FakeGitHub:
                 return {"jobs": [{"name": "Native checks", "conclusion": self.run["conclusion"]}]}
             if endpoint.startswith("/issues?state=all"):
                 return []
-            if endpoint.startswith("/actions/workflows/ai-review.yml/runs?"):
-                return {"total_count": 0, "workflow_runs": []}
+            if endpoint == "/deployments?environment=ai-review&per_page=100":
+                return copy.deepcopy(self.deployments)
         if method == "POST" and endpoint.endswith("/labels"):
             self.labels.update(payload["labels"])
         elif method == "DELETE" and "/labels/" in endpoint:
@@ -87,8 +91,20 @@ class ReviewTest(unittest.TestCase):
     def setUp(self):
         self.github = FakeGitHub()
 
+    def signal(self, run, *, action="completed", enabled=True):
+        return ai_review.prepare(self.github, {**EVENT, "workflow_run": run, "action": action},
+                                 "workflow_run", REPO, enabled)
+
     def from_ci(self, enabled=True):
-        return ai_review.prepare(self.github, {**EVENT, "workflow_run": self.github.run}, "workflow_run", REPO, enabled)
+        return self.signal(self.github.run, enabled=enabled)
+
+    def metadata(self):
+        return {**self.github.run, "id": 102, "path": ".github/workflows/pr-metadata.yml"}
+
+    def as_fork(self):
+        repo = {"full_name": "public/fork", "private": False, "owner": {"login": "public"}}
+        self.github.pull["head"]["repo"] = repo
+        self.github.run.update(pull_requests=[], head_repository=repo, head_branch="change")
 
     def test_disabled_default_leaves_native_checks_and_codex(self):
         with patch.object(ai_review, "request_model") as model:
@@ -135,10 +151,15 @@ class ReviewTest(unittest.TestCase):
         self.github.run["pull_requests"] = []
         self.assertIsNone(self.from_ci())
         self.assertEqual(self.github.writes, [])
-        self.github.pull["head"]["repo"] = {"full_name": "public/fork", "private": False}
-        info = {**EVENT, "number": 13, "pull_request": self.github.pull, "action": "opened"}
-        self.assertIsNone(ai_review.prepare(self.github, info, "pull_request_target", REPO, True))
+        self.as_fork()
+        self.assertIsNone(self.signal(self.github.run, action="requested"))
         self.assertIn("等待 Codex 审核", self.github.labels)
+        self.assertIsNone(self.from_ci())
+        self.assertNotIn("AI 初审完成", self.github.labels)
+        self.github.pull["draft"] = True
+        self.assertIsNone(self.signal(self.metadata()))
+        self.assertIn("草稿 PR", self.github.comments[13][0]["body"])
+        self.assertEqual(len(self.github.comments[13]), 1)
 
     def test_stale_run_and_policy_change(self):
         self.github.changes[0]["filename"] = ".github/workflows/ci.yml"
@@ -147,8 +168,9 @@ class ReviewTest(unittest.TestCase):
         self.github.pull["head"]["sha"] = FRESH_HEAD
         with self.assertRaises(ai_review.Stale):
             self.from_ci()
-        info = {**EVENT, "number": 13, "pull_request": self.github.pull, "action": "synchronize"}
-        ai_review.prepare(self.github, info, "pull_request_target", REPO, True)
+        self.github.run.update(head_sha=FRESH_HEAD, status="queued", conclusion=None)
+        self.github.run["pull_requests"][0]["head"]["sha"] = FRESH_HEAD
+        self.signal(self.github.run, action="requested")
         self.assertIn(FRESH_HEAD, self.github.comments[13][0]["body"])
         self.assertIn("等待自动检查", self.github.labels)
 
@@ -209,10 +231,11 @@ class ReviewTest(unittest.TestCase):
         with patch.object(ai_review, "request_model", return_value=RESULT) as model:
             self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "complete")
             self.github.pull["draft"] = True
-            self.from_ci()
+            self.signal(self.metadata())
             self.github.pull["draft"] = False
-            event = {**EVENT, "number": 13, "pull_request": self.github.pull, "action": "ready_for_review"}
-            ai_review.prepare(self.github, event, "pull_request_target", REPO, True)
+            self.github.run.update(id=103, status="queued", conclusion=None)
+            self.signal(self.github.run, action="requested")
+            self.github.run.update(id=101, status="completed", conclusion="success")
             self.assertEqual(ai_review.review(self.github, self.from_ci(), EVENT, REPO, CONFIG), "duplicate")
             model.assert_called_once()
         self.assertNotIn("等待自动检查", self.github.labels)
@@ -223,8 +246,7 @@ class ReviewTest(unittest.TestCase):
         with patch.object(ai_review, "request_model", return_value=RESULT):
             self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "complete")
         self.github.pull["body"] = "修改问题说明。"
-        event = {**EVENT, "number": 13, "pull_request": self.github.pull, "action": "edited"}
-        ai_review.prepare(self.github, event, "pull_request_target", REPO, True)
+        self.assertIsNone(self.signal(self.metadata()))
         self.assertNotIn("AI 初审完成", self.github.labels)
         self.assertIn("等待 Codex 审核", self.github.labels)
         target = self.from_ci()
@@ -239,9 +261,36 @@ class ReviewTest(unittest.TestCase):
                 ai_review.review(self.github, target, EVENT, REPO, CONFIG)
             model.assert_not_called()
 
+    def test_late_requested_metadata_and_old_ci_preserve_current_report(self):
+        target = self.from_ci()
+        with patch.object(ai_review, "request_model", return_value=RESULT):
+            self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "complete")
+        prior = copy.deepcopy(self.github.comments[13])
+        self.assertIsNone(self.signal(self.github.run, action="requested"))
+        self.assertIsNone(self.signal(self.metadata()))
+        self.assertIsNone(self.signal({**self.github.run, "id": 44, "conclusion": "failure"}))
+        self.assertEqual(self.github.comments[13], prior)
+        self.assertIn("AI 初审完成", self.github.labels)
+
+    def test_inexact_completed_ci_can_only_hand_off_to_codex(self):
+        self.github.run["pull_requests"][0]["base"]["sha"] = FRESH_HEAD
+        self.assertIsNone(self.from_ci())
+        self.assertIn("AI 初审不可用", self.github.labels)
+        self.assertIn("等待 Codex 审核", self.github.labels)
+
+    def test_budget_counts_only_deployments_for_eligible_review_jobs(self):
+        today = datetime.now(timezone.utc).date().isoformat()
+        self.github.deployments = [{"created_at": today + "T00:00:00Z"}] * ai_review.MAX_CANDIDATE_JOBS_PER_DAY
+        self.github.deployments.append({"created_at": "2020-01-01T00:00:00Z"})
+        self.assertTrue(ai_review.rolling_budget(self.github))
+        self.github.deployments.append({"created_at": today + "T00:01:00Z"})
+        self.assertFalse(ai_review.rolling_budget(self.github))
+
     def test_http_retry_is_bounded(self):
-        failure = HTTPError("https://model.example.invalid", 503, "unavailable", {}, None)
-        with patch.object(ai_model, "json_request", side_effect=failure) as request, patch.object(ai_model.time, "sleep"):
+        failures = [HTTPError("https://model.example.invalid", 503, "unavailable", {}, None) for _ in range(2)]
+        for error in failures:
+            self.addCleanup(error.close)
+        with patch.object(ai_model, "json_request", side_effect=failures) as request, patch.object(ai_model.time, "sleep"):
             with self.assertRaises(ai_model.Unavailable):
                 ai_model.request_model(CONFIG["AI_BASE_URL"], CONFIG["AI_API_KEY"], CONFIG["AI_MODEL"], "evidence")
         self.assertEqual(request.call_count, 2)
