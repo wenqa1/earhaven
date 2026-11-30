@@ -7,7 +7,8 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 ## iOS 和 iPadOS 16.2 兼容性
 
 - 2026-11-30 将 Xcode 工程、App、UI 测试和 Swift Package 的最低部署版本统一为 16.2。最低版本 CI 检查应用包声明，在 16.2 的 iPhone 和 iPad 模拟器分别验证安装、启动及首次建库。功能回归继续用 iOS 26.5 的 XCTest。
-- iOS 和 iPadOS 16.2 的模拟器结果待 CI 确认，实体 iPhone 和 iPad 待验。下一项开发任务是 A6 WebDAV。
+- CI 在 `535083e` 确认应用包的 `MinimumOSVersion` 为 `16.2`，iPhone 14 和 iPad（第 10 代）在 16.2 模拟器均通过安装、首页启动和 SQLite 首次建库。 [最低版本验证与首页截图](https://github.com/wenqa1/earhaven/actions/runs/46358146364/job/141646961681)
+- 实体 iPhone 和 iPad 待验。下一项开发任务是 A6 WebDAV。
 
 ## A5 视频导入与封面
 
