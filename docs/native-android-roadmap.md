@@ -4,7 +4,33 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain checkArchitecture :data:testDebugUnitTest :data:lintDebug :features:lintDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A3 播放引擎与后台播放
+## 本轮 · A4 睡眠定时
+
+- Android 和 iOS 的播放页都可选择 10、15、20、30、60 分钟或自定义 1–180 分钟，也可选择「播完当前」或「播完列表」。三种模式互斥，当前状态显示在播放页，随时可取消。
+- 倒计时按毫秒截止时间保存。最后 10 秒线性降低播放器音量，到点暂停并立刻恢复原音量和手动续播能力。重开应用读取已保存的截止时间。两端确认写入后才接受变更，写入失败保留原定时。播放定时不改系统音量。
+- 「播完当前」在片尾暂停，优先于连播和单曲循环。「播完列表」按当前队列继续到最后一条，定时结束后保留原播放模式。手动切曲不算播完。自动续播遇到失效文件时清除发起该次续播的定时并保留错误提示。
+
+### 2026-11-30 验证
+
+- A0–A3 复验通过。Android 各版本通过 21、31、31、35 项单测、Lint 和 Debug 构建。API 26 本轮重跑 A2 的 5 项与 A3 的 6 项 Room 测试，并重新操作 A3 的播放、暂停、拖动、队列、返回、系统 STOP 和强停恢复。Flutter 格式检查、静态分析和 133 项测试通过。iOS A0–A3 均重跑两档模拟器。 [A0 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318426480) · [A1 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318433447) · [A2 iOS](https://github.com/wenqa1/earhaven/actions/runs/46318441344) · [A3 iOS](https://github.com/wenqa1/earhaven/actions/runs/46322584564)
+- Android `ac62890` 通过模块边界、46 项单测、Lint、Debug 构建和 6 项 API 26 Room 设备测试。Lint 为 0 错误、9 条警告。API 26 使用 `BBB99754CAC7` 覆盖安装，合成音频、封面、队列和断点保留。验证一分钟倒计时到点暂停、强停后恢复原截止时间、取消后重开保持关闭、两种播完模式，以及 360 dp 双倍字号与 960 dp 横屏。 [Android CI](https://github.com/wenqa1/earhaven/actions/runs/46336183927)
+- iOS `894b806` 通过模块边界、36 项 Swift 包测试、iOS 16.4 安装启动及建库、iOS 26.5 的 3 项 XCTest。播放回归用真实 AVPlayer 验证定时重开恢复、两种播完选项切换和当前音频片尾停播。渐弱、音量恢复和写入失败由可控时钟与存储测试覆盖。 [iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46333670422)
+- A3 红米 K60、小米平板 8 Pro、iPhone 与 iPad 的 30 分钟锁屏或后台播放、实际音量、蓝牙与通话中断仍待真机验收。真实飞牛 NAS 在 A6 验收。
+- 按任务文件 §3，下一项 A5 是系统选择器导入视频、提取音轨和选择封面。WP6 的三套播放皮肤及完整定时面板仍保留在 UI 进度表。
+
+### 定时交互参考
+
+2026-11-30 按 GitHub Stars 核对 Kotlin 播放器。下列项目均为 GPL-3.0。EarHaven 使用自己的定时逻辑、样式和图标。
+
+| 项目 | Stars 与维护 | 对照和应用 |
+|---|---|---|
+| Metrolist | 15,428，`main` 分支 2026-11-29 有提交 | 定时面板提供时长、剩余时间与取消；耳畔在播放页和面板共享同一状态。该提交 README 中的播放页截图路径不可用。 [定时面板源码](https://github.com/MetrolistGroup/Metrolist/blob/c0c2afcded560f8601e1ad361cc327ff9c52eb14/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/SleepTimerDialog.kt#L140) |
+| ArchiveTune | 8,991，`main` 分支 2026-11-23 有提交 | 用底部面板收纳常用时长和片尾选项。耳畔在一组单选中呈现三种模式。 [播放器截图](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_2.jpg) · [定时面板源码](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/app/src/main/kotlin/moe/rukamori/archivetune/ui/player/SleepTimerBottomSheet.kt#L146) |
+| Voice | 3,326，`main` 分支 2026-11-29 有提交 | 在播放操作附近显示倒计时，并清楚区分倒计时与播完当前章节。耳畔把剩余时间和播完模式显示在定时入口。 [定时状态截图](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png) · [定时状态源码](https://github.com/PaulWoitaschek/Voice/blob/26f326a84b414d69a1104639049b398e4a5716d8/core/sleeptimer/api/src/main/kotlin/voice/core/sleeptimer/SleepTimer.kt#L14) |
+
+网易云音乐的官方商店介绍把定时关闭和循环列为收听控制。Apple 的 iPhone 使用手册展示系统倒计时结束时停止播放的操作。 [网易云音乐 App Store](https://apps.apple.com/cn/app/id590338362) · [Apple 使用手册](https://support.apple.com/guide/iphone/set-timers-and-alarms-iph8241d6b2a/ios)
+
+## 此前 · A3 播放引擎与后台播放
 
 - Android 由 Media3 前台服务统一处理应用、通知和系统媒体命令。播放页显示当前模式，可切换播完暂停、连续播放和单曲循环。普通第三方应用无法读取播放队列。系统停止命令保存断点并停止解码，再次播放时从同一音频位置继续。Room 2 → 3 迁移保留队列和各 `AudioLocation` 的进度。
 - iOS 由 AVPlayer、AVAudioSession 和系统媒体控制接管本机音频播放。Core Data 在暂停、跳转和退到后台时保存断点。自然播完将对应位置归零。过期加载和播完回调无法覆盖新音频或更新的跳转。耳机断开和音频中断会暂停，由用户决定何时继续。
@@ -75,15 +101,15 @@ Apple Music 用于对照从迷你播放条进入播放页和队列的路径，�
 
 ## Android 功能路线 · 后台、锁屏、耳机、音频焦点与睡眠定时
 
-A3 的 Media3 会话覆盖应用内播放、队列、系统媒体命令和断点恢复。锁屏、耳机和通话留待真机验收。A4 将把三种睡眠定时接到同一播放会话。
+A3 的 Media3 会话覆盖应用内播放、队列、系统媒体命令和断点恢复。锁屏、耳机和通话留待真机验收。A4 通过同一会话发布三种睡眠定时的状态。
 
 | 顺序 | 功能闭环 | 状态 |
 |---|---|---|
 | 1 | 首页入库、真实封面点播、收听进度和返回 | API 26 模拟器验收通过，真机与正式签名升级待验 |
 | 2 | 同一实际播放队列、点选、上下一条和重开恢复 | API 26 模拟器验收通过，真机待验 |
 | 3 | 资料库搜索与管理，导入异常、重复和权限反馈 | API 26 模拟器验收通过，真机待验 |
-| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | A3 的模拟器验证通过，真机待验。A4 定时关闭待做 |
-| 5 | 本机视频导入、音轨提取与 MP3 导出 | 待做 |
+| 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | A3 模拟器通过，真机待验。A4 双端定时通过自动化验收 |
+| 5 | 视频导入、音轨提取与封面确认 | 下一项 A5，优先按任务文件提取 AAC 音轨为 M4A |
 | 6 | 自动选帧、手动选帧和相册封面 | 待做 |
 | 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 原生版待做，真实 NAS 待验 |
 | 8 | 系统主题、设置持久化、平板分栏和 Android 发布 | 待做 |
