@@ -1,26 +1,53 @@
 <p align="center">
-  <img src="assets/branding/app-icon.png" width="88" alt="耳畔应用图标">
+  <img src="assets/branding/app-icon.png" width="112" alt="静听应用图标">
 </p>
 
-<h1 align="center">耳畔 · EarHaven</h1>
+<h1 align="center">静听 · EarHaven</h1>
 
-<p align="center">为睡前听 ASMR 的人设计的 Android 播放器。</p>
+<p align="center">用博主、标签和歌单整理自己的音频，在 Android 上随时开听。</p>
 
-## 首页预览
+<p align="center">
+  <a href="https://github.com/wenqa1/earhaven/releases">发行版本</a> ·
+  <a href="https://github.com/wenqa1/earhaven/issues">问题反馈</a> ·
+  <a href="docs/native-android-roadmap.md">开发进度</a>
+</p>
 
-![耳畔首页的三种布局设计：列表、沉浸与卡片](docs/assets/preview.svg)
+## 简介
 
-从首页导入本机音频，点一条开始播放。下次打开时，「继续收听」会显示上次听到的位置。可以在 **设置 → 外观** 选择列表、沉浸或卡片布局，切换配色和深浅主题。
+静听是一款本地音频播放器，适合收藏和整理音乐、助眠音频与长节目。Android 客户端源自 LastWave Native 5.3.0，沿用它的首页、资料库、迷你播放条和完整播放页。可以用游客模式进入，选择设备上的文件夹开始播放。
 
-在 **资料库 → 列表** 中可新建播放列表、添加或移除音频，再按列表顺序点播。播放页提供睡眠定时。使用飞牛或其他 WebDAV 服务时，可以在 **设置 → 媒体源** 保存连接并浏览目录，远程播放仍在开发中。
+## 功能
 
-## 在 Android 上体验原型
+| | |
+| --- | --- |
+| **本地资料库** | 授权文件夹并扫描音频，按歌曲、博主或标签浏览。博主可选自定义封面。 |
+| **分类与筛选** | 单首或批量修改博主与标签，按任一或全部所选标签筛选，也可合并重复标签。 |
+| **歌单** | 从曲目菜单或分类页添加到歌单，拖动调整顺序，按保存顺序播放。 |
+| **播放器** | 从迷你播放条暂停和继续，打开完整播放页拖动进度或查看队列。 |
+| **简体中文** | 首次启动、更新与支持、本地资料库和主要播放操作使用简体中文。 |
 
-按[开发指南](docs/DEVELOPMENT.md)配置 Flutter 和 Android 环境，连接手机或启动模拟器，在仓库根目录运行：
+## 开始使用
+
+标准 Android 版支持 Android 10 及以上。正式安装包发布后可在[发行版本](https://github.com/wenqa1/earhaven/releases)下载。当前可从源码构建调试版体验。
+
+1. 打开静听，选择游客模式。
+2. 进入「资料库 → 本地歌曲」，选择要扫描的音频文件夹。
+3. 点按曲目开始播放，或长按进入多选并整理分类。
+
+## 从源码构建
+
+按 [Android 构建说明](native/android/EARHAVEN-CHANGES.md) 准备 JDK 21、Android SDK、NDK 和 CMake，在 `native/android` 下执行。
 
 ```sh
-flutter pub get
-flutter run
+./gradlew :app:assembleDebug
 ```
 
-[项目文档](docs/README.md) · [参与贡献](CONTRIBUTING.md) · [Apache 2.0 许可证](LICENSE)
+Windows 使用 `gradlew.bat :app:assembleDebug`。调试 APK 位于 `app/build/outputs/apk/debug/`。第三方服务的可选配置与当前验证结果见 [Android 源码说明](native/android/EARHAVEN-CHANGES.md) 和 [Android 路线图](docs/native-android-roadmap.md)。
+
+## 后续计划
+
+飞牛 WebDAV、视频转 MP3 和选帧封面、睡前播放增强，以及英语与多语言切换。问题反馈可附上设备型号、应用版本和复现步骤。
+
+## 开源与致谢
+
+Android 工程按 [GPL-3.0-only](native/android/LICENSE) 分发。感谢 [LastWave Native](https://github.com/Clash-Projects/LastWave-Native) 的作者及贡献者，详见[上游署名](native/android/docs/releases/5.3.0/CREDITS.md)和[第三方声明](native/android/THIRD-PARTY-NOTICES.md)。仓库里的历史 Flutter 工程适用 [Apache-2.0](LICENSE)。
