@@ -8,7 +8,7 @@
 
 ## 原生客户端
 
-Android 使用 Kotlin 和 Jetpack Compose，支持从系统选择器导入本机音频、浏览资料库、播放队列和断点续播。SwiftUI 工程已在 iOS 16.4 验证启动。原生功能与验收记录见[开发指南](docs/DEVELOPMENT.md)和[路线图](docs/native-android-roadmap.md)。
+Android 使用 Kotlin 和 Jetpack Compose，支持从系统选择器导入本机音频、浏览资料库、播放队列和断点续播。SwiftUI 客户端要求 iPhone 搭载 iOS 16.2 或更新版本，iPad 搭载 iPadOS 16.2 或更新版本。原生功能与验收记录见[开发指南](docs/DEVELOPMENT.md)和[路线图](docs/native-android-roadmap.md)。
 
 ## Flutter 基线预览
 

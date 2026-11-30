@@ -2,7 +2,7 @@
 
 ## 客户端边界
 
-Android 使用 Kotlin 和 Jetpack Compose，独立 Gradle 工程位于 `native/android/`。iOS 使用 Swift 和 SwiftUI，工程位于 `native/ios/`，最低部署版本为 iOS 16.0。A0 已验证 iOS 16.4 启动和 iOS 26.5 首页 XCTest。两个平台约定媒体条目、播放队列和断点的行为，各自接入系统选择器、播放器与媒体控制。
+Android 使用 Kotlin 和 Jetpack Compose，独立 Gradle 工程位于 `native/android/`。iOS 使用 Swift 和 SwiftUI，工程位于 `native/ios/`，最低部署版本为 iOS 和 iPadOS 16.2。最低版本启动与功能回归见[路线图](native-android-roadmap.md)。两个平台约定媒体条目、播放队列和断点的行为，各自接入系统选择器、播放器与媒体控制。
 
 Android 首版提供本机资料导入、首页续听、全屏播放器和队列。采用独立应用标识，可与原 Flutter 体验版并存。Android 会为两个应用分配独立的数据目录。体验原生版时，从系统选择器导入原始音频。原生版的 WebDAV、歌单迁移、视频转 MP3、自选视频帧、系统通知及后台长播分别验收后再更新功能清单。
 

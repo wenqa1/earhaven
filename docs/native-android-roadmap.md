@@ -4,7 +4,12 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain checkArchitecture :data:testDebugUnitTest :data:lintDebug :features:lintDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A5 视频导入与封面
+## iOS 和 iPadOS 16.2 兼容性
+
+- 2026-11-30 将 Xcode 工程、App、UI 测试和 Swift Package 的最低部署版本统一为 16.2。最低版本 CI 检查应用包声明，在 16.2 的 iPhone 和 iPad 模拟器分别验证安装、启动及首次建库。功能回归继续用 iOS 26.5 的 XCTest。
+- iOS 和 iPadOS 16.2 的模拟器结果待 CI 确认，实体 iPhone 和 iPad 待验。下一项开发任务是 A6 WebDAV。
+
+## A5 视频导入与封面
 
 - Android 与 iOS 使用系统选择器多选音频和视频。视频任务按源文件 SHA-256 判重，处理状态写入本地数据库。AAC 优先无损封装为 M4A，其他可解码的音轨转为 AAC/M4A。Android 优先用系统提取器和取帧器，必要时使用 FFmpeg，iOS 使用 AVFoundation。
 - 封面确认先展示大图，再展示带时间的候选帧。自动推荐跳过黑屏和纯色帧，仍可手选这些帧、从相册替换或在无推荐时直接入库。确认后音频和封面一起加入资料库。原视频默认保留，移入回收站依赖系统和文件提供方的可恢复操作。
@@ -127,7 +132,7 @@ Apple Music 用于对照从迷你播放条进入播放页和队列的路径，�
 
 - 2026-11-30 在 E 盘干净检出运行 `testDebugUnitTest`、`lintDebug` 和 `assembleDebug`。16 项单测通过，Lint 0 错误、11 条警告，Debug APK 构建通过。Android 工程与构建工作流和 [通过的 Android CI](https://github.com/wenqa1/earhaven/actions/runs/46297248600) 内容一致。
 - 用与构建产物 SHA-256 相同的 APK 在独立 API 26 模拟器复验。系统选择器导入两段合成 WAV，验证播放、暂停、点击进度条跳转、队列切换、返回、系统媒体键与重启续播。抽查 360 dp 双倍字号和 960 dp 横屏。旧 Flutter 基线的静态分析和 11 项测试通过。
-- iOS 的最低版本为 16.0，已在 iOS 16.4 模拟器实测安装并打开「耳畔」首页。[启动作业与截图](https://github.com/wenqa1/earhaven/actions/runs/46302351539/job/141469888014)。iOS 26.5 由 `simctl` 安装启动后执行 `testHomeShowsEarHavenBrand`，1 项通过。[Native iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46302351539) 两个作业均通过。
+- A0 构建当时声明 iOS 16.0，已在 iOS 16.4 模拟器实测安装并打开「耳畔」首页。[启动作业与截图](https://github.com/wenqa1/earhaven/actions/runs/46302351539/job/141469888014)。iOS 26.5 由 `simctl` 安装启动后执行 `testHomeShowsEarHavenBrand`，1 项通过。[Native iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46302351539) 两个作业均通过。
 - A0 双端工程已验收。接续 A1 架构与模块边界。红米 K60、小米平板 8 Pro、iPhone、iPad、实际声音输出、锁屏与耳机行为、睡眠定时和真实飞牛 NAS 待验。
 
 ## Android 功能路线 · 后台、锁屏、耳机、音频焦点与睡眠定时

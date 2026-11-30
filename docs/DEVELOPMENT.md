@@ -15,7 +15,7 @@ Android Studio 可直接打开 `native/android`。原生依赖、界面依据与
 
 ## iOS 原生客户端
 
-SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 16.0。A0 提供启动页和系统音频会话配置，工程当前只使用 Apple SDK。在 Apple Silicon Mac 安装 Xcode 26.6 与 iOS 26.5 模拟器后，从仓库根目录运行。
+SwiftUI 工程位于 `native/ios/EarHaven.xcodeproj`，部署目标为 iOS 和 iPadOS 16.2，应用和本地 Swift Package 使用相同的最低版本。在 Apple Silicon Mac 安装 Xcode 26.6 与 iOS 26.5 模拟器后，从仓库根目录运行。
 
 ```bash
 xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
@@ -24,7 +24,7 @@ xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
   -parallel-testing-enabled NO
 ```
 
-原生 iOS CI 在 Intel runner 上用 Xcode 26.3 验证 iOS 16.4，安装并启动应用，保留首页截图。在 Apple Silicon runner 上，CI 用 Xcode 26.6 编译，在 iOS 26.5 模拟器上安装并打开应用，再执行首页 XCTest 断言。 将 `earhaven-ios-ui-test` 解压到 `EarHaven.xcresult` 目录即可用 Xcode 打开。
+最低版本 CI 在 Intel runner 上用 Xcode 26.3 构建，检查应用包的 `MinimumOSVersion` 为 `16.2`，并在 16.2 的 iPhone 和 iPad 模拟器安装、启动、检查资料库初始化。首页截图在 `earhaven-ios16-launch`。Apple Silicon runner 使用 Xcode 26.6 在 iOS 26.5 模拟器执行 XCTest。将 `earhaven-ios-ui-test` 解压到 `EarHaven.xcresult` 目录即可用 Xcode 打开。
 
 ## 旧 Flutter 版本的回归
 
