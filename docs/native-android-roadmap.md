@@ -4,7 +4,38 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 
 每轮先核对当前代码、未提交变更、单测与 Lint 报告，再完成下表中最靠前的一项。记录实际操作、设备条件和待验项。Windows 本地构建从工作区加载 `.local/env.ps1`，在 `native/android` 运行 `./gradlew.bat --offline --no-daemon --console=plain checkArchitecture :data:testDebugUnitTest :data:lintDebug :features:lintDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`。同步变更走 PR 检查与审核。
 
-## 本轮 · A4 睡眠定时
+## 本轮 · A5 视频导入与封面
+
+- Android 与 iOS 使用系统选择器多选音频和视频。视频任务按源文件 SHA-256 判重，处理状态写入本地数据库。AAC 优先无损封装为 M4A，其他可解码的音轨转为 AAC/M4A。Android 优先用系统提取器和取帧器，必要时使用 FFmpeg，iOS 使用 AVFoundation。
+- 封面确认先展示大图，再展示带时间的候选帧。自动推荐跳过黑屏和纯色帧，仍可手选这些帧、从相册替换或在无推荐时直接入库。确认后音频和封面一起加入资料库。原视频默认保留，移入回收站依赖系统和文件提供方的可恢复操作。
+- Android 用 WorkManager 执行并恢复导入。处理中可以从进度通知回到任务面板，也可以取消或重试。iOS 先登记整批任务，回到前台继续处理。若在确认封面提交前强停，重开会恢复所选封面，等待再次确认。
+
+### 2026-11-30 验证
+
+- Android `59a9e2a` 通过模块边界、51 项单测、Lint、Debug 构建及 6 项 API 26 Room 测试。三个模块 Lint 合计 0 错误、12 条警告。覆盖安装 `E354CAF7C1A5` 后，12 条既有音频、14 项导入任务和 10 个队列位置保留。 [Android CI](https://github.com/wenqa1/earhaven/actions/runs/46353996679)
+- API 26 通过系统选择器验证 AAC、带 MP3 音轨的 MP4、MOV、MKV，以及无音轨提示。交付 APK 的 518 个 AAC 音频包与原视频逐一一致。前两秒为黑帧的样本自动推荐约 3 秒处的彩色帧。实测手选帧、相册封面、重复跳过、从通知返回并取消、强停续跑、播放、暂停、拖进度、队列和返回。把同一系统文档由无音轨视频替换成带 MP3 音轨的视频后，重新选择能成功导入并产生 8 张候选帧。封面面板在 360 dp 双倍字号及 960 dp 横屏的控件均可到达。
+- iOS `b78d1c7` 通过 iOS 16.4 安装启动、36 项 Swift 包测试及 iOS 26.5 的 4 项 XCTest。视频用例覆盖 AAC、MP3 音轨、无音轨、重复、取消、提取时强停、保存时强停后恢复所选帧，以及入库播放。 [iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46349556170)
+- A0–A4 回归通过。Android 五个基线分别执行 21、31、31、35、46 项单测，Lint 和 Debug 构建通过。API 26 回归 A3 的播放、队列、系统 STOP、强停续播及 A4 的定时恢复与片尾停止。iOS 五个基线的 CI 已重跑。Flutter 基线通过格式检查、分析和 133 项测试。
+- Android 13 及以上的通知授权、两端系统回收、iOS 实际文件选择器和相册，以及真机通知与媒体行为待验。继续保留 A3 的长时锁屏、耳机、蓝牙和通话验收。真实飞牛 NAS 在 A6 验收。
+- [草稿 PR #12](https://github.com/wenqa1/earhaven/pull/12) 以 A4 分支为基线。按任务文件 §0 指定的 §3 顺序，下一项是 A6 WebDAV，先验证目录解析与播放所需的 Range，之后再验真实 NAS。主题、播放皮肤和分类导入继续由各自的 UI 任务跟踪。
+
+### 导入界面参考
+
+2026-11-30 查询 GitHub 仓库搜索 `android music player language:Kotlin` 和 `android music player compose language:Kotlin`，按 Stars 降序筛选。下表是与本轮相册换封面、候选浏览及批次处理最相关并核对过对应分支提交、许可证、截图和源码的项目。EarHaven 使用现有配色、自己的封面和 Compose 实现。
+
+| 项目 | Stars、维护和许可证 | 用到 A5 的交互 |
+|---|---|---|
+| OuterTune | 5,472，`lite` 分支头为 2026-10-12，GPL-3.0。 | 保留现有内容页，在任务面板内浏览条目。封面的照片预览和候选帧使用真实文件。 [截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/01.jpg) · [选择面板](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/dialog/AddToPlaylistDialog.kt#L100-L120) · [许可证](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/LICENSE) |
+| Retro Music Player | 5,428，`dev` 分支头为 2026-11-20，GPL-3.0。 | 读取图片后更新可见预览，确认后写入资料库。 [截图](https://github.com/RetroMusicPlayer/RetroMusicPlayer/blob/41af88df479c9571592327d0ccc53901f6a67b6e/fastlane/metadata/android/en-US/images/phoneScreenshots/2.jpg) · [封面编辑](https://github.com/RetroMusicPlayer/RetroMusicPlayer/blob/41af88df479c9571592327d0ccc53901f6a67b6e/app/src/main/java/code/name/monkey/retromusic/activities/tageditor/AlbumTagEditorActivity.kt#L135-L151) · [许可证](https://github.com/RetroMusicPlayer/RetroMusicPlayer/blob/41af88df479c9571592327d0ccc53901f6a67b6e/LICENSE.md) |
+| APlayer | 1,877，`compose` 分支头为 2026-11-27，GPL-3.0。 | Compose 选择列表使用稳定条目键和清楚的选中状态。本轮把它用于视频任务和候选帧。 [截图](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/fastlane/metadata/android/en-US/images/phoneScreenshots/02.jpg) · [选择列表](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/app/src/main/java/remix/myplayer/ui/screen/SongChooserScreen.kt#L155-L170) · [许可证](https://github.com/rRemix/APlayer/blob/85a64606abdffc7d9ad140b9d3aa5ea7dea1d719/LICENSE) |
+
+专辑大小图层级对照网易云音乐的公开上架页。封面预览后再确认的顺序对照 Apple Music 的歌单封面说明。 [网易云音乐 App Store 页面](https://apps.apple.com/cn/app/id590338362) · [Apple Music 用户指南](https://support.apple.com/guide/iphone/create-playlists-iph21addc265/ios)
+
+另对照 Auxio（4,530 Stars，`dev` 分支 2026-11-29 更新）和 Gramophone（2,419 Stars，`beta` 分支 2026-11-29 更新）。两者都是 GPL-3.0。任务面板沿用 Auxio 的列表与操作层次，封面确认沿用 Gramophone 的大封面与次级控件层次。候选帧和任务状态来自耳畔的导入任务与私有文件。 [Auxio 截图](https://github.com/OxygenCobalt/Auxio/blob/e996e61b952cc324accc5a83cd02b67f82291538/fastlane/metadata/android/en-US/images/phoneScreenshots/shot3.png) · [Auxio 队列](https://github.com/OxygenCobalt/Auxio/blob/e996e61b952cc324accc5a83cd02b67f82291538/app/src/main/java/org/oxycblt/auxio/playback/queue/QueueFragment.kt) · [Gramophone 截图](https://github.com/FoedusProgramme/Gramophone/blob/ab0099ffea244c8b9913df6c37b9665cc55be708/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_4.jpg) · [Gramophone 播放面板](https://github.com/FoedusProgramme/Gramophone/blob/ab0099ffea244c8b9913df6c37b9665cc55be708/app/src/main/java/org/akanework/gramophone/ui/components/PlayerBottomSheet.kt)
+
+Android 转码依赖固定为 `dev.ffmpegkit-maintained:ffmpeg-kit-min:8.1.9`。该 AAR 包含 LGPL-3.0 许可和 `arm64-v8a`、`x86_64` 原生库。已核对 AAR 的 SHA-256 `bfbdb3fcc53c0583e08624ab1560309d936745fe63e965715017a764aaabdc6f`。分发 APK 时将随该库维护相应许可与源码获取说明。 [上游版本](https://github.com/ffmpegkit-maintained/ffmpeg/releases/tag/v8.1.9-lts-android)
+
+## 此前 · A4 睡眠定时
 
 - Android 和 iOS 的播放页都可选择 10、15、20、30、60 分钟或自定义 1–180 分钟，也可选择「播完当前」或「播完列表」。三种模式互斥，当前状态显示在播放页，随时可取消。
 - 倒计时按毫秒截止时间保存。最后 10 秒线性降低播放器音量，到点暂停并立刻恢复原音量和手动续播能力。重开应用读取已保存的截止时间。两端确认写入后才接受变更，写入失败保留原定时。播放定时不改系统音量。
@@ -16,7 +47,7 @@ Android 的开发入口是 [`native/android`](../native/android)，使用 Kotlin
 - Android `ac62890` 通过模块边界、46 项单测、Lint、Debug 构建和 6 项 API 26 Room 设备测试。Lint 为 0 错误、9 条警告。API 26 使用 `BBB99754CAC7` 覆盖安装，合成音频、封面、队列和断点保留。验证一分钟倒计时到点暂停、强停后恢复原截止时间、取消后重开保持关闭、两种播完模式，以及 360 dp 双倍字号与 960 dp 横屏。 [Android CI](https://github.com/wenqa1/earhaven/actions/runs/46336183927)
 - iOS `894b806` 通过模块边界、36 项 Swift 包测试、iOS 16.4 安装启动及建库、iOS 26.5 的 3 项 XCTest。播放回归用真实 AVPlayer 验证定时重开恢复、两种播完选项切换和当前音频片尾停播。渐弱、音量恢复和写入失败由可控时钟与存储测试覆盖。 [iOS CI](https://github.com/wenqa1/earhaven/actions/runs/46333670422)
 - A3 红米 K60、小米平板 8 Pro、iPhone 与 iPad 的 30 分钟锁屏或后台播放、实际音量、蓝牙与通话中断仍待真机验收。真实飞牛 NAS 在 A6 验收。
-- 按任务文件 §3，下一项 A5 是系统选择器导入视频、提取音轨和选择封面。WP6 的三套播放皮肤及完整定时面板仍保留在 UI 进度表。
+- A4 之后推进了 A5 的系统选择器、音轨提取和封面确认。WP6 的三套播放皮肤及完整定时面板仍保留在 UI 进度表。
 
 ### 定时交互参考
 
@@ -109,9 +140,9 @@ A3 的 Media3 会话覆盖应用内播放、队列、系统媒体命令和断点
 | 2 | 同一实际播放队列、点选、上下一条和重开恢复 | API 26 模拟器验收通过，真机待验 |
 | 3 | 资料库搜索与管理，导入异常、重复和权限反馈 | API 26 模拟器验收通过，真机待验 |
 | 4 | Android 后台、锁屏、耳机、音频焦点和睡眠定时 | A3 模拟器通过，真机待验。A4 双端定时通过自动化验收 |
-| 5 | 视频导入、音轨提取与封面确认 | 下一项 A5，优先按任务文件提取 AAC 音轨为 M4A |
-| 6 | 自动选帧、手动选帧和相册封面 | 待做 |
-| 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 原生版待做，真实 NAS 待验 |
+| 5 | 视频导入、音轨提取与封面确认 | A5 双端模拟器通过，实体设备和系统回收待验 |
+| 6 | 自动选帧、手动选帧和相册封面 | 自动与手选通过双端模拟器；Android 系统相册替换通过，iOS 相册待验 |
+| 7 | WebDAV 目录、扫描、播放、拖动和恢复 | 下一项 A6，真实 NAS 待验 |
 | 8 | 系统主题、设置持久化、平板分栏和 Android 发布 | 待做 |
 
 ## 本轮 · 资料库导入结果与失败恢复
