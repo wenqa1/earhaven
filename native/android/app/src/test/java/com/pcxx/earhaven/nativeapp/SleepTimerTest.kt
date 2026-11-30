@@ -1,17 +1,168 @@
 package com.pcxx.earhaven.nativeapp
 
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SleepTimerTest {
     @Test
-    fun acceptsOnlySupportedDurations() {
-        assertEquals(900_000L, sleepTimerDurationMs(15))
-        assertEquals(1_800_000L, sleepTimerDurationMs(30))
-        assertEquals(3_600_000L, sleepTimerDurationMs(60))
+    fun acceptsPresetsAndTheWholeCustomRange() {
+        for (minutes in listOf(1, 10, 15, 20, 30, 60, 120, 180)) {
+            assertEquals(minutes * 60_000L, sleepTimerDurationMs(minutes))
+        }
         assertNull(sleepTimerDurationMs(0))
-        assertNull(sleepTimerDurationMs(1))
-        assertNull(sleepTimerDurationMs(120))
+        assertNull(sleepTimerDurationMs(181))
+        assertNull(sleepTimerDurationMs(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun fadesLinearlyOnlyInTheLastTenSecondsThenPausesBeforeRestoringVolume() {
+        val clock = FakeClock()
+        val playback = FakePlayback(volume = 0.8f)
+        val timer = newTimer(clock, DeadlineStore(), playback)
+        assertTrue(timer.startCountdown(1))
+        assertEquals(SleepTimerState.Countdown(60_000L, 1), playback.state)
+        assertEquals(0.8f, playback.volume, 0.001f)
+        clock.advance(50_000L)
+        assertEquals(0.8f, playback.volume, 0.001f)
+        clock.advance(2_500L)
+        assertEquals(0.6f, playback.volume, 0.001f)
+        clock.advance(2_500L)
+        assertEquals(0.4f, playback.volume, 0.001f)
+        clock.advance(4_750L)
+        assertEquals(0.02f, playback.volume, 0.001f)
+        clock.advance(250L)
+        assertEquals(listOf(0f), playback.pauseVolumes)
+        assertEquals(0.8f, playback.volume, 0.001f)
+        assertEquals(SleepTimerState.Off, playback.state)
+        clock.advance(1_000L)
+        assertEquals(1, playback.pauseVolumes.size)
+    }
+
+    @Test
+    fun restoresOriginalVolumeOnCancelOrReplacementAndOnlyOneModeRemainsActive() {
+        val clock = FakeClock()
+        val store = DeadlineStore()
+        val playback = FakePlayback(volume = 0.4f)
+        val timer = newTimer(clock, store, playback)
+        assertTrue(timer.startCountdown(1))
+        clock.advance(55_000L)
+        assertEquals(0.2f, playback.volume, 0.001f)
+        timer.cancel()
+        assertEquals(0.4f, playback.volume, 0.001f)
+        assertEquals(SleepTimerState.Off, playback.state)
+        assertNull(store.countdown)
+
+        assertTrue(timer.startCountdown(1))
+        clock.advance(55_000L)
+        timer.setEndMode(SleepTimerState.EndOfCurrent)
+        assertEquals(0.4f, playback.volume, 0.001f)
+        assertEquals(SleepTimerState.EndOfCurrent, playback.state)
+        assertNull(store.countdown)
+        timer.setEndMode(SleepTimerState.EndOfQueue)
+        assertEquals(SleepTimerState.EndOfQueue, playback.state)
+        clock.advance(5_000L)
+        assertTrue(playback.pauseVolumes.isEmpty())
+        assertFalse(timer.startCountdown(181))
+        assertEquals(SleepTimerState.EndOfQueue, playback.state)
+        assertTrue(timer.startCountdown(20))
+        assertEquals(SleepTimerState.Countdown(1_200_000L, 20), playback.state)
+    }
+
+    @Test
+    fun aNewInstanceRestoresTheAbsoluteDeadlineAndResumesTheFade() {
+        val clock = FakeClock()
+        val store = DeadlineStore()
+        val oldPlayback = FakePlayback(volume = 0.8f)
+        val oldTimer = newTimer(clock, store, oldPlayback)
+        assertTrue(oldTimer.startCountdown(1))
+        val deadline = store.countdown!!.deadlineMs
+        clock.advance(55_000L)
+        oldTimer.close()
+        assertEquals(0.8f, oldPlayback.volume, 0.001f)
+        assertEquals(deadline, store.countdown!!.deadlineMs)
+        val playback = FakePlayback(volume = 0.6f)
+        newTimer(clock, store, playback).restore()
+        assertEquals(SleepTimerState.Countdown(5_000L, 1), playback.state)
+        assertEquals(0.3f, playback.volume, 0.001f)
+        clock.advance(5_000L)
+        assertEquals(listOf(0f), playback.pauseVolumes)
+        assertEquals(0.6f, playback.volume, 0.001f)
+        assertNull(store.countdown)
+    }
+
+    @Test
+    fun supersededCallbacksAreIgnoredAndExpiredLegacyDeadlinesAreCleared() {
+        val clock = FakeClock()
+        val store = DeadlineStore()
+        val playback = FakePlayback(volume = 0.9f)
+        val timer = newTimer(clock, store, playback)
+        assertTrue(timer.startCountdown(1))
+        val supersededTick = clock.scheduled!!.callback
+        assertTrue(timer.startCountdown(10))
+        supersededTick()
+        assertEquals(1, clock.schedules.count { !it.cancelled && !it.executed })
+        timer.close()
+
+        store.countdown = SleepCountdown(clock.nowMs - 1L, minutes = null)
+        val restored = FakePlayback(volume = 0.9f)
+        val restoredTimer = newTimer(clock, store, restored)
+        restoredTimer.restore()
+        assertEquals(SleepTimerState.Off, restored.state)
+        assertEquals(0.9f, restored.volume, 0.001f)
+        assertEquals(1, restored.pauseVolumes.size)
+        assertNull(store.countdown)
+        restoredTimer.restore()
+        assertEquals(1, restored.pauseVolumes.size)
+    }
+
+    private fun newTimer(clock: FakeClock, store: DeadlineStore, output: FakePlayback) = SleepTimer(
+        nowMs = { clock.nowMs },
+        schedule = clock::schedule,
+        readCountdown = { store.countdown },
+        writeCountdown = { store.countdown = it },
+        readVolume = { output.volume },
+        writeVolume = { output.volume = it },
+        publishState = { output.state = it },
+        pausePlayback = { output.pauseVolumes.add(output.volume) },
+    )
+
+    private class DeadlineStore(var countdown: SleepCountdown? = null)
+
+    private class FakePlayback(var volume: Float) {
+        var state: SleepTimerState = SleepTimerState.Off
+        val pauseVolumes = mutableListOf<Float>()
+    }
+
+    private class FakeClock {
+        data class Pending(val deadline: Long, val callback: () -> Unit) {
+            var cancelled = false
+            var executed = false
+        }
+
+        var nowMs = 2_000_000_000_000L
+            private set
+        val schedules = mutableListOf<Pending>()
+        val scheduled get() = schedules.singleOrNull { !it.executed && !it.cancelled }
+
+        fun schedule(delayMs: Long, work: () -> Unit): () -> Unit {
+            val item = Pending(nowMs + delayMs, work)
+            schedules.add(item)
+            return { item.cancelled = true }
+        }
+
+        fun advance(deltaMs: Long) {
+            val until = nowMs + deltaMs
+            while (true) {
+                val next = scheduled?.takeIf { it.deadline <= until } ?: break
+                nowMs = next.deadline
+                next.executed = true
+                next.callback()
+            }
+            nowMs = until
+        }
     }
 }

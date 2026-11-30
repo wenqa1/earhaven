@@ -986,7 +986,7 @@ private fun PlayerDetails(track: AudioItem, model: PlayerPresentation, onSleepTi
         SymbolButton(PlayerSymbol.Next, "下一条", model::next, enabled = index >= 0 && index < model.tracks.lastIndex)
     }
     SleepTimerControl(
-        remainingMs = playback.timerRemainingMs,
+        timer = playback.sleepTimer,
         onClick = onSleepTimer,
         modifier = Modifier.padding(top = 14.dp),
     )

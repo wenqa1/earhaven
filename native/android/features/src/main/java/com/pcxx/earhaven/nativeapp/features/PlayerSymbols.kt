@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 
-internal enum class PlayerSymbol { Play, Pause, Queue, More, Import, Close, Back, Previous, Next, Home, Library, Search }
+internal enum class PlayerSymbol { Play, Pause, Queue, More, Import, Close, Back, Previous, Next, Home, Library, Search, SleepTimer }
 
 @Composable
 internal fun PlayerGlyph(symbol: PlayerSymbol, color: Color, modifier: Modifier = Modifier) {
@@ -96,6 +96,11 @@ internal fun PlayerGlyph(symbol: PlayerSymbol, color: Color, modifier: Modifier 
             PlayerSymbol.Search -> {
                 drawCircle(color = color, radius = 6f * unit, center = Offset(10f * unit, 10f * unit), style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * unit))
                 line(14f, 14f, 20f, 20f)
+            }
+            PlayerSymbol.SleepTimer -> {
+                drawCircle(color = color, radius = 8f * unit, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * unit))
+                line(12f, 7f, 12f, 12f)
+                line(12f, 12f, 16f, 12f)
             }
         }
     }

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -66,16 +65,39 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setPauseAtEndOfMediaItems(true)
             .build()
-        engine = AndroidPlaybackEngine(player, libraryStore, playbackSession)
+        val timerPreferences = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val handler = Handler(player.applicationLooper)
         sleepTimer = SleepTimer(
-            preferences = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE),
-            handler = Handler(Looper.getMainLooper()),
-            onTick = { remaining ->
-                val state = if (remaining > 0L) SleepTimerState.Countdown(remaining) else SleepTimerState.Off
-                playbackSession.update { it.copy(sleepTimer = state) }
+            nowMs = System::currentTimeMillis,
+            schedule = { delay, tick ->
+                val work = Runnable(tick)
+                handler.postDelayed(work, delay)
+                val cancel = { handler.removeCallbacks(work) }
+                cancel
             },
-            onFinished = { engine.setPlaying(false) },
-        ).also { it.restore() }
+            readCountdown = {
+                timerPreferences.getLong(SleepTimer.KEY_DEADLINE_MS, 0L).takeIf { it > 0L }?.let { deadline ->
+                    val minutes = timerPreferences.getInt(SleepTimer.KEY_MINUTES, 0).takeIf { it in 1..180 }
+                    SleepCountdown(deadline, minutes)
+                }
+            },
+            writeCountdown = { countdown ->
+                val edit = timerPreferences.edit()
+                if (countdown == null) {
+                    edit.remove(SleepTimer.KEY_DEADLINE_MS).remove(SleepTimer.KEY_MINUTES)
+                } else {
+                    edit.putLong(SleepTimer.KEY_DEADLINE_MS, countdown.deadlineMs)
+                        .putInt(SleepTimer.KEY_MINUTES, countdown.minutes ?: 0)
+                }
+                edit.apply()
+            },
+            readVolume = { player.volume },
+            writeVolume = { player.volume = it },
+            publishState = { state -> playbackSession.update { it.copy(sleepTimer = state) } },
+            pausePlayback = { engine.setPlaying(false) },
+        )
+        engine = AndroidPlaybackEngine(player, libraryStore, playbackSession, sleepTimer)
+        sleepTimer.restore()
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -167,9 +189,20 @@ class PlaybackService : MediaSessionService() {
                 engine.setMode(mode)
             }
             SET_SLEEP_TIMER_ACTION -> {
-                val duration = sleepTimerDurationMs(args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0))
-                    ?: return SessionResult.RESULT_ERROR_BAD_VALUE
-                sleepTimer.start(duration)
+                val endMode = args.getString(EXTRA_SLEEP_TIMER_END)
+                if (endMode == null) {
+                    if (!sleepTimer.startCountdown(args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0))) {
+                        return SessionResult.RESULT_ERROR_BAD_VALUE
+                    }
+                } else {
+                    val mode = when (endMode) {
+                        SLEEP_TIMER_END_CURRENT -> SleepTimerState.EndOfCurrent
+                        SLEEP_TIMER_END_QUEUE -> SleepTimerState.EndOfQueue
+                        else -> return SessionResult.RESULT_ERROR_BAD_VALUE
+                    }
+                    if (engine.snapshot.current == null) return SessionResult.RESULT_ERROR_BAD_VALUE
+                    sleepTimer.setEndMode(mode)
+                }
             }
             CANCEL_SLEEP_TIMER_ACTION -> sleepTimer.cancel()
             CLEAR_PLAYBACK_NOTICE_ACTION -> engine.clearNotice()

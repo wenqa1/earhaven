@@ -32,7 +32,7 @@ enum class PlaybackStatus { IDLE, BUFFERING, PLAYING, PAUSED, ENDED, ERROR }
 
 sealed interface SleepTimerState {
     data object Off : SleepTimerState
-    data class Countdown(val remainingMs: Long) : SleepTimerState
+    data class Countdown(val remainingMs: Long, val minutes: Int? = null) : SleepTimerState
     data object EndOfCurrent : SleepTimerState
     data object EndOfQueue : SleepTimerState
 }

@@ -1,15 +1,29 @@
 package com.pcxx.earhaven.nativeapp
 
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import java.util.UUID
 
-internal data class PlaybackLoad(val sessionId: String, val audioId: String?, val playWhenReady: Boolean)
+internal data class PlaybackLoad(
+    val sessionId: String,
+    val audioId: String?,
+    val playWhenReady: Boolean,
+    val continuingTimer: Boolean,
+)
 
 internal data class PlaybackIdentity(val sessionId: String, val audioId: String, val locationId: String)
 
 internal enum class EndAction { PAUSE, NEXT, REPEAT }
 
-internal data class PlaybackEnd(val identity: PlaybackIdentity, val action: EndAction)
+internal data class PlaybackEnd(
+    val identity: PlaybackIdentity,
+    val action: EndAction,
+    val finishesTimer: Boolean,
+    val continuesTimer: Boolean,
+)
+
+internal fun replacesPlaybackQueue(previousIds: List<String>, nextIds: List<String>): Boolean =
+    previousIds.size != nextIds.size || previousIds.toSet() != nextIds.toSet()
 
 /** Tracks which load, installed source and deferred end action are still current. */
 internal class PlaybackEnginePolicy {
@@ -24,9 +38,9 @@ internal class PlaybackEnginePolicy {
     private var continuation: PlaybackEnd? = null
     val continuing: Boolean get() = continuation != null
 
-    fun begin(audioId: String?, playWhenReady: Boolean): PlaybackLoad {
+    fun begin(audioId: String?, playWhenReady: Boolean, continuingTimer: Boolean = false): PlaybackLoad {
         continuation = null
-        return PlaybackLoad(UUID.randomUUID().toString(), audioId, playWhenReady).also { pending = it }
+        return PlaybackLoad(UUID.randomUUID().toString(), audioId, playWhenReady, continuingTimer).also { pending = it }
     }
 
     fun install(load: PlaybackLoad, audioId: String, locationId: String): PlaybackIdentity? {
@@ -60,17 +74,29 @@ internal class PlaybackEnginePolicy {
         soughtToEnd = durationMs > 0L && positionMs >= durationMs
     }
 
-    fun naturalEnd(identity: PlaybackIdentity, mode: PlaybackMode, hasNext: Boolean): PlaybackEnd? {
+    fun naturalEnd(
+        identity: PlaybackIdentity,
+        mode: PlaybackMode,
+        hasNext: Boolean,
+        timer: SleepTimerState = SleepTimerState.Off,
+    ): PlaybackEnd? {
         if (identity != active || completed || soughtToEnd) return null
         completed = true
+        val mayContinue = allowContinuation && pending == null
+        val finishesTimer = mayContinue && (timer == SleepTimerState.EndOfCurrent ||
+            timer == SleepTimerState.EndOfQueue && !hasNext)
         val action = when {
-            !allowContinuation || pending != null -> EndAction.PAUSE
+            !mayContinue || finishesTimer -> EndAction.PAUSE
+            timer == SleepTimerState.EndOfQueue -> EndAction.NEXT
             mode == PlaybackMode.REPEAT_ONE -> EndAction.REPEAT
             mode == PlaybackMode.CONTINUOUS && hasNext -> EndAction.NEXT
             else -> EndAction.PAUSE
         }
         allowContinuation = false
-        return PlaybackEnd(identity, action).also { if (action != EndAction.PAUSE) continuation = it }
+        val continuesTimer = timer == SleepTimerState.EndOfQueue && action == EndAction.NEXT
+        return PlaybackEnd(identity, action, finishesTimer, continuesTimer).also {
+            if (action != EndAction.PAUSE) continuation = it
+        }
     }
 
     fun claimContinuation(end: PlaybackEnd): Boolean {

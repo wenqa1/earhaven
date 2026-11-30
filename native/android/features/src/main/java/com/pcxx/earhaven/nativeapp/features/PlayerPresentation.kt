@@ -22,6 +22,8 @@ interface PlayerPresentation : PlaybackSession {
     fun toggle()
     fun setPlaybackMode(mode: PlaybackMode)
     fun startSleepTimer(minutes: Int)
+    fun sleepAfterCurrent()
+    fun sleepAfterQueue()
     fun cancelSleepTimer()
     fun seek(ms: Long)
     fun next()

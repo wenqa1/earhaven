@@ -41,8 +41,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +53,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +66,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,12 +88,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -338,7 +346,7 @@ private fun PlayerDetails(
     }
     PlaybackModeControl(playback.mode, model::setPlaybackMode)
     SleepTimerControl(
-        remainingMs = playback.timerRemainingMs,
+        timer = playback.sleepTimer,
         onClick = onSleepTimer,
         modifier = Modifier.padding(top = 8.dp),
     )
@@ -388,84 +396,166 @@ private val PlaybackMode.label: String
 
 @Composable
 internal fun SleepTimerControl(
-    remainingMs: Long,
+    timer: SleepTimerState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val active = remainingMs > 0L
+    val colors = MaterialTheme.colorScheme
+    val active = timer != SleepTimerState.Off
+    val summary = timer.description
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .semantics { contentDescription = if (active) "睡眠定时，${formatSleepTimer(remainingMs)}后暂停" else "设置睡眠定时" },
-        shape = RoundedCornerShape(18.dp),
-        color = if (active) Accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.07f),
+        modifier = modifier.fillMaxWidth().heightIn(min = TimerControlMinHeight)
+            .semantics { contentDescription = if (active) "睡眠定时，$summary" else "设置睡眠定时" },
+        shape = MaterialTheme.shapes.large,
+        color = if (active) colors.secondaryContainer else colors.surfaceContainer,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = TimerHorizontalPadding, vertical = TimerVerticalPadding),
+            horizontalArrangement = Arrangement.spacedBy(TimerGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("◷", color = if (active) Accent else SecondaryText, fontSize = 24.sp)
+            PlayerGlyph(PlayerSymbol.SleepTimer, if (active) colors.primary else colors.onSurfaceVariant)
             Column(Modifier.weight(1f)) {
-                Text("睡眠定时", color = PrimaryText, fontWeight = FontWeight.Medium)
-                Text(
-                    if (active) "${formatSleepTimer(remainingMs)} 后暂停播放" else "选择 15、30 或 60 分钟",
-                    color = SecondaryText,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                Text("睡眠定时", style = MaterialTheme.typography.titleSmall)
+                Text(summary, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
     val playback by model.state.collectAsState()
-    val active = playback.timerRemainingMs > 0L
+    val timer = playback.sleepTimer
+    val countdown = timer as? SleepTimerState.Countdown
+    val colors = MaterialTheme.colorScheme
+    var showCustom by rememberSaveable { mutableStateOf(false) }
+    var customInput by rememberSaveable { mutableStateOf("") }
+    val presets = listOf(10, 15, 20, 30, 60)
+    val selectedMinutes = countdown?.minutes
+    val customSelected = selectedMinutes != null && selectedMinutes !in presets
+    val startCountdown: (Int) -> Unit = { minutes ->
+        model.startSleepTimer(minutes)
+        onDismiss()
+    }
     Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(horizontal = TimerSheetPadding, vertical = TimerOptionGap),
+        verticalArrangement = Arrangement.spacedBy(TimerGap),
     ) {
-        Text("睡眠定时", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            if (active) "剩余 ${formatSleepTimer(playback.timerRemainingMs)}，到点暂停当前播放。" else "播放会在倒计时结束时暂停。",
-            color = SecondaryText,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(15, 30, 60).forEach { minutes ->
-                Surface(
-                    onClick = {
-                        model.startSleepTimer(minutes)
-                        onDismiss()
+        Text("睡眠定时", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        if (timer != SleepTimerState.Off) {
+            Text(timer.description, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
+                presets.take(3).forEach { minutes ->
+                    SleepDurationOption("$minutes 分钟", selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
+                presets.drop(3).forEach { minutes ->
+                    SleepDurationOption("$minutes 分钟", selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
+                }
+                SleepDurationOption(
+                    "自定义",
+                    customSelected,
+                    {
+                        customInput = selectedMinutes?.takeIf { customSelected }?.toString().orEmpty()
+                        showCustom = true
                     },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (active && playback.timerRemainingMs in (minutes * 60_000L - 1_000L)..(minutes * 60_000L + 1_000L)) {
-                        Accent.copy(alpha = 0.24f)
-                    } else {
-                        Color.White.copy(alpha = 0.07f)
-                    },
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("$minutes 分钟", color = PrimaryText, fontWeight = FontWeight.Medium)
+                    Modifier.weight(1f),
+                )
+            }
+            if (showCustom) {
+                val customMinutes = customInput.toIntOrNull()?.takeIf { it in 1..180 }
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) customInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("分钟数（1–180）") },
+                    isError = customInput.isNotEmpty() && customMinutes == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showCustom = false }) { Text("取消输入") }
+                    TextButton(onClick = { customMinutes?.let(startCountdown) }, enabled = customMinutes != null) {
+                        Text("设置定时")
                     }
                 }
             }
-        }
-        TextButton(
-            onClick = {
-                model.cancelSleepTimer()
+            val endOptionsEnabled = playback.current != null
+            SleepEndOption("播完当前", timer == SleepTimerState.EndOfCurrent, endOptionsEnabled) {
+                model.sleepAfterCurrent()
                 onDismiss()
-            },
-            enabled = active,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text("停止计时")
+            }
+            SleepEndOption("播完列表", timer == SleepTimerState.EndOfQueue, endOptionsEnabled) {
+                model.sleepAfterQueue()
+                onDismiss()
+            }
+        }
+        if (timer != SleepTimerState.Off) {
+            TextButton(
+                onClick = {
+                    model.cancelSleepTimer()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = TimerTouchTarget),
+            ) {
+                Text("取消定时")
+            }
         }
     }
 }
+
+@Composable
+private fun SleepDurationOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+    ) {
+        Box(
+            Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = TimerTouchTarget).padding(TimerOptionGap),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = if (selected) colors.primary else colors.onSurface, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun SleepEndOption(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = TimerTouchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TimerGap),
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private val SleepTimerState.description: String
+    get() = when (this) {
+        SleepTimerState.Off -> "设置暂停时间"
+        is SleepTimerState.Countdown -> "${formatSleepTimer(remainingMs)} 后暂停播放"
+        SleepTimerState.EndOfCurrent -> "播完当前后暂停"
+        SleepTimerState.EndOfQueue -> "播完列表后暂停"
+    }
+
+private val TimerTouchTarget = 48.dp
+private val TimerControlMinHeight = 56.dp
+private val TimerHorizontalPadding = 16.dp
+private val TimerVerticalPadding = 10.dp
+private val TimerSheetPadding = 20.dp
+private val TimerGap = 12.dp
+private val TimerOptionGap = 8.dp
 
 internal fun formatSleepTimer(milliseconds: Long): String {
     val roundedUp = if (milliseconds > 0L) ((milliseconds + 999L) / 1_000L) * 1_000L else 0L

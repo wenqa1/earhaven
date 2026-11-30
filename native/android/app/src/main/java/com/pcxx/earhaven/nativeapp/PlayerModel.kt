@@ -222,6 +222,15 @@ internal class PlayerModel @Inject constructor(
         send(SET_SLEEP_TIMER_ACTION, arguments, "睡眠定时暂时无法设置，请重试。")
     }
 
+    override fun sleepAfterCurrent() = setSleepTimerEnd(SLEEP_TIMER_END_CURRENT)
+
+    override fun sleepAfterQueue() = setSleepTimerEnd(SLEEP_TIMER_END_QUEUE)
+
+    private fun setSleepTimerEnd(mode: String) {
+        val arguments = Bundle().apply { putString(EXTRA_SLEEP_TIMER_END, mode) }
+        send(SET_SLEEP_TIMER_ACTION, arguments, "睡眠定时暂时无法设置，请重试。")
+    }
+
     override fun cancelSleepTimer() {
         send(CANCEL_SLEEP_TIMER_ACTION, Bundle.EMPTY, "睡眠定时暂时无法取消，请重试。")
     }

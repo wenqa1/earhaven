@@ -1,6 +1,7 @@
 package com.pcxx.earhaven.nativeapp
 
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -105,6 +106,60 @@ class PlaybackEnginePolicyTest {
         assertFalse(policy.completed)
         policy.play()
         assertEquals(EndAction.REPEAT, policy.naturalEnd(current, PlaybackMode.REPEAT_ONE, hasNext = true)?.action)
+    }
+
+    @Test
+    fun endOfCurrentOverridesEveryPlaybackMode() {
+        for (mode in PlaybackMode.entries) {
+            val policy = PlaybackEnginePolicy()
+            val item = policy.playingTrack()
+            val end = checkNotNull(policy.naturalEnd(item, mode, hasNext = true, timer = SleepTimerState.EndOfCurrent))
+            assertEquals(EndAction.PAUSE, end.action)
+            assertTrue(end.finishesTimer)
+            assertFalse(policy.continuing)
+        }
+    }
+
+    @Test
+    fun endOfQueueAdvancesInEveryModeUntilTheActualLastItem() {
+        for (mode in PlaybackMode.entries) {
+            val policy = PlaybackEnginePolicy()
+            val first = policy.playingTrack()
+            val advance = checkNotNull(policy.naturalEnd(first, mode, hasNext = true, timer = SleepTimerState.EndOfQueue))
+            assertEquals(EndAction.NEXT, advance.action)
+            assertTrue(advance.continuesTimer)
+            assertFalse(advance.finishesTimer)
+            assertTrue(policy.claimContinuation(advance))
+            val last = checkNotNull(policy.install(policy.begin("last", playWhenReady = true), "last", "last-location"))
+            val finish = checkNotNull(policy.naturalEnd(last, mode, hasNext = false, timer = SleepTimerState.EndOfQueue))
+            assertEquals(EndAction.PAUSE, finish.action)
+            assertTrue(finish.finishesTimer)
+            assertFalse(finish.continuesTimer)
+        }
+    }
+
+    @Test
+    fun aSeekToTheEndAndAnOldCompletionDuringManualSelectionKeepTheTimerArmed() {
+        val policy = PlaybackEnginePolicy()
+        val old = policy.playingTrack()
+        policy.seek(60_000L, 60_000L)
+        assertNull(policy.naturalEnd(old, PlaybackMode.REPEAT_ONE, hasNext = true, timer = SleepTimerState.EndOfCurrent))
+        policy.seek(59_000L, 60_000L)
+        val request = policy.begin("manual", playWhenReady = true)
+        val oldEnd = checkNotNull(policy.naturalEnd(old, PlaybackMode.REPEAT_ONE, hasNext = true, timer = SleepTimerState.EndOfCurrent))
+        assertFalse(oldEnd.finishesTimer)
+        val current = checkNotNull(policy.install(request, "manual", "other-location"))
+        assertNull(policy.naturalEnd(old, PlaybackMode.REPEAT_ONE, hasNext = true, timer = SleepTimerState.EndOfCurrent))
+        assertTrue(checkNotNull(policy.naturalEnd(current, PlaybackMode.REPEAT_ONE, hasNext = true, timer = SleepTimerState.EndOfCurrent)).finishesTimer)
+    }
+
+    @Test
+    fun reorderingKeepsTheTimerScopeWhileAddingOrReplacingAMemberChangesIt() {
+        val queue = listOf("first", "second")
+        assertFalse(replacesPlaybackQueue(queue, listOf("second", "first")))
+        assertTrue(replacesPlaybackQueue(queue, listOf("first", "second", "third")))
+        assertTrue(replacesPlaybackQueue(queue, listOf("first", "third")))
+        assertTrue(replacesPlaybackQueue(queue, emptyList()))
     }
 
     private fun PlaybackEnginePolicy.playingTrack(): PlaybackIdentity =

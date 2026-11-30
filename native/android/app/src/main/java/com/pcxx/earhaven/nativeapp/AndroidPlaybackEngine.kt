@@ -12,6 +12,7 @@ import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
 import com.pcxx.earhaven.nativeapp.domain.PlaybackState
 import com.pcxx.earhaven.nativeapp.domain.PlaybackStatus
+import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ internal class AndroidPlaybackEngine(
     private val player: ExoPlayer,
     private val store: LibraryStore,
     private val session: AndroidPlaybackSession,
+    private val sleepTimer: SleepTimer,
 ) : Player.Listener {
     private enum class Selection { RESTORE, LIBRARY, QUEUE }
 
@@ -78,10 +80,14 @@ internal class AndroidPlaybackEngine(
 
     fun restore() = startLoad(Selection.RESTORE, audioId = null, playWhenReady = false)
 
-    fun selectAudio(audioId: String) = startLoad(Selection.LIBRARY, audioId, playWhenReady = true)
+    fun selectAudio(audioId: String) {
+        sleepTimer.expireIfDue()
+        startLoad(Selection.LIBRARY, audioId, playWhenReady = true)
+    }
 
     fun selectQueuedAudio(audioId: String): Boolean {
         if (audioId !in queueIds) return false
+        sleepTimer.expireIfDue()
         startLoad(Selection.QUEUE, audioId, playWhenReady = true)
         return true
     }
@@ -104,6 +110,7 @@ internal class AndroidPlaybackEngine(
             publish()
             return
         }
+        sleepTimer.expireIfDue()
         if (policy.continuing) return
         val pending = policy.pending
         val active = installed
@@ -160,6 +167,7 @@ internal class AndroidPlaybackEngine(
         if (waitingForSource) return
         val id = installed?.item?.id ?: return
         val next = queue.getOrNull(queueIds.indexOf(id) + offset) ?: return
+        sleepTimer.expireIfDue()
         startLoad(Selection.QUEUE, next.id, playWhenReady = true)
     }
 
@@ -174,10 +182,10 @@ internal class AndroidPlaybackEngine(
         publish()
     }
 
-    private fun startLoad(origin: Selection, audioId: String?, playWhenReady: Boolean) {
+    private fun startLoad(origin: Selection, audioId: String?, playWhenReady: Boolean, continuingTimer: Boolean = false) {
         loadJob?.cancel()
         save()
-        val request = policy.begin(audioId, playWhenReady)
+        val request = policy.begin(audioId, playWhenReady, continuingTimer)
         selection = origin
         loadFailed = false
         notice = null
@@ -191,6 +199,7 @@ internal class AndroidPlaybackEngine(
                 throw cancelled
             } catch (_: Exception) {
                 if (policy.discard(request)) {
+                    if (request.continuingTimer && sleepTimer.state == SleepTimerState.EndOfQueue) sleepTimer.cancel()
                     loadFailed = installed == null || player.playerError != null
                     notice = "无法打开这条音频，请检查文件后重试。"
                     publish()
@@ -230,6 +239,7 @@ internal class AndroidPlaybackEngine(
 
     private fun install(request: PlaybackLoad, loaded: ResolvedPlayback) {
         if (request != policy.pending) return
+        if (request.playWhenReady && sleepTimer.expireIfDue()) return
         val previous = installed
         val position = if (previous != null && previous.item.id == loaded.item.id &&
             previous.identity.locationId == loaded.source.locationId && previous.ready &&
@@ -315,12 +325,20 @@ internal class AndroidPlaybackEngine(
     private fun onNaturalEnd(identity: PlaybackIdentity) {
         if (identity != nativeIdentity() || player.playWhenReady) return
         val following = queue.getOrNull(queueIds.indexOf(identity.audioId) + 1)
-        val end = policy.naturalEnd(identity, mode, hasNext = following != null) ?: return
+        if (sleepTimer.expireIfDue()) {
+            // Record a real completion even when the wall-clock deadline wins the transport race.
+            if (policy.naturalEnd(identity, mode, hasNext = following != null) != null) save()
+            return
+        }
+        val end = policy.naturalEnd(identity, mode, hasNext = following != null, timer = sleepTimer.state) ?: return
+        if (end.finishesTimer) sleepTimer.cancel()
         if (end.action == EndAction.PAUSE) return
         handler.post {
-            if (closed || !policy.claimContinuation(end)) return@post
+            if (closed || sleepTimer.expireIfDue() || !policy.claimContinuation(end)) return@post
             when (end.action) {
-                EndAction.NEXT -> following?.let { startLoad(Selection.QUEUE, it.id, playWhenReady = true) }
+                EndAction.NEXT -> following?.let {
+                    startLoad(Selection.QUEUE, it.id, playWhenReady = true, continuingTimer = end.continuesTimer)
+                }
                 EndAction.REPEAT -> setPlaying(true)
                 EndAction.PAUSE -> Unit
             }
@@ -335,8 +353,12 @@ internal class AndroidPlaybackEngine(
     }
 
     private fun setQueue(items: List<AudioItem>) {
+        val nextIds = items.map(AudioItem::id)
+        if (sleepTimer.state == SleepTimerState.EndOfQueue && replacesPlaybackQueue(queueIds, nextIds)) {
+            sleepTimer.cancel()
+        }
         queue = items
-        queueIds = items.map(AudioItem::id)
+        queueIds = nextIds
     }
 
     private fun nativeIdentity(): PlaybackIdentity? = player.currentMediaItem?.localConfiguration?.tag as? PlaybackIdentity
