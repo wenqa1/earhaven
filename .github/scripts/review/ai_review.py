@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from ai_github import (BOT, CI_PATH, METADATA_PATH, GitHub, Stale, changed_files, exact_association, latest_ci,
                        manual_allowed, passed_ci, positive_number, public_repository, read_pull, resolve_workflow_pull,
@@ -121,10 +121,49 @@ def target_for_pull(pull, risk, *, run=None, manual=False):
             "base_sha": pull["base"]["sha"], "metadata": pull_metadata(pull), "ci_run": run["id"] if run else 0, "risk": risk, "manual": manual}
 
 
+def expire_previous_reviews(github, event, repository, branch, ref):
+    """Drop stale public AI reports after main advances without requesting a model."""
+    base = event.get("after")
+    if ref != f"refs/heads/{branch}" or not valid_sha(base):
+        return
+    query = urlencode({"state": "open", "base": branch})
+    failures = 0
+    for item in github.pages(f"/pulls?{query}"):
+        try:
+            number = positive_number(item.get("number"))
+            head = (item.get("head") or {}).get("sha")
+            if not valid_sha(head):
+                continue
+            pull = read_pull(github, number, repository, branch, head=head, base=base)
+            target = target_for_pull(pull, "unknown")
+            _, stamp = reports_for(github, target)
+            if not stamp or stamp[1] != "pull" or stamp[3] == base:
+                continue
+            try:
+                _, paths = changed_files(github, pull)
+                target["risk"] = risk_level(paths)
+            except Unavailable:
+                pass
+            latest = read_pull(github, number, repository, branch, head=head, base=base)
+            if pull_metadata(latest) != target["metadata"]:
+                continue
+            fallback(github, target, "目标分支已更新，较早版本的初审已过期，请在 Codex 核对当前版本。",
+                     statuses={"等待 Codex 审核"} if not pull.get("draft") else set())
+        except Stale:
+            continue
+        except (RuntimeError, Unavailable, ValueError):
+            failures += 1
+    if failures:
+        raise RuntimeError("Some open pull request reports could not be refreshed")
+
+
 def prepare(github, event, event_name, repository, enabled, *, actor="", triggering_actor="", ref=""):
     if not public_repository(event.get("repository"), repository):
         return None
     branch = event["repository"]["default_branch"]
+    if event_name == "push":
+        expire_previous_reviews(github, event, repository, branch, ref)
+        return None
     manual = event_name == "workflow_dispatch"
     trigger = event.get("inputs") or {}
     if manual:

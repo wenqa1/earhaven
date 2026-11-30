@@ -114,6 +114,28 @@ class ReviewGateTests(unittest.TestCase):
         self.assertEqual(evaluate(api, event, "push", "owner", "refs/heads/main", REPOSITORY, "102"), "refreshed")
         self.assertEqual(api.posts[-1]["state"], "failure")
 
+    def test_unverifiable_pr_fails_closed_without_stopping_the_rest_of_refresh(self):
+        class MixedPulls(FakeGitHub):
+            def call(self, method, endpoint, payload=None):
+                if endpoint.startswith("/pulls?"):
+                    return [self.call("GET", "/pulls/17"), self.call("GET", "/pulls/18")]
+                if endpoint == "/pulls/18":
+                    pull = super().call("GET", "/pulls/17")
+                    return {**pull, "number": 18, "head": {**pull["head"], "sha": OTHER}, "changed_files": 1}
+                if endpoint == "/pulls/18/files?per_page=100&page=1":
+                    return [{"filename": "README.md"}]
+                if method == "POST" and endpoint == f"/statuses/{OTHER}":
+                    self.posts.append(payload)
+                    return {}
+                return super().call(method, endpoint, payload)
+
+        api = MixedPulls([{"filename": "SECURITY.md"}])
+        api.changed_files = 2
+        event = {"repository": {"default_branch": "main"}, "after": BASE}
+        with self.assertRaises(RuntimeError):
+            evaluate(api, event, "push", "owner", "refs/heads/main", REPOSITORY, "102")
+        self.assertEqual([post["state"] for post in api.posts], ["failure", "success"])
+
     def test_non_maintainer_cannot_rerun_a_manual_confirmation(self):
         api = FakeGitHub([{"filename": "SECURITY.md"}])
         with self.assertRaises(PermissionError):

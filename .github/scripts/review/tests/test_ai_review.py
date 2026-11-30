@@ -44,6 +44,8 @@ class FakeGitHub:
         self.writes = []
 
     def pages(self, endpoint, max_pages=10):
+        if endpoint.startswith("/pulls?"):
+            return iter([copy.deepcopy(self.pull)])
         if endpoint == "/pulls/13/files":
             return iter(copy.deepcopy(self.changes))
         if endpoint.endswith("/comments"):
@@ -285,6 +287,18 @@ class ReviewTest(unittest.TestCase):
         self.assertTrue(ai_review.rolling_budget(self.github))
         self.github.deployments.append({"created_at": today + "T00:01:00Z"})
         self.assertFalse(ai_review.rolling_budget(self.github))
+
+    def test_new_main_commit_expires_public_report_without_calling_model(self):
+        target = self.from_ci()
+        with patch.object(ai_review, "request_model", return_value=RESULT) as model:
+            self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "complete")
+            self.github.pull["base"]["sha"] = FRESH_HEAD
+            event = {**EVENT, "after": FRESH_HEAD}
+            self.assertIsNone(ai_review.prepare(self.github, event, "push", REPO, True, ref="refs/heads/main"))
+            model.assert_called_once()
+        self.assertNotIn("AI 初审完成", self.github.labels)
+        self.assertIn("等待 Codex 审核", self.github.labels)
+        self.assertIn("初审已过期", self.github.comments[13][0]["body"])
 
     def test_http_retry_is_bounded(self):
         failures = [HTTPError("https://model.example.invalid", 503, "unavailable", {}, None) for _ in range(2)]

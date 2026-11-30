@@ -100,6 +100,8 @@ def publish_policy(github, number, branch, head, base, repository, run_id, *, ma
 
 def refresh_pr_policies(github, branch, base, repository, run_id):
     """Main advancing invalidates acknowledgements tied to its former commit."""
+    failures = []
+    target_url = f"https://github.com/{repository}/actions/runs/{run_id}"
     for page in range(1, 11):
         pulls = github.call("GET", f"/pulls?state=open&base={quote(branch, safe='')}&per_page=100&page={page}")
         if not isinstance(pulls, list):
@@ -107,9 +109,24 @@ def refresh_pr_policies(github, branch, base, repository, run_id):
         for pull in pulls:
             number, head = pull.get("number"), (pull.get("head") or {}).get("sha")
             if type(number) is not int or number < 1 or not isinstance(head, str) or not SHA.fullmatch(head):
-                raise ValueError("Open pull request has invalid revision metadata")
-            publish_policy(github, number, branch, head, base, repository, run_id)
+                failures.append(None)
+                continue
+            try:
+                publish_policy(github, number, branch, head, base, repository, run_id)
+            except (RuntimeError, ValueError):
+                failures.append(number)
+                try:
+                    latest = github.call("GET", f"/pulls/{number}")
+                    if matches_version(latest, branch, head, base):
+                        github.call("POST", f"/statuses/{head}", {
+                            "context": CONTEXT, "state": "failure", "target_url": target_url,
+                            "description": "Could not verify current review policy. Maintainer action needed",
+                        })
+                except (RuntimeError, ValueError):
+                    continue
         if len(pulls) < 100:
+            if failures:
+                raise RuntimeError(f"Review policy refresh could not verify {len(failures)} open PRs")
             return "refreshed"
     raise ValueError("Too many open pull requests to refresh review policy")
 
