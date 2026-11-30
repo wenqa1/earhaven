@@ -149,16 +149,7 @@ private fun ImportRetryControls(enabled: Boolean, pickerError: String?, onRetry:
 private fun ImportResultRow(item: ImportItem) {
     val colors = MaterialTheme.colorScheme
     val outcome = item.outcome
-    val status = when (outcome) {
-        ImportOutcome.Imported -> R.string.import_item_imported
-        ImportOutcome.Restored -> R.string.import_item_restored
-        ImportOutcome.Duplicate -> R.string.import_item_duplicate
-        ImportOutcome.PermissionDenied -> R.string.import_item_permission_denied
-        ImportOutcome.ReadFailed -> R.string.import_item_read_failed
-        ImportOutcome.EmptyFile -> R.string.import_item_empty_file
-        ImportOutcome.InvalidAudio -> R.string.import_item_invalid_audio
-        ImportOutcome.SaveFailed -> R.string.import_item_save_failed
-    }
+    val status = outcome.importOutcomeLabel()
     val statusColor = when {
         outcome.failed -> colors.error
         outcome == ImportOutcome.Duplicate -> colors.onSurfaceVariant
@@ -172,4 +163,17 @@ private fun ImportResultRow(item: ImportItem) {
         Text(item.name, style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(status), color = statusColor, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+internal fun ImportOutcome.importOutcomeLabel(): Int = when (this) {
+    ImportOutcome.Imported -> R.string.import_item_imported
+    ImportOutcome.Restored -> R.string.import_item_restored
+    ImportOutcome.Duplicate -> R.string.import_item_duplicate
+    ImportOutcome.PermissionDenied -> R.string.import_item_permission_denied
+    ImportOutcome.ReadFailed -> R.string.import_item_read_failed
+    ImportOutcome.EmptyFile -> R.string.import_item_empty_file
+    ImportOutcome.InvalidAudio -> R.string.import_item_invalid_audio
+    ImportOutcome.NoAudio -> R.string.import_item_no_audio
+    ImportOutcome.TranscodeFailed -> R.string.import_item_transcode_failed
+    ImportOutcome.SaveFailed -> R.string.import_item_save_failed
 }

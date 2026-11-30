@@ -22,6 +22,7 @@ import com.pcxx.earhaven.nativeapp.data.db.PlaybackProgressEntity
 import com.pcxx.earhaven.nativeapp.data.db.PlayerStateEntity
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
 import com.pcxx.earhaven.nativeapp.domain.ImportOutcome
+import com.pcxx.earhaven.nativeapp.domain.ImportStage
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -57,6 +58,7 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
     private val dao = database.libraryDao()
     private val audioDirectory = File(app.filesDir, "imported_audio")
     private val artworkDirectory = File(app.filesDir, "audio_artwork")
+    private val videoDirectory = File(app.filesDir, "video_imports")
 
     private companion object {
         /** Serializes imports and recovery across every store in this app process. */
@@ -137,78 +139,181 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
     }
 
     private fun importFileLocked(uri: Uri, name: String, cancelled: () -> Boolean): ImportOutcome {
-        if (uri.scheme != "content" && uri.scheme != "file") throw ImportFileException(ImportOutcome.ReadFailed)
-        if (cancelled()) throw InterruptedIOException("Import cancelled")
-        if (!audioDirectory.isDirectory && !audioDirectory.mkdirs()) {
-            throw IOException("Unable to create audio storage")
-        }
+        checkSelectedUri(uri)
+        checkImportCancelled(cancelled)
+        ensureAudioDirectory()
         val temporary = File.createTempFile("pending-", ".part", audioDirectory)
-        var copiedId: String? = null
-        var target: File? = null
-        var targetCreated = false
-        var artwork: File? = null
-        var artworkCreated = false
-        var marker: File? = null
         try {
-            val copied = openSelectedAudio(uri).use { input ->
+            val copied = openSelectedMedia(uri).use { input ->
                 FileOutputStream(temporary).use { output ->
                     copyAndDigest(input, output, cancelled).also { output.fd.sync() }
                 }
             }
-            if (cancelled()) throw InterruptedIOException("Import cancelled")
-            copiedId = copied.id
-            target = importedFile(copied.id)
-            val existing = dao.audioByDedupeKey(copied.id)
-            val location = existing?.let { dao.localLocationAt(it.id, copied.id) }
-            if (location?.localPath == copied.id && location.isAvailable && target.isFile) {
-                return ImportOutcome.Duplicate
+            return registerPreparedAudio(temporary, copied.id, name, cancelled)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    fun videoWorkFiles(jobId: String): VideoImportFiles = VideoImportFiles.inWorkspace(videoDirectory, jobId)
+
+    fun stageVideoInput(uri: Uri?, jobId: String, cancelled: () -> Boolean) {
+        checkImportCancelled(cancelled)
+        val files = videoWorkFiles(jobId)
+        if (files.source.isFile && files.sourceDigest() != null) return
+        val original = uri ?: throw VideoImportException(ImportOutcome.PermissionDenied)
+        checkSelectedUri(original)
+        files.createDirectory()
+        files.source.writeImportFile { output ->
+            val copied = openSelectedMedia(original).use { input -> copyAndDigest(input, output, cancelled) }
+            checkImportCancelled(cancelled)
+            // Publish the digest first. The finished source marks both files ready for a restarted worker.
+            files.writeSourceDigest(copied.id)
+        }
+    }
+
+    fun prepareVideo(
+        jobId: String,
+        cancelled: () -> Boolean,
+        onProgress: (ImportStage, Double) -> Unit,
+    ): PreparedVideoImport {
+        checkImportCancelled(cancelled)
+        val files = videoWorkFiles(jobId)
+        val id = files.sourceDigest() ?: throw VideoImportException(ImportOutcome.ReadFailed)
+        if (!files.source.isFile) throw VideoImportException(ImportOutcome.ReadFailed)
+        synchronized(importRecoveryLock) {
+            val existing = dao.audioByDedupeKey(id)
+            if (existing != null && hasAvailableLocalAudio(existing, id)) {
+                throw VideoImportException(ImportOutcome.Duplicate)
             }
-            if (target.exists() && !target.isFile) throw ImportFileException(ImportOutcome.SaveFailed)
-            if (target.isFile && sha256File(target) != copied.id) {
-                throw IOException("Existing audio copy does not match its content identifier")
-            }
-            if (!hasAudioSamples(temporary)) throw ImportFileException(ImportOutcome.InvalidAudio)
-            val fallbackTitle = name.substringBeforeLast('.').trim().ifEmpty { name }
-            val metadata = try {
-                metadata(temporary, fallbackTitle)
-            } catch (_: RuntimeException) {
-                Metadata(fallbackTitle, "未知作者", 0L, null)
-            }
-            if (cancelled()) throw InterruptedIOException("Import cancelled")
-            marker = createPendingImportMarker(copied.id)
-            if (!target.exists()) {
-                if (!temporary.renameTo(target)) {
-                    throw IOException("Unable to finish audio copy")
+        }
+        onProgress(ImportStage.PROBING, 0.16)
+        val prepared = prepareVideoMedia(files, cancelled, onProgress)
+        if (!hasAudioSamples(files.audio)) {
+            files.audio.delete()
+            throw VideoImportException(ImportOutcome.TranscodeFailed)
+        }
+        return prepared
+    }
+
+    fun stageVideoCover(uri: Uri, jobId: String) {
+        checkSelectedUri(uri)
+        val files = videoWorkFiles(jobId)
+        files.createDirectory()
+        stageCustomVideoCover(files.customCover) { openSelectedMedia(uri) }
+    }
+
+    fun saveVideo(
+        jobId: String,
+        name: String,
+        selection: VideoCoverSelection,
+        candidatePositionsMs: List<Long>,
+        cancelled: () -> Boolean,
+    ): ImportOutcome = synchronized(importRecoveryLock) {
+        checkImportCancelled(cancelled)
+        cleanupOrphans()
+        val files = videoWorkFiles(jobId)
+        val id = files.sourceDigest() ?: throw VideoImportException(ImportOutcome.SaveFailed)
+        val existing = dao.audioByDedupeKey(id)
+        if (existing != null && hasAvailableLocalAudio(existing, id)) {
+            // The original worker may have died just after committing this job's audio and cover.
+            return@synchronized if (existing.id == jobId) ImportOutcome.Imported else ImportOutcome.Duplicate
+        }
+        if (!files.audio.isFile) throw VideoImportException(ImportOutcome.SaveFailed)
+        val cover = files.resolveCover(selection, candidatePositionsMs)
+        ensureAudioDirectory()
+        val temporary = File.createTempFile("pending-", ".part", audioDirectory)
+        try {
+            files.audio.inputStream().use { input ->
+                FileOutputStream(temporary).use { output ->
+                    copyAndDigest(input, output, cancelled)
+                    output.fd.sync()
                 }
+            }
+            registerPreparedAudio(temporary, id, name, cancelled, jobId, cover)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun ensureAudioDirectory() {
+        if (!audioDirectory.isDirectory && !audioDirectory.mkdirs()) throw IOException("Unable to create audio storage")
+    }
+
+    private fun checkSelectedUri(uri: Uri) {
+        if (uri.scheme != "content" && uri.scheme != "file") throw ImportFileException(ImportOutcome.ReadFailed)
+    }
+
+    private fun hasAvailableLocalAudio(audio: AudioEntity, id: String): Boolean =
+        dao.localLocationAt(audio.id, id)?.isAvailable == true && importedFile(id).isFile
+
+    private fun registerPreparedAudio(
+        temporary: File,
+        id: String,
+        name: String,
+        cancelled: () -> Boolean,
+        videoJobId: String? = null,
+        videoCover: ResolvedVideoCover? = null,
+    ): ImportOutcome {
+        checkImportCancelled(cancelled)
+        val target = importedFile(id)
+        val existing = dao.audioByDedupeKey(id)
+        if (existing != null && hasAvailableLocalAudio(existing, id)) return ImportOutcome.Duplicate
+        if (target.exists()) {
+            val valid = target.isFile && if (videoJobId == null) sha256File(target) == id else hasAudioSamples(target)
+            if (!valid) throw ImportFileException(ImportOutcome.SaveFailed)
+        }
+        if (!hasAudioSamples(temporary)) throw ImportFileException(ImportOutcome.InvalidAudio)
+        val fallbackTitle = name.substringBeforeLast('.').trim().ifEmpty { name }
+        val metadata = try {
+            metadata(temporary, fallbackTitle)
+        } catch (_: RuntimeException) {
+            Metadata(fallbackTitle, "未知作者", 0L, null)
+        }
+        val artwork = File(artworkDirectory, "$id.jpg")
+        val kind = videoCover?.mode?.name?.lowercase() ?: "auto"
+        var targetCreated = false
+        var artworkCreated = false
+        var marker: File? = null
+        try {
+            checkImportCancelled(cancelled)
+            marker = createPendingImportMarker(id)
+            if (!target.exists()) {
+                if (!temporary.renameTo(target)) throw IOException("Unable to finish audio copy")
                 targetCreated = true
             }
-            val artworkName = "${copied.id}.jpg"
-            val hadArtwork = File(artworkDirectory, artworkName).isFile
+            val hadArtwork = artwork.isFile
             val selectedCover = existing?.let { dao.selectedCover(it.id) }
-            val writtenArtworkName = if (selectedCover == null || selectedCover.path == artworkName) {
-                writeArtwork(copied.id, metadata.artwork)
-            } else null
-            if (writtenArtworkName != null) {
-                artwork = File(artworkDirectory, writtenArtworkName)
-                artworkCreated = !hadArtwork && artwork.isFile
+            val writtenArtworkName = if (videoJobId == null) {
+                if (selectedCover == null || selectedCover.path == artwork.name) writeArtwork(id, metadata.artwork) else null
+            } else if (videoCover != null && selectedCover == null) {
+                if (!artworkDirectory.isDirectory && !artworkDirectory.mkdirs()) {
+                    throw IOException("Unable to create artwork storage")
+                }
+                artwork.writeImportFile { output -> videoCover.file.inputStream().use { it.copyTo(output) } }
+                artwork.name
+            } else {
+                null
             }
-            if (cancelled()) throw InterruptedIOException("Import cancelled")
+            artworkCreated = writtenArtworkName != null && !hadArtwork && artwork.isFile
+            checkImportCancelled(cancelled)
             val now = System.currentTimeMillis()
             val newAudio = database.runInTransaction(Callable {
-                val registered = dao.audioByDedupeKey(copied.id)
-                val audioId = registered?.id ?: UUID.randomUUID().toString()
+                val registered = dao.audioByDedupeKey(id)
+                val audioId = registered?.id ?: videoJobId ?: UUID.randomUUID().toString()
                 if (registered == null) {
+                    val origin = if (videoJobId == null) "local_audio" else "video"
                     dao.upsertAudio(AudioEntity(audioId, metadata.title, metadata.artist, metadata.durationMs,
-                        "local_audio", copied.id, "auto", null, now))
+                        origin, id, kind, null, now))
                 }
-                val registeredLocation = dao.localLocationAt(audioId, copied.id)
+                val registeredLocation = dao.localLocationAt(audioId, id)
                 dao.upsertLocation(registeredLocation?.copy(isAvailable = true) ?: AudioLocationEntity(
-                    UUID.randomUUID().toString(), audioId, copied.id, null, null, true, now,
+                    UUID.randomUUID().toString(), audioId, id, null, null, true, now,
                 ))
                 if (writtenArtworkName != null && dao.selectedCover(audioId) == null) {
-                    dao.upsertCover(CoverEntity(UUID.randomUUID().toString(), audioId, "auto",
-                        writtenArtworkName, null, true, now))
-                    dao.updateCoverMode(audioId, "auto")
+                    dao.upsertCover(CoverEntity(UUID.randomUUID().toString(), audioId, kind,
+                        writtenArtworkName, videoCover?.positionMs, true, now))
+                    dao.updateCoverMode(audioId, kind)
                 }
                 registered == null
             })
@@ -216,20 +321,13 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
             marker = null
             return if (newAudio) ImportOutcome.Imported else ImportOutcome.Restored
         } finally {
-            temporary.delete()
-            val id = copiedId
-            if (id != null) {
-                val registered = runCatching { dao.hasLocalPath(id) }.getOrNull()
-                if (registered == true) {
-                    marker?.delete()
-                } else if (registered == false) {
-                    if (targetCreated) target?.delete()
-                    if (artworkCreated && runCatching { !hasArtworkReference(id) }.getOrDefault(false)) {
-                        artwork?.delete()
-                    }
-                    val remainingOwnedFiles = target?.isFile == true || artwork?.isFile == true
-                    if (!remainingOwnedFiles) marker?.delete()
-                }
+            val registered = runCatching { dao.hasLocalPath(id) }.getOrNull()
+            if (registered == true) {
+                marker?.delete()
+            } else if (registered == false) {
+                if (targetCreated) target.delete()
+                if (artworkCreated && runCatching { !hasArtworkReference(id) }.getOrDefault(false)) artwork.delete()
+                if (!target.isFile && !artwork.isFile) marker?.delete()
             }
         }
     }
@@ -251,11 +349,12 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
         return marker
     }
 
-    private fun sha256File(file: File): String {
+    private fun sha256File(file: File, cancelled: () -> Boolean = { false }): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
+                checkImportCancelled(cancelled)
                 val count = input.read(buffer)
                 if (count < 0) break
                 digest.update(buffer, 0, count)
@@ -283,7 +382,9 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
                     val image = File(artworkDirectory, artworkName)
                     artworkRemoved = !image.exists() || image.delete()
                 }
-                if (audioRemoved && artworkRemoved) marker.delete()
+                val artworkPart = File(artworkDirectory, "$artworkName.part")
+                val artworkPartRemoved = !artworkPart.exists() || artworkPart.delete()
+                if (audioRemoved && artworkRemoved && artworkPartRemoved) marker.delete()
             }
         audioDirectory.listFiles()
             ?.filter { isPendingImportPart(it.name) }
@@ -316,7 +417,7 @@ internal class LibraryStore(context: Context, private val database: LibraryDatab
         return importDisplayName(name, ordinal)
     }
 
-    private fun openSelectedAudio(uri: Uri): InputStream = try {
+    private fun openSelectedMedia(uri: Uri): InputStream = try {
         app.contentResolver.openInputStream(uri) ?: throw ImportFileException(ImportOutcome.ReadFailed)
     } catch (_: SecurityException) {
         throw ImportFileException(ImportOutcome.PermissionDenied)

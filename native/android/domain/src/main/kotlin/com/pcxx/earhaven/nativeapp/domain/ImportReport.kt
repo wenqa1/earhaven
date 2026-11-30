@@ -8,6 +8,8 @@ enum class ImportOutcome {
     ReadFailed,
     EmptyFile,
     InvalidAudio,
+    NoAudio,
+    TranscodeFailed,
     SaveFailed;
 
     val failed: Boolean

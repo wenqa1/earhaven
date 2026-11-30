@@ -1,7 +1,11 @@
 package com.pcxx.earhaven.nativeapp.features
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,6 +95,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -102,14 +107,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import com.pcxx.earhaven.nativeapp.domain.AudioItem
+import com.pcxx.earhaven.nativeapp.domain.ImportStage
 import com.pcxx.earhaven.nativeapp.domain.playNextDestination
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -123,6 +132,7 @@ private val SoftLine = Color(0xFF38342F)
 private val CardSurface = Color(0xFF24211F)
 private val RaisedSurface = Color(0xFF302A25)
 private val SelectedSurface = Color(0xFF3A2D25)
+private val ImportTaskIndicatorSize = 6.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,6 +158,39 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var pickerLaunchFailed by rememberSaveable { mutableStateOf(false) }
     var refreshingLibrary by rememberSaveable { mutableStateOf(false) }
+    var showVideoImports by rememberSaveable { mutableStateOf(false) }
+    var newestSeenVideoId by rememberSaveable { mutableStateOf<String?>(null) }
+    val videoImports by model.videoImports.collectAsState()
+    val newestVideoJob = videoImports.maxByOrNull { it.job.createdAt }?.job
+    val pendingVideoCount = videoImports.count {
+        when (it.job.stage) {
+            ImportStage.DONE, ImportStage.CANCELED -> false
+            ImportStage.FAILED -> it.canRetry
+            else -> true
+        }
+    }
+    LaunchedEffect(newestVideoJob?.id) {
+        val job = newestVideoJob ?: return@LaunchedEffect
+        if (job.id != newestSeenVideoId) {
+            newestSeenVideoId = job.id
+            if (job.stage != ImportStage.DONE && job.stage != ImportStage.CANCELED) showVideoImports = true
+        }
+    }
+    val sourceTrashRequest by model.sourceTrashRequest.collectAsState()
+    var launchedTrashId by rememberSaveable { mutableStateOf<String?>(null) }
+    val trashLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        launchedTrashId?.let { model.finishSourceTrash(it, result.resultCode == Activity.RESULT_OK) }
+    }
+    LaunchedEffect(sourceTrashRequest?.id) {
+        val request = sourceTrashRequest ?: return@LaunchedEffect
+        if (request.id == launchedTrashId) return@LaunchedEffect
+        launchedTrashId = request.id
+        try {
+            trashLauncher.launch(request.request)
+        } catch (_: RuntimeException) {
+            model.finishSourceTrash(request.id, false)
+        }
+    }
     val pickerUnavailable = stringResource(R.string.import_picker_unavailable)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         pickerOpen = false
@@ -156,19 +199,19 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
             model.importFiles(uris)
         }
     }
-    fun chooseAudio(fromImportReport: Boolean) {
+    fun chooseMedia(showErrorInSheet: Boolean) {
         if (pickerOpen || model.isImporting) return
         pickerOpen = true
         pickerLaunchFailed = false
         try {
-            picker.launch(arrayOf("audio/*"))
+            picker.launch(arrayOf("audio/*", "video/*"))
         } catch (_: RuntimeException) {
             pickerOpen = false
-            if (fromImportReport) pickerLaunchFailed = true
+            if (showErrorInSheet) pickerLaunchFailed = true
             else scope.launch { snackbar.showSnackbar(pickerUnavailable) }
         }
     }
-    val importAudio: () -> Unit = { chooseAudio(fromImportReport = false) }
+    val pickMedia: () -> Unit = { chooseMedia(showErrorInSheet = false) }
     val importStatus = when {
         model.isImporting && refreshingLibrary -> stringResource(R.string.import_refresh_in_progress)
         model.isImporting -> stringResource(R.string.import_in_progress)
@@ -176,8 +219,15 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
         else -> null
     }
     val canPickAudio = importStatus == null && !pickerOpen
+    val videoWorkActive = videoImports.any {
+        it.isSaving || when (it.job.stage) {
+            ImportStage.QUEUED, ImportStage.PROBING, ImportStage.EXTRACTING, ImportStage.COVERING -> true
+            else -> false
+        }
+    }
+    RequestVideoNotificationPermission(videoWorkActive && !pickerOpen && sourceTrashRequest == null)
     val importReport = model.importReport.takeUnless { model.isImporting }
-    val hasModalSheet = showQueue || importReport != null
+    val hasModalSheet = showQueue || importReport != null || showVideoImports
     val current = playback.current
     val fullPlayer = showPlayer && current != null
     val view = LocalView.current
@@ -256,7 +306,11 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                             selectedTab = tab,
                             importStatus = importStatus,
                             canPickAudio = canPickAudio,
-                            onImport = importAudio,
+                            pendingVideoCount = pendingVideoCount,
+                            onImport = {
+                                if (videoImports.isEmpty()) pickMedia()
+                                else showVideoImports = true
+                            },
                             onSearch = {
                                 focusLibrarySearch = true
                                 tab = 1
@@ -291,7 +345,7 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                                 coverScroll = coverScroll,
                                 importStatus = importStatus,
                                 canPickAudio = canPickAudio,
-                                onImport = importAudio,
+                                onImport = pickMedia,
                                 onTrack = playTrack,
                                 onOpenPlayer = { showPlayer = true },
                             )
@@ -307,7 +361,7 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                                 listState = libraryScroll,
                                 importStatus = importStatus,
                                 canPickAudio = canPickAudio,
-                                onImport = importAudio,
+                                onImport = pickMedia,
                                 onTrack = playTrack,
                             )
                         }
@@ -328,7 +382,7 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                 report = importReport,
                 actionsEnabled = !pickerOpen,
                 pickerError = pickerUnavailable.takeIf { pickerLaunchFailed },
-                onRetry = { chooseAudio(fromImportReport = true) },
+                onRetry = { chooseMedia(showErrorInSheet = true) },
                 onRefreshLibrary = {
                     if (!pickerOpen && !model.isImporting) {
                         refreshingLibrary = true
@@ -340,6 +394,42 @@ fun EarhavenScreen(model: PlayerPresentation, launcherIcon: Int) {
                     model.clearImportReport()
                 },
             )
+        } else if (showVideoImports) {
+            VideoImportSheet(
+                entries = videoImports,
+                snackbar = snackbar,
+                model = model,
+                canPickFiles = canPickAudio,
+                pickerError = pickerUnavailable.takeIf { pickerLaunchFailed },
+                onPickFiles = { chooseMedia(showErrorInSheet = true) },
+                onClose = {
+                    pickerLaunchFailed = false
+                    showVideoImports = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequestVideoNotificationPermission(videoWorkActive: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+
+    val context = LocalContext.current.applicationContext
+    val preferences = remember(context) { context.getSharedPreferences("video_import_options", Context.MODE_PRIVATE) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(videoWorkActive) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val requestedKey = "requested_notification_permission"
+        if (!videoWorkActive || preferences.getBoolean(requestedKey, false) ||
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        ) return@LaunchedEffect
+
+        try {
+            launcher.launch(permission)
+            preferences.edit { putBoolean(requestedKey, true) }
+        } catch (_: IllegalStateException) {
+            // A later import can request the permission when a launcher is available.
         }
     }
 }
@@ -351,6 +441,7 @@ private fun ScreenHeader(
     selectedTab: Int,
     importStatus: String?,
     canPickAudio: Boolean,
+    pendingVideoCount: Int,
     onImport: () -> Unit,
     onSearch: () -> Unit,
 ) {
@@ -386,10 +477,13 @@ private fun ScreenHeader(
                 Text(importStatus, color = Ember, style = MaterialTheme.typography.labelLarge)
             }
         } else {
+            val pendingLabel = stringResource(R.string.video_import_pending, pendingVideoCount)
             Surface(
                 onClick = onImport,
                 enabled = canPickAudio,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    if (pendingVideoCount > 0) stateDescription = pendingLabel
+                },
                 shape = CircleShape,
                 color = RaisedSurface,
                 contentColor = Ember,
@@ -401,6 +495,9 @@ private fun ScreenHeader(
                 ) {
                     PlayerGlyph(PlayerSymbol.Import, Ember, Modifier.size(18.dp))
                     Text("导入", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    if (pendingVideoCount > 0) {
+                        Box(Modifier.size(ImportTaskIndicatorSize).background(Ember, CircleShape))
+                    }
                 }
             }
         }
@@ -636,6 +733,7 @@ private fun EmptyLibraryCard(importStatus: String?, canPickAudio: Boolean, onImp
             PlayerArtwork(null, Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)), maximumPixels = 192)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("资料库还是空的", color = Ink, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.import_supported_media), color = MutedInk, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onImport, enabled = canPickAudio, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) {
                     if (importStatus != null) CircularProgressIndicator(Modifier.size(18.dp), color = Ember, strokeWidth = 2.dp)
                     else PlayerGlyph(PlayerSymbol.Import, Ember, Modifier.size(20.dp))

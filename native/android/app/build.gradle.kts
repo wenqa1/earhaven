@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.okhttp)
     implementation(libs.work.runtime)
+    implementation(libs.ffmpeg.kit.min)
     ksp(libs.hilt.compiler)
 
     testImplementation(libs.junit)
