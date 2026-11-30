@@ -8,10 +8,15 @@ internal data class PlaybackLoad(
     val sessionId: String,
     val audioId: String?,
     val playWhenReady: Boolean,
-    val continuingTimer: Boolean,
+    val sleepQueueRevision: Long?,
 )
 
-internal data class PlaybackIdentity(val sessionId: String, val audioId: String, val locationId: String)
+internal data class PlaybackIdentity(
+    val sessionId: String,
+    val audioId: String,
+    val locationId: String,
+    val sleepQueueRevision: Long? = null,
+)
 
 internal enum class EndAction { PAUSE, NEXT, REPEAT }
 
@@ -38,9 +43,9 @@ internal class PlaybackEnginePolicy {
     private var continuation: PlaybackEnd? = null
     val continuing: Boolean get() = continuation != null
 
-    fun begin(audioId: String?, playWhenReady: Boolean, continuingTimer: Boolean = false): PlaybackLoad {
+    fun begin(audioId: String?, playWhenReady: Boolean, sleepQueueRevision: Long? = null): PlaybackLoad {
         continuation = null
-        return PlaybackLoad(UUID.randomUUID().toString(), audioId, playWhenReady, continuingTimer).also { pending = it }
+        return PlaybackLoad(UUID.randomUUID().toString(), audioId, playWhenReady, sleepQueueRevision).also { pending = it }
     }
 
     fun install(load: PlaybackLoad, audioId: String, locationId: String): PlaybackIdentity? {
@@ -49,7 +54,7 @@ internal class PlaybackEnginePolicy {
         completed = false
         soughtToEnd = false
         allowContinuation = load.playWhenReady
-        return PlaybackIdentity(load.sessionId, audioId, locationId).also { active = it }
+        return PlaybackIdentity(load.sessionId, audioId, locationId, load.sleepQueueRevision).also { active = it }
     }
 
     fun discard(load: PlaybackLoad): Boolean {

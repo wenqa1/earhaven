@@ -39,6 +39,12 @@ internal class SleepTimer(
     private var originalVolume: Float? = null
     var state: SleepTimerState = SleepTimerState.Off
         private set
+    val endOfQueueRevision: Long?
+        get() = revision.takeIf { state == SleepTimerState.EndOfQueue }
+
+    fun cancelEndOfQueue(expectedRevision: Long?) {
+        if (expectedRevision != null && expectedRevision == endOfQueueRevision) cancel()
+    }
 
     fun startCountdown(minutes: Int): Boolean {
         val duration = sleepTimerDurationMs(minutes) ?: return false

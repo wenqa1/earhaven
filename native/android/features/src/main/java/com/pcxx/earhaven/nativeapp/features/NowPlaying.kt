@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,12 +85,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -449,17 +455,17 @@ internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
             Text(timer.description, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
                 presets.take(3).forEach { minutes ->
-                    SleepDurationOption("$minutes 分钟", selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
+                    SleepDurationOption(minutes, selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(TimerOptionGap)) {
                 presets.drop(3).forEach { minutes ->
-                    SleepDurationOption("$minutes 分钟", selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
+                    SleepDurationOption(minutes, selectedMinutes == minutes, { startCountdown(minutes) }, Modifier.weight(1f))
                 }
                 SleepDurationOption(
-                    "自定义",
+                    null,
                     customSelected,
                     {
                         customInput = selectedMinutes?.takeIf { customSelected }?.toString().orEmpty()
@@ -511,19 +517,30 @@ internal fun SleepTimerSheet(model: PlayerPresentation, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SleepDurationOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun SleepDurationOption(minutes: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val largeText = LocalDensity.current.fontScale >= TimerMultilineFontScale
+    val label = minutes?.let { "$it 分钟" } ?: "自定义"
+    val displayLabel = if (largeText && minutes != null) "$minutes\n分钟" else label
     Surface(
-        modifier = modifier,
+        modifier = modifier.fillMaxHeight(),
         shape = MaterialTheme.shapes.large,
         color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
     ) {
         Box(
             Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                .heightIn(min = TimerTouchTarget).padding(TimerOptionGap),
+                .fillMaxSize().heightIn(min = TimerTouchTarget)
+                .padding(horizontal = if (largeText) TimerMultilineLabelPadding else TimerOptionGap, vertical = TimerOptionGap),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, color = if (selected) colors.primary else colors.onSurface, style = MaterialTheme.typography.labelLarge)
+            Text(
+                displayLabel,
+                modifier = if (displayLabel == label) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(label) },
+                color = if (selected) colors.primary else colors.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+                softWrap = false,
+            )
         }
     }
 }
@@ -556,6 +573,8 @@ private val TimerVerticalPadding = 10.dp
 private val TimerSheetPadding = 20.dp
 private val TimerGap = 12.dp
 private val TimerOptionGap = 8.dp
+private val TimerMultilineLabelPadding = 4.dp
+private const val TimerMultilineFontScale = 1.3f
 
 internal fun formatSleepTimer(milliseconds: Long): String {
     val roundedUp = if (milliseconds > 0L) ((milliseconds + 999L) / 1_000L) * 1_000L else 0L

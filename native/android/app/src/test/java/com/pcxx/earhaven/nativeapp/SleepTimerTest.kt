@@ -119,6 +119,32 @@ class SleepTimerTest {
         assertEquals(1, restored.pauseVolumes.size)
     }
 
+    @Test
+    fun automaticQueueFailureClearsOnlyTheTimerThatRequestedPlayback() {
+        val clock = FakeClock()
+        val playback = FakePlayback(volume = 0.8f)
+        val timer = newTimer(clock, DeadlineStore(), playback)
+        val policy = PlaybackEnginePolicy()
+        timer.setEndMode(SleepTimerState.EndOfQueue)
+        val olderTimer = checkNotNull(timer.endOfQueueRevision)
+        val olderLoad = policy.begin("older", playWhenReady = true, sleepQueueRevision = olderTimer)
+        val olderSource = checkNotNull(policy.install(olderLoad, "older", "older-location"))
+        assertEquals(olderTimer, olderSource.sleepQueueRevision)
+
+        timer.setEndMode(SleepTimerState.EndOfQueue)
+        timer.cancelEndOfQueue(olderSource.sleepQueueRevision)
+        assertEquals(SleepTimerState.EndOfQueue, playback.state)
+        val currentTimer = checkNotNull(timer.endOfQueueRevision)
+        val currentLoad = policy.begin("current", playWhenReady = true, sleepQueueRevision = currentTimer)
+        val currentSource = checkNotNull(policy.install(currentLoad, "current", "current-location"))
+        timer.cancelEndOfQueue(currentSource.sleepQueueRevision)
+        assertEquals(SleepTimerState.Off, playback.state)
+
+        assertTrue(timer.startCountdown(1))
+        timer.cancelEndOfQueue(currentSource.sleepQueueRevision)
+        assertEquals(SleepTimerState.Countdown(60_000L, 1), playback.state)
+    }
+
     private fun newTimer(clock: FakeClock, store: DeadlineStore, output: FakePlayback) = SleepTimer(
         nowMs = { clock.nowMs },
         schedule = clock::schedule,

@@ -182,10 +182,10 @@ internal class AndroidPlaybackEngine(
         publish()
     }
 
-    private fun startLoad(origin: Selection, audioId: String?, playWhenReady: Boolean, continuingTimer: Boolean = false) {
+    private fun startLoad(origin: Selection, audioId: String?, playWhenReady: Boolean, sleepQueueRevision: Long? = null) {
         loadJob?.cancel()
         save()
-        val request = policy.begin(audioId, playWhenReady, continuingTimer)
+        val request = policy.begin(audioId, playWhenReady, sleepQueueRevision)
         selection = origin
         loadFailed = false
         notice = null
@@ -199,7 +199,7 @@ internal class AndroidPlaybackEngine(
                 throw cancelled
             } catch (_: Exception) {
                 if (policy.discard(request)) {
-                    if (request.continuingTimer && sleepTimer.state == SleepTimerState.EndOfQueue) sleepTimer.cancel()
+                    sleepTimer.cancelEndOfQueue(request.sleepQueueRevision)
                     loadFailed = installed == null || player.playerError != null
                     notice = "无法打开这条音频，请检查文件后重试。"
                     publish()
@@ -293,7 +293,9 @@ internal class AndroidPlaybackEngine(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (!waitingForSource && policy.active != null && nativeIdentity() == policy.active) {
+        val identity = nativeIdentity()
+        if (!waitingForSource && identity != null && identity == policy.active && player.playerError === error) {
+            sleepTimer.cancelEndOfQueue(identity.sleepQueueRevision)
             Log.w("EarHaven", "Playback failed (${error.errorCodeName})")
             notice = "无法播放这条音频，请检查文件格式。"
         }
@@ -333,11 +335,12 @@ internal class AndroidPlaybackEngine(
         val end = policy.naturalEnd(identity, mode, hasNext = following != null, timer = sleepTimer.state) ?: return
         if (end.finishesTimer) sleepTimer.cancel()
         if (end.action == EndAction.PAUSE) return
+        val sleepQueueRevision = sleepTimer.endOfQueueRevision.takeIf { end.continuesTimer }
         handler.post {
             if (closed || sleepTimer.expireIfDue() || !policy.claimContinuation(end)) return@post
             when (end.action) {
                 EndAction.NEXT -> following?.let {
-                    startLoad(Selection.QUEUE, it.id, playWhenReady = true, continuingTimer = end.continuesTimer)
+                    startLoad(Selection.QUEUE, it.id, playWhenReady = true, sleepQueueRevision = sleepQueueRevision)
                 }
                 EndAction.REPEAT -> setPlaying(true)
                 EndAction.PAUSE -> Unit
