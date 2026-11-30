@@ -1,0 +1,62 @@
+name: Native iOS
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-simulator:
+    name: SwiftUI 模拟器构建与启动测试
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Boot a hosted iOS simulator
+        id: simulator
+        shell: bash
+        run: |
+          xcodebuild -version
+          device="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          groups = json.load(sys.stdin)["devices"]
+          runtimes = [name for name in groups if name.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
+          def version(name):
+              return tuple(int(part) for part in name.split("iOS-")[-1].split("-"))
+          for runtime in sorted(runtimes, key=version, reverse=True):
+              phones = [device for device in groups[runtime] if device.get("isAvailable") and device["name"].startswith("iPhone")]
+              if phones:
+                  print(phones[-1]["udid"])
+                  break
+          else:
+              raise SystemExit("No available iPhone simulator")')"
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$device" || test "$(xcrun simctl list devices booted | grep -c "$device")" -eq 1
+          xcrun simctl bootstatus "$device" -b
+      - name: Build and run the SwiftUI launch test
+        shell: bash
+        env:
+          SIMULATOR_DEVICE: ${{ steps.simulator.outputs.device }}
+        run: |
+          xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
+            -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" -parallel-testing-enabled NO
+      - name: Verify the built iOS minimum version
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: >-
+          python3 .github/scripts/review/ci_checks.py ios-minimum
+          "$RUNNER_TEMP/EarHavenDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app/Info.plist"
+      - name: Upload the simulator test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-simulator
+          path: ${{ runner.temp }}/EarHaven.xcresult
+          if-no-files-found: warn
+          retention-days: 7

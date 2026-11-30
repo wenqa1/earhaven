@@ -1,0 +1,85 @@
+import unittest
+
+from review_gate import CONFIRMED, CONTEXT, evaluate
+
+
+HEAD = "a" * 40
+OTHER = "b" * 40
+REPOSITORY = "wenqa1/earhaven"
+
+
+class FakeGitHub:
+    def __init__(self, paths, *, sha=HEAD, permission="admin", statuses=None):
+        self.files = paths
+        self.sha = sha
+        self.permission = permission
+        self.statuses = statuses or []
+        self.posts = []
+        self.changed_files = len(paths)
+
+    def call(self, method, endpoint, payload=None):
+        if endpoint == "/pulls/17":
+            return {"state": "open", "base": {"ref": "main"}, "head": {"sha": self.sha},
+                    "changed_files": self.changed_files}
+        if endpoint == "/pulls/17/files?per_page=100&page=1":
+            return self.files
+        if endpoint == "/collaborators/owner/permission":
+            return {"permission": self.permission}
+        if endpoint == f"/commits/{HEAD}/statuses?per_page=100":
+            return self.statuses
+        if method == "POST" and endpoint == f"/statuses/{HEAD}":
+            self.posts.append(payload)
+            return {}
+        raise AssertionError(endpoint)
+
+
+class ReviewGateTests(unittest.TestCase):
+    def automatic(self, api):
+        event = {"number": 17, "repository": {"default_branch": "main"}, "pull_request": {"head": {"sha": HEAD}}}
+        return evaluate(api, event, "pull_request_target", "contributor", "refs/heads/main", REPOSITORY, "100")
+
+    def manual(self, api, *, ref="refs/heads/main", head=HEAD):
+        event = {"repository": {"default_branch": "main"}, "inputs": {"pr_number": "17", "head_sha": head}}
+        return evaluate(api, event, "workflow_dispatch", "owner", ref, REPOSITORY, "101")
+
+    def test_regular_fork_change_sets_success_on_head(self):
+        api = FakeGitHub([{"filename": "README.md"}])
+        self.assertEqual(self.automatic(api), "success")
+        self.assertEqual(api.posts[0]["context"], CONTEXT)
+
+    def test_renamed_review_policy_cannot_pass_automatically(self):
+        api = FakeGitHub([{"filename": "docs/policy.md", "previous_filename": ".github/workflows/ci.yml"}])
+        self.assertEqual(self.automatic(api), "failure")
+        self.assertEqual(api.posts[0]["state"], "failure")
+
+    def test_maintainer_confirmation_is_bound_to_head_and_source(self):
+        api = FakeGitHub([{"filename": ".github/CODEOWNERS"}])
+        self.assertEqual(self.manual(api), "success")
+        self.assertEqual(api.posts[0]["description"], CONFIRMED)
+        api.sha = OTHER
+        with self.assertRaises(ValueError):
+            self.manual(api)
+        self.assertEqual(self.automatic(api), "stale")
+        self.assertEqual(len(api.posts), 1)
+
+    def test_untrusted_status_cannot_approve_a_policy_change(self):
+        forged = {"context": CONTEXT, "state": "success", "description": CONFIRMED, "creator": {"login": "contributor"}}
+        api = FakeGitHub([{"filename": "SECURITY.md"}], statuses=[forged])
+        self.assertEqual(self.automatic(api), "failure")
+        api.statuses[0]["creator"]["login"] = "github-actions[bot]"
+        self.assertEqual(self.automatic(api), "success")
+
+    def test_unauthorized_user_and_non_default_ref_are_rejected(self):
+        api = FakeGitHub([{"filename": "SECURITY.md"}], permission="write")
+        with self.assertRaises(PermissionError):
+            self.manual(api)
+        with self.assertRaises(ValueError):
+            self.manual(api, ref="refs/heads/codex/test")
+        self.assertEqual(api.posts, [])
+
+    def test_incomplete_file_list_has_no_success_status(self):
+        api = FakeGitHub([{"filename": "README.md"}])
+        api.changed_files = 2
+        with self.assertRaises(ValueError):
+            self.automatic(api)
+        self.assertEqual(api.posts, [])

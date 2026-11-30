@@ -1,0 +1,43 @@
+import unittest
+
+from review_paths import controls_review, platform_requested, private_path, risk_level, valid_path
+
+
+class PathPolicyTests(unittest.TestCase):
+    def test_docs_and_translations_are_low_but_platform_translation_builds(self):
+        self.assertEqual(risk_level(["README.md"]), "low")
+        self.assertFalse(platform_requested("android", ["README.md"], True, full=False))
+        translation = "native/android/app/src/main/res/values-zh/strings.xml"
+        self.assertEqual(risk_level([translation]), "low")
+        self.assertTrue(platform_requested("android", [translation], True, full=False))
+
+    def test_unrelated_platform_can_skip_and_missing_changed_project_fails(self):
+        swift = "native/ios/EarHaven/ContentView.swift"
+        self.assertFalse(platform_requested("android", [swift], False, full=False))
+        self.assertTrue(platform_requested("ios", [swift], True, full=False))
+        with self.assertRaises(ValueError):
+            platform_requested("ios", [swift], False, full=False)
+
+    def test_workflow_requests_existing_native_builds(self):
+        workflow = ".github/workflows/ci.yml"
+        self.assertTrue(controls_review(workflow))
+        self.assertTrue(platform_requested("ios", [workflow], True, full=False))
+        self.assertFalse(platform_requested("android", [workflow], False, full=False))
+
+    def test_dependency_and_core_changes_are_high(self):
+        for path in ("native/android/gradle/libs.versions.toml", "native/android/app/playback/MusicPlayer.kt"):
+            self.assertEqual(risk_level([path]), "high")
+
+    def test_rule_change_has_precedence_over_app_change(self):
+        self.assertEqual(risk_level(["native/ios/EarHaven/ContentView.swift", ".github/workflows/ci.yml"]), "critical")
+        self.assertEqual(risk_level(["native/ios/EarHaven/Info.plist"]), "critical")
+
+    def test_traversal_or_missing_path_information_is_unknown(self):
+        self.assertFalse(valid_path("../README.md"))
+        self.assertEqual(risk_level([]), "unknown")
+
+    def test_file_checks_preserve_examples_and_reject_private_files(self):
+        for path in ("native/android/local.properties", "private/tracks/recording.wav", "native/ios/keys/signing.p12", ".local/cache/data", "native/android/.env.personal"):
+            self.assertTrue(private_path(path))
+        self.assertFalse(private_path(".env.example"))
+        self.assertFalse(private_path("native/android/gradle/wrapper/gradle-wrapper.jar"))

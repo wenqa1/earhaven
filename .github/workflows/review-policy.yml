@@ -1,0 +1,44 @@
+name: Review policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 审核过的 PR 编号
+        required: true
+        type: string
+      head_sha:
+        description: 审核过的完整提交 SHA
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: review-policy-${{ github.event.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  trusted-policy:
+    name: Trusted policy review
+    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Read trusted review policy
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check pull request metadata and mark its exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python .github/scripts/review/review_gate.py
