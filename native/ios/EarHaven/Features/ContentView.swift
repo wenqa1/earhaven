@@ -36,6 +36,7 @@ private struct PlaybackHome: View {
     @ObservedObject var model: PlaybackHomeModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingFileImporter = false
+    @State private var showingSleepTimer = false
     @State private var scrubbing = false
     @State private var scrubPosition = 0.0
 
@@ -48,7 +49,11 @@ private struct PlaybackHome: View {
                     HStack { brand; Spacer(); importButton }
                     VStack(alignment: .leading, spacing: 12) { brand; importButton }
                 }
-                if let track = state.current { player(track) }
+                if let track = state.current {
+                    player(track)
+                } else if state.sleepTimer != .off {
+                    sleepTimerButton
+                }
                 if let message = model.libraryMessage {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -82,6 +87,10 @@ private struct PlaybackHome: View {
         }
         .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             Task { await model.importFiles(result) }
+        }
+        .sheet(isPresented: $showingSleepTimer) {
+            SleepTimerSheet(model: model)
+                .presentationDragIndicator(.visible)
         }
         .task { await model.observe() }
         .task { await model.start() }
@@ -138,8 +147,14 @@ private struct PlaybackHome: View {
                 #endif
             }
             ViewThatFits(in: .horizontal) {
-                HStack { transport; Spacer(); modePicker }
-                VStack(alignment: .leading, spacing: 10) { transport; modePicker }
+                HStack { transport; Spacer(); modePicker; sleepTimerButton }
+                VStack(alignment: .leading) {
+                    transport
+                    ViewThatFits(in: .horizontal) {
+                        HStack { modePicker; Spacer(minLength: 0); sleepTimerButton }
+                        VStack(alignment: .leading) { modePicker; sleepTimerButton }
+                    }
+                }
             }
         }
         .padding(16)
@@ -192,6 +207,20 @@ private struct PlaybackHome: View {
         .accessibilityIdentifier("player.mode")
     }
 
+    private var sleepTimerButton: some View {
+        let active = state.sleepTimer != .off
+        return Button {
+            showingSleepTimer = true
+        } label: {
+            Label(active ? state.sleepTimer.summary : "定时", systemImage: active ? "moon.fill" : "moon")
+                .monospacedDigit()
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("定时关闭")
+        .accessibilityValue(state.sleepTimer.summary)
+        .accessibilityIdentifier("player.sleep-timer")
+    }
+
     private var modeLabel: String {
         switch state.completionMode {
         case .single: "单条播放"
@@ -226,5 +255,98 @@ private struct PlaybackHome: View {
 
     private func send(_ command: PlaybackCommand) {
         Task { await model.send(command) }
+    }
+}
+
+
+private struct SleepTimerSheet: View {
+    @ObservedObject var model: PlaybackHomeModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var customMinutes = 25
+    @State private var choosingCustom = false
+
+    private var timer: SleepTimerState { model.state.sleepTimer }
+
+    var body: some View {
+        VStack {
+            HStack {
+                Text("定时关闭").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("完成") { dismiss() }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("sleep-timer.done")
+            }
+            .padding(.horizontal)
+            List {
+                if timer != .off {
+                    Section {
+                        Text(timer.summary)
+                            .monospacedDigit()
+                            .accessibilityIdentifier("sleep-timer.active")
+                        Button("取消定时", role: .destructive) { send(.cancelSleepTimer) }
+                            .accessibilityIdentifier("sleep-timer.cancel")
+                    }
+                }
+                Section("播完关闭") {
+                    completionOption("播完当前", mode: .endOfCurrent, state: .endOfCurrent)
+                        .accessibilityIdentifier("sleep-timer.current")
+                    completionOption("播完列表", mode: .endOfQueue, state: .endOfQueue)
+                        .accessibilityIdentifier("sleep-timer.queue")
+                }
+                Section("倒计时") {
+                    ForEach(SleepTimer.presetMinutes, id: \.self) { minutes in
+                        Button("\(minutes) 分钟") { startCountdown(minutes) }
+                            .accessibilityIdentifier("sleep-timer.preset.\(minutes)")
+                    }
+                    DisclosureGroup("自定义时长", isExpanded: $choosingCustom) {
+                        Picker("分钟", selection: $customMinutes) {
+                            ForEach(SleepTimer.minuteRange, id: \.self) { minutes in
+                                Text("\(minutes) 分钟").tag(minutes)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .accessibilityIdentifier("sleep-timer.custom-minutes")
+                        Button("启动倒计时") {
+                            startCountdown(customMinutes)
+                            choosingCustom = false
+                        }
+                        .accessibilityIdentifier("sleep-timer.start-custom")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+    }
+
+    private func completionOption(_ title: String, mode: SleepTimerMode, state: SleepTimerState) -> some View {
+        Button { send(.setSleepTimer(mode)) } label: {
+            Label(title, systemImage: timer == state ? "checkmark.circle.fill" : "circle")
+        }
+        .disabled(model.state.current == nil)
+        .accessibilityAddTraits(timer == state ? .isSelected : [])
+    }
+
+    private func startCountdown(_ minutes: Int) {
+        send(.setSleepTimer(.countdown(minutes: minutes)))
+    }
+
+    private func send(_ command: PlaybackCommand) {
+        Task { await model.send(command) }
+    }
+}
+
+private extension SleepTimerState {
+    var summary: String {
+        switch self {
+        case .off:
+            return "未开启"
+        case .countdown(let remainingMs):
+            let seconds = remainingMs / 1_000 + (remainingMs % 1_000 == 0 ? 0 : 1)
+            return "剩余 \(seconds / 60):\(String(format: "%02lld", seconds % 60))"
+        case .endOfCurrent:
+            return "播完当前"
+        case .endOfQueue:
+            return "播完列表"
+        }
     }
 }

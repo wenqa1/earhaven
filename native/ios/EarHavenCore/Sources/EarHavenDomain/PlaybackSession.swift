@@ -19,6 +19,8 @@ public enum PlaybackCommand: Sendable {
     case play, pause, toggle, previous, next
     case seek(positionMs: Int64)
     case setCompletionMode(PlaybackCompletionMode)
+    case setSleepTimer(SleepTimerMode)
+    case cancelSleepTimer
     case timerExpired
     case checkpoint
 }

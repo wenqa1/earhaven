@@ -5,11 +5,15 @@ import UIKit
 
 @MainActor
 final class AVPlayerPlaybackSession: PlaybackSession {
+    private static let sleepTimerDeadlineKey = "sleepTimerDeadlineMs"
+
     private let player = AVPlayer()
     private let progress: any PlaybackProgressRepository
+    private let wallTimeMs: @MainActor () -> Int64
     private let rememberLocation: @MainActor (String) -> Void
     private let audioSession = AVAudioSession.sharedInstance()
-    private var machine = PlaybackMachine()
+    private var machine: PlaybackMachine
+    private var sleepTimerTick: Task<Void, Never>?
     private var subscribers: [UUID: AsyncStream<PlaybackState>.Continuation] = [:]
     private var preparation: Task<Void, Never>?
     private var restoration: Task<Void, Never>?
@@ -28,15 +32,23 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         await self?.send(command)
     }
 
-    init(progress: any PlaybackProgressRepository, rememberLocation: @escaping @MainActor (String) -> Void) throws {
+    init(
+        progress: any PlaybackProgressRepository,
+        wallTimeMs: @escaping @MainActor () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) },
+        rememberLocation: @escaping @MainActor (String) -> Void
+    ) throws {
         self.progress = progress
+        self.wallTimeMs = wallTimeMs
         self.rememberLocation = rememberLocation
+        let deadline = UserDefaults.standard.integer(forKey: Self.sleepTimerDeadlineKey)
+        machine = PlaybackMachine(sleepTimerDeadlineMs: Int64(deadline))
         try audioSession.setCategory(.playback, mode: .spokenAudio)
         player.actionAtItemEnd = .pause
-        publish()
+        refreshSleepTimer()
     }
 
     deinit {
+        sleepTimerTick?.cancel()
         preparation?.cancel()
         restoration?.cancel()
         artworkLoad?.cancel()
@@ -57,6 +69,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     func send(_ command: PlaybackCommand) async {
+        expireSleepTimerIfNeeded()
         switch command {
         case .loadQueue(let tracks, let index, let play):
             saveCurrent(force: true)
@@ -76,6 +89,10 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         case .setCompletionMode(let mode):
             machine.setCompletionMode(mode)
             publish()
+        case .setSleepTimer(let mode):
+            setSleepTimer(mode)
+        case .cancelSleepTimer:
+            setSleepTimer(nil)
         case .checkpoint:
             saveCurrent(force: true)
             await checkpointWrite?.value
@@ -101,8 +118,63 @@ final class AVPlayerPlaybackSession: PlaybackSession {
 
     private func pause() {
         machine.pause()
+        pausePlayer()
+        publish()
+    }
+
+    private func pausePlayer(restoreVolume: Float? = nil) {
+        if let position = milliseconds(from: player.currentTime()) {
+            machine.sample(positionMs: position, sessionID: machine.state.sessionID)
+        }
         player.pause()
+        if let restoreVolume { player.volume = restoreVolume }
         saveCurrent(force: true)
+    }
+
+    private func setSleepTimer(_ mode: SleepTimerMode?) {
+        guard let update = machine.setSleepTimer(mode, nowMs: wallTimeMs(), volume: player.volume) else { return }
+        if let deadlineMs = machine.sleepTimerDeadlineMs {
+            UserDefaults.standard.set(deadlineMs, forKey: Self.sleepTimerDeadlineKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.sleepTimerDeadlineKey)
+        }
+        applySleepTimerUpdate(update)
+    }
+
+    private func expireSleepTimerIfNeeded() {
+        if let deadlineMs = machine.sleepTimerDeadlineMs, deadlineMs <= wallTimeMs() {
+            refreshSleepTimer()
+        }
+    }
+
+    private func refreshSleepTimer() {
+        let update = machine.updateSleepTimer(nowMs: wallTimeMs(), volume: player.volume)
+        applySleepTimerUpdate(update)
+    }
+
+    private func applySleepTimerUpdate(_ update: SleepTimer.Update) {
+        sleepTimerTick?.cancel()
+        sleepTimerTick = update.nextTickMs.map { milliseconds in
+            Task { [weak self] in
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                self?.refreshSleepTimer()
+            }
+        }
+
+        switch update.action {
+        case .none:
+            break
+        case .changeVolume(let volume):
+            player.volume = volume
+        case .pause(let restoreVolume):
+            pausePlayer(restoreVolume: restoreVolume)
+            UserDefaults.standard.removeObject(forKey: Self.sleepTimerDeadlineKey)
+        }
         publish()
     }
 
@@ -240,6 +312,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     private func resumeIfReady(sessionID: UInt64) {
+        expireSleepTimerIfNeeded()
         guard machine.matches(sessionID), machine.isPrepared, !machine.isSeeking, machine.state.isPlayRequested else { return }
         do {
             try audioSession.setActive(true)
@@ -287,6 +360,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     private func ended(sessionID: UInt64, seekSequence: UInt64) {
+        expireSleepTimerIfNeeded()
         let position = player.currentItem.flatMap { milliseconds(from: $0.currentTime()) }
         guard let completion = machine.end(sessionID: sessionID, seekSequence: seekSequence, positionMs: position) else { return }
         player.pause()

@@ -4,6 +4,9 @@ public struct PlaybackMachine: Sendable {
     public private(set) var seekSequence: UInt64 = 0
     private var tracks: [PlaybackTrack] = []
     private var pendingSeek: UInt64?
+    private var sleepTimer: SleepTimer
+
+    public var sleepTimerDeadlineMs: Int64? { sleepTimer.deadlineMs }
 
     public var isSeeking: Bool { pendingSeek != nil }
 
@@ -11,10 +14,16 @@ public struct PlaybackMachine: Sendable {
         state.currentIndex.map { tracks[$0] }
     }
 
-    public init() {}
+    public init(sleepTimerDeadlineMs: Int64? = nil) {
+        sleepTimer = SleepTimer(deadlineMs: sleepTimerDeadlineMs)
+    }
 
     public mutating func replaceQueue(_ queue: [PlaybackTrack], startAt index: Int, play: Bool) -> UInt64? {
         guard queue.indices.contains(index) else { return nil }
+        if state.sleepTimer == .endOfQueue, tracks.map(\.location.id) != queue.map(\.location.id) {
+            sleepTimer.cancel()
+            state.sleepTimer = .off
+        }
         tracks = queue
         state.queue = queue.map(\.audio)
         return select(index: index, play: play)
@@ -120,6 +129,30 @@ public struct PlaybackMachine: Sendable {
         state.completionMode = mode
     }
 
+    public mutating func setSleepTimer(
+        _ mode: SleepTimerMode?, nowMs: Int64, volume: Float
+    ) -> SleepTimer.Update? {
+        if let mode {
+            switch mode {
+            case .endOfCurrent, .endOfQueue:
+                guard currentTrack != nil else { return nil }
+            case .countdown:
+                break
+            }
+            guard sleepTimer.start(mode, nowMs: nowMs) else { return nil }
+        } else {
+            sleepTimer.cancel()
+        }
+        return updateSleepTimer(nowMs: nowMs, volume: volume)
+    }
+
+    public mutating func updateSleepTimer(nowMs: Int64, volume: Float) -> SleepTimer.Update {
+        let update = sleepTimer.update(nowMs: nowMs, currentVolume: volume)
+        state.sleepTimer = update.state
+        if case .pause = update.action { pause() }
+        return update
+    }
+
     public struct Completion: Equatable, Sendable {
         public let checkpoint: PlaybackProgress
         public let nextIndex: Int?
@@ -132,13 +165,28 @@ public struct PlaybackMachine: Sendable {
             let tolerance = min(50, duration / 10)
             guard let positionMs, positionMs >= duration - tolerance else { return nil }
         }
-        var nextIndex: Int?
-        if state.isPlayRequested {
-            switch state.completionMode {
-            case .single: break
-            case .continuous:
-                if tracks.indices.contains(index + 1) { nextIndex = index + 1 }
-            case .repeatOne: nextIndex = index
+        let following = tracks.indices.contains(index + 1) ? index + 1 : nil
+        let nextIndex: Int?
+        switch state.sleepTimer {
+        case .endOfCurrent:
+            nextIndex = nil
+            sleepTimer.cancel()
+            state.sleepTimer = .off
+        case .endOfQueue:
+            nextIndex = state.isPlayRequested ? following : nil
+            if following == nil {
+                sleepTimer.cancel()
+                state.sleepTimer = .off
+            }
+        case .off, .countdown:
+            if state.isPlayRequested {
+                switch state.completionMode {
+                case .single: nextIndex = nil
+                case .continuous: nextIndex = following
+                case .repeatOne: nextIndex = index
+                }
+            } else {
+                nextIndex = nil
             }
         }
         state.positionMs = 0
