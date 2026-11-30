@@ -5,6 +5,7 @@ public struct PlaybackMachine: Sendable {
     private var tracks: [PlaybackTrack] = []
     private var pendingSeek: UInt64?
     private var sleepTimer: SleepTimer
+    private var continuesSleepQueue = false
 
     public var sleepTimerDeadlineMs: Int64? { sleepTimer.deadlineMs }
 
@@ -29,8 +30,9 @@ public struct PlaybackMachine: Sendable {
         return select(index: index, play: play)
     }
 
-    public mutating func select(index: Int, play: Bool) -> UInt64? {
+    public mutating func select(index: Int, play: Bool, continuesSleepQueue: Bool = false) -> UInt64? {
         guard tracks.indices.contains(index) else { return nil }
+        self.continuesSleepQueue = continuesSleepQueue && state.sleepTimer == .endOfQueue
         let track = tracks[index]
         if state.locationID != track.location.id { state.positionMs = 0 }
         state.sessionID &+= 1
@@ -117,6 +119,11 @@ public struct PlaybackMachine: Sendable {
 
     public mutating func fail(_ reason: PlaybackFailure, sessionID: UInt64) {
         guard matches(sessionID), state.status != .ended else { return }
+        if continuesSleepQueue {
+            sleepTimer.cancel()
+            state.sleepTimer = .off
+            continuesSleepQueue = false
+        }
         state.status = .failed
         state.failure = reason
         state.canSeek = false
@@ -143,7 +150,16 @@ public struct PlaybackMachine: Sendable {
         } else {
             sleepTimer.cancel()
         }
+        continuesSleepQueue = false
         return updateSleepTimer(nowMs: nowMs, volume: volume)
+    }
+
+    public mutating func expireSleepTimerIfNeeded(
+        nowMs: Int64, volume: Float
+    ) -> (wasPlayRequested: Bool, update: SleepTimer.Update?) {
+        let wasPlayRequested = state.isPlayRequested
+        guard let deadlineMs = sleepTimer.deadlineMs, deadlineMs <= nowMs else { return (wasPlayRequested, nil) }
+        return (wasPlayRequested, updateSleepTimer(nowMs: nowMs, volume: volume))
     }
 
     public mutating func updateSleepTimer(nowMs: Int64, volume: Float) -> SleepTimer.Update {
@@ -156,6 +172,7 @@ public struct PlaybackMachine: Sendable {
     public struct Completion: Equatable, Sendable {
         public let checkpoint: PlaybackProgress
         public let nextIndex: Int?
+        public let continuesSleepQueue: Bool
     }
 
     public mutating func end(sessionID: UInt64, seekSequence: UInt64, positionMs: Int64?) -> Completion? {
@@ -195,7 +212,11 @@ public struct PlaybackMachine: Sendable {
         state.isPlayRequested = false
         isPrepared = false
         pendingSeek = nil
-        return Completion(checkpoint: PlaybackProgress(audioLocationID: locationID, positionMs: 0), nextIndex: nextIndex)
+        return Completion(
+            checkpoint: PlaybackProgress(audioLocationID: locationID, positionMs: 0),
+            nextIndex: nextIndex,
+            continuesSleepQueue: nextIndex != nil && state.sleepTimer == .endOfQueue
+        )
     }
 
     private func clamped(_ positionMs: Int64) -> Int64 {

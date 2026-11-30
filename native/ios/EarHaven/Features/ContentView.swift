@@ -176,7 +176,7 @@ private struct PlaybackHome: View {
                 .accessibilityLabel("上一条")
                 .accessibilityIdentifier("player.previous")
                 .disabled((state.currentIndex ?? 0) == 0)
-            Button { send(.toggle) } label: {
+            Button { send(state.isPlayRequested ? .pause : .play) } label: {
                 Image(systemName: state.isPlayRequested ? "pause.fill" : "play.fill")
             }
             .accessibilityLabel(state.isPlayRequested ? "暂停" : "播放")

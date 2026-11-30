@@ -153,6 +153,43 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertEqual(machine.state.sleepTimer, .off)
     }
 
+    func testExpiryPreservesThePauseIntentOfASimultaneousToggle() throws {
+        var machine = PlaybackMachine()
+        let session = try prepare(&machine)
+        machine.setCompletionMode(.repeatOne)
+        _ = machine.setSleepTimer(.countdown(minutes: 1), nowMs: 0, volume: 0.8)
+        XCTAssertNil(machine.expireSleepTimerIfNeeded(nowMs: 59_999, volume: 0.8).update)
+
+        let expiry = machine.expireSleepTimerIfNeeded(nowMs: 60_000, volume: 0.4)
+        XCTAssertTrue(expiry.wasPlayRequested)
+        XCTAssertEqual(expiry.update?.action, .pause(restoreVolume: nil))
+        XCTAssertFalse(machine.state.isPlayRequested)
+        let completion = try XCTUnwrap(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000))
+        XCTAssertNil(completion.nextIndex)
+    }
+
+    func testFailureCancelsTheQueueTimerThatRequestedTheFailedContinuation() throws {
+        for replacesTimer in [false, true] {
+            var machine = PlaybackMachine()
+            let session = try prepare(&machine)
+            _ = machine.setSleepTimer(.endOfQueue, nowMs: 0, volume: 1)
+            let completion = try XCTUnwrap(machine.end(sessionID: session, seekSequence: machine.seekSequence, positionMs: 8_000))
+            XCTAssertTrue(completion.continuesSleepQueue)
+            let continuation = try XCTUnwrap(machine.select(
+                index: try XCTUnwrap(completion.nextIndex), play: true, continuesSleepQueue: completion.continuesSleepQueue
+            ))
+            if replacesTimer {
+                _ = machine.setSleepTimer(.endOfQueue, nowMs: 1, volume: 1)
+            }
+            machine.fail(.unavailableLocation, sessionID: session)
+            XCTAssertEqual(machine.state.sleepTimer, .endOfQueue)
+            machine.fail(.unavailableLocation, sessionID: continuation)
+            XCTAssertEqual(machine.state.sleepTimer, replacesTimer ? .endOfQueue : .off)
+            XCTAssertEqual(machine.state.status, .failed)
+            XCTAssertEqual(machine.state.failure, .unavailableLocation)
+        }
+    }
+
     private func prepare(_ machine: inout PlaybackMachine) throws -> UInt64 {
         let session = try XCTUnwrap(machine.replaceQueue([track("a"), track("b")], startAt: 0, play: true))
         machine.prepared(positionMs: 2_000, durationMs: 8_000, sessionID: session)

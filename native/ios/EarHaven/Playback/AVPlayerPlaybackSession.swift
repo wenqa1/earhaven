@@ -69,7 +69,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     func send(_ command: PlaybackCommand) async {
-        expireSleepTimerIfNeeded()
+        let wasPlayRequested = expireSleepTimerIfNeeded()
         switch command {
         case .loadQueue(let tracks, let index, let play):
             saveCurrent(force: true)
@@ -79,7 +79,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         case .pause, .timerExpired:
             pause()
         case .toggle:
-            if machine.state.isPlayRequested { pause() } else { play() }
+            if wasPlayRequested { pause() } else { play() }
         case .previous, .next:
             guard let index = machine.state.currentIndex else { return }
             let offset = if case .next = command { 1 } else { -1 }
@@ -99,10 +99,12 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         }
     }
 
-    private func select(index: Int, play: Bool) {
+    private func select(index: Int, play: Bool, continuesSleepQueue: Bool = false) {
         guard machine.state.queue.indices.contains(index) else { return }
         saveCurrent(force: true)
-        if let sessionID = machine.select(index: index, play: play) { activate(sessionID) }
+        if let sessionID = machine.select(index: index, play: play, continuesSleepQueue: continuesSleepQueue) {
+            activate(sessionID)
+        }
     }
 
     private func play() {
@@ -141,10 +143,11 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         applySleepTimerUpdate(update)
     }
 
-    private func expireSleepTimerIfNeeded() {
-        if let deadlineMs = machine.sleepTimerDeadlineMs, deadlineMs <= wallTimeMs() {
-            refreshSleepTimer()
-        }
+    @discardableResult
+    private func expireSleepTimerIfNeeded() -> Bool {
+        let expiry = machine.expireSleepTimerIfNeeded(nowMs: wallTimeMs(), volume: player.volume)
+        if let update = expiry.update { applySleepTimerUpdate(update) }
+        return expiry.wasPlayRequested
     }
 
     private func refreshSleepTimer() {
@@ -365,7 +368,11 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         guard let completion = machine.end(sessionID: sessionID, seekSequence: seekSequence, positionMs: position) else { return }
         player.pause()
         enqueue(completion.checkpoint)
-        if let nextIndex = completion.nextIndex { select(index: nextIndex, play: true) } else { publish() }
+        if let nextIndex = completion.nextIndex {
+            select(index: nextIndex, play: true, continuesSleepQueue: completion.continuesSleepQueue)
+        } else {
+            publish()
+        }
     }
 
     private func fail(_ reason: PlaybackFailure, sessionID: UInt64) {
