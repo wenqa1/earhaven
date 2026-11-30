@@ -31,10 +31,10 @@ struct EarHavenApp: App {
         )
         let library = LocalPlaybackLibrary(
             audio: persistent.audio, locations: persistent.audioLocations,
-            covers: persistent.covers, jobs: persistent.importJobs
-        ) { track, cover, job in
-            try await persistent.saveImportedTrack(track, cover: cover, completedJob: job)
-        }
+            covers: persistent.covers, jobs: persistent.importJobs,
+            saveImportBatch: { try await persistent.saveImportBatch($0) },
+            saveTrack: { try await persistent.saveImportedTrack($0, cover: $1, completedJob: $2) }
+        )
         let lastLocationKey = "lastPlaybackLocationID"
         let legacyDeadlineKey = "sleepTimerDeadlineMs"
         let deadlineFile = SleepTimerDeadlineFile(url: URL.applicationSupportDirectory.appendingPathComponent("SleepTimerDeadline"))

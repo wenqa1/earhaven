@@ -6,6 +6,13 @@ struct ImportReview: Sendable {
     let job: ImportJob
     let artwork: [String: Data]
     let canTrashSource: Bool
+    let savedChoice: ImportCoverChoice?
+}
+
+struct ImportCoverChoice: Codable, Sendable {
+    let frame: ImportFrameCandidate?
+    let photo: Data?
+    let trashSource: Bool
 }
 
 enum ImportOutcome: Sendable {
@@ -17,6 +24,7 @@ actor LocalPlaybackLibrary {
     private let locations: any AudioLocationRepository
     private let covers: any CoverRepository
     private let jobs: any ImportJobRepository
+    private let saveImportBatch: @Sendable ([ImportJob]) async throws -> Void
     private let saveTrack: @Sendable (PlaybackTrack, Cover?, ImportJob?) async throws -> Void
     private var queuedSources: [String: URL] = [:]
     #if DEBUG && targetEnvironment(simulator)
@@ -28,12 +36,14 @@ actor LocalPlaybackLibrary {
         locations: any AudioLocationRepository,
         covers: any CoverRepository,
         jobs: any ImportJobRepository,
+        saveImportBatch: @escaping @Sendable ([ImportJob]) async throws -> Void,
         saveTrack: @escaping @Sendable (PlaybackTrack, Cover?, ImportJob?) async throws -> Void
     ) {
         self.audio = audio
         self.locations = locations
         self.covers = covers
         self.jobs = jobs
+        self.saveImportBatch = saveImportBatch
         self.saveTrack = saveTrack
     }
 
@@ -45,7 +55,7 @@ actor LocalPlaybackLibrary {
             didImportSimulatorFixture = true
             let fixture = try Self.makeSimulatorFixture(id: toneID)
             defer { try? FileManager.default.removeItem(at: fixture) }
-            let job = try await enqueue(fixture, keepOriginalReference: false)
+            let job = try await enqueueSimulatorFixture(fixture)
             _ = try await process(id: job.id)
         }
         #endif
@@ -67,41 +77,43 @@ actor LocalPlaybackLibrary {
     }
 
     func importJobs() async throws -> [ImportJob] {
-        try await jobs.list().filter { $0.inputPath != nil || $0.stage == .failed }
+        try await jobs.list().filter {
+            $0.stage != .done && $0.stage != .canceled && ($0.inputPath != nil || $0.stage == .failed)
+        }
     }
 
-    func cleanUpFinishedImports() async {
+    func recoverImports() async {
         guard let recorded = try? await jobs.list() else { return }
-        for job in recorded where job.stage == .done || job.stage == .canceled {
-            try? FileManager.default.removeItem(at: Self.jobDirectory(job.id))
+        let registeredAudioIDs = (try? await audio.list()).map { Set($0.map(\.id)) }
+        for job in recorded {
+            if job.stage != .done, let registeredAudioIDs, !registeredAudioIDs.contains(job.id) {
+                Self.removeUncommittedOutput(for: job)
+            }
+            if job.stage == .done || job.stage == .canceled {
+                try? FileManager.default.removeItem(at: Self.jobDirectory(job.id))
+            }
         }
     }
 
-    func enqueue(_ source: URL, keepOriginalReference: Bool = true) async throws -> ImportJob {
+    func enqueue(_ sources: [URL]) async throws -> [ImportJob] {
+        let batch = sources.map(Self.makeJob)
+        try await saveImportBatch(batch)
+        for (source, job) in zip(sources, batch) {
+            queuedSources[job.id] = source
+            // Record every selection before opening bookmarks or copying audio from a file provider.
+            if let bookmark = ImportMedia.bookmark(source), let directory = try? Self.jobDirectory(job.id) {
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try? bookmark.write(to: directory.appendingPathComponent("original.bookmark"), options: .atomic)
+            }
+        }
+        return batch
+    }
+
+    private static func makeJob(_ source: URL) -> ImportJob {
         let id = UUID().uuidString
-        let directory = try Self.jobDirectory(id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if keepOriginalReference, let bookmark = ImportMedia.bookmark(source) {
-            try? bookmark.write(to: directory.appendingPathComponent("original.bookmark"), options: .atomic)
-        }
-        let ext = Self.safeExtension(source.pathExtension)
+        let ext = safeExtension(source.pathExtension)
         let input = "ImportStaging/\(id)/source\(ext)"
-        let job = ImportJob(id: id, displayName: source.deletingPathExtension().lastPathComponent, inputPath: input)
-        if keepOriginalReference { queuedSources[id] = source }
-        do { try await jobs.save(job) }
-        catch {
-            queuedSources.removeValue(forKey: id)
-            try? FileManager.default.removeItem(at: directory)
-            throw error
-        }
-        guard !keepOriginalReference else { return job }
-        do {
-            try Self.stageSource(source, to: Self.inputURL(job))
-            return job
-        } catch {
-            if !Task.isCancelled { try await markFailed(job, error: error) }
-            throw error
-        }
+        return ImportJob(id: id, displayName: source.deletingPathExtension().lastPathComponent, inputPath: input)
     }
 
     func process(id: String) async throws -> ImportOutcome {
@@ -174,27 +186,39 @@ actor LocalPlaybackLibrary {
                   let url = try? Self.fileURL(for: path), let data = try? Data(contentsOf: url) else { continue }
             artwork[path] = data
         }
-        let bookmark = try Self.jobDirectory(job.id).appendingPathComponent("original.bookmark")
-        return ImportReview(job: job, artwork: artwork, canTrashSource: FileManager.default.fileExists(atPath: bookmark.path))
+        let directory = try Self.jobDirectory(job.id)
+        let saved = try? Data(contentsOf: directory.appendingPathComponent("cover-choice.json"))
+        let savedChoice = saved.flatMap { try? JSONDecoder().decode(ImportCoverChoice.self, from: $0) }
+        let canTrashSource = FileManager.default.fileExists(atPath: directory.appendingPathComponent("original.bookmark").path)
+        return ImportReview(job: job, artwork: artwork, canTrashSource: canTrashSource, savedChoice: savedChoice)
     }
 
-    func confirm(id: String, selection: ImportFrameCandidate?, photo: Data?, trash: Bool) async throws -> ImportOutcome {
+    func confirm(
+        id: String, selection: ImportFrameCandidate?, photo: Data?, trash: Bool,
+        onPublishingRecords: @escaping @MainActor @Sendable () -> Void
+    ) async throws -> ImportOutcome {
         let review = try await review(id: id)
         let job = review.job
+        if let selection, !job.candidateFrames.contains(selection) || selection.imagePath.flatMap({ review.artwork[$0] }) == nil {
+            throw ImportMedia.Failure.invalidCover
+        }
+        let cover = try photo.map(ImportMedia.normalizedCover(from:))
+        let choice = ImportCoverChoice(frame: cover == nil ? selection : nil, photo: cover, trashSource: trash && review.canTrashSource)
+        let directory = try Self.jobDirectory(id)
+        try Task.checkCancellation()
+        try JSONEncoder().encode(choice).write(to: directory.appendingPathComponent("cover-choice.json"), options: .atomic)
         let source = try Self.inputURL(job)
         let digest = try ImportMedia.digest(source)
         if try await isDuplicateSaved(job, source: source, digest: digest) {
             try await finishWithoutTrack(job)
             return .duplicate
         }
-        let output = try Self.jobDirectory(id).appendingPathComponent("audio.m4a")
+        let output = directory.appendingPathComponent("audio.m4a")
         let asset = AVURLAsset(url: output)
         let duration = milliseconds(from: try await asset.load(.duration))
-        let chosen = selection.flatMap { review.job.candidateFrames.contains($0) ? $0 : nil }
-        if selection != nil, chosen == nil { throw ImportMedia.Failure.invalidCover }
-        let cover = try photo.map(ImportMedia.normalizedCover(from:))
-        try Task.checkCancellation()
-        return try await finish(job, source: output, digest: digest, duration: duration, video: true, selection: chosen, custom: cover, trash: trash)
+        return try await finish(job, source: output, digest: digest, duration: duration, video: true,
+                                selection: choice.frame, custom: choice.photo, trash: choice.trashSource,
+                                onPublishingRecords: onPublishingRecords)
     }
 
     func failureMessage(for id: String) -> String {
@@ -210,9 +234,24 @@ actor LocalPlaybackLibrary {
 
     func cancel(id: String) async throws {
         guard let job = try await jobs.get(id: id), ![.done, .canceled].contains(job.stage) else { return }
-        try await jobs.save(ImportJob(id: job.id, displayName: job.displayName, stage: .canceled, progress: job.progress))
+        let hasSavedAudio = try await audio.get(id: id) != nil
+        try await jobs.save(ImportJob(id: job.id, displayName: job.displayName, inputPath: job.inputPath,
+                                     stage: .canceled, progress: job.progress))
         queuedSources.removeValue(forKey: id)
+        if !hasSavedAudio { Self.removeUncommittedOutput(for: job) }
         try? FileManager.default.removeItem(at: Self.jobDirectory(id))
+    }
+
+    private static func removeUncommittedOutput(for job: ImportJob) {
+        guard UUID(uuidString: job.id) != nil else { return }
+        let inputExtension = job.inputPath.map { URL(fileURLWithPath: $0).pathExtension } ?? ""
+        let prefix = "ImportedAudio/\(job.id)"
+        let paths: Set = [prefix + safeExtension(inputExtension), prefix + ".m4a", "ImportedCovers/\(job.id).jpg"]
+        for path in paths {
+            for candidate in [path, path + ".partial"] {
+                try? FileManager.default.removeItem(at: fileURL(for: candidate))
+            }
+        }
     }
 
     private func isDuplicateSaved(_ job: ImportJob, source: URL, digest: String) async throws -> Bool {
@@ -263,6 +302,7 @@ actor LocalPlaybackLibrary {
 
     private func finishWithoutTrack(_ job: ImportJob) async throws {
         try Task.checkCancellation()
+        Self.removeUncommittedOutput(for: job)
         try await jobs.save(ImportJob(id: job.id, displayName: job.displayName, stage: .done, progress: 1))
         try? FileManager.default.removeItem(at: Self.jobDirectory(job.id))
     }
@@ -270,7 +310,8 @@ actor LocalPlaybackLibrary {
     @discardableResult
     private func finish(
         _ job: ImportJob, source: URL, digest: String, duration: Int64?, video: Bool,
-        selection: ImportFrameCandidate?, custom: Data?, trash: Bool
+        selection: ImportFrameCandidate?, custom: Data?, trash: Bool,
+        onPublishingRecords: (@MainActor @Sendable () -> Void)? = nil
     ) async throws -> ImportOutcome {
         let path = "ImportedAudio/\(job.id)\(Self.safeExtension(source.pathExtension))"
         let target = try Self.fileURL(for: path)
@@ -296,14 +337,21 @@ actor LocalPlaybackLibrary {
                     try Self.publishPrivateFile(from: Self.fileURL(for: artwork), to: coverURL)
                 }
             }
+            if let onPublishingRecords { await onPublishingRecords() }
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["EARHAVEN_UI_TEST_HOLD_CONFIRMATION"] == job.displayName {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+            #endif
+            try Task.checkCancellation()
             try await saveTrack(track, cover, complete)
         } catch {
-            try? FileManager.default.removeItem(at: target)
-            if let coverURL { try? FileManager.default.removeItem(at: coverURL) }
+            Self.removeUncommittedOutput(for: job)
             throw error
         }
         let directory = try Self.jobDirectory(job.id)
         defer { try? FileManager.default.removeItem(at: directory) }
+        // Recovery removes staging for committed jobs and leaves their source video in place.
         if trash {
             do {
                 let bookmark = try Data(contentsOf: directory.appendingPathComponent("original.bookmark"))
@@ -350,7 +398,9 @@ actor LocalPlaybackLibrary {
     }
 
     private static func stageSource(_ source: URL, to target: URL) throws {
-        let partial = target.deletingLastPathComponent().appendingPathComponent("source-partial")
+        let directory = target.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let partial = directory.appendingPathComponent("source-partial")
         try? FileManager.default.removeItem(at: partial)
         defer { try? FileManager.default.removeItem(at: partial) }
         try ImportMedia.copyDocument(from: source, to: partial)
@@ -378,6 +428,13 @@ actor LocalPlaybackLibrary {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    func enqueueSimulatorFixture(_ source: URL) async throws -> ImportJob {
+        let job = Self.makeJob(source)
+        try Self.stageSource(source, to: Self.inputURL(job))
+        try await jobs.save(job)
+        return job
+    }
+
     private static func makeSimulatorFixture(id: UUID) throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("A3 audio \(id.uuidString).wav")
         let frames = 20 * 8_000

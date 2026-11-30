@@ -143,6 +143,7 @@ final class EarHavenLaunchTests: XCTestCase {
         let title = app.staticTexts["import.review.title"]
         waitForLabel(aac, on: title, timeout: 30)
         app.terminate()
+        app.launchEnvironment["EARHAVEN_UI_TEST_HOLD_CONFIRMATION"] = aac
         app.launch()
 
         let silent = app.staticTexts["import.failure.A5-silent-\(id)"]
@@ -154,10 +155,27 @@ final class EarHavenLaunchTests: XCTestCase {
         let aacJob = app.buttons["import.review.\(aac)"]
         reveal(aacJob, in: app)
         aacJob.tap()
-        let frame = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "import.review.frame.")).firstMatch
+        let frames = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "import.review.frame."))
+        XCTAssertTrue(frames.firstMatch.waitForExistence(timeout: 10))
+        let frame = frames.firstMatch.isSelected ? frames.element(boundBy: 1) : frames.firstMatch
         reveal(frame, in: app)
-        frame.tap()
+        let chosen = app.buttons[frame.identifier]
+        chosen.tap()
+        XCTAssertTrue(chosen.isSelected)
         let save = app.buttons["import.review.save"]
+        reveal(save, in: app)
+        save.tap()
+
+        let committing = app.descendants(matching: .any)["import.review.committing"].firstMatch
+        XCTAssertTrue(committing.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "EARHAVEN_UI_TEST_HOLD_CONFIRMATION")
+        app.launch()
+        XCTAssertFalse(app.buttons[aac].exists)
+        reveal(aacJob, in: app)
+        aacJob.tap()
+        reveal(chosen, in: app)
+        XCTAssertTrue(chosen.isSelected)
         reveal(save, in: app)
         save.tap()
         waitUntil(aacJob, predicate: NSPredicate(format: "exists == NO"))

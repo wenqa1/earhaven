@@ -9,6 +9,7 @@ final class PlaybackHomeModel: ObservableObject {
     @Published private(set) var importJobs: [ImportJob] = []
     @Published private(set) var isImporting = false
     @Published private(set) var isConfirming = false
+    @Published private(set) var isCommittingImport = false
     @Published private(set) var importReview: ImportReview?
     @Published private(set) var libraryMessage: String?
     @Published private(set) var failureMessages: [String: String] = [:]
@@ -17,6 +18,7 @@ final class PlaybackHomeModel: ObservableObject {
     private let lastLocation: @MainActor () -> String?
     private var didStart = false
     private var isForeground = true
+    private var isRegisteringImports = false
     private var importTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
     private var endBackgroundTask: (() -> Void)?
@@ -36,7 +38,7 @@ final class PlaybackHomeModel: ObservableObject {
     func start() async {
         guard !didStart else { return }
         didStart = true
-        await library.cleanUpFinishedImports()
+        await library.recoverImports()
         await refreshTracks()
         if let location = lastLocation(), let index = tracks.firstIndex(where: { $0.location.id == location }) {
             await send(.loadQueue(tracks, startAt: index, play: false))
@@ -62,15 +64,24 @@ final class PlaybackHomeModel: ObservableObject {
             libraryMessage = "无法读取所选文件。"
         case .success(let files):
             guard !files.isEmpty else { return }
+            isRegisteringImports = true
+            holdImportBackgroundTime()
             beginWork {
-                var queued: [ImportJob] = []
-                var failed = 0
-                for file in files {
-                    if Task.isCancelled { break }
-                    do { queued.append(try await self.library.enqueue(file)) }
-                    catch { if !Task.isCancelled { failed += 1 } }
+                let queued: [ImportJob]
+                do {
+                    queued = try await self.library.enqueue(files)
+                } catch {
+                    self.isRegisteringImports = false
+                    self.libraryMessage = "无法登记所选文件，请重新选择。"
+                    return
                 }
-                await self.process(queued, selectionFailures: failed)
+                self.isRegisteringImports = false
+                self.endBackgroundTask?()
+                self.endBackgroundTask = nil
+                await self.refreshJobs()
+                if self.isForeground, !Task.isCancelled {
+                    await self.process(queued)
+                }
             }
         }
     }
@@ -79,9 +90,8 @@ final class PlaybackHomeModel: ObservableObject {
         if isBackground {
             isForeground = false
             if importTask != nil {
-                endBackgroundTask?()
-                endBackgroundTask = beginImportCleanup { [weak self] in self?.importTask?.cancel() }
-                importTask?.cancel()
+                holdImportBackgroundTime()
+                if !isRegisteringImports { importTask?.cancel() }
             }
         } else if isActive {
             isForeground = true
@@ -126,11 +136,16 @@ final class PlaybackHomeModel: ObservableObject {
     func confirm(_ review: ImportReview, selection: ImportFrameCandidate?, photo: Data?, trash: Bool) async {
         guard !isConfirming, importReview?.job.id == review.job.id else { return }
         isConfirming = true
-        defer { isConfirming = false }
+        defer {
+            isCommittingImport = false
+            isConfirming = false
+        }
         let finish = beginImportCleanup(onExpiration: {})
         defer { finish() }
         do {
-            let result = try await library.confirm(id: review.job.id, selection: selection, photo: photo, trash: trash)
+            let result = try await library.confirm(id: review.job.id, selection: selection, photo: photo, trash: trash) { [weak self] in
+                self?.isCommittingImport = true
+            }
             switch result {
             case .sourceRetained: libraryMessage = "已导入音频。文件提供方未能把源视频移到最近删除，原文件已保留。"
             case .duplicate: libraryMessage = "已跳过重复文件。"
@@ -154,8 +169,13 @@ final class PlaybackHomeModel: ObservableObject {
 
     func send(_ command: PlaybackCommand) async { await session.send(command) }
 
+    private func holdImportBackgroundTime() {
+        guard endBackgroundTask == nil else { return }
+        endBackgroundTask = beginImportCleanup { [weak self] in self?.importTask?.cancel() }
+    }
+
     private func beginWork(_ work: @escaping @MainActor () async -> Void) {
-        guard isForeground, importTask == nil else { return }
+        guard importTask == nil, isForeground || isRegisteringImports else { return }
         isImporting = true
         libraryMessage = nil
         progressTask = Task { [weak self] in
@@ -186,10 +206,10 @@ final class PlaybackHomeModel: ObservableObject {
         if !pending.isEmpty { beginWork { await self.process(pending) } }
     }
 
-    private func process(_ jobs: [ImportJob], selectionFailures: Int = 0) async {
+    private func process(_ jobs: [ImportJob]) async {
         var imported = 0
         var duplicate = 0
-        var failed = selectionFailures
+        var failed = 0
         var reviewableIDs: [String] = []
         for job in jobs {
             if Task.isCancelled { break }
@@ -239,7 +259,7 @@ final class PlaybackHomeModel: ObservableObject {
         guard let fixtures = try? ImportMedia.makeSimulatorFixtures(id: id) else { return [] }
         var queued: [ImportJob] = []
         for file in fixtures {
-            if let job = try? await library.enqueue(file, keepOriginalReference: false) { queued.append(job) }
+            if let job = try? await library.enqueueSimulatorFixture(file) { queued.append(job) }
             try? FileManager.default.removeItem(at: file)
         }
         return queued

@@ -35,6 +35,13 @@ public struct PersistentRepositories: Sendable {
         themes = CoreDataRepository<Theme>(store: store)
     }
 
+    public func saveImportBatch(_ jobs: [ImportJob]) async throws {
+        try await store.write { context in
+            let now = Date()
+            for job in jobs { try context.persist(job, now: now) }
+        }
+    }
+
     public func saveImportedTrack(
         _ track: PlaybackTrack, cover: Cover? = nil, completedJob: ImportJob? = nil
     ) async throws {

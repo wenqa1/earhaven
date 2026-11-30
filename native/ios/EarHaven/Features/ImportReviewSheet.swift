@@ -117,7 +117,10 @@ struct ImportReviewSheet: View {
     init(review: ImportReview, model: PlaybackHomeModel) {
         self.review = review
         self.model = model
-        _selected = State(initialValue: review.job.candidateFrames.first { $0.isSuggested == true })
+        let suggested = review.job.candidateFrames.first { $0.isSuggested == true }
+        _selected = State(initialValue: review.savedChoice == nil ? suggested : review.savedChoice?.frame)
+        _custom = State(initialValue: review.savedChoice?.photo)
+        _trash = State(initialValue: review.canTrashSource && review.savedChoice?.trashSource == true)
     }
 
     var body: some View {
@@ -167,7 +170,10 @@ struct ImportReviewSheet: View {
                     Toggle("导入后将源视频移到最近删除", isOn: $trash)
                         .frame(minHeight: ImportLayout.target)
                 }
-                if model.isConfirming { ProgressView("正在保存") }
+                if model.isConfirming {
+                    ProgressView(model.isCommittingImport ? "正在写入资料库" : "正在保存")
+                        .accessibilityIdentifier(model.isCommittingImport ? "import.review.committing" : "import.review.saving")
+                }
                 Button {
                     Task { await model.confirm(review, selection: selected, photo: custom, trash: trash) }
                 } label: {
