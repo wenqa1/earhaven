@@ -18,7 +18,7 @@ internal class SleepTimer(
     private val nowMs: () -> Long,
     private val schedule: (delayMs: Long, tick: () -> Unit) -> (() -> Unit),
     private val readCountdown: () -> SleepCountdown?,
-    private val writeCountdown: (SleepCountdown?) -> Unit,
+    private val writeCountdown: (SleepCountdown?) -> Boolean,
     private val readVolume: () -> Float,
     private val writeVolume: (Float) -> Unit,
     private val publishState: (SleepTimerState) -> Unit,
@@ -34,6 +34,7 @@ internal class SleepTimer(
     }
 
     private var countdown: SleepCountdown? = null
+    private var mayHaveSavedCountdown = false
     private var cancelTick: (() -> Unit)? = null
     private var revision = 0L
     private var originalVolume: Float? = null
@@ -48,32 +49,43 @@ internal class SleepTimer(
 
     fun startCountdown(minutes: Int): Boolean {
         val duration = sleepTimerDurationMs(minutes) ?: return false
-        resetCountdown()
         val selected = SleepCountdown(nowMs() + duration, minutes)
+        // A failed write may still change the preferences cache. Force a later clear if needed.
+        mayHaveSavedCountdown = true
+        if (!writeCountdown(selected)) return false
+        resetCountdown()
         countdown = selected
-        writeCountdown(selected)
         tick(selected)
         return true
     }
 
-    fun setEndMode(mode: SleepTimerState) {
+    fun setEndMode(mode: SleepTimerState): Boolean {
         require(mode == SleepTimerState.EndOfCurrent || mode == SleepTimerState.EndOfQueue)
+        if (!clearSavedCountdown()) return false
         resetCountdown()
-        writeCountdown(null)
         publish(mode)
+        return true
     }
 
     fun restore() {
         resetCountdown()
         val saved = readCountdown()
+        mayHaveSavedCountdown = saved != null
         countdown = saved
         if (saved == null) publish(SleepTimerState.Off) else tick(saved)
     }
 
-    fun cancel() {
-        resetCountdown()
-        writeCountdown(null)
-        publish(SleepTimerState.Off)
+    fun cancel(): Boolean {
+        if (!clearSavedCountdown()) return false
+        turnOff()
+        return true
+    }
+
+    private fun clearSavedCountdown(): Boolean {
+        if (!mayHaveSavedCountdown) return true
+        if (!writeCountdown(null)) return false
+        mayHaveSavedCountdown = false
+        return true
     }
 
     fun close() = resetCountdown()
@@ -113,7 +125,13 @@ internal class SleepTimer(
         // Clear first because pausing can synchronously dispatch player events.
         countdown = null
         pausePlayback()
-        cancel()
+        turnOff()
+        clearSavedCountdown()
+    }
+
+    private fun turnOff() {
+        resetCountdown()
+        publish(SleepTimerState.Off)
     }
 
     private fun resetCountdown() {

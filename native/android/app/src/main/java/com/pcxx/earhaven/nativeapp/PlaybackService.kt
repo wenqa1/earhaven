@@ -89,7 +89,7 @@ class PlaybackService : MediaSessionService() {
                     edit.putLong(SleepTimer.KEY_DEADLINE_MS, countdown.deadlineMs)
                         .putInt(SleepTimer.KEY_MINUTES, countdown.minutes ?: 0)
                 }
-                edit.apply()
+                edit.commit()
             },
             readVolume = { player.volume },
             writeVolume = { player.volume = it },
@@ -191,9 +191,9 @@ class PlaybackService : MediaSessionService() {
             SET_SLEEP_TIMER_ACTION -> {
                 val endMode = args.getString(EXTRA_SLEEP_TIMER_END)
                 if (endMode == null) {
-                    if (!sleepTimer.startCountdown(args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0))) {
-                        return SessionResult.RESULT_ERROR_BAD_VALUE
-                    }
+                    val minutes = args.getInt(EXTRA_SLEEP_TIMER_MINUTES, 0)
+                    if (sleepTimerDurationMs(minutes) == null) return SessionResult.RESULT_ERROR_BAD_VALUE
+                    if (!sleepTimer.startCountdown(minutes)) return SessionResult.RESULT_ERROR_IO
                 } else {
                     val mode = when (endMode) {
                         SLEEP_TIMER_END_CURRENT -> SleepTimerState.EndOfCurrent
@@ -201,10 +201,12 @@ class PlaybackService : MediaSessionService() {
                         else -> return SessionResult.RESULT_ERROR_BAD_VALUE
                     }
                     if (engine.snapshot.current == null) return SessionResult.RESULT_ERROR_BAD_VALUE
-                    sleepTimer.setEndMode(mode)
+                    if (!sleepTimer.setEndMode(mode)) return SessionResult.RESULT_ERROR_IO
                 }
             }
-            CANCEL_SLEEP_TIMER_ACTION -> sleepTimer.cancel()
+            CANCEL_SLEEP_TIMER_ACTION -> {
+                if (!sleepTimer.cancel()) return SessionResult.RESULT_ERROR_IO
+            }
             CLEAR_PLAYBACK_NOTICE_ACTION -> engine.clearNotice()
             else -> return SessionResult.RESULT_ERROR_NOT_SUPPORTED
         }

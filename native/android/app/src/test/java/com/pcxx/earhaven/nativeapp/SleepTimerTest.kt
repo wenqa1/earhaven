@@ -145,18 +145,62 @@ class SleepTimerTest {
         assertEquals(SleepTimerState.Countdown(60_000L, 1), playback.state)
     }
 
+    @Test
+    fun failedPersistencePreservesAnActiveTimerAndCannotPreventExpiry() {
+        val clock = FakeClock()
+        val store = DeadlineStore()
+        val playback = FakePlayback(volume = 0.6f)
+        val timer = newTimer(clock, store, playback)
+        assertTrue(timer.startCountdown(1))
+        val saved = store.countdown
+        clock.advance(55_000L)
+        assertEquals(1, store.writes)
+        store.failWrites = true
+
+        assertFalse(timer.startCountdown(10))
+        assertFalse(timer.setEndMode(SleepTimerState.EndOfCurrent))
+        assertFalse(timer.cancel())
+        assertEquals(SleepTimerState.Countdown(5_000L, 1), playback.state)
+        assertEquals(saved, store.countdown)
+        assertEquals(0.3f, playback.volume, 0.001f)
+
+        clock.advance(5_000L)
+        assertEquals(listOf(0f), playback.pauseVolumes)
+        assertEquals(0.6f, playback.volume, 0.001f)
+        assertEquals(SleepTimerState.Off, playback.state)
+        assertEquals(saved, store.countdown)
+        assertFalse(timer.cancel())
+        store.failWrites = false
+        assertTrue(timer.cancel())
+        assertNull(store.countdown)
+        val writesAfterCleanup = store.writes
+        assertTrue(timer.cancel())
+        assertEquals(writesAfterCleanup, store.writes)
+    }
+
     private fun newTimer(clock: FakeClock, store: DeadlineStore, output: FakePlayback) = SleepTimer(
         nowMs = { clock.nowMs },
         schedule = clock::schedule,
         readCountdown = { store.countdown },
-        writeCountdown = { store.countdown = it },
+        writeCountdown = store::write,
         readVolume = { output.volume },
         writeVolume = { output.volume = it },
         publishState = { output.state = it },
         pausePlayback = { output.pauseVolumes.add(output.volume) },
     )
 
-    private class DeadlineStore(var countdown: SleepCountdown? = null)
+    private class DeadlineStore(var countdown: SleepCountdown? = null) {
+        var failWrites = false
+        var writes = 0
+            private set
+
+        fun write(value: SleepCountdown?): Boolean {
+            writes++
+            if (failWrites) return false
+            countdown = value
+            return true
+        }
+    }
 
     private class FakePlayback(var volume: Float) {
         var state: SleepTimerState = SleepTimerState.Off
