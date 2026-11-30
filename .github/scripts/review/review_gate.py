@@ -10,7 +10,6 @@ from urllib.request import Request, urlopen
 from review_paths import affects_security, valid_path
 
 CONTEXT = "EarHaven / review policy"
-CONFIRMED = "Maintainer confirmed this exact commit"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 
@@ -54,47 +53,60 @@ def paths_for_pull(github, number, expected_count):
     return paths
 
 
-def already_confirmed(github, sha):
+def confirmation_description(number, base_sha):
+    return f"Maintainer confirmed PR {number} at base {base_sha}"
+
+
+def already_confirmed(github, sha, number, base_sha):
     statuses = github.call("GET", f"/commits/{sha}/statuses?per_page=100")
     return any(status.get("context") == CONTEXT
                and status.get("state") == "success"
-               and status.get("description") == CONFIRMED
+               and status.get("description") == confirmation_description(number, base_sha)
                and (status.get("creator") or {}).get("login") == "github-actions[bot]"
                for status in statuses)
 
 
-def evaluate(github, event, event_name, actor, ref, repository, run_id):
+def matches_version(pull, branch, head, base):
+    return (pull.get("state") == "open" and pull["base"]["ref"] == branch
+            and pull["head"]["sha"] == head and pull["base"]["sha"] == base)
+
+
+def evaluate(github, event, event_name, actor, ref, repository, run_id, *, triggering_actor=None):
     default_branch = event["repository"]["default_branch"]
     manual = event_name == "workflow_dispatch"
     if manual:
         if ref != f"refs/heads/{default_branch}":
             raise ValueError("Manual confirmation must run on the default branch")
-        permission = github.call("GET", f"/collaborators/{quote(actor, safe='')}/permission")
-        if permission.get("permission") not in {"admin", "maintain"}:
-            raise PermissionError("Only a repository maintainer can confirm the review policy")
+        for login in {actor, triggering_actor or actor}:
+            permission = github.call("GET", f"/collaborators/{quote(login, safe='')}/permission")
+            if permission.get("permission") != "admin" and permission.get("role_name") != "maintain":
+                raise PermissionError("Only a repository maintainer can confirm the review policy")
         number_text = event["inputs"]["pr_number"]
         expected_sha = event["inputs"]["head_sha"]
+        expected_base = event["inputs"]["base_sha"]
     else:
         number_text = event.get("number")
         expected_sha = event["pull_request"]["head"]["sha"]
-    if not re.fullmatch(r"[1-9][0-9]*", str(number_text)) or not SHA.fullmatch(expected_sha):
-        raise ValueError("Expected a PR number and full head SHA")
+        expected_base = event["pull_request"]["base"]["sha"]
+    if (not re.fullmatch(r"[1-9][0-9]*", str(number_text)) or not SHA.fullmatch(expected_sha)
+            or not SHA.fullmatch(expected_base)):
+        raise ValueError("Expected a PR number and full head and base SHAs")
     number = int(number_text)
     pull = github.call("GET", f"/pulls/{number}")
-    if pull.get("state") != "open" or pull["base"]["ref"] != default_branch or pull["head"]["sha"] != expected_sha:
+    if not matches_version(pull, default_branch, expected_sha, expected_base):
         if manual:
-            raise ValueError("PR is closed, targets a different branch, or its head changed")
+            raise ValueError("PR is closed, or its head or target branch changed")
         return "stale"
     paths = paths_for_pull(github, number, pull.get("changed_files"))
     sensitive = any(affects_security(path) for path in paths)
-    if manual or (sensitive and already_confirmed(github, expected_sha)):
-        state, description = "success", CONFIRMED
+    if manual or (sensitive and already_confirmed(github, expected_sha, number, expected_base)):
+        state, description = "success", confirmation_description(number, expected_base)
     elif sensitive:
         state, description = "failure", "Review or permission changes require maintainer confirmation"
     else:
         state, description = "success", "Review policy passed for this commit"
     latest = github.call("GET", f"/pulls/{number}")
-    if latest.get("state") != "open" or latest["base"]["ref"] != default_branch or latest["head"]["sha"] != expected_sha:
+    if not matches_version(latest, default_branch, expected_sha, expected_base):
         if manual:
             raise ValueError("PR changed during confirmation")
         return "stale"
@@ -110,7 +122,8 @@ def main():
         event = json.load(stream)
     repository = os.environ["GITHUB_REPOSITORY"]
     status = evaluate(GitHub(repository, os.environ["GH_TOKEN"]), event, os.environ["GITHUB_EVENT_NAME"],
-                      os.environ["GITHUB_ACTOR"], os.environ["GITHUB_REF"], repository, os.environ["GITHUB_RUN_ID"])
+                      os.environ["GITHUB_ACTOR"], os.environ["GITHUB_REF"], repository, os.environ["GITHUB_RUN_ID"],
+                      triggering_actor=os.environ.get("GITHUB_TRIGGERING_ACTOR"))
     print(f"Trusted review policy result: {status}")
     return 1 if status == "failure" else 0
 

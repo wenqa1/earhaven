@@ -37,7 +37,7 @@ SwiftUI 工程位于 `native/ios`。在 macOS 上用 Xcode 打开 `native/ios/Ea
 
 当前主分支规则集需要 `Flutter checks` 和 `Secret scan`。迁移版本保留 `Flutter checks` 这个状态名，由它转交 `Native checks` 的结果。兼容任务只读取检查结论，实际构建使用 Kotlin 和 SwiftUI。`Secret scan` 继续检查凭据和私有文件。
 
-可信的 `Review policy` 从默认分支运行。普通 PR 会自动收到绑定当前提交的 `EarHaven / review policy` 状态。更改工作流、审核规则、权限配置等敏感内容时，维护者先独立审核，再从 Actions 的 `Review policy` 页面选 **Run workflow → main**，填入 `pr_number` 和 `head_sha`。出现新提交后，每次确认都绑定新版本。操作前按 PR 页面核对完整 SHA。
+可信的 `Review policy` 从默认分支运行。普通 PR 会自动收到绑定当前提交的 `EarHaven / review policy` 状态。更改工作流、审核规则、权限配置等敏感内容时，维护者先独立审核，再从 Actions 的 `Review policy` 页面选 **Run workflow → main**，填入 `pr_number`、`head_sha` 和 `base_sha`。确认同时绑定 PR 编号、贡献提交和目标分支提交。版本发生变化后，按当前的两个完整 SHA 重新审核。
 
 正式切换时，先确认新工作流已经进入默认分支，并用测试 PR 上的当前提交验证 `Native checks`、`Secret scan` 和 `EarHaven / review policy` 三项都正常出结果。再由维护者批准规则集变更，用上述三个已验证的检查替代过渡配置。保留 PR 流程、禁止强推和删除、要求解决讨论，以及适用于单维护者的审核方式。
 
@@ -45,7 +45,7 @@ SwiftUI 工程位于 `native/ios`。在 macOS 上用 Xcode 打开 `native/ios/Ea
 
 仓库使用 Dependabot 跟踪 GitHub Actions 的固定版本。新增 Gradle 或 Swift 依赖时，需要在 PR 写用途、许可、项目维护情况和对两端构建的影响。
 
-GitHub 的依赖图已查询验证，Dependabot 漏洞提醒已开启，Actions 变量 `DEPENDENCY_REVIEW_ENABLED` 已设为 `true`。涉及依赖文件的 PR 会触发 GitHub 依赖差异审查。 Dependabot 每周检查 GitHub Actions 版本。Gradle 或 Swift 的实际依赖覆盖以仓库依赖图和工作流结果为准。
+GitHub 的依赖图已查询验证，Dependabot 漏洞提醒已开启，Actions 变量 `DEPENDENCY_REVIEW_ENABLED` 已设为 `true`。涉及依赖文件的 PR 会触发 GitHub 依赖差异审查。Dependabot 每周检查 GitHub Actions 版本。Gradle 或 Swift 的实际依赖覆盖以仓库依赖图和工作流结果为准。
 
 ## 可选的 AI 初审怎么配置
 
@@ -57,6 +57,8 @@ AI 初审当前关闭。准备接入时，先确认所选中转服务的费用�
 | Repository variable | `AI_MODEL` | 中转服务实际支持的模型名称。 |
 | 审核环境 Secret | `AI_BASE_URL` | HTTPS 的 OpenAI 兼容接口基址。 |
 | 审核环境 Secret | `AI_API_KEY` | 审核专用、设有额度限制的 API Key。 |
+
+仓库所有者提交的公开 Issue 和已通过原生检查的正式 PR 可以自动进入初审。其他贡献者的问题先由基础分诊处理，外部 PR 可直接交给 Codex。GitHub 无法把外部 PR 的检查准确关联到当前提交时，AI 同样交由 Codex。维护者可在 **Actions → AI preliminary review → Run workflow → main** 发起额外初审，使用 `kind`、`number` 和 `revision` 指定目标。PR 的 `revision` 是完整提交 SHA，Issue 的 `revision` 是 Issue 或作者最新补充留言的 UTC 更新时间。资料不完整、风险未知或涉及审核规则时，继续用 Codex 核查。相同资料版本复用已有结果，模型调用受频次、大小和超时限制。每日 12 个候选任务是工作流软限制，专用 Key 的实际日额度需要在中转服务侧设置。碰到可能含敏感信息的文本、日志、附件链接、账户或设备路径时，模型流程会停止发送并交给 Codex。
 
 更换模型时更新 `AI_MODEL`，更换服务时一并更新接口地址和专用 Key。保持 Key 在审核环境的 Secrets 内，维护时只核对是否存在和是否可用。关闭开关后，GitHub 基础检查和 Codex 审核可以继续。若无需保留服务配置，可在 GitHub 删除这两个 Secrets，再到服务方撤销对应 Key。
 

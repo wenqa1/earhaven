@@ -1,0 +1,106 @@
+name: AI preliminary review
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
+  issues:
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 审核对象
+        required: true
+        type: choice
+        options: [pull, issue]
+      number:
+        description: PR 或 Issue 编号
+        required: true
+        type: string
+      revision:
+        description: PR 完整提交 SHA 或 Issue/原作者补充留言最新更新时间（UTC）
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.issue.number && format('issue-{0}', github.event.issue.number) || github.event.pull_request.number && format('pull-{0}', github.event.pull_request.number) || github.event.workflow_run.pull_requests[0].number && format('pull-{0}', github.event.workflow_run.pull_requests[0].number) || github.event.workflow_run.head_sha || format('{0}-{1}', inputs.kind, inputs.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' || github.event_name == 'issues' || github.event_name == 'issue_comment' }}
+
+jobs:
+  prepare:
+    name: Resolve the review target
+    if: >-
+      (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request') &&
+      (github.event.issue == null || (vars.AI_REVIEW_ENABLED == 'true' && github.event.issue.pull_request == null && github.event.sender.type != 'Bot' && (github.event_name != 'issue_comment' || github.event.comment.user.login == github.event.issue.user.login)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      kind: ${{ steps.prepare.outputs.kind }}
+      number: ${{ steps.prepare.outputs.number }}
+      revision: ${{ steps.prepare.outputs.revision }}
+      base_sha: ${{ steps.prepare.outputs.base_sha }}
+      ci_run: ${{ steps.prepare.outputs.ci_run }}
+      manual: ${{ steps.prepare.outputs.manual }}
+      risk: ${{ steps.prepare.outputs.risk }}
+    env:
+      AI_REVIEW_ENABLED: ${{ vars.AI_REVIEW_ENABLED }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out trusted review code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check metadata and update review status
+        id: prepare
+        run: python3 -B .github/scripts/review/ai_review.py prepare
+
+  review:
+    name: Optional model review
+    if: ${{ needs.prepare.outputs.number != '' && vars.AI_REVIEW_ENABLED == 'true' }}
+    needs: [prepare]
+    concurrency:
+      group: ai-review-model-budget
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ai-review
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AI_REVIEW_KIND: ${{ needs.prepare.outputs.kind }}
+      AI_REVIEW_NUMBER: ${{ needs.prepare.outputs.number }}
+      AI_REVIEW_REVISION: ${{ needs.prepare.outputs.revision }}
+      AI_REVIEW_BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      AI_REVIEW_CI_RUN: ${{ needs.prepare.outputs.ci_run }}
+      AI_REVIEW_MANUAL: ${{ needs.prepare.outputs.manual }}
+      AI_REVIEW_RISK: ${{ needs.prepare.outputs.risk }}
+    steps:
+      - name: Check out trusted review code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Review bounded public input and update the bot comment
+        env:
+          AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+        run: python3 -B .github/scripts/review/ai_review.py review

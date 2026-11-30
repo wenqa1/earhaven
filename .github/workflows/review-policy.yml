@@ -11,7 +11,11 @@ on:
         required: true
         type: string
       head_sha:
-        description: 审核过的完整提交 SHA
+        description: 审核过的完整头部提交 SHA
+        required: true
+        type: string
+      base_sha:
+        description: 审核时的完整目标分支提交 SHA
         required: true
         type: string
 
