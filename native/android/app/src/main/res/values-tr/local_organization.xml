@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">İçerik üreticileri</string>
+    <string name="local_tab_tags">Etiketler</string>
+    <string name="local_new_creator">Yeni içerik üreticisi</string>
+    <string name="local_new_tag">Yeni etiket</string>
+    <string name="local_filter_tags">Etiketlere göre filtrele</string>
+    <string name="local_empty_categories">Henüz kategori yok</string>
+    <string name="local_uncategorized">Kategorisiz</string>
+    <string name="local_edit_categories">İçerik üreticisini ve etiketleri düzenle</string>
+    <string name="local_category_name">Ad</string>
+    <string name="local_category_duplicate_name">Bu ad zaten kullanılıyor</string>
+    <string name="local_merge_tags">Etiketleri birleştir</string>
+    <string name="local_match_all_tags">Seçili etiketlerin tümü</string>
+    <string name="local_match_any_tag">Seçili etiketlerden herhangi biri</string>
+    <string name="local_organization_save_failed">Değişiklikler kaydedilemedi. Tekrar deneyin.</string>
+    <string name="local_edit_playlist_order">Çalma listesi sırasını düzenle</string>
+    <string name="local_unavailable_track">Parça kullanılamıyor</string>
+    <string name="local_move_track_up">Parçayı yukarı taşı</string>
+    <string name="local_move_track_down">Parçayı aşağı taşı</string>
+    <string name="local_playlist_order">Çalma listesi sırası</string>
+    <string name="local_empty_category_tracks">Bu kategoride henüz parça yok</string>
+    <string name="local_delete_creator_confirm">“%1$s” silinsin mi? Parçaları kategorisiz kalacak.</string>
+    <string name="local_delete_tag_confirm">“%1$s” silinip ilgili parçalardan kaldırılsın mı?</string>
+    <string name="local_playlist_order_refreshed">Çalma listesi değişti. Geçerli parçalar yeniden yüklendi.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d parça</item>
+        <item quantity="other">%d parça</item>
+    </plurals>
+</resources>

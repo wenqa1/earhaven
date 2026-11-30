@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">クリエイター</string>
+    <string name="local_tab_tags">タグ</string>
+    <string name="local_new_creator">クリエイターを追加</string>
+    <string name="local_new_tag">タグを追加</string>
+    <string name="local_filter_tags">タグで絞り込む</string>
+    <string name="local_empty_categories">カテゴリがありません</string>
+    <string name="local_uncategorized">未分類</string>
+    <string name="local_edit_categories">クリエイターとタグを編集</string>
+    <string name="local_category_name">名前</string>
+    <string name="local_category_duplicate_name">この名前は既に使われています</string>
+    <string name="local_merge_tags">タグを統合</string>
+    <string name="local_match_all_tags">選択したすべてのタグに一致</string>
+    <string name="local_match_any_tag">選択したいずれかのタグに一致</string>
+    <string name="local_organization_save_failed">変更を保存できませんでした。もう一度お試しください。</string>
+    <string name="local_edit_playlist_order">プレイリストの順序を編集</string>
+    <string name="local_unavailable_track">利用できない曲</string>
+    <string name="local_move_track_up">曲を上へ移動</string>
+    <string name="local_move_track_down">曲を下へ移動</string>
+    <string name="local_playlist_order">プレイリスト順</string>
+    <string name="local_empty_category_tracks">このカテゴリに曲はありません</string>
+    <string name="local_delete_creator_confirm">「%1$s」を削除しますか？所属する曲は未分類に移動します。</string>
+    <string name="local_delete_tag_confirm">「%1$s」を削除して、曲からこのタグを外しますか？</string>
+    <string name="local_playlist_order_refreshed">プレイリストが変更されたため、現在の曲を読み込み直しました。</string>
+    <plurals name="local_count_songs">
+        <item quantity="other">%d 曲</item>
+    </plurals>
+</resources>

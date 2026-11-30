@@ -1,6 +1,6 @@
 # 开发指南
 
-本指南对应仓库根目录的唯一 Flutter 工程。Windows 本机工具链、Pub/Gradle 缓存、Android SDK、临时文件和构建输出均按项目约定放在 仓库根目录 内。
+Android 客户端在 [`native/android`](../native/android)，由 LastWave Native 5.3.0 派生。构建、单测和 Lint 命令见[原生 Android 构建说明](../native/android/EARHAVEN-CHANGES.md)。以下命令用于仓库根目录保留的 Flutter 基线。Windows 本机工具链、缓存、SDK 和临时文件放在工作区。
 
 ## 环境
 

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Creator</string>
+    <string name="local_tab_tags">Tag</string>
+    <string name="local_new_creator">Nuovo creator</string>
+    <string name="local_new_tag">Nuovo tag</string>
+    <string name="local_filter_tags">Filtra per tag</string>
+    <string name="local_empty_categories">Non ci sono ancora categorie</string>
+    <string name="local_uncategorized">Senza categoria</string>
+    <string name="local_edit_categories">Modifica creator e tag</string>
+    <string name="local_category_name">Nome</string>
+    <string name="local_category_duplicate_name">Questo nome esiste già</string>
+    <string name="local_merge_tags">Unisci tag</string>
+    <string name="local_match_all_tags">Corrispondenza con tutti i tag selezionati</string>
+    <string name="local_match_any_tag">Corrispondenza con almeno un tag selezionato</string>
+    <string name="local_organization_save_failed">Impossibile salvare le modifiche. Riprova.</string>
+    <string name="local_edit_playlist_order">Modifica l’ordine della playlist</string>
+    <string name="local_unavailable_track">Brano non disponibile</string>
+    <string name="local_move_track_up">Sposta il brano in alto</string>
+    <string name="local_move_track_down">Sposta il brano in basso</string>
+    <string name="local_playlist_order">Ordine della playlist</string>
+    <string name="local_empty_category_tracks">Questa categoria non contiene ancora brani</string>
+    <string name="local_delete_creator_confirm">Eliminare «%1$s»? I suoi brani rimarranno senza categoria.</string>
+    <string name="local_delete_tag_confirm">Eliminare «%1$s» e rimuoverlo dai brani associati?</string>
+    <string name="local_playlist_order_refreshed">La playlist è cambiata. I brani attuali sono stati ricaricati.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d brano</item>
+        <item quantity="many">%d brani</item>
+        <item quantity="other">%d brani</item>
+    </plurals>
+</resources>

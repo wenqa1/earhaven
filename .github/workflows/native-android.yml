@@ -1,0 +1,59 @@
+name: Native Android
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native/android/**'
+      - '.github/workflows/native-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-android:
+    name: Native Android checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native/android
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-37.0
+            build-tools;36.0.0
+            cmake;3.22.1
+            ndk;28.2.13676358
+
+      - name: Build, test and lint
+        run: >-
+          bash ./gradlew --no-daemon --console=plain --continue
+          :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
+      - name: Upload unit test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-android-reports
+          path: |
+            native/android/app/build/reports/tests/testDebugUnitTest/
+            native/android/app/build/test-results/testDebugUnitTest/TEST-*.xml
+            native/android/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">रचनाकार</string>
+    <string name="local_tab_tags">टैग</string>
+    <string name="local_new_creator">नया रचनाकार</string>
+    <string name="local_new_tag">नया टैग</string>
+    <string name="local_filter_tags">टैग से फ़िल्टर करें</string>
+    <string name="local_empty_categories">अभी कोई श्रेणी नहीं है</string>
+    <string name="local_uncategorized">अवर्गीकृत</string>
+    <string name="local_edit_categories">रचनाकार और टैग संपादित करें</string>
+    <string name="local_category_name">नाम</string>
+    <string name="local_category_duplicate_name">यह नाम पहले से मौजूद है</string>
+    <string name="local_merge_tags">टैग मिलाएँ</string>
+    <string name="local_match_all_tags">सभी चुने गए टैग से मिलाएँ</string>
+    <string name="local_match_any_tag">किसी भी चुने गए टैग से मिलाएँ</string>
+    <string name="local_organization_save_failed">बदलाव सहेजे नहीं जा सके। फिर कोशिश करें।</string>
+    <string name="local_edit_playlist_order">प्लेलिस्ट का क्रम बदलें</string>
+    <string name="local_unavailable_track">ट्रैक उपलब्ध नहीं है</string>
+    <string name="local_move_track_up">ट्रैक ऊपर ले जाएँ</string>
+    <string name="local_move_track_down">ट्रैक नीचे ले जाएँ</string>
+    <string name="local_playlist_order">प्लेलिस्ट का क्रम</string>
+    <string name="local_empty_category_tracks">इस श्रेणी में अभी कोई ट्रैक नहीं है</string>
+    <string name="local_delete_creator_confirm">“%1$s” हटाएँ? इसके ट्रैक अवर्गीकृत हो जाएँगे।</string>
+    <string name="local_delete_tag_confirm">“%1$s” हटाएँ और संबंधित ट्रैक से यह टैग हटाएँ?</string>
+    <string name="local_playlist_order_refreshed">प्लेलिस्ट बदल गई है। मौजूदा ट्रैक फिर से लोड किए गए हैं।</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d ट्रैक</item>
+        <item quantity="other">%d ट्रैक</item>
+    </plurals>
+</resources>
