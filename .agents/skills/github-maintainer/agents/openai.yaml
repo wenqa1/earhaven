@@ -1,0 +1,4 @@
+interface:
+  display_name: "静听 GitHub 维护"
+  short_description: "巡检静听社区并独立审核问题和代码，给出大白话中文建议"
+  default_prompt: "用 $github-maintainer 巡检静听的待审核 PR，并给出中文建议。"

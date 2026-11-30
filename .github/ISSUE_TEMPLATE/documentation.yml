@@ -1,0 +1,23 @@
+name: 文档问题
+description: 指出说明缺失、错误或过时的内容
+title: "[文档] "
+labels: [documentation]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: 文档位置
+      placeholder: 文件名、网页链接或应用内的说明页面
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 文档问题
+      placeholder: 说明哪里有误，或者哪一步缺少解释。
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 修改建议
