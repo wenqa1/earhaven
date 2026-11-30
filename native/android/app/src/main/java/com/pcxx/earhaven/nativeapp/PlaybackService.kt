@@ -23,6 +23,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.pcxx.earhaven.nativeapp.domain.PlaybackMode
 import com.pcxx.earhaven.nativeapp.domain.SleepTimerState
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -65,7 +66,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setPauseAtEndOfMediaItems(true)
             .build()
-        val timerPreferences = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val timerFile = SleepTimerDeadlineFile(File(filesDir, "sleep_timer_deadline").toPath())
         val handler = Handler(player.applicationLooper)
         sleepTimer = SleepTimer(
             nowMs = System::currentTimeMillis,
@@ -76,21 +77,15 @@ class PlaybackService : MediaSessionService() {
                 cancel
             },
             readCountdown = {
-                timerPreferences.getLong(SleepTimer.KEY_DEADLINE_MS, 0L).takeIf { it > 0L }?.let { deadline ->
-                    val minutes = timerPreferences.getInt(SleepTimer.KEY_MINUTES, 0).takeIf { it in 1..180 }
-                    SleepCountdown(deadline, minutes)
+                timerFile.load {
+                    val legacy = getSharedPreferences(SleepTimer.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                    legacy.getLong(SleepTimer.KEY_DEADLINE_MS, 0L).takeIf { it > 0L }?.let { deadline ->
+                        val minutes = legacy.getInt(SleepTimer.KEY_MINUTES, 0).takeIf { it in 1..180 }
+                        SleepCountdown(deadline, minutes)
+                    }
                 }
             },
-            writeCountdown = { countdown ->
-                val edit = timerPreferences.edit()
-                if (countdown == null) {
-                    edit.remove(SleepTimer.KEY_DEADLINE_MS).remove(SleepTimer.KEY_MINUTES)
-                } else {
-                    edit.putLong(SleepTimer.KEY_DEADLINE_MS, countdown.deadlineMs)
-                        .putInt(SleepTimer.KEY_MINUTES, countdown.minutes ?: 0)
-                }
-                edit.commit()
-            },
+            writeCountdown = timerFile::save,
             readVolume = { player.volume },
             writeVolume = { player.volume = it },
             publishState = { state -> playbackSession.update { it.copy(sleepTimer = state) } },

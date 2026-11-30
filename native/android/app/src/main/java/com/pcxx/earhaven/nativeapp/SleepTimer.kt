@@ -50,9 +50,8 @@ internal class SleepTimer(
     fun startCountdown(minutes: Int): Boolean {
         val duration = sleepTimerDurationMs(minutes) ?: return false
         val selected = SleepCountdown(nowMs() + duration, minutes)
-        // A failed write may still change the preferences cache. Force a later clear if needed.
-        mayHaveSavedCountdown = true
         if (!writeCountdown(selected)) return false
+        mayHaveSavedCountdown = true
         resetCountdown()
         countdown = selected
         tick(selected)

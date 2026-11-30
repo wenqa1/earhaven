@@ -5,9 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SleepTimerTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun acceptsPresetsAndTheWholeCustomRange() {
         for (minutes in listOf(1, 10, 15, 20, 30, 60, 120, 180)) {
@@ -176,6 +180,25 @@ class SleepTimerTest {
         val writesAfterCleanup = store.writes
         assertTrue(timer.cancel())
         assertEquals(writesAfterCleanup, store.writes)
+    }
+
+    @Test
+    fun privateDeadlineFileSurvivesReopenAndAnEmptyRecordOverridesLegacyPreferences() {
+        val path = temporary.root.resolve("sleep_timer_deadline").toPath()
+        val legacy = SleepCountdown(1_900_000_000_000L, minutes = null)
+        val active = SleepCountdown(2_000_000_000_000L, minutes = 20)
+        val store = SleepTimerDeadlineFile(path)
+        assertEquals(legacy, store.load { legacy })
+        assertTrue(store.save(active))
+        assertEquals(active, SleepTimerDeadlineFile(path).load { error("The private record must be authoritative") })
+        assertTrue(store.save(null))
+        assertNull(SleepTimerDeadlineFile(path).load { error("Cancellation must take precedence over legacy values") })
+
+        val directory = temporary.newFolder("unreplaceable")
+        directory.resolve("existing").writeText("preserve")
+        assertFalse(SleepTimerDeadlineFile(directory.toPath()).save(active))
+        assertEquals("preserve", directory.resolve("existing").readText())
+        assertEquals(setOf("sleep_timer_deadline", "unreplaceable"), temporary.root.list()!!.toSet())
     }
 
     private fun newTimer(clock: FakeClock, store: DeadlineStore, output: FakePlayback) = SleepTimer(
