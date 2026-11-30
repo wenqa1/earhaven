@@ -5,11 +5,10 @@ import UIKit
 
 @MainActor
 final class AVPlayerPlaybackSession: PlaybackSession {
-    private static let sleepTimerDeadlineKey = "sleepTimerDeadlineMs"
-
     private let player = AVPlayer()
     private let progress: any PlaybackProgressRepository
     private let wallTimeMs: @MainActor () -> Int64
+    private let saveSleepTimerDeadline: (Int64?) throws -> Void
     private let rememberLocation: @MainActor (String) -> Void
     private let audioSession = AVAudioSession.sharedInstance()
     private var machine: PlaybackMachine
@@ -34,14 +33,16 @@ final class AVPlayerPlaybackSession: PlaybackSession {
 
     init(
         progress: any PlaybackProgressRepository,
+        sleepTimerDeadlineMs: Int64?,
+        saveSleepTimerDeadline: @escaping (Int64?) throws -> Void,
         wallTimeMs: @escaping @MainActor () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) },
         rememberLocation: @escaping @MainActor (String) -> Void
     ) throws {
         self.progress = progress
         self.wallTimeMs = wallTimeMs
+        self.saveSleepTimerDeadline = saveSleepTimerDeadline
         self.rememberLocation = rememberLocation
-        let deadline = UserDefaults.standard.integer(forKey: Self.sleepTimerDeadlineKey)
-        machine = PlaybackMachine(sleepTimerDeadlineMs: Int64(deadline))
+        machine = PlaybackMachine(sleepTimerDeadlineMs: sleepTimerDeadlineMs)
         try audioSession.setCategory(.playback, mode: .spokenAudio)
         player.actionAtItemEnd = .pause
         refreshSleepTimer()
@@ -134,11 +135,11 @@ final class AVPlayerPlaybackSession: PlaybackSession {
     }
 
     private func setSleepTimer(_ mode: SleepTimerMode?) {
-        guard let update = machine.setSleepTimer(mode, nowMs: wallTimeMs(), volume: player.volume) else { return }
-        if let deadlineMs = machine.sleepTimerDeadlineMs {
-            UserDefaults.standard.set(deadlineMs, forKey: Self.sleepTimerDeadlineKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.sleepTimerDeadlineKey)
+        guard let update = machine.setSleepTimer(
+            mode, nowMs: wallTimeMs(), volume: player.volume, saveDeadline: saveSleepTimerDeadline
+        ) else {
+            publish()
+            return
         }
         applySleepTimerUpdate(update)
     }
@@ -176,7 +177,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
             player.volume = volume
         case .pause(let restoreVolume):
             pausePlayer(restoreVolume: restoreVolume)
-            UserDefaults.standard.removeObject(forKey: Self.sleepTimerDeadlineKey)
+            try? saveSleepTimerDeadline(nil)
         }
         publish()
     }

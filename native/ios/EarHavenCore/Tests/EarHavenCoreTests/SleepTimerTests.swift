@@ -190,6 +190,32 @@ final class SleepTimerTests: XCTestCase {
         }
     }
 
+    func testFailedDeadlineWriteRetainsTheConfirmedTimerAndFade() throws {
+        struct CannotWrite: Error {}
+        var machine = PlaybackMachine()
+        _ = try prepare(&machine)
+        var savedDeadline: Int64?
+        _ = try XCTUnwrap(machine.setSleepTimer(.countdown(minutes: 1), nowMs: 0, volume: 0.8) {
+            savedDeadline = $0
+        })
+        XCTAssertEqual(savedDeadline, 60_000)
+        let fading = machine.updateSleepTimer(nowMs: 55_000, volume: 0.8)
+        XCTAssertEqual(fading.action, .changeVolume(0.4))
+
+        for mode in [nil, SleepTimerMode.endOfCurrent, .countdown(minutes: 10)] {
+            XCTAssertNil(machine.setSleepTimer(mode, nowMs: 55_000, volume: 0.4) { _ in throw CannotWrite() })
+            XCTAssertEqual(machine.state.sleepTimer, .countdown(remainingMs: 5_000))
+            XCTAssertEqual(machine.sleepTimerDeadlineMs, savedDeadline)
+            XCTAssertTrue(machine.state.sleepTimerSaveFailed)
+        }
+        let cancelled = try XCTUnwrap(machine.setSleepTimer(nil, nowMs: 55_000, volume: 0.4) {
+            savedDeadline = $0
+        })
+        XCTAssertNil(savedDeadline)
+        XCTAssertFalse(machine.state.sleepTimerSaveFailed)
+        XCTAssertEqual(cancelled.action, .changeVolume(0.8))
+    }
+
     private func prepare(_ machine: inout PlaybackMachine) throws -> UInt64 {
         let session = try XCTUnwrap(machine.replaceQueue([track("a"), track("b")], startAt: 0, play: true))
         machine.prepared(positionMs: 2_000, durationMs: 8_000, sessionID: session)

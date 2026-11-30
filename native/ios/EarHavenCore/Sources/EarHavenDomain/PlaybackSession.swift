@@ -40,6 +40,7 @@ public struct PlaybackState: Equatable, Sendable {
     public internal(set) var durationMs: Int64?
     public internal(set) var status: PlaybackStatus
     public internal(set) var sleepTimer: SleepTimerState
+    public internal(set) var sleepTimerSaveFailed = false
     public internal(set) var completionMode: PlaybackCompletionMode = .single
     public internal(set) var locationID: String?
     public internal(set) var persistedPositionMs: Int64?

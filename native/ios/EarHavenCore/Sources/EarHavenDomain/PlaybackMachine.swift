@@ -137,8 +137,10 @@ public struct PlaybackMachine: Sendable {
     }
 
     public mutating func setSleepTimer(
-        _ mode: SleepTimerMode?, nowMs: Int64, volume: Float
+        _ mode: SleepTimerMode?, nowMs: Int64, volume: Float,
+        saveDeadline: (Int64?) throws -> Void = { _ in }
     ) -> SleepTimer.Update? {
+        var candidate = sleepTimer
         if let mode {
             switch mode {
             case .endOfCurrent, .endOfQueue:
@@ -146,10 +148,19 @@ public struct PlaybackMachine: Sendable {
             case .countdown:
                 break
             }
-            guard sleepTimer.start(mode, nowMs: nowMs) else { return nil }
+            guard candidate.start(mode, nowMs: nowMs) else { return nil }
         } else {
-            sleepTimer.cancel()
+            candidate.cancel()
         }
+        if candidate.deadlineMs != sleepTimer.deadlineMs {
+            do { try saveDeadline(candidate.deadlineMs) }
+            catch {
+                state.sleepTimerSaveFailed = true
+                return nil
+            }
+        }
+        sleepTimer = candidate
+        state.sleepTimerSaveFailed = false
         continuesSleepQueue = false
         return updateSleepTimer(nowMs: nowMs, volume: volume)
     }
@@ -165,7 +176,10 @@ public struct PlaybackMachine: Sendable {
     public mutating func updateSleepTimer(nowMs: Int64, volume: Float) -> SleepTimer.Update {
         let update = sleepTimer.update(nowMs: nowMs, currentVolume: volume)
         state.sleepTimer = update.state
-        if case .pause = update.action { pause() }
+        if case .pause = update.action {
+            state.sleepTimerSaveFailed = false
+            pause()
+        }
         return update
     }
 

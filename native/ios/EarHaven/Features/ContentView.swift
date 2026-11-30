@@ -278,6 +278,11 @@ private struct SleepTimerSheet: View {
             }
             .padding(.horizontal)
             List {
+                if model.state.sleepTimerSaveFailed {
+                    Text("无法保存定时变更，请重试。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if timer != .off {
                     Section {
                         Text(timer.summary)

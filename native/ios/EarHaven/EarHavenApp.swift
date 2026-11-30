@@ -33,8 +33,18 @@ struct EarHavenApp: App {
             try await persistent.saveImportedTrack(track)
         }
         let lastLocationKey = "lastPlaybackLocationID"
+        let legacyDeadlineKey = "sleepTimerDeadlineMs"
+        let deadlineFile = SleepTimerDeadlineFile(url: URL.applicationSupportDirectory.appendingPathComponent("SleepTimerDeadline"))
+        let legacyDeadlineMs = Int64(UserDefaults.standard.integer(forKey: legacyDeadlineKey))
         do {
-            let session = try AVPlayerPlaybackSession(progress: persistent.playbackProgress) { locationID in
+            let session = try AVPlayerPlaybackSession(
+                progress: persistent.playbackProgress,
+                sleepTimerDeadlineMs: try? deadlineFile.load(legacyDeadlineMs: legacyDeadlineMs),
+                saveSleepTimerDeadline: { deadlineMs in
+                    try deadlineFile.save(deadlineMs)
+                    UserDefaults.standard.removeObject(forKey: legacyDeadlineKey)
+                }
+            ) { locationID in
                 UserDefaults.standard.set(locationID, forKey: lastLocationKey)
             }
             model = PlaybackHomeModel(
