@@ -35,14 +35,25 @@ public struct PersistentRepositories: Sendable {
         themes = CoreDataRepository<Theme>(store: store)
     }
 
-    public func saveImportedTrack(_ track: PlaybackTrack) async throws {
-        guard try libraryUUID(track.audio.id) == libraryUUID(track.location.audioID) else {
+    public func saveImportedTrack(
+        _ track: PlaybackTrack, cover: Cover? = nil, completedJob: ImportJob? = nil
+    ) async throws {
+        let audioID = try libraryUUID(track.audio.id)
+        guard try audioID == libraryUUID(track.location.audioID) else {
             throw LibraryStoreError.invalidValue("AudioLocation.audioID")
+        }
+        if let cover, try libraryUUID(cover.audioID) != audioID {
+            throw LibraryStoreError.invalidValue("Cover.audioID")
+        }
+        if let completedJob, completedJob.stage != .done || completedJob.id != track.audio.id {
+            throw LibraryStoreError.invalidValue("ImportJob completion")
         }
         try await store.write { context in
             let now = Date()
             try context.persist(track.audio, now: now)
             try context.persist(track.location, now: now)
+            if let cover { try context.persist(cover, now: now) }
+            if let completedJob { try context.persist(completedJob, now: now) }
         }
     }
 }

@@ -175,10 +175,12 @@ public enum ImportStage: String, Sendable {
 public struct ImportFrameCandidate: Codable, Equatable, Sendable {
     public let positionMs: Int64
     public let imagePath: String?
+    public let isSuggested: Bool?
 
-    public init(positionMs: Int64, imagePath: String? = nil) {
+    public init(positionMs: Int64, imagePath: String? = nil, isSuggested: Bool? = nil) {
         self.positionMs = positionMs
         self.imagePath = imagePath
+        self.isSuggested = isSuggested
     }
 }
 

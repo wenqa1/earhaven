@@ -15,6 +15,9 @@
 		B10000000000000000000009 = {isa = PBXBuildFile; fileRef = F1000000000000000000000A; };
 		B1000000000000000000000A = {isa = PBXBuildFile; fileRef = F1000000000000000000000B; };
 
+		B1000000000000000000000B = {isa = PBXBuildFile; fileRef = F1000000000000000000000C; };
+		B1000000000000000000000C = {isa = PBXBuildFile; fileRef = F1000000000000000000000D; };
+		B1000000000000000000000D = {isa = PBXBuildFile; fileRef = F1000000000000000000000E; };
 		C10000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = P10000000000000000000001; proxyType = 1; remoteGlobalIDString = A10000000000000000000001; remoteInfo = EarHaven; };
 
 		F10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
@@ -29,12 +32,15 @@
 		F1000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemPlaybackControls.swift; sourceTree = "<group>"; };
 		F1000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlaybackLibrary.swift; sourceTree = "<group>"; };
 
+		F1000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportMedia.swift; sourceTree = "<group>"; };
+		F1000000000000000000000D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportReviewSheet.swift; sourceTree = "<group>"; };
+		F1000000000000000000000E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportSimulatorFixtures.swift; sourceTree = "<group>"; };
 		G10000000000000000000001 = {isa = PBXGroup; children = (G10000000000000000000002, G10000000000000000000003, G10000000000000000000004, ); sourceTree = "<group>"; };
 		G10000000000000000000002 = {isa = PBXGroup; children = (F10000000000000000000001, G10000000000000000000005, G10000000000000000000006, F10000000000000000000003, ); path = EarHaven; sourceTree = "<group>"; };
 		G10000000000000000000003 = {isa = PBXGroup; children = (F10000000000000000000004, ); path = EarHavenUITests; sourceTree = "<group>"; };
 		G10000000000000000000004 = {isa = PBXGroup; children = (F10000000000000000000005, F10000000000000000000006, ); name = Products; sourceTree = "<group>"; };
-		G10000000000000000000005 = {isa = PBXGroup; children = (F10000000000000000000002, F10000000000000000000007, F10000000000000000000008, ); path = Features; sourceTree = "<group>"; };
-		G10000000000000000000006 = {isa = PBXGroup; children = (F10000000000000000000009, F1000000000000000000000A, F1000000000000000000000B, ); path = Playback; sourceTree = "<group>"; };
+		G10000000000000000000005 = {isa = PBXGroup; children = (F10000000000000000000002, F10000000000000000000007, F10000000000000000000008, F1000000000000000000000D, ); path = Features; sourceTree = "<group>"; };
+		G10000000000000000000006 = {isa = PBXGroup; children = (F10000000000000000000009, F1000000000000000000000A, F1000000000000000000000B, F1000000000000000000000C, F1000000000000000000000E, ); path = Playback; sourceTree = "<group>"; };
 
 		P10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 2610; LastUpgradeCheck = 2610; TargetAttributes = {A10000000000000000000001 = {CreatedOnToolsVersion = 26.0; }; A10000000000000000000002 = {CreatedOnToolsVersion = 26.0; TestTargetID = A10000000000000000000001; }; }; }; buildConfigurationList = L10000000000000000000001; compatibilityVersion = "Xcode 15.0"; developmentRegion = zh_CN; hasScannedForEncodings = 0; knownRegions = (zh_CN, en, Base, ); mainGroup = G10000000000000000000001; packageReferences = (A20000000000000000000001, ); productRefGroup = G10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000001, A10000000000000000000002, ); };
 
@@ -43,7 +49,7 @@
 
 		D10000000000000000000001 = {isa = PBXTargetDependency; target = A10000000000000000000001; targetProxy = C10000000000000000000001; };
 
-		S10000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000003, B10000000000000000000004, B10000000000000000000007, B10000000000000000000008, B10000000000000000000009, B1000000000000000000000A, ); runOnlyForDeploymentPostprocessing = 0; };
+		S10000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000003, B10000000000000000000004, B10000000000000000000007, B10000000000000000000008, B10000000000000000000009, B1000000000000000000000A, B1000000000000000000000B, B1000000000000000000000C, B1000000000000000000000D, ); runOnlyForDeploymentPostprocessing = 0; };
 		S10000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000002, ); runOnlyForDeploymentPostprocessing = 0; };
 		R10000000000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		R10000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

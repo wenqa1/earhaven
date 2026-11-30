@@ -29,8 +29,11 @@ struct EarHavenApp: App {
             settings: persistent.settings,
             themes: persistent.themes
         )
-        let library = LocalPlaybackLibrary(audio: persistent.audio, locations: persistent.audioLocations) { track in
-            try await persistent.saveImportedTrack(track)
+        let library = LocalPlaybackLibrary(
+            audio: persistent.audio, locations: persistent.audioLocations,
+            covers: persistent.covers, jobs: persistent.importJobs
+        ) { track, cover, job in
+            try await persistent.saveImportedTrack(track, cover: cover, completedJob: job)
         }
         let lastLocationKey = "lastPlaybackLocationID"
         let legacyDeadlineKey = "sleepTimerDeadlineMs"
@@ -48,8 +51,7 @@ struct EarHavenApp: App {
                 UserDefaults.standard.set(locationID, forKey: lastLocationKey)
             }
             model = PlaybackHomeModel(
-                session: session, loadTracks: { try await library.availableTracks() },
-                importAudio: { try await library.importAudio(from: $0) },
+                session: session, library: library,
                 lastLocation: { UserDefaults.standard.string(forKey: lastLocationKey) }
             )
             playbackSetupMessage = nil

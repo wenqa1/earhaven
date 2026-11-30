@@ -57,7 +57,7 @@ private struct PlaybackHome: View {
                 if let message = model.libraryMessage {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
-                if model.isImporting { ProgressView("正在导入") }
+                ImportJobsView(model: model)
                 if model.tracks.isEmpty {
                     Text("资料库暂无音频").foregroundStyle(.secondary)
                 } else {
@@ -67,8 +67,11 @@ private struct PlaybackHome: View {
                                 Task { await model.play(track) }
                             } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: track.location.id == state.locationID ? "waveform" : "music.note")
-                                        .accessibilityHidden(true)
+                                    if let path = track.artworkPath { SavedArtwork(path: path, compact: true) }
+                                    else {
+                                        Image(systemName: track.location.id == state.locationID ? "waveform" : "music.note")
+                                            .accessibilityHidden(true)
+                                    }
                                     Text(track.audio.title).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .padding(.vertical, 12)
@@ -85,17 +88,22 @@ private struct PlaybackHome: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.audio, .movie, .video], allowsMultipleSelection: true) { result in
             Task { await model.importFiles(result) }
         }
         .sheet(isPresented: $showingSleepTimer) {
             SleepTimerSheet(model: model)
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: Binding(get: { model.importReview }, set: { if $0 == nil { model.closeReview() } })) { review in
+            ImportReviewSheet(review: review, model: model)
+                .presentationDragIndicator(.visible)
+        }
         .task { await model.observe() }
         .task { await model.start() }
         .onChange(of: scenePhase) { phase in
             if phase != .active { send(.checkpoint) }
+            Task { await model.sceneDidChange(isActive: phase == .active, isBackground: phase == .background) }
         }
         .onChange(of: state.sessionID) { _ in scrubbing = false }
     }
@@ -108,15 +116,18 @@ private struct PlaybackHome: View {
         Button {
             showingFileImporter = true
         } label: {
-            Label("导入音频", systemImage: "plus")
+            Label("导入音视频", systemImage: "plus")
         }
         .buttonStyle(.borderedProminent)
-        .disabled(model.isImporting)
+        .disabled(model.isImporting || model.isConfirming)
         .accessibilityIdentifier("library.import")
     }
 
     private func player(_ track: AudioItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let path = model.tracks.first(where: { $0.location.id == state.locationID })?.artworkPath {
+                SavedArtwork(path: path)
+            }
             Text(track.title).font(.title2.weight(.semibold)).accessibilityIdentifier("player.title")
             Text(statusLabel).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("player.status")
             if let duration = state.durationMs, duration > 0 {

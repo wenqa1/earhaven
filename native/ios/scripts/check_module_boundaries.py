@@ -30,7 +30,9 @@ def main() -> int:
             if file == composition_root:
                 allowed_in_file = allowed | {"EarHavenData"}
             elif playback in file.parents:
-                allowed_in_file = allowed | {"AVFAudio", "AVFoundation", "MediaPlayer", "UIKit"}
+                allowed_in_file = allowed | {"AVFAudio", "AVFoundation", "CryptoKit", "ImageIO", "MediaPlayer", "UIKit"}
+            elif file == app / "Features" / "ImportReviewSheet.swift":
+                allowed_in_file = allowed | {"PhotosUI", "UIKit"}
             text = file.read_text(encoding="utf-8")
             for match in IMPORT.finditer(text):
                 module = match.group(1)

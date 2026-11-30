@@ -230,7 +230,7 @@ final class AVPlayerPlaybackSession: PlaybackSession {
                 guard !Task.isCancelled, machine.matches(sessionID) else { return }
                 guard playable else { fail(.unreadableAudio, sessionID: sessionID); return }
                 attach(AVPlayerItem(asset: asset), sessionID: sessionID)
-                loadArtwork(for: asset, sessionID: sessionID)
+                loadArtwork(for: asset, path: track.artworkPath, sessionID: sessionID)
             } catch {
                 if !Task.isCancelled { fail(.unreadableAudio, sessionID: sessionID) }
             }
@@ -424,8 +424,15 @@ final class AVPlayerPlaybackSession: PlaybackSession {
         }
     }
 
-    private func loadArtwork(for asset: AVURLAsset, sessionID: UInt64) {
+    private func loadArtwork(for asset: AVURLAsset, path: String?, sessionID: UInt64) {
         artworkLoad = Task { [weak self] in
+            if let path, let url = try? LocalPlaybackLibrary.fileURL(for: path),
+               let data = try? Data(contentsOf: url), let image = UIImage(data: data),
+               !Task.isCancelled, let self, machine.matches(sessionID) {
+                artwork = image
+                publish()
+                return
+            }
             guard let metadata = try? await asset.load(.commonMetadata),
                   let entry = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first,
                   let data = try? await entry.load(.dataValue), let image = UIImage(data: data),

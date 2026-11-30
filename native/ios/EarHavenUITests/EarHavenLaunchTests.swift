@@ -115,6 +115,77 @@ final class EarHavenLaunchTests: XCTestCase {
         XCTAssertFalse(activeTimer.exists)
     }
 
+    func testVideoImportSurvivesRelaunchAndRejectsSilentAndDuplicateFiles() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let id = UUID().uuidString
+        let aac = "A5-AAC-\(id)"
+        let mp3 = "A5-MP3-\(id)"
+        let cancel = "A5-cancel-\(id)"
+        app.launchEnvironment["EARHAVEN_UI_TEST_VIDEO_ID"] = id
+        app.launchEnvironment["EARHAVEN_UI_TEST_HOLD_EXTRACTION"] = aac
+        app.launch()
+
+        let extracting = app.descendants(matching: .any)["import.stage.\(aac).extracting"].firstMatch
+        XCTAssertTrue(extracting.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["import.stage.\(cancel).queued"].firstMatch.exists)
+        let canceledJob = app.staticTexts["import.job.\(cancel)"]
+        let cancelButton = app.buttons["import.cancel.\(cancel)"]
+        reveal(cancelButton, in: app)
+        cancelButton.tap()
+        waitUntil(canceledJob, predicate: NSPredicate(format: "exists == NO"))
+        XCTAssertTrue(extracting.exists)
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "EARHAVEN_UI_TEST_VIDEO_ID")
+        app.launchEnvironment.removeValue(forKey: "EARHAVEN_UI_TEST_HOLD_EXTRACTION")
+        app.launch()
+
+        let title = app.staticTexts["import.review.title"]
+        waitForLabel(aac, on: title, timeout: 30)
+        app.terminate()
+        app.launch()
+
+        let silent = app.staticTexts["import.failure.A5-silent-\(id)"]
+        waitForLabel("文件没有音轨。", on: silent, timeout: 15)
+        XCTAssertFalse(canceledJob.exists)
+        XCTAssertFalse(app.staticTexts["import.job.A5-duplicate-\(id)"].exists)
+        XCTAssertFalse(app.buttons["A5-duplicate-\(id)"].exists)
+
+        let aacJob = app.buttons["import.review.\(aac)"]
+        reveal(aacJob, in: app)
+        aacJob.tap()
+        let frame = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "import.review.frame.")).firstMatch
+        reveal(frame, in: app)
+        frame.tap()
+        let save = app.buttons["import.review.save"]
+        reveal(save, in: app)
+        save.tap()
+        waitUntil(aacJob, predicate: NSPredicate(format: "exists == NO"))
+
+        let mp3Job = app.buttons["import.review.\(mp3)"]
+        reveal(mp3Job, in: app)
+        mp3Job.tap()
+        reveal(save, in: app)
+        save.tap()
+        waitUntil(mp3Job, predicate: NSPredicate(format: "exists == NO"))
+
+        let track = app.buttons[aac]
+        reveal(track, in: app)
+        track.tap()
+        waitForLabel(aac, on: app.staticTexts["player.title"])
+        waitUntil(app.staticTexts["player.status"], predicate: NSPredicate(
+            format: "exists == YES AND label IN %@", ["正在播放", "播放结束"]
+        ))
+        XCTAssertTrue(app.buttons[mp3].exists)
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), file: file, line: line)
+        for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !element.isHittable { app.swipeDown() }
+        XCTAssertTrue(element.isHittable, file: file, line: line)
+    }
+
     private func waitForLabel(_ label: String, on element: XCUIElement, timeout: TimeInterval = 10) {
         waitUntil(element, predicate: NSPredicate(format: "exists == YES AND label == %@", label), timeout: timeout)
     }

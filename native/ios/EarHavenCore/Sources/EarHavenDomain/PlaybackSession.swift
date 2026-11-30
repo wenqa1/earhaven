@@ -7,10 +7,12 @@ public protocol PlaybackSession: Sendable {
 public struct PlaybackTrack: Equatable, Sendable {
     public let audio: AudioItem
     public let location: AudioLocation
+    public let artworkPath: String?
 
-    public init(audio: AudioItem, location: AudioLocation) {
+    public init(audio: AudioItem, location: AudioLocation, artworkPath: String? = nil) {
         self.audio = audio
         self.location = location
+        self.artworkPath = artworkPath
     }
 }
 
