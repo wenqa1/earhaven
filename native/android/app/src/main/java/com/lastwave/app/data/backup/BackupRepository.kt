@@ -12,26 +12,38 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lastwave.app.data.autoeq.autoEqDataStore
+import com.lastwave.app.data.generate.StoredTrack
+import com.lastwave.app.data.generate.toGenerated
 import com.lastwave.app.playback.automix.api.autoMixDataStore
 import com.lastwave.app.data.local.db.SavedPlaylistDao
 import com.lastwave.app.data.local.db.SavedPlaylistEntity
 import com.lastwave.app.data.local.db.RecommendationExclusionDao
 import com.lastwave.app.data.local.db.RecommendationExclusionEntity
 import com.lastwave.app.data.local.readSafely
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistPublicMirror
 import com.lastwave.app.playback.loudnessDataStore
 import com.lastwave.app.playback.usb.internalDirectDataStore
 import com.lastwave.app.playback.usb.usbExclusiveDataStore
+import com.lastwave.app.util.FileExportHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val SCHEMA_VERSION = 9
+private const val SCHEMA_VERSION = 10
 private const val BACKUP_TYPE = "lastwave-backup"
 
 /**
@@ -79,7 +91,7 @@ data class BackupRecommendationExclusionSnapshot(
 )
 
 @Serializable
-data class BackupFile(
+internal data class BackupFile(
     val type: String = BACKUP_TYPE,
     val schemaVersion: Int = SCHEMA_VERSION,
     val createdAt: Long,
@@ -89,7 +101,11 @@ data class BackupFile(
     val recommendationExclusions: List<BackupRecommendationExclusionSnapshot> = emptyList(),
     /** Separate DataStore files (EQ, loudness, automix, USB), added in schema v9. */
     val extraStores: Map<String, BackupPrefsSnapshot> = emptyMap(),
-)
+    /** Older backups omit this field and leave the receiving offline library intact. */
+    val localOffline: LocalOfflineRepository.BackupSnapshot? = null,
+) {
+    val playlistCount: Int get() = playlists.size + (localOffline?.library?.playlists?.size ?: 0)
+}
 
 sealed interface RestoreResult {
     data class Success(val playlistCount: Int, val exclusionCount: Int) : RestoreResult
@@ -121,21 +137,31 @@ class BackupRepository @Inject constructor(
     private val playlistDao: SavedPlaylistDao,
     private val recommendationExclusionDao: RecommendationExclusionDao,
     private val playlistPublicMirror: PlaylistPublicMirror,
+    private val localOfflineRepository: LocalOfflineRepository,
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val mutex = Mutex()
 
-    fun checkBackup(content: String): BackupCheck {
+    suspend fun checkBackup(content: String): BackupCheck = withContext(Dispatchers.IO) {
         val backup = runCatching { json.decodeFromString<BackupFile>(content) }.getOrNull()
-            ?: return BackupCheck.Invalid
-        if (backup.type != BACKUP_TYPE) return BackupCheck.Invalid
-        if (backup.schemaVersion > SCHEMA_VERSION) return BackupCheck.UnsupportedSchema
-        return BackupCheck.Valid(backup.playlists.size)
+            ?: return@withContext BackupCheck.Invalid
+        when {
+            backup.type != BACKUP_TYPE -> BackupCheck.Invalid
+            backup.schemaVersion > SCHEMA_VERSION -> BackupCheck.UnsupportedSchema
+            else -> BackupCheck.Valid(backup.playlistCount)
+        }
     }
 
-    suspend fun buildBackup(appVersionName: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    suspend fun buildBackup(appVersionName: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock { buildSnapshot(appVersionName) }
+    }
+
+    private suspend fun buildSnapshot(appVersionName: String): String {
         val prefsSnapshot = dataStore.data.first().toSnapshot()
         val extraStores = extraStores().mapValues { (_, store) -> store.data.first().toSnapshot() }
-        val playlists = playlistDao.getAll().map {
+        val allPlaylists = playlistDao.getAll()
+        val localTracks = localIndex(allPlaylists)
+        val playlists = allPlaylists.filterNot { it.mode == LOCAL_SONGS_MODE }.map {
             BackupPlaylistSnapshot(
                 id = it.id,
                 title = it.title,
@@ -163,14 +189,21 @@ class BackupRepository @Inject constructor(
             playlists = playlists,
             recommendationExclusions = exclusions,
             extraStores = extraStores,
+            localOffline = localOfflineRepository.backupSnapshot(localTracks),
         )
-        json.encodeToString(backup)
+        return json.encodeToString(backup).also {
+            if (it.length > FileExportHelper.MAX_RESTORE_TEXT_CHARS) throw IOException("备份超过可恢复的大小限制")
+        }
     }
 
     suspend fun restore(
         content: String,
         preserveSignedInSession: Boolean = false,
-    ): RestoreResult {
+    ): RestoreResult = withContext(Dispatchers.IO) {
+        mutex.withLock { restoreLocked(content, preserveSignedInSession) }
+    }
+
+    private suspend fun restoreLocked(content: String, preserveSignedInSession: Boolean): RestoreResult {
         val backup = try {
             json.decodeFromString<BackupFile>(content)
         } catch (e: Exception) {
@@ -179,8 +212,17 @@ class BackupRepository @Inject constructor(
         if (backup.type != BACKUP_TYPE) return RestoreResult.InvalidFile
         if (backup.schemaVersion > SCHEMA_VERSION) return RestoreResult.UnsupportedSchema
 
-        val currentPrefs = try {
-            dataStore.data.first()
+        val currentPrefs: Preferences
+        val previousStores: Map<String, BackupPrefsSnapshot>
+        val previousPlaylists: List<SavedPlaylistEntity>
+        val previousExclusions: List<RecommendationExclusionEntity>
+        try {
+            currentPrefs = dataStore.data.first()
+            previousStores = extraStores().mapValues { (_, store) -> store.data.first().toSnapshot() }
+            previousPlaylists = playlistDao.getAll()
+            previousExclusions = recommendationExclusionDao.getAll()
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             return RestoreResult.Failed(error.message ?: "Could not read current settings")
         }
@@ -192,71 +234,76 @@ class BackupRepository @Inject constructor(
             emptyMap()
         }
 
-        val previousPrefsSnapshot = try { buildBackup("rollback") } catch (e: Exception) { null }
-        val previousPlaylists = try { playlistDao.getAll() } catch (e: Exception) { emptyList() }
-        val previousExclusions = try { recommendationExclusionDao.getAll() } catch (e: Exception) { emptyList() }
-
-        return try {
-            dataStore.edit { mutablePrefs ->
-                mutablePrefs.clear()
-                mutablePrefs.applySnapshot(backup.prefs)
-                if (preserveSignedInSession) {
-                    preservedAuthStrings.forEach { (name, value) ->
-                        mutablePrefs[stringPreferencesKey(name)] = value
-                    }
-                    mutablePrefs[booleanPreferencesKey(GUEST_MODE_PREFERENCE)] = false
-                }
-            }
-            restoreExtraStores(backup.extraStores)
-            playlistDao.replaceAll(backup.playlists.map { p ->
-                SavedPlaylistEntity(
-                    id = p.id,
-                    title = p.title,
-                    subtitle = p.subtitle,
-                    mode = p.mode,
-                    tracksJson = p.tracksJson,
-                    createdAtMillis = p.createdAtMillis,
-                    discoverSignature = p.discoverSignature,
-                    customCoverUri = p.customCoverUri,
-                    isPinned = p.isPinned,
-                )
-            })
-            if (backup.schemaVersion >= 7) {
-                recommendationExclusionDao.clear()
-                recommendationExclusionDao.upsertAll(
-                    backup.recommendationExclusions.map {
-                        RecommendationExclusionEntity(
-                            trackKey = it.trackKey,
-                            excludedAtMillis = it.excludedAtMillis,
-                            trackName = it.trackName,
-                            artistName = it.artistName,
-                        )
-                    },
-                )
-            }
-            playlistPublicMirror.writeFromDatabase()
-            RestoreResult.Success(backup.playlists.size, backup.recommendationExclusions.size)
-        } catch (e: Exception) {
+        // Once applied, complete the restore or roll back before allowing cancellation.
+        return withContext(NonCancellable) {
             try {
-                previousPrefsSnapshot?.let { rollback(it) }
-                playlistDao.replaceAll(previousPlaylists)
-                recommendationExclusionDao.clear()
-                recommendationExclusionDao.upsertAll(previousExclusions)
-            } catch (rollbackError: Exception) {
-                // Nothing more we can safely do — surface the original failure.
+                dataStore.edit { mutablePrefs ->
+                    mutablePrefs.clear()
+                    mutablePrefs.applySnapshot(backup.prefs)
+                    if (preserveSignedInSession) {
+                        preservedAuthStrings.forEach { (name, value) ->
+                            mutablePrefs[stringPreferencesKey(name)] = value
+                        }
+                        mutablePrefs[booleanPreferencesKey(GUEST_MODE_PREFERENCE)] = false
+                    }
+                }
+                restoreExtraStores(backup.extraStores)
+                // The local index points to storage on this installation. For v10 backups,
+                // keep the target index and associate offline metadata with it or a later scan.
+                val storedPlaylists = backup.playlists.filterNot { backup.localOffline != null && it.mode == LOCAL_SONGS_MODE }
+                val targetLocal = if (backup.localOffline == null) emptyList() else previousPlaylists.filter { local ->
+                    local.mode == LOCAL_SONGS_MODE && storedPlaylists.none { it.id == local.id }
+                }
+                playlistDao.replaceAll(targetLocal + storedPlaylists.map { p ->
+                    SavedPlaylistEntity(
+                        id = p.id,
+                        title = p.title,
+                        subtitle = p.subtitle,
+                        mode = p.mode,
+                        tracksJson = p.tracksJson,
+                        createdAtMillis = p.createdAtMillis,
+                        discoverSignature = p.discoverSignature,
+                        customCoverUri = p.customCoverUri,
+                        isPinned = p.isPinned,
+                    )
+                })
+                if (backup.schemaVersion >= 7) {
+                    recommendationExclusionDao.clear()
+                    recommendationExclusionDao.upsertAll(
+                        backup.recommendationExclusions.map {
+                            RecommendationExclusionEntity(
+                                trackKey = it.trackKey,
+                                excludedAtMillis = it.excludedAtMillis,
+                                trackName = it.trackName,
+                                artistName = it.artistName,
+                            )
+                        },
+                    )
+                }
+                playlistPublicMirror.writeFromDatabase().getOrThrow()
+                backup.localOffline?.let { localOfflineRepository.restoreBackup(it, localIndex(targetLocal)) }
+                RestoreResult.Success(backup.playlistCount, backup.recommendationExclusions.size)
+            } catch (error: Exception) {
+                try {
+                    dataStore.updateData { currentPrefs }
+                    restoreExtraStores(previousStores)
+                    playlistDao.replaceAll(previousPlaylists)
+                    recommendationExclusionDao.clear()
+                    recommendationExclusionDao.upsertAll(previousExclusions)
+                    playlistPublicMirror.writeFromDatabase().getOrThrow()
+                } catch (_: Exception) {
+                    return@withContext RestoreResult.Failed("Restore and rollback failed")
+                }
+                RestoreResult.Failed(error.message ?: "Restore failed")
             }
-            RestoreResult.Failed(e.message ?: "Restore failed")
         }
     }
 
-    private suspend fun rollback(snapshotJson: String) {
-        val snapshot = json.decodeFromString<BackupFile>(snapshotJson)
-        dataStore.edit { mutablePrefs ->
-            mutablePrefs.clear()
-            mutablePrefs.applySnapshot(snapshot.prefs)
+    private fun localIndex(playlists: List<SavedPlaylistEntity>) = playlists
+        .filter { it.mode == LOCAL_SONGS_MODE }
+        .flatMap { playlist ->
+            json.decodeFromString<List<StoredTrack>>(playlist.tracksJson).map(StoredTrack::toGenerated)
         }
-        restoreExtraStores(snapshot.extraStores)
-    }
 
     private fun extraStores(): Map<String, DataStore<Preferences>> = mapOf(
         "autoeq_prefs" to context.autoEqDataStore,

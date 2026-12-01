@@ -3,6 +3,7 @@ package com.lastwave.app.ui.settings
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.data.backup.BackupCheck
 import com.lastwave.app.data.backup.BackupRepository
 import com.lastwave.app.data.backup.RestoreResult
 import com.lastwave.app.data.generate.GenerateRepository
@@ -11,7 +12,9 @@ import com.lastwave.app.data.local.ThemeMode
 import com.lastwave.app.data.local.AppIcon
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.data.local.EqualizerSettings
+import com.lastwave.app.data.download.SafTreeFiles
 import com.lastwave.app.data.local.MiscSettings
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.local.SeekbarStyle
 import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -110,6 +114,7 @@ class SettingsViewModel @Inject constructor(
     private val discoverRepository: com.lastwave.app.data.discover.DiscoverRepository,
     private val backupRepository: BackupRepository,
     private val playlistRepository: PlaylistRepository,
+    private val localMusicLibrary: LocalMusicLibrary,
     private val musicPlayer: MusicPlayer,
     private val downloadManager: TrackDownloadManager,
     private val fileExportHelper: FileExportHelper,
@@ -957,7 +962,8 @@ class SettingsViewModel @Inject constructor(
             downloadManager.clearAllDownloads()
             discoverRepository.clearRecommendationExclusions()
             podcastProgressStore.clear()
-            playlistRepository.clearAll()
+            val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)
+            localMusicLibrary.clearSavedData(downloadFolder)
             runCatching { ytAuthManager.signOut() }
             // Screen-exit authentication can still be saving; reset must win that race.
             scrobblerActionJobs.values.toList().forEach { it.join() }
@@ -1036,13 +1042,14 @@ class SettingsViewModel @Inject constructor(
      *  before actually applying anything (§8.6). */
     fun stagePendingRestore(content: String, uri: android.net.Uri) {
         launchSettingsAction("stage the restore") {
-            val backup = try {
-                kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                    .decodeFromString(com.lastwave.app.data.backup.BackupFile.serializer(), content)
-                    .takeIf { it.type == "lastwave-backup" }
-            } catch (e: Exception) { null }
-            val mirrorCount = playlistRepository.publicMirrorPlaylistCount(content)
-            if (backup == null && mirrorCount == null) {
+            val check = backupRepository.checkBackup(content)
+            if (check == BackupCheck.UnsupportedSchema) {
+                _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_newer_backup)) }
+                return@launchSettingsAction
+            }
+            val backupCount = (check as? BackupCheck.Valid)?.playlistCount
+            val playlistCount = backupCount ?: withContext(Dispatchers.IO) { playlistRepository.publicMirrorPlaylistCount(content) }
+            if (playlistCount == null) {
                 _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_not_json)) }
                 return@launchSettingsAction
             }
@@ -1050,8 +1057,8 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     showRestoreConfirm = true,
                     pendingRestoreContent = content,
-                    pendingRestorePlaylistCount = backup?.playlists?.size ?: mirrorCount,
-                    pendingRestoreKind = if (backup != null) PendingRestoreKind.FULL_BACKUP else PendingRestoreKind.PLAYLIST_MIRROR,
+                    pendingRestorePlaylistCount = playlistCount,
+                    pendingRestoreKind = if (backupCount != null) PendingRestoreKind.FULL_BACKUP else PendingRestoreKind.PLAYLIST_MIRROR,
                     pendingRestoreUri = uri,
                 )
             }

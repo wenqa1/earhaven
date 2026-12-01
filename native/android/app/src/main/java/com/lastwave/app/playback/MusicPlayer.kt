@@ -1044,6 +1044,7 @@ class MusicPlayer @Inject constructor(
                 checkpointPodcastProgress(completed = true)
                 if (live.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
+                        if (!live.playWhenReady) return@onMain
                         runCatching {
                             live.seekTo(live.currentMediaItemIndex, 0L)
                             live.prepare()
@@ -2207,6 +2208,18 @@ class MusicPlayer @Inject constructor(
                 // below, including crossfade handoffs and track mismatches.
                 var cadenceMs = 500L
                 try {
+                    // The same monotonic deadline applies to local, Cast and exclusive USB playback.
+                    sleepTimerDeadlineMs?.let { deadline ->
+                        val remaining = deadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 0L) {
+                            sleepTimerDeadlineMs = null
+                            sleepTimerStep = 0
+                            _state.update { it.copy(sleepTimerRemainingMs = null) }
+                            pause()
+                        } else {
+                            _state.update { it.copy(sleepTimerRemainingMs = remaining) }
+                        }
+                    }
                     val usbAlive = !exclusiveUsbOutput.isActive() || exclusiveUsbOutput.isStreamingAudio()
                     // Seek-bar clock keeps running while the track is
                     // BUFFERING (e.g. TIME_UNSET at track start while the
@@ -2231,34 +2244,17 @@ class MusicPlayer @Inject constructor(
                         // first buffer and left drift on "measuringâ€¦".
                         publishExclusiveDrift()
                         cadenceMs = if (exclusiveUsbOutput.isPaused()) 250L else 60L
-                    } else if (isCasting) {
-                        val remaining = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
-                        if (remaining != null && remaining <= 0) {
-                            sleepTimerDeadlineMs = null
-                            sleepTimerStep = 0
-                            pause()
-                        }
-                        _state.update { it.copy(sleepTimerRemainingMs = remaining?.coerceAtLeast(0)) }
-                        cadenceMs = 500L
-                    } else if (_state.value.current != null && playerDelegate.isInitialized()) {
-                        val remaining = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
-                        if (remaining != null && remaining <= 0) {
-                            sleepTimerDeadlineMs = null
-                            sleepTimerStep = 0
-                            player.pause()
-                        }
+                    } else if (!isCasting && _state.value.current != null && playerDelegate.isInitialized()) {
                         if (outgoingPlayer != null) {
                             updateCrossfade(player.currentPosition.coerceAtLeast(0L))
                             cadenceMs = 50L
                         }
                         if (!isCurrentMediaMatch(player, _state.value.current) && !player.isPlaying) {
-                            _state.update { it.copy(sleepTimerRemainingMs = remaining?.coerceAtLeast(0)) }
                             cadenceMs = 60L
                         } else {
                             val dur = effectiveDuration(player.duration, player, _state.value.durationMs)
                             val pos = _state.value.positionMs
                             val buf = player.bufferedPosition.coerceAtLeast(0)
-                            val sleepRemaining = remaining?.coerceAtLeast(0)
                             maybeAdaptQualityForBuffer(player, pos, buf)
 
                             val upcomingIdx = player.nextMediaItemIndex
@@ -2454,22 +2450,21 @@ class MusicPlayer @Inject constructor(
                     }
 
                     if (isOverlapMixActive) {
-                        return@launch
+                        delay(60L)
+                        continue
                     }
 
                     val previous = _state.value
                     val unchanged = !_state.value.isPlaying &&
                         previous.positionMs == pos &&
                         previous.bufferedPositionMs == buf &&
-                        previous.durationMs == dur &&
-                        previous.sleepTimerRemainingMs == sleepRemaining
+                        previous.durationMs == dur
                     if (!unchanged) {
                                 _state.update {
                                     it.copy(
                                         positionMs = pos,
                                         bufferedPositionMs = buf,
                                         durationMs = dur,
-                                        sleepTimerRemainingMs = sleepRemaining,
                                     )
                                 }
                                 // Session persistence rebuilds a queue slice every call â€”
@@ -4139,7 +4134,7 @@ class MusicPlayer @Inject constructor(
             // Keep the song where it stopped, for resume() and for the saved
             // session that restores it after the process is gone.
             resumeAfterStopPositionMs = stoppedAtMs.coerceAtLeast(0L)
-            _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = stoppedAtMs.coerceAtLeast(0L)) }
+            _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = stoppedAtMs.coerceAtLeast(0L), sleepTimerRemainingMs = null) }
             persistPlaybackSession()
         }
         if (clearSession) resumeAfterStopPositionMs = null
@@ -5244,7 +5239,7 @@ class MusicPlayer @Inject constructor(
     private fun handleNaturalTrackEnd() {
         if (isCasting) return
         if (!playerDelegate.isInitialized()) return
-        if (player.mediaItemCount == 0) return
+        if (!player.playWhenReady || player.mediaItemCount == 0) return
         // An explicit user action or error-recovery path already owns the
         // next transition â€” never steal it. This keeps manual next(),
         // queue-taps and unavailable-skips authoritative.

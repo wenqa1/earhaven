@@ -2,6 +2,8 @@ package com.lastwave.app.data.localmusic
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.UriPermission
 import android.content.pm.PackageManager
 import android.database.MatrixCursor
 import android.net.Uri
@@ -17,7 +19,16 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Before
@@ -75,6 +86,70 @@ class LocalMusicLibraryScanTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun clearSavedDataWaitsForScanCommitAndReleasesSelectedSourceGrants() = runBlocking<Unit> {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val committedScan = CompletableDeferred<Unit>()
+        val allowCommit = CompletableDeferred<Unit>()
+        try {
+            val prefs = context.getSharedPreferences("local_music", Context.MODE_PRIVATE)
+            prefs.edit().putString("folders", "$music\n$other").putBoolean("auto_scan_enabled", true).commit()
+            val musicGrant = mockk<UriPermission> {
+                every { uri } returns music
+                every { isReadPermission } returns true
+                every { isWritePermission } returns false
+            }
+            val downloadGrant = mockk<UriPermission> {
+                every { uri } returns other
+                every { isReadPermission } returns true
+                every { isWritePermission } returns true
+            }
+            val unrelated = Uri.parse("content://example.test/tree/unrelated")
+            val unrelatedGrant = mockk<UriPermission> {
+                every { uri } returns unrelated
+                every { isReadPermission } returns true
+                every { isWritePermission } returns true
+            }
+            every { resolver.persistedUriPermissions } returns listOf(musicGrant, downloadGrant, unrelatedGrant)
+            files["primary:Music"] = emptyList()
+            files["primary:Albums"] = emptyList()
+            playlist = playlist.copy(tracks = listOf(track(music, "primary:Music/Old.mp3")))
+            coEvery { repository.mergeLocalSongs(any(), any(), any()) } coAnswers {
+                withContext(NonCancellable) {
+                    committedScan.complete(Unit)
+                    allowCommit.await()
+                    playlist
+                }
+            }
+            coEvery { repository.clearAll() } coAnswers { playlist = playlist.copy(tracks = emptyList()) }
+            val library = LocalMusicLibrary(context, repository, offline)
+            withTimeout(5_000L) { committedScan.await() }
+
+            val clearing = async(UnconfinedTestDispatcher()) { library.clearSavedData(other) }
+            coVerify(exactly = 0) { repository.clearAll() }
+            allowCommit.complete(Unit)
+            withTimeout(5_000L) { clearing.await() }
+
+            assertThat(library.folders.value).isEmpty()
+            assertThat(library.trackFolders.value).isEmpty()
+            assertThat(library.trackLrcUris.value).isEmpty()
+            assertThat(library.state.value).isEqualTo(LocalMusicLibrary.ImportState.Idle)
+            assertThat(playlist.tracks).isEmpty()
+            assertThat(prefs.getBoolean("auto_scan_enabled", true)).isFalse()
+            assertThat(LocalMusicLibrary(context, repository, offline).folders.value).isEmpty()
+            verify(exactly = 1) { resolver.releasePersistableUriPermission(music, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            verify(exactly = 1) {
+                resolver.releasePersistableUriPermission(other, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            verify(exactly = 0) { resolver.releasePersistableUriPermission(unrelated, any()) }
+            coVerify(exactly = 1) { offline.clearSavedData() }
+        } finally {
+            allowCommit.complete(Unit)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun selectedFolderReplacesDeviceIndexAndNeverQueriesMediaStore() = runBlocking<Unit> {
         val selectedSong = track(music, "primary:Music/Song.mp3")
@@ -113,6 +188,49 @@ class LocalMusicLibraryScanTest {
 
         assertThat(playlist.tracks).containsExactly(second)
         coVerify(exactly = 0) { offline.removeTracks(any()) }
+    }
+
+    @Test
+    fun reauthorizingFolderRestoresTheOriginalCopyOfAnIdenticalSong() = runBlocking<Unit> {
+        val first = track(music, "primary:Music/Song.mp3")
+        val second = track(other, "primary:Albums/Song.mp3")
+        playlist = playlist.copy(tracks = listOf(first, second))
+        files["primary:Music"] = listOf("primary:Music/Song.mp3" to "Song.mp3")
+        files["primary:Albums"] = listOf("primary:Albums/Song.mp3" to "Song.mp3")
+        context.getSharedPreferences("local_music", Context.MODE_PRIVATE).edit().putString("folders", "$music\n$other").commit()
+        val saved = LocalOfflineRepository(context)
+        val firstCreator = saved.createCategory(LocalCategoryKind.CREATOR, "First creator")
+        val secondCreator = saved.createCategory(LocalCategoryKind.CREATOR, "Second creator")
+        val tag = saved.createCategory(LocalCategoryKind.TAG, "First tag")
+        saved.createPlaylist("Both copies", listOf(second.url, first.url))
+        saved.setLiked(first.url, true)
+        saved.editTrackCategories(listOf(first.url), LocalCategoryEdit(true, firstCreator, mapOf(tag to true)))
+        saved.editTrackCategories(listOf(second.url), LocalCategoryEdit(true, secondCreator, emptyMap()))
+        val library = LocalMusicLibrary(context, repository, saved)
+        awaitScan(library)
+        library.acknowledgeReport()
+
+        library.forgetFolder(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks).containsExactly(second)
+        val savedOrder = saved.playlists.value.single().trackUrls
+        assertThat(savedOrder).hasSize(2)
+        assertThat(savedOrder[0]).isEqualTo(second.url)
+        assertThat(savedOrder[1]).startsWith("pending-local:")
+        assertThat(saved.likedUrls.value).containsExactly(savedOrder[1])
+        assertThat(saved.categories.value.categoriesFor(second.url)).isEqualTo(LocalTrackCategories(secondCreator))
+        assertThat(saved.categories.value.categoriesFor(savedOrder[1])).isEqualTo(LocalTrackCategories(firstCreator, setOf(tag)))
+        library.acknowledgeReport()
+
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks.map { it.url }).containsExactly(first.url, second.url)
+        assertThat(saved.playlists.value.single().trackUrls).containsExactly(second.url, first.url).inOrder()
+        assertThat(saved.likedUrls.value).containsExactly(first.url)
+        assertThat(saved.categories.value.categoriesFor(first.url)).isEqualTo(LocalTrackCategories(firstCreator, setOf(tag)))
+        assertThat(saved.categories.value.categoriesFor(second.url)).isEqualTo(LocalTrackCategories(secondCreator))
     }
 
     @Test

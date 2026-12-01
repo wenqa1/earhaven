@@ -194,17 +194,20 @@ internal object TextMatch {
         if (normWanted == normCandidate) return true
         if (normWanted.isBlank() || normCandidate.isBlank()) return false
 
-        val cleanCandidate = if (artist.isNotBlank()) {
-            val normArtist = normalize(artist)
-            if (normArtist.isNotBlank() && normCandidate.startsWith(normArtist)) {
-                normCandidate.removePrefix(normArtist).trim().removePrefix("-").trim()
-            } else normCandidate
-        } else normCandidate
+        val normArtist = normalize(artist)
+        fun withoutArtistPrefix(title: String): String =
+            if (normArtist.isNotBlank() && title.startsWith("$normArtist ")) title.removePrefix(normArtist).trimStart()
+            else title
+
+        val cleanCandidate = withoutArtistPrefix(normCandidate)
 
         if (cleanCandidate == normWanted) return true
+        fun withoutCredits(title: String) = title.replace(FEATURING_CLAUSE, " ").replace(SOUNDTRACK_OR_OST_CLAUSE, " ")
+        val strippedCandidate = withoutCredits(candidateTitle)
+        if (!isSameTake(strippedCandidate, withoutCredits(wantedTitle), artist)) return false
 
         val baseWanted = normalize(baseTitle(wantedTitle))
-        val baseCandidate = normalize(baseTitle(cleanCandidate))
+        val baseCandidate = withoutArtistPrefix(normalize(strippedCandidate))
         if (baseWanted.isNotBlank() && baseWanted == baseCandidate) return true
 
         val wantedTokens = tokens(wantedTitle)

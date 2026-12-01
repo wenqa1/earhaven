@@ -269,6 +269,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import androidx.media3.common.Player
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.youtubeVideoIdOrNull
 import com.lastwave.app.data.lyrics.LyricsRepository
 import com.lastwave.app.data.lyrics.LyricsResult
 import com.lastwave.app.data.lyrics.LyricsSyncType
@@ -369,13 +370,9 @@ internal fun AddToPlaylistDialogHost(
         return
     }
     val allPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
-    // An imported file can't live in a YouTube Music playlist (no videoId).
-    val playlists = remember(allPlaylists, track) {
-        if (track.isImportedLocalFile()) allPlaylists.filterNot { it.remotePlaylistId != null } else allPlaylists
-    }
     AddToPlaylistDialog(
         track = track,
-        playlists = playlists,
+        playlists = allPlaylists,
         onDismiss = onDismiss,
         onAdd = onAdd,
         onFindDuplicates = onFindDuplicates,
@@ -395,7 +392,11 @@ internal fun AddToPlaylistDialog(
     onFindCachedDuplicates: suspend (Set<Long>) -> Set<Long>,
     onCreate: (String) -> Unit,
 ) {
-    val sanitizedPlaylists = remember(playlists) { playlists.distinctBy { it.id } }
+    val generatedTrack = remember(track) { track.toGeneratedTrack() }
+    val videoId = remember(generatedTrack) { generatedTrack.youtubeVideoIdOrNull() }
+    val sanitizedPlaylists = remember(playlists, videoId) {
+        playlists.filter { it.remotePlaylistId == null || videoId != null }.distinctBy { it.id }
+    }
     var newPlaylistName by remember(track) { mutableStateOf("") }
     var selectedPlaylistIds by remember(track) { mutableStateOf(emptySet<Long>()) }
     var duplicateConfirmation by remember(track) { mutableStateOf<Set<Long>?>(null) }
@@ -404,7 +405,6 @@ internal fun AddToPlaylistDialog(
     var isCheckingDuplicates by remember(track) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val trackKey = remember(track.title, track.artist) { track.toGeneratedTrack().key }
     val selectedPlaylists = sanitizedPlaylists.filter { it.id in selectedPlaylistIds }
     val playlistListMaxHeight = (LocalConfiguration.current.screenHeightDp.dp - 360.dp)
         .coerceIn(180.dp, 410.dp)
@@ -413,7 +413,7 @@ internal fun AddToPlaylistDialog(
         selectedPlaylistIds = selectedPlaylistIds.intersect(sanitizedPlaylists.mapTo(mutableSetOf(), SavedPlaylist::id))
     }
 
-    LaunchedEffect(trackKey, sanitizedPlaylists.map(SavedPlaylist::id)) {
+    LaunchedEffect(generatedTrack.key, videoId, sanitizedPlaylists.map(SavedPlaylist::id)) {
         runCatching {
             val remoteIds = sanitizedPlaylists
                 .filterTo(mutableListOf()) { it.remotePlaylistId != null }
@@ -422,14 +422,17 @@ internal fun AddToPlaylistDialog(
         }
     }
 
+    fun containsTrack(playlist: SavedPlaylist): Boolean = playlist.tracks.any {
+        if (playlist.remotePlaylistId != null) videoId != null && it.youtubeVideoIdOrNull() == videoId
+        else it.key == generatedTrack.key ||
+            (it.name.equals(track.title, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true))
+    }
+
     fun requestAdd(playlistIds: Set<Long>) {
         if (playlistIds.isEmpty() || isCheckingDuplicates) return
         val immediateDuplicates = playlistIds.filter { id ->
             id in knownDuplicatePlaylistIds ||
-                sanitizedPlaylists.firstOrNull { it.id == id }?.tracks?.any {
-                    it.key == trackKey ||
-                        (it.name.equals(track.title, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true))
-                } == true
+                sanitizedPlaylists.firstOrNull { it.id == id }?.let(::containsTrack) == true
         }.toSet()
         if (immediateDuplicates.isNotEmpty()) {
             duplicatePlaylistIds = emptySet()
@@ -720,11 +723,7 @@ internal fun AddToPlaylistDialog(
                             else -> GroupPosition.MIDDLE
                         }
                         val selected = playlist.id in selectedPlaylistIds
-                        val alreadyAdded = playlist.id in knownDuplicatePlaylistIds ||
-                            playlist.tracks.any {
-                                it.key == trackKey ||
-                                    (it.name.equals(track.title, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true))
-                            }
+                        val alreadyAdded = playlist.id in knownDuplicatePlaylistIds || containsTrack(playlist)
                         val trackCount = playlist.remoteTrackCount
                             ?: playlist.tracks.size.takeIf { playlist.remotePlaylistId == null }
                         val countLabel = when (trackCount) {

@@ -3,7 +3,6 @@ package com.lastwave.app.data.ytmusic
 import android.content.Context
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.generate.StoredTrack
-import com.lastwave.app.data.generate.normalizeTrackText
 import com.lastwave.app.data.generate.toGenerated
 import com.lastwave.app.data.generate.toStored
 import com.lastwave.app.data.generate.youtubeVideoIdOrNull
@@ -505,19 +504,15 @@ class YtMusicLibraryManager @Inject constructor(
         track: GeneratedTrack,
         allowDuplicate: Boolean = false,
     ): Boolean = withContext(Dispatchers.IO) {
+        val videoId = track.youtubeVideoIdOrNull() ?: return@withContext false
         val cachedPlaylist = details[localId] ?: readFromDiskCache(localId)
         val remoteId = cachedPlaylist?.remotePlaylistId
             ?: remoteIdsByLocalId[localId]
             ?: _accountPlaylists.value.firstOrNull { stableRemoteId(it.id) == localId }?.id
             ?: return@withContext false
-        val exactVideoId = track.youtubeVideoIdOrNull()
-        val videoId = exactVideoId ?: runCatching {
-            innerTube.findBestMatchOrNull(track.name, track.artist, prefetchStreams = false)?.videoId
-        }.getOrNull() ?: return@withContext false
-        val match: YouTubeMusicTrack? = null
         if (!allowDuplicate) {
             val playlist = cachedPlaylist?.takeIf { it.tracks.isNotEmpty() } ?: loadDetail(localId)
-            if (playlist != null && playlist.tracks.any { it.matches(track, match) }) return@withContext true
+            if (playlist?.tracks?.any { it.youtubeVideoIdOrNull() == videoId } == true) return@withContext false
         }
         val added = innerTube.addVideosToRemotePlaylist(remoteId, listOf(videoId))
         if (added) {
@@ -547,17 +542,12 @@ class YtMusicLibraryManager @Inject constructor(
         track: GeneratedTrack,
     ): Set<Long> = withContext(Dispatchers.IO) {
         if (localIds.isEmpty()) return@withContext emptySet()
-        val directVideoId = track.youtubeVideoIdOrNull()
-        val match = if (directVideoId == null) innerTube.findBestMatchOrNull(track.name, track.artist) else null
+        val videoId = track.youtubeVideoIdOrNull() ?: return@withContext emptySet()
         localIds.filterTo(mutableSetOf()) { localId ->
             val cached = details[localId] ?: readFromDiskCache(localId)
-            if (cached != null && cached.tracks.isNotEmpty()) {
-                if (cached.tracks.any { it.matches(track, match) }) {
-                    return@filterTo true
-                }
-            }
+            if (cached?.tracks?.any { it.youtubeVideoIdOrNull() == videoId } == true) return@filterTo true
             val playlist = refreshDetailFromNetwork(localId) ?: loadDetail(localId)
-            playlist?.tracks?.any { it.matches(track, match) } == true
+            playlist?.tracks?.any { it.youtubeVideoIdOrNull() == videoId } == true
         }
     }
 
@@ -566,26 +556,11 @@ class YtMusicLibraryManager @Inject constructor(
         track: GeneratedTrack,
     ): Set<Long> = withContext(Dispatchers.IO) {
         if (localIds.isEmpty()) return@withContext emptySet()
-        val directVideoId = track.youtubeVideoIdOrNull()
+        val videoId = track.youtubeVideoIdOrNull() ?: return@withContext emptySet()
         localIds.filterTo(mutableSetOf()) { localId ->
             val playlist = details[localId] ?: readFromDiskCache(localId)
-            playlist?.tracks?.any { cachedTrack ->
-                val cachedVideoId = cachedTrack.youtubeVideoIdOrNull()
-                (directVideoId != null && cachedVideoId != null && cachedVideoId == directVideoId) ||
-                    cachedTrack.key == track.key ||
-                    (cachedTrack.name.equals(track.name, ignoreCase = true) && cachedTrack.artist.equals(track.artist, ignoreCase = true))
-            } == true
+            playlist?.tracks?.any { it.youtubeVideoIdOrNull() == videoId } == true
         }
-    }
-
-    private fun GeneratedTrack.matches(original: GeneratedTrack, match: YouTubeMusicTrack?): Boolean {
-        val videoId = youtubeVideoIdOrNull()
-        val originalVideoId = original.youtubeVideoIdOrNull()
-        return (videoId != null && videoId == originalVideoId) ||
-            videoId == match?.videoId ||
-            key == original.key ||
-            (match != null && key == "${match.title.normalizeTrackText()}|${match.artist.normalizeTrackText()}".lowercase()) ||
-            (name.equals(original.name, ignoreCase = true) && artist.equals(original.artist, ignoreCase = true))
     }
 
     suspend fun removeTrack(localId: Long, index: Int): SavedPlaylist? = withContext(Dispatchers.IO) {

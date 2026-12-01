@@ -1,99 +1,36 @@
-# 开发指南
+# 静听开发说明
 
-Android 客户端在 [`native/android`](../native/android)，由 LastWave Native 5.3.0 派生。构建、单测和 Lint 命令见[原生 Android 构建说明](../native/android/EARHAVEN-CHANGES.md)。以下命令用于仓库根目录保留的 Flutter 基线。Windows 本机工具链、缓存、SDK 和临时文件放在工作区。
+静听分为两个原生客户端。Windows 本机开发使用 E 盘项目工作区中的工具链、依赖缓存、模拟器数据和构建目录。
 
-## 环境
+| 平台 | 代码位置 | 实际运行的检查 |
+| --- | --- | --- |
+| Android | `native/android`，基于 LastWave Native 的 Kotlin 与 Jetpack Compose | 调试构建、全量 JVM 单测和 Android Lint |
+| iOS 与 iPadOS | `native/ios`，SwiftUI 与 Xcode，最低系统 16.2 | 模拟器构建、启动界面测试和产物最低系统版本检查 |
 
-项目 CI 使用 Flutter 3.50.1 stable（Dart 3.14）。本机 Android 构建使用 JDK 21 与 Android SDK 36。
+Android 工程以 LastWave Native 5.3.0 为底座，配置和上游授权说明见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。仓库根目录的 Flutter 代码是历史基线，供查阅和迁移参考。
 
-首次克隆可使用以上版本的 Flutter、Android SDK 和 JDK，从仓库根目录执行下节命令。本机维护环境已配置 `.local/env.ps1` 时，在 PowerShell 中先执行以下命令。
+## Android
 
-```powershell
-. .\.local\env.ps1
-flutter --version
-flutter doctor -v
-```
-
-`.local/env.ps1` 设置工作区内的 Flutter、JDK、Android SDK、Pub/Gradle 缓存、临时文件和模拟器状态路径。工具链应安装在 `.local/toolchains/`。新增工具前确认安装程序和缓存不会写到工作区之外。
-
-## 常用命令
+在 Windows 上按工作区的本机环境配置加载 `.local/env.ps1`。Android 需要 JDK 21、SDK 平台 `android-37.0`、Build Tools 36.0.0、NDK 28.2.13676358 和 CMake 3.22.1。进入 `native/android` 执行原生检查。
 
 ```powershell
-flutter pub get
-flutter analyze
-flutter test
-dart format --output=none --set-exit-if-changed lib test tool integration_test
-flutter build apk --debug
+.\gradlew.bat --no-daemon --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-资料库表定义变更后，重新生成 Drift 代码并验证版本快照。
+macOS 和 Linux 使用 `./gradlew`。Debug APK 可在 `app/build/outputs/apk/debug/` 查看。单测失败会使 PR 检查失败。Lint 会给出诊断报告，其中错误级安全诊断也会阻止通过。
+
+## iOS
+
+通过 Xcode 打开 `native/ios/EarHaven.xcodeproj`，选中 `EarHaven` 方案和已安装的 iPhone 模拟器，执行测试。GitHub Actions 会运行原生启动测试，并从构建后的应用核验最低系统版本。较新模拟器上的通过结果与 iOS 16.2 设备上的实际验证分别记录。
+
+## GitHub 检查
+
+GitHub 对每个 PR 运行风险路径分析和凭据扫描，按涉及的原生项目运行构建与测试。普通文档改动跳过原生构建。Linux、Windows 和 macOS 可运行审核工具的本地测试。
 
 ```powershell
-dart run build_runner build
-dart run drift_dev schema dump lib/data/database/app_database.dart drift_schemas/app_database
-flutter test test/data/database test/features/library
+$env:PYTHONPATH = '.github/scripts/review'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest discover -s .github/scripts/review/tests -v
 ```
 
-连接 Android 设备后，运行以下命令检验真实插件及首页点播流程。测试使用合成音频、隔离的 SQLite 库和专用的安全存储命名空间。
-
-```powershell
-flutter test integration_test/android_smoke_test.dart -d emulator-5554
-```
-
-本机导入与界面交互的回归测试位于 `test/features/importing/`，使用临时文件与选择器替身。Android 系统选择器及云盘文档提供者仍需连接设备实测。
-
-`app_database.g.dart` 与版本快照随源代码提交，普通检出可直接构建。已发布的快照保持固定，后续变更需递增 `schemaVersion` 并补充显式迁移和数据保留测试。数据库关系与删除语义见 [资料库持久化](adr/0003-library-database.md)。
-
-日常开发可使用：
-
-```powershell
-dart run tool/dev.dart check
-dart run tool/dev.dart run
-dart run tool/dev.dart preview
-```
-
-`check` 执行格式、分析和测试。`run` 启动 Android 应用。`preview` 尝试在 Chrome 预览，平台媒体能力仍需 Android 真机验证。发布构建应在签名配置完成并通过发布检查后进行，密钥不得进入仓库。
-
-## 工程目录
-
-```text
-lib/
-  main.dart
-  app/                 启动、路由、主题和应用 Shell
-  core/                跨功能错误、平台接口与纯工具
-  design/              共享视觉组件
-  data/database/       Drift 表、数据库连接与版本策略
-  features/            首页、资料库、播放器、设置与来源功能
-android/               Android 原生配置
-assets/                应用素材
-test/                  Flutter 单元与界面测试
-drift_schemas/         已提交的数据库版本快照
-tool/                  开发者命令
-.local/                本机工具链、缓存、状态和临时目录，不入库
-docs/work-tasks/       从工程基线到发布的任务和验收条件
-```
-
-## 代码边界
-
-- 页面放在对应功能的 `presentation`，业务规则和数据接口保持清晰边界。
-- 功能之间通过领域接口协作，不直接导入其他功能的 `presentation`。
-- 颜色和文字样式复用 `lib/app/theme` 与 `lib/design` 中的令牌和组件。
-- 数据结构变化提供迁移与迁移测试。
-- 错误状态要可理解并允许恢复，避免吞掉异常。
-- 新增依赖前检查是否已有合适实现，并说明用途和许可证。
-
-## 验证要求
-
-普通代码改动在 PR 前通过格式、`flutter analyze` 和 `flutter test`。CI 还会构建 Android Debug APK，并扫描凭据。涉及锁屏、音频焦点、文件授权或 NAS 的改动，应补充 Android 真机或真实飞牛测试记录。测试未覆盖的内容应在 PR 中标为待验证。
-
-## 查找入口
-
-| 任务 | 位置 |
-|---|---|
-| 首页、资料库、播放器、设置 | `lib/features/` |
-| 全局路由与主题 | `lib/app/` |
-| 共享组件 | `lib/design/` |
-| Android 平台行为 | `android/` 与 `lib/core/platform/` |
-| 任务顺序与验收条件 | `docs/work-tasks/MASTER-TASKLIST.md` |
-| PR 自动检查和合并门禁 | `docs/github-pr-policy.md` |
-| 设计方案 | `docs/rebuild-plan.md` 与相关 ADR |
+应用功能验收记录需写清实际设备、系统版本与步骤。个人媒体、NAS 配置、访问令牌和签名文件留在本机。提交与审核见[贡献指南](../CONTRIBUTING.md)及[维护说明](github-maintenance.md)。

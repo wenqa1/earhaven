@@ -10,6 +10,7 @@ import com.lastwave.app.data.local.ScrobblerSettings
 import com.lastwave.app.data.local.SessionData
 import com.lastwave.app.data.local.SessionPreferences
 import com.lastwave.app.data.local.db.RecommendationExclusionEntity
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.model.AuthState
 import com.lastwave.app.data.repository.ThemeUiState
 import com.lastwave.app.data.update.UpdateInfo
@@ -90,6 +91,7 @@ class SettingsClearAllDataTest {
     private val autoMixPreferences = mockk<com.lastwave.app.playback.automix.api.AutoMixPreferences>(relaxed = true)
 
     private lateinit var viewModel: SettingsViewModel
+    private val localMusicLibrary = mockk<LocalMusicLibrary>()
     private val order = mutableListOf<String>()
 
     @Before
@@ -124,7 +126,7 @@ class SettingsClearAllDataTest {
         coEvery { downloadManager.clearAllDownloads() } coAnswers { order += "downloads" }
         coEvery { discoverRepository.clearRecommendationExclusions() } coAnswers { order += "exclusions" }
         coEvery { podcastProgressStore.clear() } coAnswers { order += "podcast-progress" }
-        coEvery { playlistRepository.clearAll() } coAnswers { order += "playlists" }
+        coEvery { localMusicLibrary.clearSavedData(null) } coAnswers { order += "local-library" }
         coEvery { sessionPreferences.clearAll() } coAnswers { order += "session" }
         viewModel = SettingsViewModel(
             authRepository = authRepository,
@@ -138,6 +140,7 @@ class SettingsClearAllDataTest {
             discoverRepository = discoverRepository,
             backupRepository = backupRepository,
             playlistRepository = playlistRepository,
+            localMusicLibrary = localMusicLibrary,
             musicPlayer = musicPlayer,
             downloadManager = downloadManager,
             fileExportHelper = fileExportHelper,
@@ -221,7 +224,7 @@ class SettingsClearAllDataTest {
                 "downloads",
                 "exclusions",
                 "podcast-progress",
-                "playlists",
+                "local-library",
                 "session",
             ).inOrder()
             assertThat(completed).isEqualTo(1)
@@ -257,7 +260,7 @@ class SettingsClearAllDataTest {
         assertThat(completed).isEqualTo(0)
         assertThat(session.value.apiKey).isEqualTo("secret-key")
         coVerify(exactly = 0) { sessionPreferences.clearAll() }
-        coVerify(exactly = 0) { playlistRepository.clearAll() }
+        coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
 
         gate.complete(Unit)
@@ -268,7 +271,7 @@ class SettingsClearAllDataTest {
             "downloads-end",
             "exclusions",
             "podcast-progress",
-            "playlists",
+            "local-library",
             "session",
         ).inOrder()
         assertThat(completed).isEqualTo(1)
@@ -288,7 +291,7 @@ class SettingsClearAllDataTest {
         verify(exactly = 0) { musicPlayer.stopAndClear(any()) }
         coVerify(exactly = 0) { downloadManager.clearAllDownloads() }
         coVerify(exactly = 0) { sessionPreferences.clearAll() }
-        coVerify(exactly = 0) { playlistRepository.clearAll() }
+        coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
     }
 
@@ -304,7 +307,7 @@ class SettingsClearAllDataTest {
         assertThat(session.value.apiKey).isEqualTo("secret-key")
         assertThat(session.value.apiSecret).isEqualTo("secret-secret")
         coVerify(exactly = 0) { sessionPreferences.clearAll() }
-        coVerify(exactly = 0) { playlistRepository.clearAll() }
+        coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
         assertThat(viewModel.uiState.value.toastMessage).isEqualTo("Couldn't clear saved data. Please try again.")
         assertThat(viewModel.uiState.value.showClearAllConfirm).isTrue()
@@ -319,7 +322,7 @@ class SettingsClearAllDataTest {
             "downloads",
             "exclusions",
             "podcast-progress",
-            "playlists",
+            "local-library",
             "session",
         ).inOrder()
         assertThat(completed).isEqualTo(1)
@@ -343,7 +346,7 @@ class SettingsClearAllDataTest {
         assertThat(completed).isEqualTo(2)
         verify(exactly = 0) { musicPlayer.stopAndClear(any()) }
         coVerify(exactly = 0) { downloadManager.clearAllDownloads() }
-        coVerify(exactly = 0) { playlistRepository.clearAll() }
+        coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
     }
 }

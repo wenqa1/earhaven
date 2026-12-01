@@ -172,8 +172,10 @@ class TrackDownloadTransferTest {
 
         download(audio.size.toLong(), "https://provider.example/audio.flac")
 
-        assertThat(requests.any { it.header("Range") != null }).isTrue()
-        assertThat(requests.last().header("Range")).isNull()
+        val ranges = requests.map { it.header("Range") }
+        // Canceled parallel requests can reach the interceptor after the fallback starts.
+        assertThat(ranges.count { it != null }).isAtLeast(1)
+        assertThat(ranges.count { it == null }).isEqualTo(1)
         assertThat(target.readBytes()).isEqualTo(audio)
     }
 

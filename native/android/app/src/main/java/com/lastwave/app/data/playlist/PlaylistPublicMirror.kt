@@ -80,6 +80,12 @@ class PlaylistPublicMirror @Inject constructor(
         mirror.playlists.size
     }
 
+    /** Retire recovery data before clearing Room, while startup recovery is locked out. */
+    internal suspend fun clearLibrary() = mutex.withLock {
+        writeLocked(emptyList()).getOrThrow()
+        dao.clear()
+    }
+
     suspend fun writeFromDatabase(): Result<Unit> = mutex.withLock {
         writeLocked(dao.getAll())
     }

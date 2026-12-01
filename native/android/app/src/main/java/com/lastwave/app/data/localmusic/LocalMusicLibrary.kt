@@ -34,7 +34,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,6 +99,7 @@ class LocalMusicLibrary @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private var job: Job? = null
+    private var clearingSavedData = false
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     private val root: File get() = File(context.filesDir, DIR).apply { mkdirs() }
@@ -138,12 +141,14 @@ class LocalMusicLibrary @Inject constructor(
     }
 
     fun setAutoScanEnabled(enabled: Boolean) {
+        if (clearingSavedData) return
         prefs.edit().putBoolean(KEY_AUTO_SCAN, enabled).apply()
         _autoScanEnabled.value = enabled
         rescanAll()
     }
 
     fun setFilterNonMusicAudio(enabled: Boolean) {
+        if (clearingSavedData) return
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC, enabled).apply()
         _filterNonMusicAudio.value = enabled
         rescanAll()
@@ -151,6 +156,7 @@ class LocalMusicLibrary @Inject constructor(
 
     /** Selected folders define the complete scan scope, even when device auto-scan is enabled. */
     fun addFolderAndImport(treeUri: Uri) {
+        if (clearingSavedData) return
         runCatching {
             context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.onFailure { Log.w(TAG, "No persistable grant for $treeUri; rescan may fail later", it) }
@@ -161,6 +167,7 @@ class LocalMusicLibrary @Inject constructor(
 
     /** MediaStore is a fallback only when no folders have been selected. */
     fun rescanAll() {
+        if (clearingSavedData) return
         val folders = _folders.value
         val useMediaStore = LocalMusicFilters.shouldScanDevice(folders.size, _autoScanEnabled.value)
         launchImport(folders = folders, includeMediaStore = useMediaStore)
@@ -168,11 +175,61 @@ class LocalMusicLibrary @Inject constructor(
 
     /** Removes a scan source without deleting its files or saved local likes. */
     fun forgetFolder(treeUri: Uri) {
+        if (clearingSavedData) return
         runCatching {
             context.contentResolver.releasePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         saveFolders(_folders.value.filterNot { it == treeUri })
         rescanAll()
+    }
+
+    /** Clears the scan index and offline organization, leaving selected source files intact. */
+    internal suspend fun clearSavedData(downloadFolder: Uri?) = withContext(Dispatchers.Main.immediate) {
+        check(!clearingSavedData) { "Local library reset already in progress" }
+        clearingSavedData = true
+        try {
+            job?.cancel()
+            withTimeoutOrNull(30_000L) { job?.join(); true }
+                ?: throw IOException("Local music scan could not be stopped")
+            job = null
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    val folders = _folders.value
+                    val resolver = context.contentResolver
+                    for (grant in resolver.persistedUriPermissions) {
+                        val uri = grant.uri
+                        val read = grant.isReadPermission && (uri in folders || uri == downloadFolder)
+                        val write = grant.isWritePermission && uri == downloadFolder
+                        val flags = (if (read) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                        if (flags == 0) continue
+                        try {
+                            resolver.releasePersistableUriPermission(uri, flags)
+                        } catch (error: SecurityException) {
+                            if (resolver.persistedUriPermissions.any {
+                                    it.uri == uri && ((read && it.isReadPermission) || (write && it.isWritePermission))
+                                }) throw error
+                        }
+                    }
+                    if (!prefs.edit().clear().putBoolean(KEY_AUTO_SCAN, false).commit()) {
+                        throw IOException("Could not reset local scan preferences")
+                    }
+                    _folders.value = emptyList()
+                    _trackFolders.value = emptyMap()
+                    _trackLrcUris.value = emptyMap()
+                    _autoScanEnabled.value = false
+                    _filterNonMusicAudio.value = true
+                    _state.value = ImportState.Idle
+                    offlineRepository.clearSavedData()
+                    File(root, ART_DIR).listFiles()?.forEach { cover ->
+                        if (cover.isFile && !cover.delete()) throw IOException("Could not clear cached local artwork")
+                    }
+                    playlistRepository.clearAll()
+                }
+            }
+        } finally {
+            clearingSavedData = false
+        }
     }
 
     suspend fun removeTracks(urls: Collection<String>) {
@@ -402,8 +459,14 @@ class LocalMusicLibrary @Inject constructor(
                     }
                 }
                 // A missing grant is indistinguishable from a missing document. Retain user data until a known replacement is available.
-                offlineRepository.relinkTracks(replacements)
-                playlistRepository.mergeLocalSongs(updates, additions, removals)
+                val remainingKeys = (existingTracks.filterNot { it.url in removals }.map { updates[it.url] ?: it } + additions)
+                    .mapTo(HashSet()) { localCategoryTrackKey(it.url) }
+                val removed = existingTracks.filter { it.url in removals && localCategoryTrackKey(it.url) !in remainingKeys }
+                offlineRepository.relinkTracks(replacements, removed)
+                val updated = playlistRepository.mergeLocalSongs(updates, additions, removals)
+                offlineRepository.resolveRestoredTracks(updated?.tracks.orEmpty())
+            } else {
+                offlineRepository.resolveRestoredTracks(existingTracks)
             }
             saveStringMap(KEY_TRACK_FOLDERS, folderMapping - removals) { _trackFolders.value = it }
             saveStringMap(KEY_TRACK_LRC_URIS, lrcMapping - removals) { _trackLrcUris.value = it }

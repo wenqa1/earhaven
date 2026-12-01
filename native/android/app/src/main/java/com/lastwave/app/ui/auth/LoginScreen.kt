@@ -1,5 +1,7 @@
 package com.lastwave.app.ui.auth
 
+import android.net.Uri
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +63,7 @@ import com.lastwave.app.ui.theme.ExpressivePillShape
 fun LoginScreen(
     onLoginWithYouTube: () -> Unit,
     onContinueAsGuest: () -> Unit,
-    onRestoreBackupAndSignIn: ((String) -> Unit)? = null,
+    onRestoreBackupAndSignIn: ((Uri) -> Unit)? = null,
     onDismissError: (() -> Unit)? = null,
     errorMessage: String? = null,
     isBusy: Boolean = false,
@@ -77,16 +79,8 @@ fun LoginScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null && onRestoreBackupAndSignIn != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Could not read this backup")
-            }
-            content.onSuccess {
-                restoreReadError = null
-                onRestoreBackupAndSignIn(it)
-            }.onFailure {
-                restoreReadError = it.message ?: "Could not read this backup"
-            }
+            restoreReadError = null
+            onRestoreBackupAndSignIn(uri)
         }
     }
 

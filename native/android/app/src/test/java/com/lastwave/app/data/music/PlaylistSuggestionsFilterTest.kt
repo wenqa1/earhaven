@@ -72,6 +72,7 @@ class PlaylistSuggestionsFilterTest {
                 "contents": [
                     {
                         "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "fixtureSong" },
                             "playlistEditEndpoint": {
                                 "actions": [
                                     { "action": "ACTION_ADD_VIDEO" }

@@ -1,5 +1,7 @@
 package com.lastwave.app.ui.auth
 
+import android.net.Uri
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lastwave.app.data.backup.BackupCheck
@@ -8,7 +10,9 @@ import com.lastwave.app.data.backup.RestoreResult
 import com.lastwave.app.data.model.AuthState
 import com.lastwave.app.data.repository.LastFmAuthCallbackCoordinator
 import com.lastwave.app.data.repository.AuthRepository
+import com.lastwave.app.util.FileExportHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +33,7 @@ class AuthViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val authCallback: LastFmAuthCallbackCoordinator,
     private val backupRepository: BackupRepository,
+    private val fileExportHelper: FileExportHelper,
     private val sessionPreferences: com.lastwave.app.data.local.SessionPreferences,
 ) : ViewModel() {
 
@@ -80,13 +85,13 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun beginRestoreAndSignIn(content: String) {
+    fun beginRestoreAndSignIn(content: String) = viewModelScope.launch {
         when (backupRepository.checkBackup(content)) {
             is BackupCheck.Valid -> {
                 val url = authRepository.authUrl()
                 if (url == null) {
                     _webAuthState.value = WebAuthState.Error("Add your Last.fm API key in Settings → Integrations first")
-                    return
+                    return@launch
                 }
                 pendingRestoreContent = content
                 _webAuthState.value = WebAuthState.AwaitingApproval(url)
@@ -106,20 +111,21 @@ class AuthViewModel @Inject constructor(
      * then routes based on whatever session the backup itself contained
      * (YouTube cookies, Last.fm session, or guest flag).
      */
-    fun restoreBackupOnly(content: String) {
-        when (backupRepository.checkBackup(content)) {
-            BackupCheck.UnsupportedSchema -> {
-                _webAuthState.value = WebAuthState.Error("This backup was created by a newer LastWave version")
-                return
-            }
-            BackupCheck.Invalid -> {
-                _webAuthState.value = WebAuthState.Error("That file is not a valid LastWave backup")
-                return
-            }
-            is BackupCheck.Valid -> Unit
-        }
+    fun restoreBackupOnly(uri: Uri) {
+        if (_webAuthState.value == WebAuthState.RestoringBackup) return
         _webAuthState.value = WebAuthState.RestoringBackup
         viewModelScope.launch {
+            val content = try {
+                fileExportHelper.readTextFromUri(uri)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (content.isNullOrBlank()) {
+                _webAuthState.value = WebAuthState.Error("无法读取备份文件")
+                return@launch
+            }
             _webAuthState.value = when (
                 val restoreResult = backupRepository.restore(
                     content = content,
@@ -200,6 +206,7 @@ class AuthViewModel @Inject constructor(
      * YouTubeLoginViewModel).
      */
     fun continueAsGuest() {
+        if (_webAuthState.value == WebAuthState.RestoringBackup) return
         viewModelScope.launch {
             runCatching { sessionPreferences.enterGuestMode() }
         }

@@ -602,9 +602,9 @@ class PlaylistRepository @Inject constructor(
     }
 
     suspend fun clearAll() {
-        awaitStartupSync()
-        dao.clear()
-        notifyChanged()
+        startupSync.await()
+        publicMirror.clearLibrary()
+        _changes.tryEmit(Unit)
     }
 
     fun publicMirrorPlaylistCount(content: String): Int? = publicMirror.playlistCount(content)

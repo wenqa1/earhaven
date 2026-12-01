@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.isLocalAudioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,9 +20,11 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,10 +48,29 @@ class LocalOfflineRepository @Inject constructor(
     )
 
     @Serializable
+    internal data class MediaIdentity(
+        val title: String,
+        val artist: String,
+        val album: String?,
+        val durationMs: Long?,
+        val sourceTrackKey: String? = null,
+        val ambiguousInBackup: Boolean = false,
+    ) {
+        val metadataKey get() = Triple(title.lowercase(), artist.lowercase(), album?.lowercase())
+    }
+
+    @Serializable
     internal data class StoreSnapshot(
         val likedUrls: List<String> = emptyList(),
         val playlists: List<OfflinePlaylist> = emptyList(),
         val categories: LocalLibraryCategories = LocalLibraryCategories(),
+        val pendingMedia: Map<String, MediaIdentity> = emptyMap(),
+    )
+
+    @Serializable
+    internal data class BackupSnapshot(
+        val library: StoreSnapshot,
+        val creatorCovers: Map<String, String> = emptyMap(),
     )
 
     private val json = Json {
@@ -93,7 +116,7 @@ class LocalOfflineRepository @Inject constructor(
         mutex.withLock {
             val cover = File(creatorCoverFolder, "${UUID.randomUUID()}.img")
             val oldCover = snapshot.categories.groups.firstOrNull { it.id == id }?.coverUri
-            val next = snapshot.categories.setCreatorCover(id, Uri.fromFile(cover).toString())
+            val next = snapshot.categories.setCreatorCover(id, "file://${cover.toURI().rawPath}")
             if (!creatorCoverFolder.isDirectory && !creatorCoverFolder.mkdirs()) {
                 throw IOException("Could not create creator cover folder")
             }
@@ -102,7 +125,7 @@ class LocalOfflineRepository @Inject constructor(
                 val image = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open image")
                 image.use { input ->
                     FileOutputStream(cover).use { output ->
-                        var remaining = 16 * 1024 * 1024
+                        var remaining = MAX_CREATOR_COVER_BYTES
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
                             val count = input.read(buffer)
@@ -114,9 +137,7 @@ class LocalOfflineRepository @Inject constructor(
                         output.fd.sync()
                     }
                 }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(cover.path, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid cover image")
+                validateCover(cover)
                 commitLocked(snapshot.copy(categories = next), reportFailure = true)
                 saved = true
                 deleteCreatorCover(oldCover)
@@ -129,10 +150,113 @@ class LocalOfflineRepository @Inject constructor(
     private val creatorCoverFolder: File
         get() = File(context.filesDir, "local_music/creator_covers")
 
+    private fun creatorCover(uri: String?): File? {
+        val location = uri?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+        val cover = runCatching { File(location).canonicalFile }.getOrNull() ?: return null
+        return cover.takeIf { it.parentFile == creatorCoverFolder.canonicalFile && it.extension == "img" }
+    }
+
     private fun deleteCreatorCover(uri: String?) {
-        val path = uri?.let(Uri::parse)?.path ?: return
-        val cover = File(path)
-        if (cover.parentFile == creatorCoverFolder && cover.extension == "img") cover.delete()
+        creatorCover(uri)?.delete()
+    }
+
+    private fun validateCover(file: File) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid cover image")
+    }
+
+    internal suspend fun backupSnapshot(index: List<GeneratedTrack>): BackupSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            readFailure?.let { throw it }
+            var bytesRemaining = MAX_BACKUP_COVER_BYTES.toLong()
+            val covers = buildMap {
+                snapshot.categories.groups.forEach { group ->
+                    val cover = creatorCover(group.coverUri) ?: return@forEach
+                    if (!cover.isFile) return@forEach
+                    val size = cover.length()
+                    if (size !in 1L..MAX_CREATOR_COVER_BYTES.toLong() || size > bytesRemaining) {
+                        throw IOException("Creator covers exceed the backup size limit")
+                    }
+                    val bytes = cover.readBytes()
+                    bytesRemaining -= bytes.size
+                    put(group.id, Base64.getEncoder().encodeToString(bytes))
+                }
+            }
+            val portable = snapshot.portableMedia(index)
+            BackupSnapshot(
+                library = portable.copy(
+                    categories = portable.categories.copy(groups = portable.categories.groups.map { it.copy(coverUri = null) }),
+                ),
+                creatorCovers = covers,
+            )
+        }
+    }
+
+    internal suspend fun restoreBackup(backup: BackupSnapshot, index: List<GeneratedTrack>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val groups = backup.library.categories.groups
+            val creators = groups.filter { it.kind == LocalCategoryKind.CREATOR }.mapTo(HashSet()) { it.id }
+            val tags = groups.filter { it.kind == LocalCategoryKind.TAG }.mapTo(HashSet()) { it.id }
+            require(creators.size + tags.size == groups.size && creators.intersect(tags).isEmpty())
+            require(creators.containsAll(backup.creatorCovers.keys))
+            require(backup.library.categories.tracks.values.all { entry ->
+                (entry.creatorId == null || entry.creatorId in creators) && tags.containsAll(entry.tagIds)
+            })
+            require(backup.creatorCovers.values.sumOf { it.length.toLong() } <= MAX_BACKUP_COVER_BYTES * 4L / 3 + 4L * creators.size)
+
+            val installed = mutableMapOf<String, String>()
+            val createdFiles = mutableListOf<File>()
+            val oldCovers = snapshot.categories.groups.mapNotNull { it.coverUri }
+            try {
+                if (backup.creatorCovers.isNotEmpty() && !creatorCoverFolder.isDirectory && !creatorCoverFolder.mkdirs()) {
+                    throw IOException("Could not create creator cover folder")
+                }
+                var bytesRemaining = MAX_BACKUP_COVER_BYTES
+                for ((id, encoded) in backup.creatorCovers) {
+                    require(encoded.length <= ((MAX_CREATOR_COVER_BYTES + 2) / 3) * 4)
+                    val data = Base64.getDecoder().decode(encoded)
+                    require(data.isNotEmpty() && data.size <= MAX_CREATOR_COVER_BYTES && data.size <= bytesRemaining)
+                    bytesRemaining -= data.size
+                    val cover = File(creatorCoverFolder, "${UUID.randomUUID()}.img")
+                    createdFiles.add(cover)
+                    FileOutputStream(cover).use { output ->
+                        output.write(data)
+                        output.fd.sync()
+                    }
+                    validateCover(cover)
+                    installed[id] = "file://${cover.toURI().rawPath}"
+                }
+                val next = backup.library.copy(
+                    categories = backup.library.categories.copy(groups = groups.map { it.copy(coverUri = installed[it.id]) }),
+                    pendingMedia = backup.library.pendingMedia.mapValues { (_, identity) -> identity.copy(sourceTrackKey = null) },
+                ).resolveMedia(index)
+                persistToDisk(next)
+                readFailure = null
+                publishLocked(next)
+            } catch (error: Exception) {
+                createdFiles.forEach { it.delete() }
+                throw error
+            }
+            oldCovers.forEach { uri ->
+                runCatching { deleteCreatorCover(uri) }.onFailure {
+                    Log.w("LocalOfflineRepository", "Could not retire a previous creator cover")
+                }
+            }
+        }
+    }
+
+    internal suspend fun clearSavedData() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            for (file in listOf(File(storeFile.parentFile, "${storeFile.name}.tmp"), storeFile)) {
+                if (file.exists() && !file.delete()) throw IOException("Could not clear offline library state")
+            }
+            readFailure = null
+            publishLocked(StoreSnapshot())
+            creatorCoverFolder.listFiles()?.forEach { cover ->
+                if (cover.isFile && !cover.delete()) throw IOException("Could not clear creator cover")
+            }
+        }
     }
 
     internal suspend fun editTrackCategories(urls: Collection<String>, edit: LocalCategoryEdit) =
@@ -285,11 +409,18 @@ class LocalOfflineRepository @Inject constructor(
             }
         }
 
-    internal suspend fun relinkTracks(replacements: Map<String, String>) = withContext(Dispatchers.IO) {
-        if (replacements.isEmpty()) return@withContext
+    internal suspend fun relinkTracks(replacements: Map<String, String>, removed: List<GeneratedTrack>) = withContext(Dispatchers.IO) {
+        if (replacements.isEmpty() && removed.isEmpty()) return@withContext
         mutex.withLock {
-            commitLocked(snapshot.relinkTracks(replacements), reportFailure = true)
+            val updated = if (replacements.isEmpty()) snapshot else snapshot.relinkTracks(replacements)
+            val removedByKey = removed.associateBy { localCategoryTrackKey(it.url) }
+            val detached = updated.detachMedia(removedByKey, removedByKey.keys)
+            commitLocked(detached, reportFailure = true)
         }
+    }
+
+    internal suspend fun resolveRestoredTracks(index: List<GeneratedTrack>) = withContext(Dispatchers.IO) {
+        mutex.withLock { commitLocked(snapshot.resolveMedia(index), reportFailure = true) }
     }
 
     suspend fun removeTracks(
@@ -344,6 +475,10 @@ class LocalOfflineRepository @Inject constructor(
             Log.w("LocalOfflineRepository", "Could not save offline library state", error)
             return
         }
+        publishLocked(next)
+    }
+
+    private fun publishLocked(next: StoreSnapshot) {
         snapshot = next
         _likedUrls.value = next.likedUrls.mapTo(LinkedHashSet()) { normalizeUrl(it) }
         _playlists.value = next.playlists
@@ -379,6 +514,9 @@ class LocalOfflineRepository @Inject constructor(
     }
 
     companion object {
+        private const val MAX_CREATOR_COVER_BYTES = 16 * 1024 * 1024
+        private const val MAX_BACKUP_COVER_BYTES = 32 * 1024 * 1024
+
         fun normalizeUrl(raw: String): String {
             val trimmed = raw.trim()
             return if (trimmed.startsWith("file://")) trimmed.removePrefix("file://") else trimmed
@@ -395,7 +533,64 @@ internal fun LocalOfflineRepository.OfflinePlaylist.reordered(
     return if (order == expected) this else copy(trackUrls = order, updatedAtMs = System.currentTimeMillis())
 }
 
-internal fun LocalOfflineRepository.StoreSnapshot.relinkTracks(replacements: Map<String, String>): LocalOfflineRepository.StoreSnapshot {
+private fun GeneratedTrack.mediaIdentity(sourceTrackKey: String? = null) = LocalOfflineRepository.MediaIdentity(
+    name.trim(), artist.trim(), album?.trim(), durationMs?.takeIf { it > 0 }, sourceTrackKey,
+)
+
+private fun LocalOfflineRepository.StoreSnapshot.detachMedia(
+    tracksByKey: Map<String, GeneratedTrack>,
+    keys: Set<String>? = null,
+): LocalOfflineRepository.StoreSnapshot {
+    val references = likedUrls + playlists.flatMap { it.trackUrls } + categories.tracks.keys
+    val localReferences = references.filter { isLocalAudioPath(it) && (keys == null || localCategoryTrackKey(it) in keys) }
+    if (localReferences.isEmpty()) return this
+    val placeholders = localReferences.map(::localCategoryTrackKey).distinct().associateWith { "pending-local:${UUID.randomUUID()}" }
+    val identities = placeholders.mapNotNull { (key, placeholder) ->
+        val track = tracksByKey[key] ?: return@mapNotNull null
+        placeholder to track.mediaIdentity(sourceTrackKey = key)
+    }.toMap()
+    val replacements = localReferences.distinct().associateWith { placeholders.getValue(localCategoryTrackKey(it)) }
+    return relinkTracks(replacements, touchPlaylists = false).copy(pendingMedia = pendingMedia + identities)
+}
+
+private fun LocalOfflineRepository.StoreSnapshot.portableMedia(index: List<GeneratedTrack>): LocalOfflineRepository.StoreSnapshot {
+    val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
+    val detached = detachMedia(tracksByKey)
+    if (detached.pendingMedia.isEmpty()) return detached
+    // Include unreferenced copies and unavailable original files when checking for ambiguous metadata.
+    val unavailable = detached.pendingMedia.values.filter { it.sourceTrackKey == null || it.sourceTrackKey !in tracksByKey }
+    val sourceTracks = (tracksByKey.values.map { it.mediaIdentity() } + unavailable).groupBy { it.metadataKey }
+    val portable = detached.pendingMedia.mapValues { (_, saved) ->
+        val identity = saved.sourceTrackKey?.let(tracksByKey::get)?.mediaIdentity() ?: saved
+        val copies = sourceTracks.getValue(identity.metadataKey).count {
+            identity.durationMs == null || it.durationMs == null || identity.durationMs == it.durationMs
+        }
+        identity.copy(sourceTrackKey = null, ambiguousInBackup = saved.ambiguousInBackup || copies > 1)
+    }
+    return detached.copy(pendingMedia = portable)
+}
+
+private fun LocalOfflineRepository.StoreSnapshot.resolveMedia(index: List<GeneratedTrack>): LocalOfflineRepository.StoreSnapshot {
+    if (pendingMedia.isEmpty() || index.isEmpty()) return this
+    val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
+    val tracksByMetadata = tracksByKey.values.groupBy { it.mediaIdentity().metadataKey }
+    val candidates = pendingMedia.mapNotNull { (url, identity) ->
+        val match = when {
+            identity.sourceTrackKey != null -> tracksByKey[identity.sourceTrackKey]
+            identity.ambiguousInBackup -> null
+            else -> tracksByMetadata[identity.metadataKey]?.singleOrNull { identity.durationMs == null || it.durationMs == identity.durationMs }
+        } ?: return@mapNotNull null
+        url to match.url
+    }
+    val replacements = candidates.groupBy { localCategoryTrackKey(it.second) }.values.mapNotNull { it.singleOrNull() }.toMap()
+    if (replacements.isEmpty()) return this
+    return relinkTracks(replacements, touchPlaylists = false).copy(pendingMedia = pendingMedia - replacements.keys)
+}
+
+internal fun LocalOfflineRepository.StoreSnapshot.relinkTracks(
+    replacements: Map<String, String>,
+    touchPlaylists: Boolean = true,
+): LocalOfflineRepository.StoreSnapshot {
     val normalized = replacements.mapKeys { LocalOfflineRepository.normalizeUrl(it.key) }
     fun replace(url: String): String = normalized[LocalOfflineRepository.normalizeUrl(url)] ?: url
     val movedCategories = categories.tracks.toMutableMap()
@@ -414,7 +609,10 @@ internal fun LocalOfflineRepository.StoreSnapshot.relinkTracks(replacements: Map
         likedUrls = likedUrls.map(::replace).distinct(),
         playlists = playlists.map { playlist ->
             val urls = playlist.trackUrls.map(::replace).distinct()
-            if (urls == playlist.trackUrls) playlist else playlist.copy(trackUrls = urls, updatedAtMs = System.currentTimeMillis())
+            if (urls == playlist.trackUrls) playlist else playlist.copy(
+                trackUrls = urls,
+                updatedAtMs = if (touchPlaylists) System.currentTimeMillis() else playlist.updatedAtMs,
+            )
         },
         categories = categories.copy(tracks = movedCategories),
     )

@@ -1,39 +1,31 @@
 name: Native Android
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'native/android/**'
-      - '.github/workflows/native-android.yml'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: native-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   native-android:
-    name: Native Android checks
+    name: 原生 Android 构建、单测与 Lint
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
       run:
         working-directory: native/android
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: |
             17
             21
-
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: >-
             platform-tools
@@ -41,15 +33,18 @@ jobs:
             build-tools;36.0.0
             cmake;3.22.1
             ndk;28.2.13676358
-
-      - name: Build, test and lint
+      - name: Build, run all JVM tests and lint
         run: >-
-          bash ./gradlew --no-daemon --console=plain --continue
+          bash ./gradlew --no-daemon --no-parallel --max-workers=4 --console=plain --continue
           :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-
-      - name: Upload unit test and lint reports
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Require a Lint report and check security findings
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python ../../.github/scripts/review/ci_checks.py lint app/build/reports/lint-results-debug.xml
+      - name: Upload troubleshooting reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-android-reports
           path: |
@@ -57,3 +52,4 @@ jobs:
             native/android/app/build/test-results/testDebugUnitTest/TEST-*.xml
             native/android/app/build/reports/lint-results-debug.*
           if-no-files-found: warn
+          retention-days: 7

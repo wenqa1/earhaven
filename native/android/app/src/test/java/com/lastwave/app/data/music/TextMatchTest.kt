@@ -2,6 +2,7 @@ package com.lastwave.app.data.music
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,6 +123,8 @@ class TextMatchTest {
         assertEquals("Nijame Ne Chebutunna", TextMatch.baseTitle(titleWithFrom).trim())
         assertEquals("Nijame Ne Chebutunna", TextMatch.baseTitle(titleWithFeat).trim())
         assertTrue(TextMatch.isSafeTitleMatch(titleWithFrom, titleWithFeat, "Sid Sriram"))
+        assertTrue(TextMatch.isSafeTitleMatch("Nijame Ne Chebutunna (feat. Cover Drive)", titleWithFrom, "Sid Sriram"))
+        assertFalse(TextMatch.isSafeTitleMatch("Nijame Ne Chebutunna (DJ Alice Remix)", titleWithFrom, "Sid Sriram"))
     }
 
     @Test

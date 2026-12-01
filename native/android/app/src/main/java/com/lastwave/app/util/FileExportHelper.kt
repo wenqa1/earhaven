@@ -18,6 +18,7 @@ import androidx.core.content.FileProvider
 import com.lastwave.app.data.generate.GeneratedTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -39,6 +40,7 @@ class FileExportHelper @Inject constructor(
         private const val PUBLIC_EXPORT_SUBDIR = "LastWave"
         private const val PUBLIC_BACKUP_SUBDIR = "LastWave/Backups"
         private const val PUBLIC_PLAYLIST_SUBDIR = "LastWave/Playlists"
+        internal const val MAX_RESTORE_TEXT_CHARS = 64 * 1024 * 1024
         private const val PLAYLIST_MIRROR_FILENAME = "lastwave-playlists.json"
         private const val PLAYLIST_RECOVERY_FILENAME = "lastwave-playlists-recovery.json"
         private const val MIRROR_PREFS = "playlist_file_mirror"
@@ -124,20 +126,19 @@ class FileExportHelper @Inject constructor(
         bytes.size.toLong()
     }
 
-    /** Reads raw text content from a SAF Uri on Dispatchers.IO. */
+    /** Read a user-selected backup or playlist JSON with a bound on decoded text. */
     suspend fun readTextFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+            val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+            val text = StringBuilder()
+            while (true) {
+                ensureActive()
+                val count = reader.read(buffer)
+                if (count == -1) break
+                if (count > MAX_RESTORE_TEXT_CHARS - text.length) throw IOException("Backup file exceeds the size limit")
+                text.append(buffer, 0, count)
             }
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }
-        } catch (e: Exception) {
-            null
+            text.toString()
         }
     }
 
