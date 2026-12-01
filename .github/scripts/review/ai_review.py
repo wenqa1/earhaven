@@ -9,9 +9,9 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 
-from ai_github import (BOT, CI_PATH, METADATA_PATH, GitHub, Stale, changed_files, exact_association, latest_ci,
-                       manual_allowed, passed_ci, positive_number, public_repository, read_pull, resolve_workflow_pull,
-                       same_run, trusted_author, valid_sha, workflow_path)
+from ai_github import (BOT, CI_PATH, METADATA_PATH, GitHub, GitHubRequestError, Stale, changed_files, exact_association,
+                       latest_ci, manual_allowed, passed_ci, positive_number, public_repository, read_pull,
+                       resolve_workflow_pull, same_run, trusted_author, valid_sha, workflow_path)
 from ai_model import (RISK_NAMES, SYSTEM_PROMPT, Unavailable, bounded_input, checked_report, model_endpoint,
                       plain_markdown, request_model)
 from issue_triage import related_issues
@@ -102,8 +102,8 @@ def update_report(github, target, message, *, statuses=(), memo=None):
         for label in sorted((current & (PR_STATUS | RISK_LABELS)) - selection):
             try:
                 github.call("DELETE", f"{endpoint}/labels/{quote(label, safe='')}")
-            except RuntimeError as error:
-                if str(error) != "GitHub API returned HTTP 404":
+            except GitHubRequestError as error:
+                if error.status != 404:
                     raise
     if previous is None:
         github.call("POST", f"{endpoint}/comments", {"body": body})
@@ -160,7 +160,9 @@ def expire_previous_reviews(github, event, repository, branch, ref):
                      statuses={"等待 Codex 审核"} if not pull.get("draft") else set())
         except Stale:
             continue
-        except (RuntimeError, Unavailable, ValueError):
+        except (RuntimeError, Unavailable, ValueError) as error:
+            if isinstance(error, GitHubRequestError):
+                print(error, file=sys.stderr)
             failures += 1
     if failures:
         raise RuntimeError("Some open pull request reports could not be refreshed")
@@ -474,6 +476,9 @@ def main():
             print(f"Optional model result: {review(github, target, event, repository, os.environ)}")
     except Stale:
         print("Review target has changed or CI is not bound to the exact target")
+    except GitHubRequestError as error:
+        print(error, file=sys.stderr)
+        return 1
     except (ValueError, PermissionError, Unavailable, KeyError, TypeError, RuntimeError):
         print("Review automation could not verify its inputs or complete its GitHub request", file=sys.stderr)
         return 1

@@ -16,6 +16,14 @@ class Stale(Exception):
     """The review target no longer matches the checked version."""
 
 
+class GitHubRequestError(RuntimeError):
+    def __init__(self, method, endpoint, *, status=None):
+        self.status = status
+        path = endpoint.partition("?")[0]
+        reason = f"HTTP {status}" if status is not None else "请求未完成"
+        super().__init__(f"GitHub API {method} {path} 失败（{reason}）")
+
+
 class GitHub:
     def __init__(self, repository, token):
         if not REPO.fullmatch(repository) or not token:
@@ -30,9 +38,10 @@ class GitHub:
         try:
             return json_request(self.root + endpoint, self.headers, method=method, payload=payload)
         except HTTPError as error:
-            raise RuntimeError(f"GitHub API returned HTTP {error.code}") from None
+            error.close()
+            raise GitHubRequestError(method, endpoint, status=error.code) from None
         except (URLError, OSError, UnicodeError, ValueError, Unavailable):
-            raise RuntimeError("GitHub API request did not complete") from None
+            raise GitHubRequestError(method, endpoint) from None
 
     def pages(self, endpoint, max_pages=10):
         for page in range(1, max_pages + 1):
