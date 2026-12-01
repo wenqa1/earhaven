@@ -140,3 +140,7 @@ credentials.*
 *.sqlite-shm
 /private/
 android/.kotlin/
+
+# Python review tooling cache
+__pycache__/
+*.py[cod]

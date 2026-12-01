@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,64 +16,131 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  flutter-checks:
-    name: Flutter checks
+  scope:
+    name: 变更范围与审核工具测试
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
+      dependencies: ${{ steps.plan.outputs.dependencies }}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
-
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          distribution: temurin
-          java-version: '21'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine required platform checks
+        id: plan
+        env:
+          DEPENDENCY_REVIEW_ENABLED: ${{ vars.DEPENDENCY_REVIEW_ENABLED }}
+        run: python .github/scripts/review/ci_checks.py scope
+      - name: Test contribution automation
+        env:
+          PYTHONPATH: .github/scripts/review
+        run: python -m unittest discover -s .github/scripts/review/tests -v
+      - name: Validate workflow syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum --check
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" -color
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+  android:
+    name: Android Kotlin / Compose
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
+    uses: ./.github/workflows/native-android.yml
+
+  ios:
+    name: iOS SwiftUI
+    needs: scope
+    if: needs.scope.outputs.ios == 'true'
+    uses: ./.github/workflows/native-ios.yml
+
+  dependency-review:
+    name: Dependency review
+    needs: scope
+    if: needs.scope.outputs.dependencies == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
         with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-          pub-cache-path: ${{ runner.temp }}/pub-cache
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test tool integration_test
-
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Test
-        run: flutter test
-
-      - name: Build Android debug APK
-        run: flutter build apk --debug
+          fail-on-severity: high
 
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Check out full history
-        uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-
+          persist-credentials: false
       - name: Reject tracked private files and build outputs
-        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
+          python .github/scripts/review/ci_checks.py private-files
           if [[ -n "$(git ls-files -ci --exclude-per-directory=.gitignore)" ]]; then
-            echo 'Tracked files match repository ignore rules. Inspect git ls-files -ci --exclude-per-directory=.gitignore locally.' >&2
+            echo 'Tracked files match repository ignore rules.' >&2
             exit 1
           fi
-
       - name: Scan reachable history for credentials
-        shell: bash
         run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --silent --show-error --location --retry 3 --output gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --output gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks git --redact=100 --log-opts='--all' "$GITHUB_WORKSPACE"
+          printf 'title = "EarHaven CI"\n[extend]\nuseDefault = true\n' > gitleaks-ci.toml
+          touch no-gitleaks-ignore
+          ./gitleaks git --redact=100 --log-opts='--all' --config=gitleaks-ci.toml \
+            --gitleaks-ignore-path=no-gitleaks-ignore --ignore-gitleaks-allow "$GITHUB_WORKSPACE"
+
+  native-gate:
+    name: Native checks
+    needs: [scope, android, ios, dependency-review, secret-scan]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require every selected check
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          SCOPE: ${{ needs.scope.result }}
+          SECRET_SCAN: ${{ needs.secret-scan.result }}
+          RUN_ANDROID: ${{ needs.scope.outputs.android }}
+          ANDROID: ${{ needs.android.result }}
+          RUN_IOS: ${{ needs.scope.outputs.ios }}
+          IOS: ${{ needs.ios.result }}
+          RUN_DEPENDENCIES: ${{ needs.scope.outputs.dependencies }}
+          DEPENDENCIES: ${{ needs.dependency-review.result }}
+        run: python .github/scripts/review/ci_checks.py gate
+
+  ruleset-compatibility:
+    # Remove after the active main ruleset requires Native checks by name.
+    name: Flutter checks
+    needs: native-gate
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULT: ${{ needs.native-gate.result }}
+    steps:
+      - name: Forward the native gate result to the current ruleset
+        run: test "$RESULT" = success

@@ -1,36 +1,26 @@
 name: 功能建议
-description: 想要某个功能，或觉得某处不好用
-title: "[Feature] "
-labels: ["enhancement"]
+description: 提议新功能或改进现有用法
+title: "[功能] "
+labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: |
-        先说明“想解决什么问题”，比直接说“加个按钮”更有帮助。
+      value: 较大的功能建议先从使用场景聊起。请勿贴个人音频、账号或连接凭据。
   - type: textarea
     id: problem
     attributes:
-      label: 你想解决什么问题
-      placeholder: 几千条音频里，想快速只听某个博主的触发音
+      label: 想解决的问题
+      placeholder: 资料库里有很多条音频，我想更快找到同时属于某位博主和某个标签的内容。
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 你希望的用法
-      placeholder: 博主页里可以按标签再过滤一次
-  - type: dropdown
-    id: area
-    attributes:
-      label: 属于哪一块
-      options:
-        - 播放
-        - 媒体库 / 博主 / 标签
-        - 视频转音频
-        - NAS / 协议
-        - 界面 / 交互
-        - 其它
+      label: 希望的用法
+      placeholder: 在博主页里同时选标签来筛选音频。
+    validations:
+      required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: 你试过的替代方案
+      label: 试过的替代方法

@@ -1,0 +1,17 @@
+name: PR metadata
+
+on:
+  pull_request:
+    branches: [main]
+    types: [edited, converted_to_draft]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Update review metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Signal a pull request metadata update
+        run: echo "The trusted reviewer will read metadata directly from GitHub."

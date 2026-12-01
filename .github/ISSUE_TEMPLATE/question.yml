@@ -1,0 +1,27 @@
+name: 使用咨询
+description: 询问如何使用静听的功能
+title: "[咨询] "
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: 请先查看项目说明。涉及连接配置时，请省略设备地址、账号和口令。
+  - type: textarea
+    id: goal
+    attributes:
+      label: 想完成的操作
+      placeholder: 我想把本地文件夹里的音频加入资料库。
+    validations:
+      required: true
+  - type: textarea
+    id: attempts
+    attributes:
+      label: 已经试过的方法
+      description: 如果还没有尝试，可以写暂未尝试。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 应用版本与设备
+      placeholder: 例如 5.3.0，Android 15

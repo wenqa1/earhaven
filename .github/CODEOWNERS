@@ -1,0 +1,6 @@
+# 工作流和审核规则变更交由仓库维护者检查。
+/.github/ @wenqa1
+/.agents/skills/github-maintainer/ @wenqa1
+/CONTRIBUTING.md @wenqa1
+/SECURITY.md @wenqa1
+/docs/github-maintenance.md @wenqa1

@@ -1,0 +1,19 @@
+name: 其他问题
+description: 提交不属于以上分类的项目反馈
+title: "[其他] "
+labels: [其他问题]
+body:
+  - type: markdown
+    attributes:
+      value: 请勿公开漏洞细节、个人音频及凭据。安全问题可从模板选择页进入私密报告。
+  - type: textarea
+    id: topic
+    attributes:
+      label: 具体问题
+      placeholder: 说明遇到的情况，或者希望维护者了解什么。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息

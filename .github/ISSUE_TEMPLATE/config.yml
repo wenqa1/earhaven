@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私密报告安全漏洞
+    url: https://github.com/wenqa1/earhaven/security/advisories/new
+    about: 漏洞、凭据泄漏和隐私问题请在这里联系维护者。
+  - name: 项目文档
+    url: https://github.com/wenqa1/earhaven/tree/main/docs
+    about: 查找安装、项目进度及使用说明。
