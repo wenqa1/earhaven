@@ -47,6 +47,12 @@ CI 或 PR 元数据任务完成后，可信的 `Review policy` 从默认分支�
 
 GitHub 的依赖图已查询验证，Dependabot 漏洞提醒已开启，Actions 变量 `DEPENDENCY_REVIEW_ENABLED` 已设为 `true`。涉及依赖文件的 PR 会触发 GitHub 依赖差异审查。本次依赖差异通过记录覆盖到了 GitHub Actions。Gradle 与 Swift 的漏洞扫描覆盖需要实际依赖进入仓库依赖图后确认。
 
+## 哪些文件留在本机
+
+把个人音视频、私有截图、抓包和调试日志、资料库备份、NAS 配置与签名材料放在工作区的 `.local/private/`。提交公开截图前检查画面与元数据，演示优先使用合成数据。提交前核对暂存文件，避免把本机配置打进安装包或发送到 GitHub 的评论和附件。凭据使用本机安全配置或 GitHub 的环境 Secrets。
+
+GitHub 的 `Secret scan` 会拦下已被跟踪的私有文件，扫描可达的提交内容，并以检查结果报告失败。发现异常后在本机核对具体内容。
+
 ## 可选的 AI 初审怎么配置
 
 AI 初审当前关闭。准备接入时，先确认所选中转服务的费用和公开源码处理条款，再按下表设置。仓库变量在 **Settings → Secrets and variables → Actions → Variables**，审核专用 Secrets 在 **Settings → Environments → ai-review** 中。该环境仅允许 `main`。

@@ -90,13 +90,35 @@ desktop.ini
 # Private media, local databases, and machine credentials
 # ---------------------------------------------------------------------------
 *.mp3
+*.mp2
 *.m4a
 *.m4b
+*.alac
 *.aac
 *.flac
 *.ogg
+*.oga
 *.opus
 *.wav
+*.wave
+*.aif
+*.aiff
+*.aifc
+*.dsf
+*.dff
+*.mka
+*.amr
+*.ac3
+*.ec3
+*.eac3
+*.ac4
+*.ape
+*.wma
+*.wv
+*.mpc
+*.tta
+*.mid
+*.midi
 *.mp4
 *.m4v
 *.mov
@@ -140,6 +162,40 @@ credentials.*
 *.sqlite-shm
 /private/
 android/.kotlin/
+
+# 抓包、导出备份、私人截图与 Apple 签名材料
+*.[hH][aA][rR]
+*.[pP][cC][aA][pP]
+*.[pP][cC][aA][pP][nN][gG]
+*.[dD][mM][pP]
+*.bak
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+*.p8
+*.provisionprofile
+*.aiff
+*.ape
+*.wma
+nas-credentials
+nas-credentials.*
+nas_credentials
+nas_credentials.*
+webdav-credentials
+webdav-credentials.*
+webdav_credentials
+webdav_credentials.*
+secrets
+credentials
+/backups/
+/captures/
+/logs/
+recordings/
+screenshots-private/
+xcuserdata/
 
 # Python review tooling cache
 __pycache__/
