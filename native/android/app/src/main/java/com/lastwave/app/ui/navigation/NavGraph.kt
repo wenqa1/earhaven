@@ -297,6 +297,7 @@ fun LastWaveNavHost(
                 onOpenDownloads = {
                     navController.navigate(Screen.Downloads.route)
                 },
+                onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
                 },
@@ -438,6 +439,7 @@ fun LastWaveNavHost(
                     },
                     onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
                     onOpenStorage = { navController.navigate(Screen.Storage.route) },
+                    onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
                     onOpenModules = { navController.navigate(Screen.ProviderModules.route) },
                     onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
                     onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
@@ -449,6 +451,10 @@ fun LastWaveNavHost(
                     onOpenJam = { navController.navigate(Screen.Jam.createRoute()) },
                 )
             }
+        }
+
+        composable(Screen.WebDav.route) { backStackEntry ->
+            com.lastwave.app.ui.webdav.WebDavScreen(onBack = { navController.safePopBackStack(backStackEntry) })
         }
 
       composable(Screen.SpotifyLogin.route) { backStackEntry ->

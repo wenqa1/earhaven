@@ -6,6 +6,7 @@ import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.data.ytmusic.YtMusicAuthManager
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.isLocalTrack
+import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,6 +57,7 @@ class TrackLikeController @Inject constructor(
 
     /** Flips the local heart. Returns the new state; throws when storage could not be updated. */
     suspend fun toggle(track: PlayableTrack): Boolean {
+        if (track.isWebDavTrack()) return false
         val localUrl = deviceLocalUrl(track)
         if (localUrl != null) {
             return localOfflineRepository.toggleLike(localUrl)
@@ -65,6 +67,7 @@ class TrackLikeController @Inject constructor(
 
     /** Idempotent local like for artwork double-tap: it never unlikes. */
     suspend fun like(track: PlayableTrack): Boolean {
+        if (track.isWebDavTrack()) return false
         val localUrl = deviceLocalUrl(track)
         if (localUrl != null) {
             localOfflineRepository.setLiked(localUrl, true)
@@ -75,6 +78,7 @@ class TrackLikeController @Inject constructor(
 
     /** Idempotent media rating / explicit like command. */
     suspend fun setLiked(track: PlayableTrack, liked: Boolean): Boolean {
+        if (track.isWebDavTrack()) return false
         val localUrl = deviceLocalUrl(track)
         if (localUrl != null) {
             localOfflineRepository.setLiked(localUrl, liked)

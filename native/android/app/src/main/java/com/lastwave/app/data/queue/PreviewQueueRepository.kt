@@ -2,6 +2,7 @@ package com.lastwave.app.data.queue
 
 import android.content.Context
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.isWebDavTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ class PreviewQueueRepository @Inject constructor(
     }
 
     fun recordQueue(tracks: List<PlayableTrack>, sourceLabel: String = "Queue") {
-        if (tracks.size < 2) return
+        if (tracks.size < 2 || tracks.any(PlayableTrack::isWebDavTrack)) return
         val snapshotTracks = tracks.take(1500)
         val firstTrack = snapshotTracks.firstOrNull() ?: return
         val title = if (sourceLabel.isNotBlank() && sourceLabel != "LastWave" && sourceLabel != "Home") {

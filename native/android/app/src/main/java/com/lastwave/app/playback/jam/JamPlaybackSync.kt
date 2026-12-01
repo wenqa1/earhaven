@@ -9,6 +9,7 @@ import com.lastwave.app.data.jam.RemotePlaybackEvent
 import com.lastwave.app.data.jam.TrackInfoPayload
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.isWebDavTrack
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +84,7 @@ class JamPlaybackSync @Inject constructor(
             combine(
                 musicPlayer.state
                     .map { st ->
-                        st.queue.drop(st.currentIndex + 1).take(5).map { t ->
+                        st.queue.asSequence().drop(st.currentIndex + 1).filterNot(PlayableTrack::isWebDavTrack).take(5).map { t ->
                             TrackInfoPayload(
                                 id = t.videoId?.takeIf { it.isNotBlank() } ?: t.title,
                                 title = t.title,
@@ -92,7 +93,7 @@ class JamPlaybackSync @Inject constructor(
                                 artworkUrl = t.artworkUrl,
                                 durationMs = t.durationMs,
                             )
-                        }
+                        }.toList()
                     }
                     .distinctUntilChanged(),
                 jamRepository.sessionState
@@ -152,6 +153,7 @@ class JamPlaybackSync @Inject constructor(
                     }
 
                     val current = snapshot.current
+                    if (current?.isWebDavTrack() == true) return@collect
                     val isPlaying = snapshot.isPlaying
                     val pos = musicPlayer.progressState.value.positionMs
 

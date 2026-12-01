@@ -6,6 +6,8 @@ import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
+import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.isWebDavTrack
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
@@ -121,7 +123,7 @@ class YtMusicHistorySyncManager @Inject constructor(
         val advancing = s.isPlaying && !s.isBuffering
         val previouslyPlaying = wasPlaying
         wasPlaying = advancing
-        val track = s.current
+        val track = s.current?.takeUnless(PlayableTrack::isWebDavTrack)
         val key = track?.let { "${s.currentIndex}|${it.title}|${it.artist}|${it.album}" }
         val restarted = s.positionMs < RESTART_POSITION_MS && lastPositionMs > RESTART_FLOOR_MS
         val delta = s.positionMs - lastPositionMs
@@ -154,7 +156,7 @@ class YtMusicHistorySyncManager @Inject constructor(
         ) {
             listenedMs += minOf(delta, elapsed)
         }
-        if (track == null || !advancing || listenedMs < requiredListenMs(s.durationMs)) return
+        if (!advancing || listenedMs < requiredListenMs(s.durationMs)) return
         submittedSessionId = sessionId
         Log.d(TAG, "Listen qualified after ${listenedMs / 1000}s; preparing history submission")
         launchSubmit(

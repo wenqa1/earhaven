@@ -292,6 +292,7 @@ import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
+import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.GroupGap
@@ -714,6 +715,7 @@ internal fun QueuePanel(
                                     }
                                     IconButton(
                                         onClick = { menuIndex = currentQueueKeys.indexOf(stableKey).takeIf { it >= 0 } ?: currentIndex },
+                                        enabled = !item.isWebDavTrack() || !isQueueLocked,
                                         modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
@@ -859,7 +861,25 @@ internal fun QueuePanel(
 
     menuIndex?.let { index ->
         val itemTrack = state.queue.getOrNull(index)
-        if (itemTrack != null) {
+        if (itemTrack?.isWebDavTrack() == true) {
+            if (!isQueueLocked) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { menuIndex = null },
+                    title = { Text(itemTrack.title) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            player.removeQueueItem(index)
+                            menuIndex = null
+                        }) { Text(stringResource(com.lastwave.app.R.string.webdav_remove_from_queue)) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { menuIndex = null }) {
+                            Text(stringResource(com.lastwave.app.R.string.common_cancel))
+                        }
+                    },
+                )
+            }
+        } else if (itemTrack != null) {
             com.lastwave.app.ui.common.TrackContextMenuSheet(
                 target = com.lastwave.app.ui.common.TrackMenuTarget.Track(itemTrack.title, itemTrack.artist, itemTrack.album ?: ""),
                 capabilities = com.lastwave.app.ui.common.TrackMenuCapabilities(),

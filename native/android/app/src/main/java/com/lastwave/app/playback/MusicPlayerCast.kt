@@ -143,6 +143,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
@@ -180,6 +181,7 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
 
 internal suspend fun MusicPlayer.resolveCastStream(track: PlayableTrack): ResolvedStream =
         track.playbackUrl?.let { url ->
+            if (track.isWebDavTrack()) throw IOException(appContext.getString(com.lastwave.app.R.string.webdav_cast_error))
             val mime = track.playbackMimeType ?: withContext(Dispatchers.IO) {
                 if (url.startsWith("content://")) appContext.contentResolver.getType(Uri.parse(url)) else null
             } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(

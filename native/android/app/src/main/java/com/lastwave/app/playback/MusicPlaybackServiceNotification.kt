@@ -88,18 +88,24 @@ internal fun MusicPlaybackService.publishWidget(state: MusicPlayerState) {
         val otherAppIsPlaying = active?.packageName != packageName &&
             active?.playbackState?.state == PlatformPlaybackState.STATE_PLAYING
         if (!state.isPlaying && otherAppIsPlaying) return
-        val signature = "${track.title}|${track.artist}|${state.isPlaying}|$artworkUrl|${artworkBitmap != null}"
+        val privateTrack = track.isWebDavTrack()
+        val title = if (privateTrack) getString(R.string.webdav_title) else track.title
+        val artist = if (privateTrack) "" else track.artist
+        val album = track.album.takeUnless { privateTrack }
+        val art = artworkBitmap.takeUnless { privateTrack }
+        val artUri = artworkUrl.takeUnless { privateTrack }
+        val signature = "$title|$artist|${state.isPlaying}|$artUri|${art != null}"
         if (signature == widgetSignature) return
         widgetSignature = signature
         scope.launch(Dispatchers.IO) {
             WidgetUpdater.publish(
                 context = this@publishWidget,
-                title = track.title,
-                artist = track.artist,
-                album = track.album,
+                title = title,
+                artist = artist,
+                album = album,
                 sourceApp = getString(R.string.app_name),
                 sourcePackage = packageName,
-                art = artworkBitmap,
+                art = art,
                 isPlaying = state.isPlaying,
             )
         }
@@ -150,7 +156,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
     }
 
 internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
-        if (track == null) {
+        if (track == null || track.isWebDavTrack()) {
             artworkRequestKey = ""
             artworkUrl = null
             artworkBitmap = null

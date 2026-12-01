@@ -294,6 +294,7 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
+import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
@@ -395,9 +396,10 @@ internal fun FullPlayer(
     onTryAnotherLyricsSource: (() -> Unit)? = null,
 ) {
     val track = state.current ?: return
+    val privateTrack = track.isWebDavTrack()
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
-    val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm, onDoubleTapLike)
+    val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm) { if (!privateTrack) onDoubleTapLike() }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -414,19 +416,19 @@ internal fun FullPlayer(
     val syncedVideoVm: SyncedVideoViewModel = hiltViewModel()
     val showSyncedVideo by syncedVideoVm.isVideoActive.collectAsStateWithLifecycle()
     val syncedVideoState by syncedVideoVm.uiState.collectAsStateWithLifecycle()
-    val canWatchVideo = !syncedVideoVm.isVideoUnavailableFor(
+    val canWatchVideo = !privateTrack && !syncedVideoVm.isVideoUnavailableFor(
         title = track.title,
         artist = track.artist,
         videoId = track.videoId,
         durationMs = track.durationMs,
         state = syncedVideoState,
     )
-    val onToggleSyncedVideo: (() -> Unit)? = if (canWatchVideo || showSyncedVideo) {
+    val onToggleSyncedVideo: (() -> Unit)? = if (!privateTrack && (canWatchVideo || showSyncedVideo)) {
         { syncedVideoVm.setVideoActive(!showSyncedVideo) }
     } else null
-    val isVideoActive = showSyncedVideo && musicVideoEnabled
-    LaunchedEffect(track.videoId, track.title, track.durationMs, musicVideoEnabled) {
-        if (!musicVideoEnabled || track.artworkUrl?.startsWith("file://") == true) return@LaunchedEffect
+    val isVideoActive = !privateTrack && showSyncedVideo && musicVideoEnabled
+    LaunchedEffect(track.videoId, track.title, track.durationMs, musicVideoEnabled, privateTrack) {
+        if (privateTrack || !musicVideoEnabled || track.artworkUrl?.startsWith("file://") == true) return@LaunchedEffect
         // Waits out rapid skips, so only a song the user stays on spends the lookup.
         delay(VIDEO_PRELOAD_DELAY_MS)
         syncedVideoVm.preloadVideo(track.title, track.artist, track.videoId, track.durationMs)
@@ -1251,23 +1253,25 @@ internal fun FullPlayer(
                                         )
                                     }
                                 }
-                                LiquidGlassSurface(
-                                    onClick = hapticClick { showTrackMenu = true },
-                                    shape = CircleShape,
-                                    color = liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                    contentColor = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
-                                    glassModifier = Modifier.liquidGlassChrome(
-                                        CircleShape,
-                                        LocalLiquidGlass.current,
-                                        LiquidGlassPreset.FloatingControls,
-                                    ),
-                                    modifier = Modifier.size(44.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.MoreVert,
-                                        stringResource(com.lastwave.app.R.string.earhaven_track_more),
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                if (!privateTrack) {
+                                    LiquidGlassSurface(
+                                        onClick = hapticClick { showTrackMenu = true },
+                                        shape = CircleShape,
+                                        color = liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
+                                        contentColor = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
+                                        glassModifier = Modifier.liquidGlassChrome(
+                                            CircleShape,
+                                            LocalLiquidGlass.current,
+                                            LiquidGlassPreset.FloatingControls,
+                                        ),
+                                        modifier = Modifier.size(44.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            stringResource(com.lastwave.app.R.string.earhaven_track_more),
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1888,6 +1892,7 @@ internal fun FullPlayer(
                                                         maxLines = 1,
                                                         modifier = Modifier
                                                             .clickable(
+                                                                enabled = !privateTrack,
                                                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                                                 indication = null,
                                                                 onClick = hapticClick { onOpenArtist(artName) },
@@ -1941,11 +1946,13 @@ internal fun FullPlayer(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                PlayerLikeButton(
-                                                    liked = isLiked,
-                                                    onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),
-                                                    size = 48.dp,
-                                                )
+                                                if (!privateTrack) {
+                                                    PlayerLikeButton(
+                                                        liked = isLiked,
+                                                        onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),
+                                                        size = 48.dp,
+                                                    )
+                                                }
                                                 val lyricsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                                 val isLyricsPressed by lyricsInteraction.collectIsPressedAsState()
                                                 val lyricsScale by animateFloatAsState(
@@ -2064,7 +2071,7 @@ internal fun FullPlayer(
             }
         }
     }
-    if (showTrackMenu) {
+    if (showTrackMenu && !privateTrack) {
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.title, track.artist, ""),
             capabilities = TrackMenuCapabilities(
