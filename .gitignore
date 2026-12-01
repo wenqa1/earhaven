@@ -90,13 +90,35 @@ desktop.ini
 # Private media, local databases, and machine credentials
 # ---------------------------------------------------------------------------
 *.mp3
+*.mp2
 *.m4a
 *.m4b
+*.alac
 *.aac
 *.flac
 *.ogg
+*.oga
 *.opus
 *.wav
+*.wave
+*.aif
+*.aiff
+*.aifc
+*.dsf
+*.dff
+*.mka
+*.amr
+*.ac3
+*.ec3
+*.eac3
+*.ac4
+*.ape
+*.wma
+*.wv
+*.mpc
+*.tta
+*.mid
+*.midi
 *.mp4
 *.m4v
 *.mov

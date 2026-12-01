@@ -24,7 +24,9 @@ PRIVATE_SUFFIXES = frozenset({
     ".apk", ".aab", ".ipa", ".jks", ".keystore", ".p12", ".p8", ".pfx", ".mobileprovision", ".provisionprofile",
     ".pem", ".pkey", ".key", ".db", ".sqlite", ".sqlite3", ".db-journal", ".db-wal", ".db-shm",
     ".sqlite-wal", ".sqlite-shm", ".token", ".credential", ".credentials", ".secret", ".dpapi", ".ovpn",
-    ".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".aiff", ".ape", ".wma",
+    ".mp3", ".mp2", ".wav", ".wave", ".flac", ".aif", ".aiff", ".aifc", ".dsf", ".dff",
+    ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".alac", ".aac", ".mka", ".amr",
+    ".ac3", ".ec3", ".eac3", ".ac4", ".ape", ".wma", ".wv", ".mpc", ".tta", ".mid", ".midi",
     ".mp4", ".m4v", ".mkv", ".mov", ".webm", ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz",
     ".har", ".pcap", ".pcapng", ".dmp", ".log", ".bak",
 })
