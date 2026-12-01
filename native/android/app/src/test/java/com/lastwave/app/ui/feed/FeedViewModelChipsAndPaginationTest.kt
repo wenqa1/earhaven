@@ -379,7 +379,7 @@ class FeedViewModelChipsAndPaginationTest {
 
         // 1. Select the chip
         vm.selectChip(chip)
-        waitFor { !vm.uiState.value.isChipLoading }
+        waitFor { vm.uiState.value.selectedChip == chip && !vm.uiState.value.isChipLoading }
 
         val stateAfterSelect = vm.uiState.value
         assertThat(stateAfterSelect.selectedChip).isEqualTo(chip)
@@ -389,6 +389,7 @@ class FeedViewModelChipsAndPaginationTest {
 
         // 2. Tapping the same chip again deselects it and reverts to default view
         vm.selectChip(chip)
+        waitFor { vm.uiState.value.selectedChip == null }
         val stateAfterDeselect = vm.uiState.value
         assertThat(stateAfterDeselect.selectedChip).isNull()
         assertThat(stateAfterDeselect.isChipActive).isFalse()
@@ -538,7 +539,7 @@ class FeedViewModelChipsAndPaginationTest {
 
         val vm = createViewModel()
         vm.selectChip(chip)
-        waitFor { !vm.uiState.value.isChipLoading }
+        waitFor { vm.uiState.value.selectedChip == chip && !vm.uiState.value.isChipLoading }
 
         val state = vm.uiState.value
         assertThat(state.selectedChip).isEqualTo(chip)
@@ -549,6 +550,7 @@ class FeedViewModelChipsAndPaginationTest {
 
         // Deselecting clears the backgroundUrl as well
         vm.selectChip(chip)
+        waitFor { vm.uiState.value.selectedChip == null }
         val stateAfterDeselect = vm.uiState.value
         assertThat(stateAfterDeselect.selectedChip).isNull()
         assertThat(stateAfterDeselect.chipBackgroundUrl).isNull()
@@ -640,11 +642,13 @@ class FeedViewModelChipsAndPaginationTest {
         val vm = createViewModel()
         waitFor { !vm.uiState.value.isLoading }
         vm.selectChip(chip)
-        waitFor { !vm.uiState.value.isChipLoading }
+        waitFor { vm.uiState.value.selectedChip == chip && !vm.uiState.value.isChipLoading }
+        assertThat(vm.uiState.value.selectedChip).isEqualTo(chip)
         vm.loadMoreHomeShelves()
         waitFor { started.get() }
         assertThat(started.get()).isTrue()
         vm.selectChip(chip)
+        waitFor { vm.uiState.value.selectedChip == null }
         assertThat(vm.uiState.value.selectedChip).isNull()
         assertThat(vm.uiState.value.isLoadingMore).isFalse()
         response.complete(HomePage(shelves = listOf(createShelf("Old chip page", "old")), chips = emptyList()))
