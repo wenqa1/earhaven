@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Авторы</string>
+    <string name="local_tab_tags">Теги</string>
+    <string name="local_new_creator">Новый автор</string>
+    <string name="local_new_tag">Новый тег</string>
+    <string name="local_filter_tags">Фильтр по тегам</string>
+    <string name="local_empty_categories">Категорий пока нет</string>
+    <string name="local_uncategorized">Без категории</string>
+    <string name="local_edit_categories">Изменить автора и теги</string>
+    <string name="local_category_name">Название</string>
+    <string name="local_category_duplicate_name">Это название уже используется</string>
+    <string name="local_merge_tags">Объединить теги</string>
+    <string name="local_match_all_tags">Все выбранные теги</string>
+    <string name="local_match_any_tag">Любой из выбранных тегов</string>
+    <string name="local_organization_save_failed">Не удалось сохранить изменения. Попробуйте ещё раз.</string>
+    <string name="local_edit_playlist_order">Изменить порядок плейлиста</string>
+    <string name="local_unavailable_track">Трек недоступен</string>
+    <string name="local_move_track_up">Переместить трек выше</string>
+    <string name="local_move_track_down">Переместить трек ниже</string>
+    <string name="local_playlist_order">Порядок плейлиста</string>
+    <string name="local_empty_category_tracks">В этой категории пока нет треков</string>
+    <string name="local_delete_creator_confirm">Удалить «%1$s»? Его треки останутся без категории.</string>
+    <string name="local_delete_tag_confirm">Удалить «%1$s» и убрать этот тег с треков?</string>
+    <string name="local_playlist_order_refreshed">Плейлист изменился. Текущие треки загружены заново.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d трек</item>
+        <item quantity="few">%d трека</item>
+        <item quantity="many">%d треков</item>
+        <item quantity="other">%d трека</item>
+    </plurals>
+</resources>

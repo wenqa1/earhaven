@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">크리에이터</string>
+    <string name="local_tab_tags">태그</string>
+    <string name="local_new_creator">크리에이터 추가</string>
+    <string name="local_new_tag">태그 추가</string>
+    <string name="local_filter_tags">태그로 필터링</string>
+    <string name="local_empty_categories">아직 분류가 없습니다</string>
+    <string name="local_uncategorized">미분류</string>
+    <string name="local_edit_categories">크리에이터 및 태그 편집</string>
+    <string name="local_category_name">이름</string>
+    <string name="local_category_duplicate_name">이미 사용 중인 이름입니다</string>
+    <string name="local_merge_tags">태그 병합</string>
+    <string name="local_match_all_tags">선택한 모든 태그와 일치</string>
+    <string name="local_match_any_tag">선택한 태그 중 하나와 일치</string>
+    <string name="local_organization_save_failed">변경 사항을 저장하지 못했습니다. 다시 시도하세요.</string>
+    <string name="local_edit_playlist_order">재생목록 순서 편집</string>
+    <string name="local_unavailable_track">사용할 수 없는 트랙</string>
+    <string name="local_move_track_up">트랙 위로 이동</string>
+    <string name="local_move_track_down">트랙 아래로 이동</string>
+    <string name="local_playlist_order">재생목록 순서</string>
+    <string name="local_empty_category_tracks">이 분류에는 아직 트랙이 없습니다</string>
+    <string name="local_delete_creator_confirm">“%1$s”을(를) 삭제할까요? 연결된 트랙은 미분류로 이동합니다.</string>
+    <string name="local_delete_tag_confirm">“%1$s”을(를) 삭제하고 연결된 트랙에서 제거할까요?</string>
+    <string name="local_playlist_order_refreshed">재생목록이 변경되어 현재 트랙을 다시 불러왔습니다.</string>
+    <plurals name="local_count_songs">
+        <item quantity="other">트랙 %d개</item>
+    </plurals>
+</resources>

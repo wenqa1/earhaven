@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Kreator</string>
+    <string name="local_tab_tags">Tag</string>
+    <string name="local_new_creator">Kreator baru</string>
+    <string name="local_new_tag">Tag baru</string>
+    <string name="local_filter_tags">Filter menurut tag</string>
+    <string name="local_empty_categories">Belum ada kategori</string>
+    <string name="local_uncategorized">Tanpa kategori</string>
+    <string name="local_edit_categories">Edit kreator dan tag</string>
+    <string name="local_category_name">Nama</string>
+    <string name="local_category_duplicate_name">Nama ini sudah digunakan</string>
+    <string name="local_merge_tags">Gabungkan tag</string>
+    <string name="local_match_all_tags">Cocokkan semua tag yang dipilih</string>
+    <string name="local_match_any_tag">Cocokkan salah satu tag yang dipilih</string>
+    <string name="local_organization_save_failed">Perubahan tidak dapat disimpan. Coba lagi.</string>
+    <string name="local_edit_playlist_order">Edit urutan playlist</string>
+    <string name="local_unavailable_track">Trek tidak tersedia</string>
+    <string name="local_move_track_up">Pindahkan trek ke atas</string>
+    <string name="local_move_track_down">Pindahkan trek ke bawah</string>
+    <string name="local_playlist_order">Urutan playlist</string>
+    <string name="local_empty_category_tracks">Belum ada trek dalam kategori ini</string>
+    <string name="local_delete_creator_confirm">Hapus “%1$s”? Treknya akan menjadi tanpa kategori.</string>
+    <string name="local_delete_tag_confirm">Hapus “%1$s” dan lepaskan dari semua trek terkait?</string>
+    <string name="local_playlist_order_refreshed">Playlist berubah. Trek saat ini telah dimuat ulang.</string>
+    <plurals name="local_count_songs">
+        <item quantity="other">%d trek</item>
+    </plurals>
+</resources>

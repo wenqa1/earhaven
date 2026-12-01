@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Criadores</string>
+    <string name="local_tab_tags">Etiquetas</string>
+    <string name="local_new_creator">Novo criador</string>
+    <string name="local_new_tag">Nova etiqueta</string>
+    <string name="local_filter_tags">Filtrar por etiquetas</string>
+    <string name="local_empty_categories">Ainda não há categorias</string>
+    <string name="local_uncategorized">Sem categoria</string>
+    <string name="local_edit_categories">Editar criador e etiquetas</string>
+    <string name="local_category_name">Nome</string>
+    <string name="local_category_duplicate_name">Este nome já existe</string>
+    <string name="local_merge_tags">Mesclar etiquetas</string>
+    <string name="local_match_all_tags">Corresponder a todas as etiquetas selecionadas</string>
+    <string name="local_match_any_tag">Corresponder a qualquer etiqueta selecionada</string>
+    <string name="local_organization_save_failed">Não foi possível salvar as alterações. Tente novamente.</string>
+    <string name="local_edit_playlist_order">Editar a ordem da playlist</string>
+    <string name="local_unavailable_track">Faixa indisponível</string>
+    <string name="local_move_track_up">Mover faixa para cima</string>
+    <string name="local_move_track_down">Mover faixa para baixo</string>
+    <string name="local_playlist_order">Ordem da playlist</string>
+    <string name="local_empty_category_tracks">Ainda não há faixas nesta categoria</string>
+    <string name="local_delete_creator_confirm">Excluir “%1$s”? Suas faixas ficarão sem categoria.</string>
+    <string name="local_delete_tag_confirm">Excluir “%1$s” e removê-la das faixas associadas?</string>
+    <string name="local_playlist_order_refreshed">A playlist mudou. As faixas atuais foram recarregadas.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d faixa</item>
+        <item quantity="many">%d faixas</item>
+        <item quantity="other">%d faixas</item>
+    </plurals>
+</resources>
