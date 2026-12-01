@@ -46,12 +46,21 @@ def issue_context(github, number):
     author = (issue.get("user") or {}).get("login")
     comments = list(github.pages(f"/issues/{number}/comments"))
     supplements = [comment for comment in comments if author and (comment.get("user") or {}).get("login") == author]
-    # Issue updated_at also changes when bots label/comment. Use a content fingerprint
-    # for deduplication and avoid side effects when the real submission is unchanged.
     timestamps = [issue.get("updated_at"), *(item.get("updated_at") for item in supplements)]
     if not all(isinstance(item, str) and TIMESTAMP.fullmatch(item) for item in timestamps):
         raise Unavailable("反馈更新时间无法确认。")
-    return issue, comments, supplements, max(timestamps)
+    return issue, supplements, max(timestamps)
+
+
+def issue_content(issue, supplements):
+    return {"title": issue.get("title") or "", "body": issue.get("body") or "",
+            "author_updates": [comment.get("body") or "" for comment in supplements]}
+
+
+def issue_metadata(issue, supplements):
+    # Bot comments and labels change updated_at, but do not change this submission.
+    evidence = json.dumps(issue_content(issue, supplements), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(evidence).hexdigest()
 
 
 def own_report(comments):
@@ -178,13 +187,13 @@ def prepare(github, event, event_name, repository, enabled, *, actor="", trigger
         number = number if manual else issue_number(event, event_name)
         if number is None:
             return None
-        issue, _, _, revision = issue_context(github, number)
+        issue, supplements, revision = issue_context(github, number)
         if manual and trigger.get("revision") != revision:
             raise Stale
         if not manual and not trusted_author(issue):
             return None
         return {"kind": "issue", "number": number, "revision": revision, "base_sha": "", "ci_run": 0,
-                "risk": "unknown", "manual": manual, "metadata": ""}
+                "risk": "unknown", "manual": manual, "metadata": issue_metadata(issue, supplements)}
 
     source = activity = None
     latest_run = None
@@ -320,8 +329,7 @@ def issue_input(github, issue, supplements):
     candidates = github.call("GET", "/issues?state=all&sort=updated&direction=desc&per_page=100")
     matches = related_issues(issue, candidates)
     suggestions = [{"number": item["number"], "title": item.get("title") or ""} for item in candidates if item.get("number") in matches]
-    data = {"type": "Issue", "title": issue.get("title") or "", "body": issue.get("body") or "",
-            "author_updates": [comment.get("body") or "" for comment in supplements], "potentially_related": suggestions}
+    data = {"type": "Issue", **issue_content(issue, supplements), "potentially_related": suggestions}
     return bounded_input(data), {}
 
 
@@ -360,8 +368,8 @@ def review(github, target, event, repository, config):
                     or not public_repository(item["head"].get("repo")) or (not target["manual"] and not local)):
                 raise Stale
             return item, None
-        issue, _, supplements, revision = issue_context(github, target["number"])
-        if revision != target["revision"]:
+        issue, supplements, _ = issue_context(github, target["number"])
+        if issue_metadata(issue, supplements) != target["metadata"]:
             raise Stale
         return issue, supplements
 
@@ -370,11 +378,10 @@ def review(github, target, event, repository, config):
     memo = read_memo(stamp)
 
     def confirm_evidence():
+        latest, latest_supplements = confirm_current()
         if is_pull:
-            latest, _ = confirm_current()
             latest_text, _ = pull_input(github, target, latest)
         else:
-            latest, _, latest_supplements, _ = issue_context(github, target["number"])
             latest_text, _ = issue_input(github, latest, latest_supplements)
         if latest_text != public_input:
             raise Stale
@@ -413,11 +420,17 @@ def review(github, target, event, repository, config):
         if not rolling_budget(github):
             raise Unavailable("今日模型审核次数已达到上限，请在 Codex 中核对。")
         confirm_evidence()
-        memo = f"{fingerprint}:{now}:started"
+        attempt = f"{fingerprint}:{now}:started"
         # Persist the attempt before requesting the model so a rerun cannot rebill.
-        # PR metadata can change when the bot comments, so Issue content is
-        # revalidated separately from the GitHub revision timestamp below.
-        fallback(github, target, "正在运行可选初审。", statuses={"等待 Codex 审核"} if is_pull else set(), memo=memo)
+        fallback(github, target, "正在运行可选初审。", statuses={"等待 Codex 审核"} if is_pull else set(), memo=attempt)
+        if not is_pull:
+            try:
+                confirm_current()
+            except Stale:
+                # No model call was made, so keep the previous attempt's cooldown.
+                fallback(github, target, "反馈内容已更新，等待新版本的审核。", memo=memo)
+                raise
+        memo = attempt
         raw = request_model(endpoint, key, model, public_input, secrets=secrets)
         result = checked_report(raw, locations, is_pull, secrets=secrets)
         confirm_evidence()
@@ -425,12 +438,7 @@ def review(github, target, event, repository, config):
         update_report(github, target, completed_report(target, result), statuses=statuses, memo=f"{fingerprint}:{now}:complete")
         return "complete"
     except Unavailable as problem:
-        if is_pull:
-            confirm_current()
-        else:
-            latest, _, updates, _ = issue_context(github, target["number"])
-            if (latest.get("title"), latest.get("body"), updates) != (item.get("title"), item.get("body"), supplements):
-                raise Stale
+        confirm_current()
         if memo.endswith(":started"):
             memo = memo.removesuffix(":started") + ":unavailable"
         fallback(github, target, f"初审不可用。{problem} 可在 Codex 中继续核查。", statuses=waiting, memo=memo)
@@ -459,8 +467,8 @@ def main():
             target["number"] = positive_number(target["number"])
             target["manual"] = target["manual"] == "true"
             if (target["kind"] not in {"pull", "issue"} or target["risk"] not in RISK_NAMES
-                    or (target["kind"] == "pull" and not (valid_sha(target["revision"]) and valid_sha(target["base_sha"])
-                                                               and re.fullmatch(r"[a-f0-9]{64}", target["metadata"])))
+                    or not re.fullmatch(r"[a-f0-9]{64}", target["metadata"])
+                    or (target["kind"] == "pull" and not (valid_sha(target["revision"]) and valid_sha(target["base_sha"])))
                     or (target["kind"] == "issue" and not TIMESTAMP.fullmatch(target["revision"]))):
                 raise ValueError("Invalid review target")
             print(f"Optional model result: {review(github, target, event, repository, os.environ)}")

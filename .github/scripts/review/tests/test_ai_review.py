@@ -82,8 +82,10 @@ class FakeGitHub:
             number = int(endpoint.split("/")[2])
             self.comments[number].append({"id": 1000 + number, "user": {"login": ai_review.BOT}, "body": payload["body"]})
         elif method == "PATCH" and endpoint.startswith("/issues/comments/"):
-            number = int(endpoint.rsplit("/", 1)[1]) - 1000
-            self.comments[number][0]["body"] = payload["body"]
+            comment_id = int(endpoint.rsplit("/", 1)[1])
+            number = comment_id - 1000
+            comment = next(item for item in self.comments[number] if item.get("id") == comment_id)
+            comment["body"] = payload["body"]
         else:
             raise AssertionError((method, endpoint))
         self.writes.append((method, endpoint))
@@ -202,6 +204,51 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "duplicate")
             model.assert_called_once()
         self.assertEqual(len(self.github.comments[15]), 1)
+
+    def test_triage_activity_between_jobs_does_not_cancel_issue_review(self):
+        event = {**EVENT, "issue": self.github.issue, "sender": {"type": "User", "login": "owner"}}
+        target = ai_review.prepare(self.github, event, "issues", REPO, True)
+        self.github.issue["updated_at"] = "2026-11-30T10:10:11Z"
+        triage_comment = {"id": 2500, "user": {"login": ai_review.BOT}, "body": "请补充设备型号。"}
+        self.github.comments[15].append(triage_comment.copy())
+        result = {**RESULT, "findings": []}
+        with patch.object(ai_review, "request_model", return_value=result) as model:
+            self.assertEqual(ai_review.review(self.github, target, EVENT, REPO, CONFIG), "complete")
+            model.assert_called_once()
+        self.assertEqual(self.github.comments[15][0], triage_comment)
+
+    def test_author_content_change_between_jobs_cancels_review_at_same_timestamp(self):
+        event = {**EVENT, "issue": self.github.issue, "sender": {"type": "User", "login": "owner"}}
+        target = ai_review.prepare(self.github, event, "issues", REPO, True)
+        self.github.comments[15].append({"user": {"login": "owner"}, "body": "补充设备型号。",
+                                         "updated_at": self.github.issue["updated_at"]})
+        with patch.object(ai_review, "request_model") as model:
+            with self.assertRaises(ai_review.Stale):
+                ai_review.review(self.github, target, EVENT, REPO, CONFIG)
+            model.assert_not_called()
+
+    def test_author_edit_while_recording_attempt_is_not_sent_or_throttled(self):
+        event = {**EVENT, "issue": self.github.issue, "sender": {"type": "User", "login": "owner"}}
+        target = ai_review.prepare(self.github, event, "issues", REPO, True)
+        original_call = self.github.call
+
+        def edit_on_started_comment(method, endpoint, payload=None):
+            response = original_call(method, endpoint, payload)
+            if method == "POST" and endpoint == "/issues/15/comments":
+                self.github.issue["body"] = "作者修正了列表顺序的描述。"
+            return response
+
+        result = {**RESULT, "findings": []}
+        with patch.object(self.github, "call", side_effect=edit_on_started_comment):
+            with patch.object(ai_review, "request_model", return_value=result) as model:
+                with self.assertRaises(ai_review.Stale):
+                    ai_review.review(self.github, target, EVENT, REPO, CONFIG)
+                model.assert_not_called()
+
+        fresh = ai_review.prepare(self.github, event, "issues", REPO, True)
+        with patch.object(ai_review, "request_model", return_value=result) as model:
+            self.assertEqual(ai_review.review(self.github, fresh, EVENT, REPO, CONFIG), "complete")
+            model.assert_called_once()
 
     def test_untrusted_model_output_is_inert_and_has_real_locations(self):
         result = {**RESULT, "summary": "[点击](javascript:run) @owner <img>"}
