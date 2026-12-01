@@ -11,7 +11,7 @@
 
 ## 简介
 
-静听是一款本地音频播放器。导入设备上的文件夹后，可以按博主、标签和歌单整理收藏，把常听的节目放在手边。Android 版基于 LastWave Native，保留它的原生播放器和底部播放条，加入了博主分类、多标签筛选和本地歌单排序。
+静听是一款本地音频播放器。导入设备上的文件夹后，可以按博主、标签和歌单整理收藏，把常听的节目放在手边。
 
 ## 界面预览
 
@@ -49,4 +49,4 @@ Android 模拟器中的资料库、歌单和播放页。曲目及封面为演示
 
 ## 开源与致谢
 
-Android 客户端基于 [LastWave Native](https://github.com/Clash-Projects/LastWave-Native)，按 [GPL-3.0-only](https://github.com/wenqa1/earhaven/blob/b79af1e4be1c4cd8451f65643759fc8952804866/native/android/LICENSE) 分发。感谢上游作者和贡献者，完整名单与第三方声明见 [Android 源码说明](https://github.com/wenqa1/earhaven/blob/b79af1e4be1c4cd8451f65643759fc8952804866/native/android/EARHAVEN-CHANGES.md)。历史工程的许可见[根目录许可证](LICENSE)。
+界面与播放交互参考 [LastWave Native](https://github.com/Clash-Projects/LastWave-Native)。Android 源码按 [GPL-3.0-only](https://github.com/wenqa1/earhaven/blob/b79af1e4be1c4cd8451f65643759fc8952804866/native/android/LICENSE) 分发。感谢上游作者和贡献者，完整名单与第三方声明见 [Android 源码说明](https://github.com/wenqa1/earhaven/blob/b79af1e4be1c4cd8451f65643759fc8952804866/native/android/EARHAVEN-CHANGES.md)。历史工程的许可见[根目录许可证](LICENSE)。
