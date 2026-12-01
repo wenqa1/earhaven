@@ -45,7 +45,7 @@ jobs:
       actions: read
       contents: read
       issues: write
-      pull-requests: read
+      pull-requests: write # Required for pull request labels and status comments.
     outputs:
       kind: ${{ steps.prepare.outputs.kind }}
       number: ${{ steps.prepare.outputs.number }}
@@ -83,7 +83,7 @@ jobs:
       contents: read
       deployments: read
       issues: write
-      pull-requests: read
+      pull-requests: write # Required for pull request labels and status comments.
     env:
       GH_TOKEN: ${{ github.token }}
       AI_REVIEW_KIND: ${{ needs.prepare.outputs.kind }}

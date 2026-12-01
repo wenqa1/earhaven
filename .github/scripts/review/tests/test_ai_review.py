@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.parse import unquote
 
+import ai_github
 import ai_model
 import ai_review
 
@@ -116,6 +117,29 @@ class ReviewTest(unittest.TestCase):
             self.assertIn("关闭状态", self.github.comments[13][0]["body"])
             self.assertIn("等待 Codex 审核", self.github.labels)
             model.assert_not_called()
+
+    def test_github_label_permission_error_reports_operation_without_request_data(self):
+        github = ai_github.GitHub(REPO, "test-authorization")
+        endpoint = "/issues/13/labels?private=ignored"
+        failure = HTTPError(github.root + endpoint, 403, "private response", {}, None)
+        with patch.object(ai_github, "json_request", side_effect=failure):
+            with self.assertRaises(ai_github.GitHubRequestError) as error:
+                github.call("POST", endpoint, {"labels": ["secret request body"]})
+        self.assertEqual(error.exception.status, 403)
+        self.assertEqual(str(error.exception), "GitHub API POST /issues/13/labels 失败（HTTP 403）")
+
+    def test_label_removed_by_another_run_still_updates_status_comment(self):
+        self.github.labels.add("等待自动检查")
+        original_call = self.github.call
+
+        def call(method, endpoint, payload=None):
+            if method == "DELETE":
+                raise ai_github.GitHubRequestError(method, endpoint, status=404)
+            return original_call(method, endpoint, payload)
+
+        with patch.object(self.github, "call", side_effect=call):
+            self.assertIsNone(self.from_ci(False))
+        self.assertIn("关闭状态", self.github.comments[13][0]["body"])
 
     def test_failed_ci_and_draft_never_get_a_model_target(self):
         self.github.run["conclusion"] = "failure"
