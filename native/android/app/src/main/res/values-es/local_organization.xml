@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Creadores</string>
+    <string name="local_tab_tags">Etiquetas</string>
+    <string name="local_new_creator">Nuevo creador</string>
+    <string name="local_new_tag">Nueva etiqueta</string>
+    <string name="local_filter_tags">Filtrar por etiquetas</string>
+    <string name="local_empty_categories">Aún no hay categorías</string>
+    <string name="local_uncategorized">Sin clasificar</string>
+    <string name="local_edit_categories">Editar creador y etiquetas</string>
+    <string name="local_category_name">Nombre</string>
+    <string name="local_category_duplicate_name">Este nombre ya existe</string>
+    <string name="local_merge_tags">Combinar etiquetas</string>
+    <string name="local_match_all_tags">Coincidir con todas las etiquetas</string>
+    <string name="local_match_any_tag">Coincidir con alguna etiqueta</string>
+    <string name="local_organization_save_failed">No se pudieron guardar los cambios. Inténtalo de nuevo.</string>
+    <string name="local_edit_playlist_order">Editar el orden de la lista</string>
+    <string name="local_unavailable_track">Pista no disponible</string>
+    <string name="local_move_track_up">Subir pista</string>
+    <string name="local_move_track_down">Bajar pista</string>
+    <string name="local_playlist_order">Orden de la lista</string>
+    <string name="local_empty_category_tracks">Aún no hay pistas en esta categoría</string>
+    <string name="local_delete_creator_confirm">¿Eliminar «%1$s»? Sus pistas quedarán sin clasificar.</string>
+    <string name="local_delete_tag_confirm">¿Eliminar «%1$s» y quitarla de sus pistas?</string>
+    <string name="local_playlist_order_refreshed">La lista ha cambiado. Se han vuelto a cargar las pistas actuales.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d pista</item>
+        <item quantity="many">%d pistas</item>
+        <item quantity="other">%d pistas</item>
+    </plurals>
+</resources>

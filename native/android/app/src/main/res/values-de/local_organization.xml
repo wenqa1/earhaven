@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Kreative</string>
+    <string name="local_tab_tags">Tags</string>
+    <string name="local_new_creator">Neue Person</string>
+    <string name="local_new_tag">Neues Tag</string>
+    <string name="local_filter_tags">Nach Tags filtern</string>
+    <string name="local_empty_categories">Noch keine Kategorien</string>
+    <string name="local_uncategorized">Nicht zugeordnet</string>
+    <string name="local_edit_categories">Person und Tags bearbeiten</string>
+    <string name="local_category_name">Name</string>
+    <string name="local_category_duplicate_name">Dieser Name existiert bereits</string>
+    <string name="local_merge_tags">Tags zusammenführen</string>
+    <string name="local_match_all_tags">Alle ausgewählten Tags</string>
+    <string name="local_match_any_tag">Mindestens ein ausgewähltes Tag</string>
+    <string name="local_organization_save_failed">Änderungen konnten nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="local_edit_playlist_order">Playlist-Reihenfolge bearbeiten</string>
+    <string name="local_unavailable_track">Titel nicht verfügbar</string>
+    <string name="local_move_track_up">Titel nach oben verschieben</string>
+    <string name="local_move_track_down">Titel nach unten verschieben</string>
+    <string name="local_playlist_order">Playlist-Reihenfolge</string>
+    <string name="local_empty_category_tracks">Diese Kategorie enthält noch keine Titel</string>
+    <string name="local_delete_creator_confirm">„%1$s“ löschen? Die Titel werden keiner Person mehr zugeordnet.</string>
+    <string name="local_delete_tag_confirm">„%1$s“ löschen und von den zugehörigen Titeln entfernen?</string>
+    <string name="local_playlist_order_refreshed">Die Playlist wurde geändert. Die aktuellen Titel wurden neu geladen.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d Titel</item>
+        <item quantity="other">%d Titel</item>
+    </plurals>
+</resources>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_tab_creators">Creators</string>
+    <string name="local_tab_tags">Tags</string>
+    <string name="local_new_creator">New creator</string>
+    <string name="local_new_tag">New tag</string>
+    <string name="local_filter_tags">Filter by tags</string>
+    <string name="local_empty_categories">No categories yet</string>
+    <string name="local_uncategorized">Uncategorized</string>
+    <string name="local_edit_categories">Edit creator and tags</string>
+    <string name="local_category_name">Name</string>
+    <string name="local_category_duplicate_name">This name already exists</string>
+    <string name="local_merge_tags">Merge tags</string>
+    <string name="local_match_all_tags">Match all selected tags</string>
+    <string name="local_match_any_tag">Match any selected tag</string>
+    <string name="local_organization_save_failed">Could not save the changes. Try again.</string>
+    <string name="local_edit_playlist_order">Edit playlist order</string>
+    <string name="local_unavailable_track">Unavailable track</string>
+    <string name="local_move_track_up">Move track up</string>
+    <string name="local_move_track_down">Move track down</string>
+    <string name="local_playlist_order">Playlist order</string>
+    <string name="local_empty_category_tracks">No tracks in this category yet</string>
+    <string name="local_delete_creator_confirm">Delete “%1$s”? Its tracks will become uncategorized.</string>
+    <string name="local_delete_tag_confirm">Delete “%1$s” and remove it from its tracks?</string>
+    <string name="local_playlist_order_refreshed">The playlist changed. Its current tracks have been reloaded.</string>
+    <plurals name="local_count_songs">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+</resources>
