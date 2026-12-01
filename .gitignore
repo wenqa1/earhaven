@@ -141,6 +141,40 @@ credentials.*
 /private/
 android/.kotlin/
 
+# 抓包、导出备份、私人截图与 Apple 签名材料
+*.[hH][aA][rR]
+*.[pP][cC][aA][pP]
+*.[pP][cC][aA][pP][nN][gG]
+*.[dD][mM][pP]
+*.bak
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+*.p8
+*.provisionprofile
+*.aiff
+*.ape
+*.wma
+nas-credentials
+nas-credentials.*
+nas_credentials
+nas_credentials.*
+webdav-credentials
+webdav-credentials.*
+webdav_credentials
+webdav_credentials.*
+secrets
+credentials
+/backups/
+/captures/
+/logs/
+recordings/
+screenshots-private/
+xcuserdata/
+
 # Python review tooling cache
 __pycache__/
 *.py[cod]

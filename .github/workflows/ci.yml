@@ -106,8 +106,12 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
           printf 'title = "EarHaven CI"\n[extend]\nuseDefault = true\n' > gitleaks-ci.toml
           touch no-gitleaks-ignore
-          ./gitleaks git --redact=100 --log-opts='--all' --config=gitleaks-ci.toml \
-            --gitleaks-ignore-path=no-gitleaks-ignore --ignore-gitleaks-allow "$GITHUB_WORKSPACE"
+          if ! ./gitleaks git --redact=100 --log-opts='--all' --config=gitleaks-ci.toml \
+            --max-archive-depth=2 --gitleaks-ignore-path=no-gitleaks-ignore \
+            --ignore-gitleaks-allow "$GITHUB_WORKSPACE" >/dev/null 2>&1; then
+            echo 'Credential scan failed. Inspect the changes with a local scanner.' >&2
+            exit 1
+          fi
 
   native-gate:
     name: Native checks

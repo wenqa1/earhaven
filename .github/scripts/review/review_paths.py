@@ -15,12 +15,20 @@ MANIFESTS = frozenset({
     "libs.versions.toml", "gradle-wrapper.properties", "gradle-wrapper.jar",
     "gradle.lockfile", "package.json", "package-lock.json", "requirements.txt",
 })
-PRIVATE_DIRECTORIES = frozenset({".local", ".gradle", ".kotlin", ".workbuddy", "build", "dist", "private", "gh-profile"})
-PRIVATE_SUFFIXES = frozenset({
-    ".apk", ".aab", ".ipa", ".jks", ".keystore", ".p12", ".pfx", ".mobileprovision",
-    ".pem", ".pkey", ".key", ".db", ".sqlite", ".sqlite3", ".token", ".credentials",
-    ".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".mp4", ".mov", ".webm",
+PRIVATE_DIRECTORIES = frozenset({
+    ".local", ".gradle", ".kotlin", ".workbuddy", ".codex", "build", "dist", "private", "gh-profile",
+    "recordings", "screenshots-private", "xcuserdata",
 })
+PRIVATE_ROOT_DIRECTORIES = frozenset({"backups", "captures", "logs"})
+PRIVATE_SUFFIXES = frozenset({
+    ".apk", ".aab", ".ipa", ".jks", ".keystore", ".p12", ".p8", ".pfx", ".mobileprovision", ".provisionprofile",
+    ".pem", ".pkey", ".key", ".db", ".sqlite", ".sqlite3", ".db-journal", ".db-wal", ".db-shm",
+    ".sqlite-wal", ".sqlite-shm", ".token", ".credential", ".credentials", ".secret", ".dpapi", ".ovpn",
+    ".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".aiff", ".ape", ".wma",
+    ".mp4", ".m4v", ".mkv", ".mov", ".webm", ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz",
+    ".har", ".pcap", ".pcapng", ".dmp", ".log", ".bak",
+})
+PRIVATE_NAMES = re.compile(r"^(?:(?:(?:nas|webdav)[-_])?credentials|secrets)(?:\.|$)")
 
 
 def valid_path(path: str) -> bool:
@@ -74,8 +82,10 @@ def private_path(path: str) -> bool:
     name = location.name
     return bool(
         set(location.parts[:-1]) & PRIVATE_DIRECTORIES
+        or (len(location.parts) > 1 and location.parts[0] in PRIVATE_ROOT_DIRECTORIES)
         or location.suffix in PRIVATE_SUFFIXES
         or name in {"local.properties", "key.properties", ".env"}
+        or bool(PRIVATE_NAMES.match(name))
         or (name.startswith(".env.") and name != ".env.example")
     )
 

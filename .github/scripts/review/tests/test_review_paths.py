@@ -37,7 +37,20 @@ class PathPolicyTests(unittest.TestCase):
         self.assertEqual(risk_level([]), "unknown")
 
     def test_file_checks_preserve_examples_and_reject_private_files(self):
-        for path in ("native/android/local.properties", "private/tracks/recording.wav", "native/ios/keys/signing.p12", ".local/cache/data", "native/android/.env.personal"):
-            self.assertTrue(private_path(path))
-        self.assertFalse(private_path(".env.example"))
-        self.assertFalse(private_path("native/android/gradle/wrapper/gradle-wrapper.jar"))
+        for path in (
+            "native/android/local.properties", "private/tracks/recording.wav", "native/ios/keys/signing.p12",
+            ".local/cache/data", "native/android/.env.personal", "exports/device.HAR", "native/ios/AuthKey.p8",
+            "exports/backup.zip", "exports/earhaven.db-wal", "tests/nas-credentials.json",
+            "temp/webdav-credentials.yaml", "native/android/recordings/screen.png", "native/ios/xcuserdata/state",
+            "exports/import.mkv", "logs/output.txt", "sandbox/secrets.json",
+            "exports/windows.dpapi", "local/tunnel.ovpn",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(private_path(path))
+        for path in (
+            ".env.example", "native/android/gradle/wrapper/gradle-wrapper.jar", "docs/assets/readme/android-player.webp",
+            "native/android/app/src/main/java/com/lastwave/app/diagnostics/LogConfig.kt",
+            "native/ios/Logs/Log.swift", "docs/backups/restore.md",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(private_path(path))
