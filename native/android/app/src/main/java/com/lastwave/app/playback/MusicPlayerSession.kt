@@ -239,7 +239,8 @@ internal fun MusicPlayer.persistPlaybackSession() {
         val sourceQueue = snapshot.queue.ifEmpty {
             snapshot.current?.let(::listOf).orEmpty()
         }
-        if (sourceQueue.isEmpty()) return
+        // NAS paths and filenames stay out of the transferable playback preferences.
+        if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isWebDavTrack)) return
         val sourceIndex = snapshot.currentIndex.coerceIn(sourceQueue.indices)
         // A queue that fits is saved whole. Trimming played songs off the
         // front shrank playlists after a restart, and under shuffle those

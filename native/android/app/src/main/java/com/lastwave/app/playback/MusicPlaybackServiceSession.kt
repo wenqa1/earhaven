@@ -120,7 +120,12 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
             !track.showId.isNullOrBlank() ||
             track.artist.equals("Podcast", ignoreCase = true)
         val (cleanTitle, cleanArtist) = cleanTrackMetadata(track.title, track.artist)
-        val key = if (isEpisode) "podcast:${track.videoId.orEmpty()}" else "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
+        val privateTrack = track.isWebDavTrack()
+        val key = when {
+            privateTrack -> "webdav"
+            isEpisode -> "podcast:${track.videoId.orEmpty()}"
+            else -> "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
+        }
         if (key == detectedKey) {
             if (state.isPlaying && key != nowPlayingAnnouncedKey) {
                 announceNowPlaying(state)
@@ -148,7 +153,7 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
         }
 
         detectedKey = key
-        pendingPreviousTrack = if (isEpisode) null else track
+        pendingPreviousTrack = if (isEpisode || privateTrack) null else track
         pendingPreviousStartedAt = System.currentTimeMillis() / 1000
         nowPlayingAnnouncedKey = ""
         scrobbleRepository.resetNowPlaying()
@@ -165,7 +170,7 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
 
 internal fun MusicPlaybackService.announceNowPlaying(state: MusicPlayerState) {
         val track = state.current ?: return
-        if (track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
+        if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
             !track.showId.isNullOrBlank() ||
             track.artist.equals("Podcast", ignoreCase = true)
         ) return
@@ -220,12 +225,11 @@ internal fun MusicPlaybackService.startDetector() {
                     continue
                 }
 
-                if (track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
+                if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
                     !track.showId.isNullOrBlank() ||
                     track.artist.equals("Podcast", ignoreCase = true)
                 ) {
-                    // Podcast episodes are never scrobbled. The detector still
-                    // has to keep its position bookkeeping in sync so the
+                    // Keep position bookkeeping in sync for podcasts and private streams so the
                     // timer below does not count stale seconds. The scrobble
                     // latch stays untouched: the next song must be able to
                     // scrobble normally.

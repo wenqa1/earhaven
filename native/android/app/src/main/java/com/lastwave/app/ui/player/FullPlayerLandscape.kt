@@ -291,6 +291,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
+import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
@@ -450,6 +451,7 @@ internal fun FullPlayerLandscape(
                                     .clickable(
                                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                         indication = null,
+                                        enabled = !track.isWebDavTrack(),
                                         onClick = hapticClick { onOpenArtist(artName) },
                                     ),
                             )
@@ -474,11 +476,13 @@ internal fun FullPlayerLandscape(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PlayerLikeButton(
-                        liked = isLiked,
-                        onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),
-                        size = 50.dp,
-                    )
+                    if (!track.isWebDavTrack()) {
+                        PlayerLikeButton(
+                            liked = isLiked,
+                            onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),
+                            size = 50.dp,
+                        )
+                    }
                     val lyricsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val isLyricsPressed by lyricsInteraction.collectIsPressedAsState()
                     val lyricsScale by animateFloatAsState(

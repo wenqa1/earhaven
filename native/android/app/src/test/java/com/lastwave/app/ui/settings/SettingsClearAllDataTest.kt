@@ -163,6 +163,7 @@ class SettingsClearAllDataTest {
             appUpdateManager = appUpdateManager,
             spotifyPreferences = spotifyPreferences,
             autoMixPreferences = autoMixPreferences,
+            webDavRepository = mockk(relaxed = true),
             context = RuntimeEnvironment.getApplication(),
         )
     }

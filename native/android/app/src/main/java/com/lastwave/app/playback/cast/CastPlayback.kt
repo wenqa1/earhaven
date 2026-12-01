@@ -12,6 +12,7 @@ import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
+import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.*
 import com.lastwave.app.playback.MusicPlayerState
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,8 +55,8 @@ internal class CastPlayback(
     private val listener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarted(session: CastSession, id: String) = attach(session)
         override fun onSessionResumed(session: CastSession, suspended: Boolean) = attach(session)
-        override fun onSessionEnded(session: CastSession, error: Int) = detach()
-        override fun onSessionResumeFailed(session: CastSession, error: Int) = detach()
+        override fun onSessionEnded(session: CastSession, error: Int) = detach(session)
+        override fun onSessionResumeFailed(session: CastSession, error: Int) = detach(session)
         override fun onSessionStartFailed(session: CastSession, error: Int) {
             owner.castError("Could not connect to Chromecast ($error)")
         }
@@ -73,6 +75,12 @@ internal class CastPlayback(
     }
 
     private fun attach(newSession: CastSession) {
+        val playback = owner.state.value
+        if (playback.current?.isWebDavTrack() == true || playback.queue.any(PlayableTrack::isWebDavTrack)) {
+            owner._state.update { it.copy(error = context.getString(R.string.webdav_cast_error)) }
+            castContext.sessionManager.endCurrentSession(false)
+            return
+        }
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)
         session?.removeCastListener(castListener)
@@ -196,7 +204,8 @@ internal class CastPlayback(
         }
     }
 
-    private fun detach() {
+    private fun detach(endedSession: CastSession) {
+        if (session !== endedSession) return
         loadJob?.cancel()
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)

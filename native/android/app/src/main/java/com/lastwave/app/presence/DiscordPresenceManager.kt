@@ -28,6 +28,7 @@ import com.lastwave.app.data.artwork.ArtworkRepository
 import com.lastwave.app.data.artwork.DeferredArtworkLookup
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
+import com.lastwave.app.playback.isWebDavTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -191,7 +192,7 @@ class DiscordPresenceManager @Inject constructor(
                 return
             }
             val track = state.current
-            if (track == null || track.title.isBlank()) {
+            if (track == null || track.title.isBlank() || track.isWebDavTrack()) {
                 hasActiveSession = false
                 deferredArtwork.cancel()
                 clearAndDisconnectQuiet()

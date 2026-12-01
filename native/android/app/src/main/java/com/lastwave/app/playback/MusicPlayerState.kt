@@ -88,6 +88,7 @@ import com.lastwave.app.data.lossless.LosslessAudioStream
 import com.lastwave.app.data.lossless.LosslessMusicApi
 import com.lastwave.app.data.network.NetworkMonitor
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.plugin.ModuleDrmFactory
 import com.lastwave.app.data.plugin.SegmentedDashBridge
 import com.lastwave.app.data.plugin.stableCacheKey
@@ -173,6 +174,9 @@ data class PlayableTrack(
     val showId: String? = null,
     val trackNumber: Int? = null,
 )
+
+internal fun PlayableTrack.isWebDavTrack(): Boolean =
+    playbackUrl?.startsWith("$WEBDAV_SCHEME://") == true
 
 @Serializable
 internal data class PersistedPlaybackSession(

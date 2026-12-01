@@ -369,12 +369,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     publishWaveWidget(state)
                     publishCarBrowseState(state)
                     detectTransition(state)
-                    themeRepository.updateNowPlayingArtwork(state.current?.title, state.current?.artist, state.current?.artworkUrl)
+                    val themeTrack = state.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                    themeRepository.updateNowPlayingArtwork(themeTrack?.title, themeTrack?.artist, themeTrack?.artworkUrl)
                 }
         }
         scope.launch {
             artworkRepository.resolved.collect { map ->
-                val current = musicPlayer.state.value.current ?: return@collect
+                val current = musicPlayer.state.value.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                    ?: return@collect
                 val key = com.lastwave.app.data.artwork.ArtworkNormalizer.cacheKey(current.title, current.artist)
                 val resolvedUrl = map[key]
                 if (!resolvedUrl.isNullOrBlank() && resolvedUrl != artworkUrl) {
@@ -536,12 +538,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     internal fun broadcastLegacyState(state: MusicPlayerState) {
         val track = state.current
         val playing = state.isPlaying
-        val signature = "${track?.title}|${track?.artist}|${track?.album}|$playing"
+        val privateTrack = track?.isWebDavTrack() == true
+        val title = if (privateTrack) getString(R.string.webdav_title) else track?.title.orEmpty()
+        val artist = if (privateTrack) "" else track?.artist.orEmpty()
+        val album = if (privateTrack) "" else track?.album.orEmpty()
+        val signature = "$title|$artist|$album|$playing"
         if (signature == legacyBroadcastSignature) return
         legacyBroadcastSignature = signature
-        val title = track?.title.orEmpty()
-        val artist = track?.artist.orEmpty()
-        val album = track?.album.orEmpty()
         val extras = { intent: Intent ->
             intent
                 .putExtra("track", title)

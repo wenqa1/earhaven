@@ -387,6 +387,7 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
+    onOpenWebDav: () -> Unit = {},
     onOpenModules: () -> Unit = {},
     onOpenHomeSections: () -> Unit = {},
     onOpenExcludedSongs: () -> Unit = {},
@@ -2107,14 +2108,14 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_storage))
-                                SettingsGroup(rowCount = 1) { _, position ->
+                                SettingsGroup(rowCount = 2) { index, position ->
                                     SettingsActionCard(
-                                        icon = Icons.Filled.FolderOpen,
+                                        icon = if (index == 0) Icons.Filled.FolderOpen else Icons.Filled.CloudSync,
                                         iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        title = stringResource(R.string.settings_storage_title),
-                                        subtitle = stringResource(R.string.settings_storage_sub),
-                                        onClick = onOpenStorage,
+                                        title = stringResource(if (index == 0) R.string.settings_storage_title else R.string.webdav_title),
+                                        subtitle = stringResource(if (index == 0) R.string.settings_storage_sub else R.string.webdav_settings_description),
+                                        onClick = if (index == 0) onOpenStorage else onOpenWebDav,
                                         position = position,
                                     )
                                 }

@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.PlaybackProgressState
-import com.lastwave.app.ui.common.ArtworkImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -226,12 +223,10 @@ fun DraggableNowPlayingButton(
                                 .background(MaterialTheme.colorScheme.surface),
                             contentAlignment = Alignment.Center,
                         ) {
-                            ArtworkImage(
-                                name = track.title,
-                                artist = track.artist,
-                                embeddedUrl = track.artworkUrl,
-                                fallbackIcon = Icons.Filled.MusicNote,
+                            PlayerArtwork(
+                                track = track,
                                 modifier = Modifier.fillMaxSize(),
+                                corner = buttonSizeDp / 2,
                             )
                         }
                     }

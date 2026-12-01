@@ -66,6 +66,22 @@ class WaveWidgetStateTest {
     }
 
     @Test
+    fun fromPlayer_omitsPrivateTracksFromDurableWidgetState() {
+        val local = PlayableTrack("Local song", "Artist", playbackUrl = "content://media/audio/one")
+        val remote = PlayableTrack("Private name", "WebDAV", playbackUrl = "earhaven-webdav://source/private.wav")
+        val next = PlayableTrack("Next local song", "Artist", playbackUrl = "content://media/audio/two")
+        val mixed = MusicPlayerState(current = local, queue = listOf(local, remote, next), currentIndex = 0)
+        val localSnapshot = WaveWidgetState.fromPlayer(mixed, isLiked = false)
+        val remoteSnapshot = WaveWidgetState.fromPlayer(mixed.copy(current = remote, currentIndex = 1), isLiked = false)
+
+        assertThat(localSnapshot.nextTracks.map { it.title }).containsExactly(next.title)
+        assertThat(localSnapshot.nextTracks.single().queueIndex).isEqualTo(2)
+        assertThat(remoteSnapshot.hasTrack).isFalse()
+        assertThat(remoteSnapshot.nextTracks).isEmpty()
+        assertThat(remoteSnapshot.recentTracks).isEmpty()
+    }
+
+    @Test
     fun recentHistory_keepsFourDistinctPlayedTracksAndMovesReplayToFront() {
         val queue = (0..5).map { PlayableTrack("Song $it", "Artist", videoId = "video-$it") }
         var history = WaveWidgetState()

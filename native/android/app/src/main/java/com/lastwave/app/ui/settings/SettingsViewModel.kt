@@ -115,6 +115,7 @@ class SettingsViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val playlistRepository: PlaylistRepository,
     private val localMusicLibrary: LocalMusicLibrary,
+    private val webDavRepository: com.lastwave.app.data.webdav.WebDavRepository,
     private val musicPlayer: MusicPlayer,
     private val downloadManager: TrackDownloadManager,
     private val fileExportHelper: FileExportHelper,
@@ -964,6 +965,7 @@ class SettingsViewModel @Inject constructor(
             podcastProgressStore.clear()
             val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)
             localMusicLibrary.clearSavedData(downloadFolder)
+            webDavRepository.clear()
             runCatching { ytAuthManager.signOut() }
             // Screen-exit authentication can still be saving; reset must win that race.
             scrobblerActionJobs.values.toList().forEach { it.join() }

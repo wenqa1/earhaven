@@ -190,6 +190,7 @@ fun PlaylistScreen(
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenFeedPlaylist: (String) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
+    onOpenWebDav: () -> Unit = {},
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -465,6 +466,7 @@ fun PlaylistScreen(
                 (downloadTitle.contains(searchQuery.trim(), ignoreCase = true) || "downloads".contains(searchQuery.trim(), ignoreCase = true))) &&
                 (selectedFilter == PlaylistFilter.ALL || selectedFilter == PlaylistFilter.IMPORTED)
 
+            val showWebDav = selectedFilter == PlaylistFilter.ALL && searchQuery.isBlank()
             val hasHeroRow = localSongsPlaylist != null || showDownloadsCard
             val heroCardCount = (if (localSongsPlaylist != null) 1 else 0) + (if (showDownloadsCard) 1 else 0)
             val totalPlaylistCount = effectiveSpotify.size + filteredPlaylists.size
@@ -477,7 +479,7 @@ fun PlaylistScreen(
             ) {
                 when {
                     state.isLoading && state.playlists.isEmpty() && !state.isGenerating -> LoadingState()
-                    !hasHeroRow && filteredPlaylists.isEmpty() && !state.isGenerating &&
+                    !hasHeroRow && !showWebDav && filteredPlaylists.isEmpty() && !state.isGenerating &&
                         effectiveSpotify.isEmpty() -> EmptyState()
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavDefaults.contentBottomPadding()),
@@ -532,6 +534,19 @@ fun PlaylistScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (showWebDav) {
+                            item(key = "webdav") {
+                                com.lastwave.app.ui.settings.SettingsActionCard(
+                                    icon = Icons.Filled.CloudSync,
+                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    title = stringResource(R.string.webdav_title),
+                                    subtitle = stringResource(R.string.webdav_settings_description),
+                                    onClick = onOpenWebDav,
+                                )
                             }
                         }
 
