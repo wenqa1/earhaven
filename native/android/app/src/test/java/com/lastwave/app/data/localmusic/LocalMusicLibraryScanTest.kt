@@ -175,24 +175,49 @@ class LocalMusicLibraryScanTest {
         val outputDir = File(context.filesDir, "${LocalMusicLibrary.DIR}/video-audio").apply { mkdirs() }
         val unusedCopy = File(outputDir, "unused.mp3").apply { writeText("unused conversion") }
         val sharedCopy = File(outputDir, "shared.mp3").apply { writeText("retained conversion") }
+        val likedCopy = File(outputDir, "liked.mp3").apply { writeText("offline liked conversion") }
+        val offlinePlaylistCopy = File(outputDir, "offline-playlist.mp3").apply { writeText("offline playlist conversion") }
         val source = File(context.filesDir, "original.mp3").apply { writeText("source audio") }
         val unused = GeneratedTrack(name = "Unused", artist = "Artist", url = unusedCopy.absolutePath)
         val shared = GeneratedTrack(name = "Shared", artist = "Artist", url = sharedCopy.absolutePath)
+        val liked = GeneratedTrack(name = "Liked", artist = "Artist", url = likedCopy.absolutePath)
+        val offlinePlaylist = GeneratedTrack(name = "Offline playlist", artist = "Artist", url = offlinePlaylistCopy.absolutePath)
         val original = GeneratedTrack(name = "Original", artist = "Artist", url = source.absolutePath)
-        playlist = playlist.copy(tracks = listOf(unused, shared, original))
-        val otherPlaylist = SavedPlaylist(2L, "Other", "", "custom", listOf(shared.copy(url = "file://${shared.url}")), 0L)
-        coEvery { repository.getLocalSongs() } answers { playlist }
-        coEvery { repository.getAll() } answers { listOf(playlist, otherPlaylist) }
-        every { offline.playlists } returns MutableStateFlow(emptyList())
-        every { offline.likedUrls } returns MutableStateFlow(emptySet())
-        val library = LocalMusicLibrary(context, repository, offline)
+        playlist = playlist.copy(tracks = listOf(unused, shared, liked, offlinePlaylist, original))
+        coEvery { repository.withTrackReferenceLease<Int>(any()) } coAnswers {
+            firstArg<suspend () -> Int>()()
+        }
+        coEvery { repository.trackUrlsWhileTrackReferenceLeaseHeld() } coAnswers {
+            playlist.tracks.map(GeneratedTrack::url) + "file://${shared.url}"
+        }
+        coEvery { repository.removeLocalSongsWhileTrackReferenceLeaseHeld(any()) } coAnswers {
+            val removals = firstArg<Set<String>>()
+            playlist = playlist.copy(tracks = playlist.tracks.filterNot { it.url in removals })
+            playlist.tracks
+        }
+        val offlineLibrary = LocalOfflineRepository(context)
+        offlineLibrary.setLiked(liked.url, true)
+        offlineLibrary.setLiked(original.url, true)
+        offlineLibrary.createPlaylist("Offline", listOf("file://${offlinePlaylist.url}", original.url))
+        val library = LocalMusicLibrary(context, repository, offlineLibrary)
 
-        library.removeTracks(playlist.tracks.map(GeneratedTrack::url))
+        val kept = library.removeTracks(listOf(unused, shared, liked, offlinePlaylist, original).map(GeneratedTrack::url))
 
-        assertThat(playlist.tracks).isEmpty()
+        assertThat(kept).isEqualTo(2)
+        assertThat(playlist.tracks).containsExactly(liked, offlinePlaylist).inOrder()
+        val savedOfflineLibrary = LocalOfflineRepository(context)
+        assertThat(savedOfflineLibrary.likedUrls.value).containsExactly(liked.url)
+        assertThat(savedOfflineLibrary.playlists.value.single().trackUrls).containsExactly(offlinePlaylist.url)
         assertThat(unusedCopy.exists()).isFalse()
         assertThat(sharedCopy.readText()).isEqualTo("retained conversion")
+        assertThat(likedCopy.readText()).isEqualTo("offline liked conversion")
+        assertThat(offlinePlaylistCopy.readText()).isEqualTo("offline playlist conversion")
         assertThat(source.readText()).isEqualTo("source audio")
+        coVerify(exactly = 1) {
+            repository.removeLocalSongsWhileTrackReferenceLeaseHeld(
+                setOf(unusedCopy.absolutePath, sharedCopy.absolutePath, source.absolutePath),
+            )
+        }
     }
 
     @Test

@@ -5,11 +5,17 @@ import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.playback.AudioHeaderInspector
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
 import java.nio.file.Files
 
 class LocalMusicFeaturesTest {
@@ -257,6 +263,49 @@ class LocalMusicFeaturesTest {
         assertThat(parsedMp4).isNotNull()
         assertThat(parsedMp4!!.text).isEqualTo("MP4 verse")
         assertThat(parsedMp4.sourceLabel).isEqualTo("Embedded M4A")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun offlineReferenceLeasePreventsConcurrentPlaylistAdd() = runTest {
+        val dir = Files.createTempDirectory("lastwave_offline_reference_test").toFile()
+        try {
+            val context = mockk<Context>()
+            every { context.filesDir } returns dir
+            val repo = LocalOfflineRepository(context)
+            val playlist = repo.createPlaylist("References", listOf("/local/original.mp3"))
+            val output = File(videoAudioDirectory(dir).apply { mkdirs() }, "converted.mp3").apply { writeText("audio") }
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var observedUrls = emptySet<String>()
+            val referenceRead = async {
+                repo.withTrackUrls { urls ->
+                    observedUrls = urls
+                    entered.complete(Unit)
+                    release.await()
+                    assertThat(output.delete()).isTrue()
+                }
+            }
+            entered.await()
+
+            val add = async {
+                runCatching { repo.addTracksToPlaylist(playlist.id, listOf("file://${output.absolutePath}")) }
+            }
+            runCurrent()
+            assertThat(add.isCompleted).isFalse()
+
+            release.complete(Unit)
+            referenceRead.await()
+            assertThat(observedUrls).containsExactly("/local/original.mp3")
+            assertThat(add.await().exceptionOrNull()).isInstanceOf(FileNotFoundException::class.java)
+            assertThat(runCatching { repo.toggleLike(output.absolutePath) }.exceptionOrNull())
+                .isInstanceOf(FileNotFoundException::class.java)
+            var urlsAfterAdd = emptySet<String>()
+            repo.withTrackUrls { urlsAfterAdd = it }
+            assertThat(urlsAfterAdd).containsExactly("/local/original.mp3")
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
