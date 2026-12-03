@@ -8,6 +8,7 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.generate.isLocalAudioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,37 +114,49 @@ class LocalOfflineRepository @Inject constructor(
         editCategories { it.mergeTags(sourceId, targetId) }
 
     internal suspend fun setCreatorCover(id: String, uri: Uri) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val cover = File(creatorCoverFolder, "${UUID.randomUUID()}.img")
-            val oldCover = snapshot.categories.groups.firstOrNull { it.id == id }?.coverUri
-            val next = snapshot.categories.setCreatorCover(id, "file://${cover.toURI().rawPath}")
-            if (!creatorCoverFolder.isDirectory && !creatorCoverFolder.mkdirs()) {
-                throw IOException("Could not create creator cover folder")
-            }
-            var saved = false
-            try {
-                val image = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open image")
-                image.use { input ->
-                    FileOutputStream(cover).use { output ->
-                        var remaining = MAX_CREATOR_COVER_BYTES
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count == -1) break
-                            if (count > remaining) throw IOException("Image exceeds the cover size limit")
-                            output.write(buffer, 0, count)
-                            remaining -= count
-                        }
-                        output.fd.sync()
+        // Document providers may block on external storage or a network. Read before locking the library.
+        val staged = File.createTempFile("creator-cover-", ".tmp", context.cacheDir)
+        try {
+            val image = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open image")
+            image.use { input ->
+                FileOutputStream(staged).use { output ->
+                    var remaining = MAX_CREATOR_COVER_BYTES
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        ensureActive()
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        if (count > remaining) throw IOException("Image exceeds the cover size limit")
+                        output.write(buffer, 0, count)
+                        remaining -= count
                     }
+                    output.fd.sync()
                 }
-                validateCover(cover)
-                commitLocked(snapshot.copy(categories = next), reportFailure = true)
-                saved = true
-                deleteCreatorCover(oldCover)
-            } finally {
-                if (!saved) cover.delete()
             }
+            validateCover(staged)
+            mutex.withLock {
+                ensureActive()
+                val cover = File(creatorCoverFolder, "${UUID.randomUUID()}.img")
+                val oldCover = snapshot.categories.groups.firstOrNull { it.id == id }?.coverUri
+                val next = snapshot.categories.setCreatorCover(id, "file://${cover.toURI().rawPath}")
+                if (!creatorCoverFolder.isDirectory && !creatorCoverFolder.mkdirs()) {
+                    throw IOException("Could not create creator cover folder")
+                }
+                Files.move(staged.toPath(), cover.toPath(), ATOMIC_MOVE)
+                var saved = false
+                try {
+                    commitLocked(snapshot.copy(categories = next), reportFailure = true)
+                    saved = true
+                } finally {
+                    if (!saved) cover.delete()
+                }
+                runCatching { deleteCreatorCover(oldCover) }.onFailure {
+                    Log.w("LocalOfflineRepository", "Could not retire a previous creator cover")
+                }
+                Unit
+            }
+        } finally {
+            staged.delete()
         }
     }
 
@@ -269,6 +282,16 @@ class LocalOfflineRepository @Inject constructor(
             }
         }
 
+    /** Keeps offline likes and playlist additions stable while local files are reclaimed. */
+    internal suspend fun <T> withTrackUrls(block: suspend (Set<String>) -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            readFailure?.let { throw it }
+            val urls = snapshot.likedUrls.mapTo(HashSet(), ::normalizeUrl)
+            snapshot.playlists.forEach { playlist -> playlist.trackUrls.mapTo(urls, ::normalizeUrl) }
+            block(urls)
+        }
+    }
+
     fun isLiked(url: String?): Boolean {
         val norm = url?.let(::normalizeUrl)?.takeIf { it.isNotBlank() } ?: return false
         return norm in _likedUrls.value
@@ -279,7 +302,11 @@ class LocalOfflineRepository @Inject constructor(
         if (norm.isBlank()) return@withContext false
         mutex.withLock {
             val current = snapshot.likedUrls.mapTo(LinkedHashSet()) { normalizeUrl(it) }
-            val nowLiked = if (current.remove(norm)) false else { current.add(norm); true }
+            val nowLiked = !current.remove(norm)
+            if (nowLiked) {
+                requireExistingVideoAudio(context.filesDir, norm)
+                current.add(norm)
+            }
             commitLocked(snapshot.copy(likedUrls = current.toList()))
             nowLiked
         }
@@ -289,6 +316,7 @@ class LocalOfflineRepository @Inject constructor(
         val norm = normalizeUrl(url)
         if (norm.isBlank()) return@withContext
         mutex.withLock {
+            if (liked) requireExistingVideoAudio(context.filesDir, norm)
             val current = snapshot.likedUrls.mapTo(LinkedHashSet()) { normalizeUrl(it) }
             val changed = if (liked) current.add(norm) else current.remove(norm)
             if (changed) commitLocked(snapshot.copy(likedUrls = current.toList()))
@@ -299,6 +327,7 @@ class LocalOfflineRepository @Inject constructor(
         val normalized = urls.map(::normalizeUrl).filter { it.isNotBlank() }
         if (normalized.isEmpty()) return@withContext
         mutex.withLock {
+            if (liked) normalized.forEach { requireExistingVideoAudio(context.filesDir, it) }
             val current = snapshot.likedUrls.mapTo(LinkedHashSet()) { normalizeUrl(it) }
             var changed = false
             for (u in normalized) {
@@ -320,6 +349,7 @@ class LocalOfflineRepository @Inject constructor(
         val cleanUrls = initialTrackUrls.map(::normalizeUrl).filter { it.isNotBlank() }.distinct()
         val now = System.currentTimeMillis()
         mutex.withLock {
+            cleanUrls.forEach { requireExistingVideoAudio(context.filesDir, it) }
             val created = OfflinePlaylist(
                 id = "offline_${UUID.randomUUID().toString().take(8)}",
                 name = cleanName,
@@ -358,6 +388,7 @@ class LocalOfflineRepository @Inject constructor(
         val normalized = urls.map(::normalizeUrl).filter { it.isNotBlank() }
         if (normalized.isEmpty()) return@withContext 0
         mutex.withLock {
+            normalized.forEach { requireExistingVideoAudio(context.filesDir, it) }
             var addedCount = 0
             val now = System.currentTimeMillis()
             val updated = snapshot.playlists.map { pl ->
@@ -427,23 +458,32 @@ class LocalOfflineRepository @Inject constructor(
         urls: Collection<String>,
         categoryUrlsToRemove: Collection<String> = urls,
     ) = withContext(Dispatchers.IO) {
-        val targets = urls.mapTo(HashSet()) { normalizeUrl(it) }
+        if (urls.isEmpty()) return@withContext
         val categoryKeys = categoryUrlsToRemove.mapTo(HashSet(), ::localCategoryTrackKey)
-        if (targets.isEmpty()) return@withContext
         mutex.withLock {
-            val nextLikes = snapshot.likedUrls.filterNot { normalizeUrl(it) in targets }
-            val now = System.currentTimeMillis()
-            val nextPlaylists = snapshot.playlists.map { pl ->
-                val filtered = pl.trackUrls.filterNot { normalizeUrl(it) in targets }
-                if (filtered.size != pl.trackUrls.size) pl.copy(trackUrls = filtered, updatedAtMs = now) else pl
-            }
-            val next = snapshot.copy(
-                likedUrls = nextLikes,
-                playlists = nextPlaylists,
-                categories = snapshot.categories.copy(tracks = snapshot.categories.tracks - categoryKeys),
-            )
-            if (next != snapshot) commitLocked(next)
+            removeTracksWhileTrackUrlLeaseHeld(urls, categoryKeys)
         }
+    }
+
+    /** Removes offline references while the caller holds [withTrackUrls]. */
+    internal fun removeTracksWhileTrackUrlLeaseHeld(
+        targets: Collection<String>,
+        categoryKeys: Set<String>,
+    ) {
+        val normalizedTargets = targets.mapTo(HashSet(), ::normalizeUrl)
+        if (normalizedTargets.isEmpty()) return
+        val nextLikes = snapshot.likedUrls.filterNot { normalizeUrl(it) in normalizedTargets }
+        val now = System.currentTimeMillis()
+        val nextPlaylists = snapshot.playlists.map { playlist ->
+            val filtered = playlist.trackUrls.filterNot { normalizeUrl(it) in normalizedTargets }
+            if (filtered.size != playlist.trackUrls.size) playlist.copy(trackUrls = filtered, updatedAtMs = now) else playlist
+        }
+        val next = snapshot.copy(
+            likedUrls = nextLikes,
+            playlists = nextPlaylists,
+            categories = snapshot.categories.copy(tracks = snapshot.categories.tracks - categoryKeys),
+        )
+        if (next != snapshot) commitLocked(next)
     }
 
     suspend fun pruneMissing(existingUrls: Set<String>) = withContext(Dispatchers.IO) {
