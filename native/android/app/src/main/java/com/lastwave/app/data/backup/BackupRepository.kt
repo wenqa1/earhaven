@@ -23,6 +23,7 @@ import com.lastwave.app.data.local.readSafely
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistPublicMirror
+import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.playback.loudnessDataStore
 import com.lastwave.app.playback.usb.internalDirectDataStore
 import com.lastwave.app.playback.usb.usbExclusiveDataStore
@@ -135,6 +136,7 @@ class BackupRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>,
     private val playlistDao: SavedPlaylistDao,
+    private val playlistRepository: PlaylistRepository,
     private val recommendationExclusionDao: RecommendationExclusionDao,
     private val playlistPublicMirror: PlaylistPublicMirror,
     private val localOfflineRepository: LocalOfflineRepository,
@@ -200,7 +202,13 @@ class BackupRepository @Inject constructor(
         content: String,
         preserveSignedInSession: Boolean = false,
     ): RestoreResult = withContext(Dispatchers.IO) {
-        mutex.withLock { restoreLocked(content, preserveSignedInSession) }
+        try {
+            playlistRepository.withTrackReferenceLease {
+                mutex.withLock { restoreLocked(content, preserveSignedInSession) }
+            }
+        } catch (error: IOException) {
+            RestoreResult.Failed(error.message ?: "Restore failed")
+        }
     }
 
     private suspend fun restoreLocked(content: String, preserveSignedInSession: Boolean): RestoreResult {
