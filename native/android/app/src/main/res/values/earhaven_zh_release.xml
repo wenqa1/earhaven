@@ -36,6 +36,8 @@
     <string name="earhaven_local_duration_hours" translatable="false">%1$d 小时 %2$d 分钟</string>
     <string name="earhaven_local_play_next_count" translatable="false">已将 %1$d 首曲目排到接下来播放</string>
     <string name="earhaven_local_added_count" translatable="false">已向歌单添加 %1$d 首曲目</string>
+    <string name="earhaven_local_remove_referenced" translatable="false">已保留收藏或本地歌单中的 %1$d 首转换曲目</string>
+    <string name="earhaven_local_remove_failed" translatable="false">未能完成移除，请重试</string>
     <string name="earhaven_system_about" translatable="false">系统与关于</string>
     <string name="earhaven_update_check" translatable="false">检查更新</string>
     <string name="earhaven_update_checking" translatable="false">正在检查更新…</string>
