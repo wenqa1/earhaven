@@ -457,6 +457,10 @@ fun LastWaveNavHost(
             com.lastwave.app.ui.webdav.WebDavScreen(onBack = { navController.safePopBackStack(backStackEntry) })
         }
 
+        composable(Screen.VideoAudioImport.route) { backStackEntry ->
+            com.lastwave.app.ui.videoimport.VideoAudioImportScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+        }
+
       composable(Screen.SpotifyLogin.route) { backStackEntry ->
       PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
       com.lastwave.app.ui.settings.SpotifyLoginScreen(
@@ -694,6 +698,7 @@ fun LastWaveNavHost(
                 com.lastwave.app.ui.playlist.PlaylistDetailScreen(
                     playlistId = playlistId,
                     onBack = { navController.safePopBackStack(backStackEntry) },
+                    onImportVideo = { navController.navigate(Screen.VideoAudioImport.route) { launchSingleTop = true } },
                     onOpenPlaylist = { newId ->
                         navController.navigate(Screen.PlaylistDetail.createRoute(newId))
                     },

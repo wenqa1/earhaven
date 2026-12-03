@@ -1,0 +1,338 @@
+package com.lastwave.app.data.videoimport
+
+import android.content.ContentResolver
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import com.lastwave.app.R
+import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteOrder
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+internal data class VideoCoverFrame(val timeMs: Long, val bitmap: Bitmap)
+
+internal data class VideoAudioSource(
+    val uri: Uri,
+    val title: String,
+    val durationMs: Long,
+    val frames: List<VideoCoverFrame>,
+    val suggestedFrame: VideoCoverFrame?,
+)
+
+private data class AudioTrackSelection(val index: Int, val decoderName: String)
+
+internal enum class VideoAudioProblem { NOT_VIDEO, NO_AUDIO, UNSUPPORTED_AUDIO }
+
+internal class VideoAudioException(val problem: VideoAudioProblem) : IOException()
+
+internal class VideoAudioImporter @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val library: LocalMusicLibrary,
+) {
+    suspend fun savedConversion(uri: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
+        cleanupStaleVideoAudioStagingFiles(context.cacheDir)
+        library.findConvertedVideoAudio(uri)
+    }
+
+    suspend fun inspect(uri: Uri): VideoAudioSource = withContext(Dispatchers.IO) {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+        val trackDuration = withExtractor(uri) { extractor ->
+            val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
+            val video = formats.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
+                ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
+            val audio = extractor.getTrackFormat(audioTrackSelection(extractor).index)
+            (video.durationUs() ?: audio.durationUs() ?: 0L) / 1000L
+        }
+        val coroutine = currentCoroutineContext()
+        var durationMs = trackDuration
+        val middleFirst = withRetriever(uri) { retriever ->
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.takeIf { it > 0 } ?: trackDuration
+            if (durationMs <= 0L) emptyList() else {
+                listOf(durationMs / 2, durationMs / 4, durationMs - durationMs / 4)
+                    .map { it.coerceIn(0, durationMs - 1) }
+                    .distinct()
+                    .mapNotNull { time ->
+                        coroutine.ensureActive()
+                        readFrame(retriever, time)
+                    }
+            }
+        }.orEmpty()
+        VideoAudioSource(uri, readTitle(uri), durationMs, middleFirst.sortedBy { it.timeMs },
+            middleFirst.maxByOrNull { coverScore(it.bitmap) })
+    }
+
+    suspend fun frameAt(source: VideoAudioSource, timeMs: Long): VideoCoverFrame? = withContext(Dispatchers.IO) {
+        if (source.durationMs <= 0) return@withContext null
+        withRetriever(source.uri) { readFrame(it, timeMs.coerceIn(0, source.durationMs - 1)) }
+    }
+
+    suspend fun readPhoto(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            val size = info.size
+            val scale = minOf(1.0, COVER_SIZE.toDouble() / maxOf(size.width, size.height))
+            decoder.setTargetSize((size.width * scale).roundToInt().coerceAtLeast(1),
+                (size.height * scale).roundToInt().coerceAtLeast(1))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }
+
+    suspend fun convert(
+        source: VideoAudioSource,
+        cover: Bitmap?,
+        onProgress: (Int) -> Unit,
+        onSaving: suspend () -> Unit,
+    ): GeneratedTrack = withContext(Dispatchers.IO) {
+        library.findConvertedVideoAudio(source.uri)?.let { return@withContext it }
+        val staging = File.createTempFile("video-audio-", ".part", context.cacheDir)
+        try {
+            val artwork = cover?.let(::encodeCover)
+            decodeToMp3(source, artwork, staging, onProgress)
+            currentCoroutineContext().ensureActive()
+            onSaving()
+            library.storeConvertedVideoAudio(source.uri, staging, source.title)
+        } finally {
+            staging.delete()
+        }
+    }
+
+    suspend fun export(track: GeneratedTrack, destination: Uri) = withContext(Dispatchers.IO) {
+        File(track.url).inputStream().use { input ->
+            val output = context.contentResolver.openOutputStream(destination, "w")
+                ?: throw IOException("MP3 export destination unavailable")
+            output.use { input.copyTo(it) }
+        }
+    }
+
+    private suspend fun decodeToMp3(
+        source: VideoAudioSource,
+        artwork: ByteArray?,
+        staging: File,
+        onProgress: (Int) -> Unit,
+    ) {
+        val coroutine = currentCoroutineContext()
+        withExtractor(source.uri) { extractor ->
+            val selection = audioTrackSelection(extractor)
+            val trackIndex = selection.index
+            val format = extractor.getTrackFormat(trackIndex)
+            extractor.selectTrack(trackIndex)
+            val codec = try {
+                MediaCodec.createByCodecName(selection.decoderName)
+            } catch (_: IOException) {
+                throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
+            } catch (_: IllegalArgumentException) {
+                throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
+            }
+            var started = false
+            try {
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                codec.configure(format, null, null, 0)
+                codec.start()
+                started = true
+                staging.outputStream().buffered().use { output ->
+                    var writer: PcmMp3Writer? = null
+                    var encodingRate = 0
+                    var encodingChannels = 0
+                    var inputEnded = false
+                    var outputEnded = false
+                    var lastProgress = 0
+                    var lastCodecActivity = SystemClock.elapsedRealtime()
+                    val info = MediaCodec.BufferInfo()
+                    try {
+                        while (!outputEnded) {
+                            coroutine.ensureActive()
+                            if (!inputEnded) {
+                                val index = codec.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                                if (index >= 0) {
+                                    inputEnded = queueAudioInput(codec, extractor, index)
+                                    lastCodecActivity = SystemClock.elapsedRealtime()
+                                }
+                            }
+                            val bufferIndex = codec.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+                            if (bufferIndex >= 0) {
+                                try {
+                                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                                        val pcm = codec.getOutputBuffer(bufferIndex)
+                                            ?: throw IOException("Decoder output buffer unavailable")
+                                        pcm.limit(info.offset + info.size)
+                                        pcm.position(info.offset)
+                                        pcm.order(ByteOrder.nativeOrder())
+                                        val decoded = codec.getOutputFormat(bufferIndex)
+                                        val rate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                        val channels = decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                                        val pcmEncoding = if (decoded.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                                            decoded.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                                        } else AudioFormat.ENCODING_PCM_16BIT
+                                        if (channels !in 1..2 || pcmEncoding != AudioFormat.ENCODING_PCM_16BIT) {
+                                            throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
+                                        }
+                                        val encoder = writer ?: PcmMp3Writer(rate, channels, source.title, artwork, output).also {
+                                            writer = it
+                                            encodingRate = rate
+                                            encodingChannels = channels
+                                        }
+                                        if (rate != encodingRate || channels != encodingChannels) {
+                                            throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
+                                        }
+                                        encoder.write(pcm) { coroutine.ensureActive() }
+                                        if (source.durationMs > 0L) {
+                                            val percent = (info.presentationTimeUs / 10.0 / source.durationMs)
+                                                .toInt().coerceIn(0, 99)
+                                            if (percent > lastProgress) {
+                                                lastProgress = percent
+                                                onProgress(percent)
+                                            }
+                                        }
+                                    }
+                                    outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                                    lastCodecActivity = SystemClock.elapsedRealtime()
+                                } finally {
+                                    codec.releaseOutputBuffer(bufferIndex, false)
+                                }
+                            }
+                            if (SystemClock.elapsedRealtime() - lastCodecActivity > CODEC_IDLE_LIMIT_MS) {
+                                throw IOException("Video audio decoder timed out")
+                            }
+                        }
+                        val encoder = writer ?: throw IOException("Video audio decoder produced no output")
+                        encoder.finish()
+                    } finally {
+                        writer?.close()
+                    }
+                }
+            } finally {
+                if (started) runCatching { codec.stop() }
+                codec.release()
+            }
+        }
+    }
+
+    private fun queueAudioInput(codec: MediaCodec, extractor: MediaExtractor, index: Int): Boolean {
+        val input = codec.getInputBuffer(index) ?: throw IOException("Decoder input buffer unavailable")
+        input.clear()
+        val size = extractor.readSampleData(input, 0)
+        if (size < 0) {
+            codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            return true
+        }
+        codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0), 0)
+        extractor.advance()
+        return false
+    }
+
+    private fun audioTrackSelection(extractor: MediaExtractor): AudioTrackSelection {
+        val audioTracks = (0 until extractor.trackCount).filter { index ->
+            extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
+        }
+        if (audioTracks.isEmpty()) throw VideoAudioException(VideoAudioProblem.NO_AUDIO)
+
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        return audioTracks.firstNotNullOfOrNull { index ->
+            runCatching { codecs.findDecoderForFormat(extractor.getTrackFormat(index)) }
+                .getOrNull()?.let { decoderName -> AudioTrackSelection(index, decoderName) }
+        } ?: throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
+    }
+
+    private inline fun <T> withExtractor(uri: Uri, block: (MediaExtractor) -> T): T {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            return block(extractor)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private inline fun <T> withRetriever(uri: Uri, block: (MediaMetadataRetriever) -> T): T? {
+        val retriever = MediaMetadataRetriever()
+        try {
+            try {
+                retriever.setDataSource(context, uri)
+            } catch (_: RuntimeException) {
+                return null
+            }
+            return block(retriever)
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun readFrame(retriever: MediaMetadataRetriever, timeMs: Long): VideoCoverFrame? =
+        try {
+            retriever.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, COVER_SIZE, COVER_SIZE)
+                ?.let { VideoCoverFrame(timeMs, it) }
+        } catch (_: RuntimeException) {
+            null
+        }
+
+    private fun readTitle(uri: Uri): String {
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        return name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
+            .ifBlank { context.getString(R.string.video_audio_default_title) }
+    }
+
+    private fun MediaFormat.durationUs(): Long? =
+        if (containsKey(MediaFormat.KEY_DURATION)) getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null
+
+    private fun encodeCover(bitmap: Bitmap): ByteArray {
+        val output = ByteArrayOutputStream()
+        for (quality in intArrayOf(87, 70, 50)) {
+            output.reset()
+            if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output) && output.size() <= MAX_ART_BYTES) {
+                return output.toByteArray()
+            }
+        }
+        throw IOException("Could not fit selected cover into an MP3 tag")
+    }
+
+    private fun coverScore(bitmap: Bitmap): Int {
+        var sum = 0
+        var dark = 0
+        var min = 255
+        var max = 0
+        for (y in 1..8) for (x in 1..8) {
+            val pixel = bitmap.getPixel(x * bitmap.width / 9, y * bitmap.height / 9)
+            val brightness = ((pixel shr 16 and 255) * 3 + (pixel shr 8 and 255) * 6 + (pixel and 255)) / 10
+            sum += brightness
+            min = minOf(min, brightness)
+            max = maxOf(max, brightness)
+            if (brightness < 24) dark++
+        }
+        return minOf(sum / 64, 84) + (max - min) / 3 - dark * 2
+    }
+
+    private companion object {
+        const val COVER_SIZE = 512
+        const val MAX_ART_BYTES = 128 * 1024
+        const val CODEC_TIMEOUT_US = 10_000L
+        const val CODEC_IDLE_LIMIT_MS = 20_000L
+    }
+}
+private const val VIDEO_AUDIO_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000L
+
+internal fun cleanupStaleVideoAudioStagingFiles(cacheDir: File, nowMillis: Long = System.currentTimeMillis()): Int {
+    val cutoff = nowMillis - VIDEO_AUDIO_STAGING_MAX_AGE_MS
+    return cacheDir.listFiles().orEmpty()
+        .filter { it.name.startsWith("video-audio-") && it.name.endsWith(".part") && it.lastModified() < cutoff }
+        .count(File::delete)
+}

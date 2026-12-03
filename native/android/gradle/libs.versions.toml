@@ -27,6 +27,7 @@ innerTubeX = "0.11.2"
 jsoup = "1.18.3"
 
 [libraries]
+jump3r = { module = "de.sciss:jump3r", version = "1.0.5" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }

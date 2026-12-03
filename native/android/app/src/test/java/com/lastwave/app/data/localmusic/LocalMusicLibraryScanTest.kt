@@ -19,11 +19,13 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -148,6 +150,49 @@ class LocalMusicLibraryScanTest {
             allowCommit.complete(Unit)
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun rescanKeepsConvertedAudioOutsideSelectedFoldersAndPrunesMissingOutputs() = runBlocking<Unit> {
+        val outputDir = File(context.filesDir, "${LocalMusicLibrary.DIR}/video-audio").apply { mkdirs() }
+        val current = File(outputDir, "converted.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val missing = File(outputDir, "missing.mp3")
+        val imported = GeneratedTrack(name = "Converted", artist = "Artist", url = current.absolutePath)
+        val removed = GeneratedTrack(name = "Missing", artist = "Artist", url = missing.absolutePath)
+        playlist = playlist.copy(tracks = listOf(imported, removed))
+        files["primary:Music"] = emptyList()
+        val library = LocalMusicLibrary(context, repository, offline)
+
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks).containsExactly(imported)
+        assertThat(current.isFile).isTrue()
+    }
+
+    @Test
+    fun removingSongsDeletesOnlyUnreferencedConvertedAudio() = runBlocking<Unit> {
+        val outputDir = File(context.filesDir, "${LocalMusicLibrary.DIR}/video-audio").apply { mkdirs() }
+        val unusedCopy = File(outputDir, "unused.mp3").apply { writeText("unused conversion") }
+        val sharedCopy = File(outputDir, "shared.mp3").apply { writeText("retained conversion") }
+        val source = File(context.filesDir, "original.mp3").apply { writeText("source audio") }
+        val unused = GeneratedTrack(name = "Unused", artist = "Artist", url = unusedCopy.absolutePath)
+        val shared = GeneratedTrack(name = "Shared", artist = "Artist", url = sharedCopy.absolutePath)
+        val original = GeneratedTrack(name = "Original", artist = "Artist", url = source.absolutePath)
+        playlist = playlist.copy(tracks = listOf(unused, shared, original))
+        val otherPlaylist = SavedPlaylist(2L, "Other", "", "custom", listOf(shared.copy(url = "file://${shared.url}")), 0L)
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        coEvery { repository.getAll() } answers { listOf(playlist, otherPlaylist) }
+        every { offline.playlists } returns MutableStateFlow(emptyList())
+        every { offline.likedUrls } returns MutableStateFlow(emptySet())
+        val library = LocalMusicLibrary(context, repository, offline)
+
+        library.removeTracks(playlist.tracks.map(GeneratedTrack::url))
+
+        assertThat(playlist.tracks).isEmpty()
+        assertThat(unusedCopy.exists()).isFalse()
+        assertThat(sharedCopy.readText()).isEqualTo("retained conversion")
+        assertThat(source.readText()).isEqualTo("source audio")
     }
 
     @Test
