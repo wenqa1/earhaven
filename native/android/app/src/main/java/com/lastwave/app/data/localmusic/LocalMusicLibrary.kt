@@ -238,21 +238,38 @@ class LocalMusicLibrary @Inject constructor(
         }
     }
 
-    suspend fun removeTracks(urls: Collection<String>) {
-        if (urls.isEmpty()) return
-        val localPlaylist = playlistRepository.getLocalSongs()
-        val removalSet = urls.toSet()
-        val retainedCategoryKeys = localPlaylist?.tracks.orEmpty()
-            .filterNot { it.url in removalSet }
-            .mapTo(HashSet()) { localCategoryTrackKey(it.url) }
-        if (localPlaylist != null) {
-            playlistRepository.mergeLocalSongs(
-                updates = emptyMap(),
-                additions = emptyList(),
-                removals = removalSet,
-            )
+    suspend fun removeTracks(urls: Collection<String>) = withContext(Dispatchers.IO) {
+        if (urls.isEmpty()) return@withContext
+        mutex.withLock {
+            // Finish the index update and file cleanup together, even if the caller leaves the screen.
+            withContext(NonCancellable) {
+                val removalSet = urls.toSet()
+                val localPlaylist = playlistRepository.getLocalSongs()
+                val retainedCategoryKeys = localPlaylist?.tracks.orEmpty()
+                    .filterNot { it.url in removalSet }
+                    .mapTo(HashSet()) { localCategoryTrackKey(it.url) }
+                if (localPlaylist != null) {
+                    playlistRepository.mergeLocalSongs(
+                        updates = emptyMap(),
+                        additions = emptyList(),
+                        removals = removalSet,
+                    )
+                }
+                offlineRepository.removeTracks(urls, urls.filterNot { localCategoryTrackKey(it) in retainedCategoryKeys })
+
+                val convertedFiles = videoAudioDir.listFiles { file -> file.absolutePath in removalSet }.orEmpty()
+                if (convertedFiles.isNotEmpty()) {
+                    try {
+                        val savedTracks = playlistRepository.getAll().flatMap { it.tracks }
+                        deleteUnreferencedConversions(convertedFiles, savedTracks.map { it.url })
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Could not check playlist references for converted audio", error)
+                    }
+                }
+            }
         }
-        offlineRepository.removeTracks(urls, urls.filterNot { localCategoryTrackKey(it) in retainedCategoryKeys })
     }
 
     fun acknowledgeReport() {
@@ -1023,21 +1040,35 @@ class LocalMusicLibrary @Inject constructor(
 
     private suspend fun cleanupOrphans() {
         val playlists = playlistRepository.getAll()
-        if (playlists.isEmpty()) return
         val tracks = playlists.flatMap { it.tracks }
         val audioUrls = tracks.filter { it.isLocalFile() }.mapTo(mutableSetOf()) { it.url }
+        deleteUnreferencedConversions(videoAudioDir.listFiles().orEmpty(), audioUrls)
+        if (playlists.isEmpty()) return
         val art = tracks.mapNotNull { it.artworkUrl }
             .filter { it.startsWith("file://") }
             .mapTo(mutableSetOf()) { Uri.parse(it).lastPathSegment.orEmpty() }
 
         cleanLegacyCopiedAudioFiles()
         artDir.listFiles()?.forEach { file -> if (file.name !in art) file.delete() }
-        videoAudioDir.listFiles()?.forEach { file -> if (file.isFile && file.absolutePath !in audioUrls) file.delete() }
         saveStringMap(KEY_TRACK_FOLDERS, _trackFolders.value.filterKeys { it in audioUrls }) {
             _trackFolders.value = it
         }
         saveStringMap(KEY_TRACK_LRC_URIS, _trackLrcUris.value.filterKeys { it in audioUrls }) {
             _trackLrcUris.value = it
+        }
+    }
+
+    private fun deleteUnreferencedConversions(files: Array<out File>, playlistUrls: Collection<String>) {
+        if (files.isEmpty()) return
+        val retained = playlistUrls.mapTo(HashSet()) { LocalOfflineRepository.normalizeUrl(it) }
+        retained.addAll(offlineRepository.likedUrls.value)
+        offlineRepository.playlists.value.forEach { playlist ->
+            playlist.trackUrls.mapTo(retained) { LocalOfflineRepository.normalizeUrl(it) }
+        }
+        files.forEach { file ->
+            if (file.absolutePath !in retained && file.isFile && !file.delete()) {
+                Log.w(TAG, "Could not delete an unused converted audio file")
+            }
         }
     }
 
