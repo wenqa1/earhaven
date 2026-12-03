@@ -158,12 +158,15 @@ import com.lastwave.app.ui.settings.formatDuration
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 import com.lastwave.app.ui.theme.ExpressivePillShape
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.FileNotFoundException
 import javax.inject.Inject
 
 internal enum class LocalHubTab(val labelRes: Int) {
@@ -245,6 +248,7 @@ internal data class LocalFolderGroup(
 
 @HiltViewModel
 class LocalMusicHubViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val library: LocalMusicLibrary,
     private val offlineRepository: LocalOfflineRepository,
     val musicPlayer: MusicPlayer,
@@ -304,22 +308,16 @@ class LocalMusicHubViewModel @Inject constructor(
 
     fun folderLabel(uri: Uri): String = library.folderLabel(uri)
 
-    fun toggleOfflineLike(track: GeneratedTrack) {
-        viewModelScope.launch {
-            offlineRepository.toggleLike(track.url)
-        }
+    fun toggleOfflineLike(track: GeneratedTrack) = editOfflineLibrary {
+        offlineRepository.toggleLike(track.url)
     }
 
-    fun setAllOfflineLiked(tracks: List<GeneratedTrack>, liked: Boolean) {
-        viewModelScope.launch {
-            offlineRepository.setAllLiked(tracks.map(GeneratedTrack::url), liked)
-        }
+    fun setAllOfflineLiked(tracks: List<GeneratedTrack>, liked: Boolean) = editOfflineLibrary {
+        offlineRepository.setAllLiked(tracks.map(GeneratedTrack::url), liked)
     }
 
-    fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack> = emptyList()) {
-        viewModelScope.launch {
-            offlineRepository.createPlaylist(name, initialTracks.map(GeneratedTrack::url))
-        }
+    fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack> = emptyList()) = editOfflineLibrary {
+        offlineRepository.createPlaylist(name, initialTracks.map(GeneratedTrack::url))
     }
 
     fun renameOfflinePlaylist(playlistId: String, newName: String) {
@@ -334,9 +332,21 @@ class LocalMusicHubViewModel @Inject constructor(
         }
     }
 
-    fun addTracksToOfflinePlaylist(playlistId: String, tracks: List<GeneratedTrack>) {
+    fun addTracksToOfflinePlaylist(playlistId: String, tracks: List<GeneratedTrack>) = editOfflineLibrary {
+        val added = offlineRepository.addTracksToPlaylist(playlistId, tracks.map(GeneratedTrack::url))
+        if (added > 0) {
+            val message = context.getString(R.string.earhaven_local_added_count, added)
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun editOfflineLibrary(edit: suspend () -> Unit) {
         viewModelScope.launch {
-            offlineRepository.addTracksToPlaylist(playlistId, tracks.map(GeneratedTrack::url))
+            try {
+                edit()
+            } catch (_: FileNotFoundException) {
+                Toast.makeText(context, R.string.local_unavailable_track, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -349,7 +359,17 @@ class LocalMusicHubViewModel @Inject constructor(
     fun removeTracksFromLibrary(tracks: List<GeneratedTrack>) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            library.removeTracks(tracks.map(GeneratedTrack::url))
+            try {
+                val kept = library.removeTracks(tracks.map(GeneratedTrack::url))
+                if (kept > 0) {
+                    val message = context.getString(R.string.earhaven_local_remove_referenced, kept)
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.earhaven_local_remove_failed, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -1863,7 +1883,6 @@ fun LocalMusicHub(
             onDismiss = { batchOfflinePlaylistTargetTracks = null },
             onPickPlaylist = { playlistId ->
                 viewModel.addTracksToOfflinePlaylist(playlistId, tracksToAdd)
-                Toast.makeText(context, resources.getString(R.string.earhaven_local_added_count, tracksToAdd.size), Toast.LENGTH_SHORT).show()
                 batchOfflinePlaylistTargetTracks = null
                 selectedUrls = emptySet()
             },
