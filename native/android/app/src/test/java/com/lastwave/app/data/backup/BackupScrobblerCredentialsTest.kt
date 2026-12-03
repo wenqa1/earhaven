@@ -17,18 +17,26 @@ import com.lastwave.app.data.local.db.SavedPlaylistEntity
 import com.lastwave.app.data.localmusic.LocalCategoryEdit
 import com.lastwave.app.data.localmusic.LocalCategoryKind
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
+import com.lastwave.app.data.playlist.PlaylistExportEvents
 import com.lastwave.app.data.playlist.PlaylistPublicMirror
+import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.scrobbler.ExtraScrobblerPreferences
 import com.lastwave.app.data.scrobbler.ExtraService
 import com.lastwave.app.data.scrobbler.ScrobblerAccount
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -50,6 +58,75 @@ class BackupScrobblerCredentialsTest {
         ExtraService.LISTENBRAINZ to ScrobblerAccount("listenbrainz-token", "lb-user", "https://brainz.example/api"),
         ExtraService.LIBREFM to ScrobblerAccount("librefm-session", "libre-user", "https://libre.example"),
     )
+
+    @Test
+    fun convertedAudioCleanupSeesReferencesOnlyAfterBackupRestoreCommits() = runBlocking {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val dataStore = MemoryPreferences()
+        val track = GeneratedTrack(
+            name = "Converted audio",
+            artist = "Artist",
+            url = "/local/video-audio/converted.mp3",
+        )
+        val tracks = Json.encodeToString(listOf(track.toStored()))
+        val backup = Json.encodeToString(BackupFile(
+            createdAt = 0L,
+            appVersion = "test",
+            prefs = BackupPrefsSnapshot(),
+            playlists = listOf(BackupPlaylistSnapshot(2L, "Restored", "", "custom", tracks, 0L)),
+        ))
+        val restoring = CompletableDeferred<Unit>()
+        val allowRestore = CompletableDeferred<Unit>()
+        var storedPlaylists = emptyList<SavedPlaylistEntity>()
+        val dao = mockk<SavedPlaylistDao>()
+        coEvery { dao.getAll() } answers { storedPlaylists }
+        coEvery { dao.replaceAll(any()) } coAnswers {
+            restoring.complete(Unit)
+            allowRestore.await()
+            storedPlaylists = firstArg()
+        }
+        val publicMirror = mockk<PlaylistPublicMirror>(relaxed = true) {
+            coEvery { restoreIfDatabaseEmpty() } returns 0
+            coEvery { writeFromDatabase() } returns Result.success(Unit)
+        }
+        val playlistRepository = PlaylistRepository(
+            dao,
+            mockk(relaxed = true),
+            PlaylistExportEvents(),
+            publicMirror,
+            mockk<InnerTubeMusicApi>(relaxed = true),
+            context,
+        )
+        val destination = BackupRepository(
+            context,
+            dataStore,
+            dao,
+            playlistRepository,
+            mockk<RecommendationExclusionDao>(relaxUnitFun = true) {
+                coEvery { getAll() } returns emptyList()
+            },
+            publicMirror,
+            LocalOfflineRepository(context),
+        )
+        val restore = async { destination.restore(backup) }
+        val observed = CompletableDeferred<Collection<String>>()
+        try {
+            withTimeout(10_000) { restoring.await() }
+            val cleanup = async(start = CoroutineStart.UNDISPATCHED) {
+                playlistRepository.withTrackUrls { observed.complete(it) }
+            }
+            assertThat(observed.isCompleted).isFalse()
+            allowRestore.complete(Unit)
+            withTimeout(10_000) {
+                assertThat(restore.await()).isEqualTo(RestoreResult.Success(1, 0))
+                cleanup.await()
+                assertThat(observed.await()).containsExactly(track.url)
+            }
+        } finally {
+            allowRestore.complete(Unit)
+        }
+        coVerify(exactly = 1) { dao.replaceAll(any()) }
+    }
 
     @Test
     fun backupExportsAndRestoresEveryScrobblerCredential() = runBlocking {
@@ -202,6 +279,7 @@ class BackupScrobblerCredentialsTest {
         val application = RuntimeEnvironment.getApplication()
         return LocalOfflineRepository(mockk<Context> {
             every { filesDir } returns dataDir
+            every { cacheDir } returns application.cacheDir
             every { contentResolver } returns application.contentResolver
         })
     }
@@ -210,21 +288,37 @@ class BackupScrobblerCredentialsTest {
         store: DataStore<Preferences>,
         localOffline: LocalOfflineRepository = LocalOfflineRepository(RuntimeEnvironment.getApplication()),
         index: List<GeneratedTrack> = emptyList(),
-    ) = BackupRepository(
-        context = RuntimeEnvironment.getApplication(),
-        dataStore = store,
-        playlistDao = mockk<SavedPlaylistDao>(relaxUnitFun = true) {
+    ): BackupRepository {
+        val playlistDao = mockk<SavedPlaylistDao>(relaxUnitFun = true) {
             coEvery { getAll() } returns if (index.isEmpty()) emptyList() else listOf(SavedPlaylistEntity(
                 id = 1L, title = "Local songs", subtitle = "", mode = LOCAL_SONGS_MODE,
                 tracksJson = Json.encodeToString(index.map(GeneratedTrack::toStored)), createdAtMillis = 0L,
             ))
-        },
-        recommendationExclusionDao = mockk<RecommendationExclusionDao>(relaxUnitFun = true) {
-            coEvery { getAll() } returns emptyList()
-        },
-        playlistPublicMirror = mockk<PlaylistPublicMirror> { coEvery { writeFromDatabase() } returns Result.success(Unit) },
-        localOfflineRepository = localOffline,
-    )
+        }
+        val publicMirror = mockk<PlaylistPublicMirror>(relaxUnitFun = true) {
+            coEvery { restoreIfDatabaseEmpty() } returns 0
+            coEvery { writeFromDatabase() } returns Result.success(Unit)
+        }
+        val playlistRepository = PlaylistRepository(
+            dao = playlistDao,
+            fileExportHelper = mockk(relaxed = true),
+            exportEvents = PlaylistExportEvents(),
+            publicMirror = publicMirror,
+            innerTube = mockk<InnerTubeMusicApi>(relaxed = true),
+            context = RuntimeEnvironment.getApplication(),
+        )
+        return BackupRepository(
+            context = RuntimeEnvironment.getApplication(),
+            dataStore = store,
+            playlistDao = playlistDao,
+            playlistRepository = playlistRepository,
+            recommendationExclusionDao = mockk<RecommendationExclusionDao>(relaxUnitFun = true) {
+                coEvery { getAll() } returns emptyList()
+            },
+            playlistPublicMirror = publicMirror,
+            localOfflineRepository = localOffline,
+        )
+    }
 
     private class MemoryPreferences : DataStore<Preferences> {
         private val state = MutableStateFlow<Preferences>(emptyPreferences())
