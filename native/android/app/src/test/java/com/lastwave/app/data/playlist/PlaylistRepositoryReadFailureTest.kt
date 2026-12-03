@@ -1,25 +1,37 @@
 package com.lastwave.app.data.playlist
 
+import android.content.Context
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.local.db.SavedPlaylistDao
 import com.lastwave.app.data.local.db.SavedPlaylistEntity
+import com.lastwave.app.data.localmusic.videoAudioDirectory
 import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.util.FileExportHelper
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.io.FileNotFoundException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * Regression tests for the public-mirror fallback in
@@ -46,6 +58,8 @@ import org.junit.Test
  */
 class PlaylistRepositoryReadFailureTest {
 
+    @get:Rule val files = TemporaryFolder()
+
     private lateinit var scope: CoroutineScope
     private lateinit var dao: SavedPlaylistDao
     private lateinit var fileExportHelper: FileExportHelper
@@ -67,14 +81,18 @@ class PlaylistRepositoryReadFailureTest {
         dao = mockk(relaxed = true)
         fileExportHelper = mockk(relaxed = true)
         publicMirror = mockk(relaxed = true)
-        repository = PlaylistRepository(
+        repository = newRepository(publicMirror)
+    }
+
+    private fun newRepository(mirror: PlaylistPublicMirror): PlaylistRepository =
+        PlaylistRepository(
             dao = dao,
             fileExportHelper = fileExportHelper,
             exportEvents = mockk(relaxed = true),
-            publicMirror = publicMirror,
+            publicMirror = mirror,
             innerTube = mockk<InnerTubeMusicApi>(relaxed = true),
+            context = mockk<Context> { every { filesDir } returns files.root },
         )
-    }
 
     @After
     fun tearDown() {
@@ -124,6 +142,154 @@ class PlaylistRepositoryReadFailureTest {
 
         assertTrue("save must not proceed without a trustworthy read", failure is IllegalStateException)
         coVerify(exactly = 0) { dao.upsert(any()) }
+    }
+
+    @Test
+    fun trackReferenceLeasePreventsConcurrentPlaylistAdd() = runBlocking {
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val localAudio = GeneratedTrack(name = "Converted", artist = "Artist", url = "/local/video-audio/converted.mp3")
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var observedUrls = emptyList<String>()
+        val referenceRead = async {
+            repository.withTrackUrls { urls ->
+                observedUrls = urls.toList()
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        entered.await()
+
+        val add = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.save("Keep conversion", "", "custom", listOf(localAudio))
+        }
+        assertFalse("playlist add must wait until cleanup releases its reference lock", add.isCompleted)
+
+        release.complete(Unit)
+        referenceRead.await()
+        assertTrue(observedUrls.isEmpty())
+        assertEquals(localAudio.url, add.await().tracks.single().url)
+        coVerify { dao.upsert(match { it.tracksJson.contains(localAudio.url) }) }
+    }
+
+    @Test
+    fun queuedPlaylistAddRejectsAnAudioFileReclaimedByCleanup() = runBlocking {
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
+        val output = File(videoAudioDirectory(files.root).apply { mkdirs() }, "converted.mp3").apply { writeText("audio") }
+        val track = GeneratedTrack(name = "Converted", artist = "Artist", url = "file://${output.absolutePath}")
+        val entered = CompletableDeferred<Unit>()
+        val reclaim = CompletableDeferred<Unit>()
+        val cleanup = async {
+            repository.withTrackUrls {
+                entered.complete(Unit)
+                reclaim.await()
+                assertTrue(output.delete())
+            }
+        }
+        entered.await()
+        val add = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { repository.addTrack(playlistEntity.id, track) }
+        }
+        assertFalse(add.isCompleted)
+        reclaim.complete(Unit)
+        cleanup.await()
+        assertTrue(add.await().exceptionOrNull() is FileNotFoundException)
+        coVerify(exactly = 0) { dao.upsert(any()) }
+    }
+
+    @Test
+    fun publicMirrorImportWaitsUntilTheLocalFileReferenceLeaseEnds() = runBlocking {
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        coEvery { publicMirror.importAndMerge("external snapshot") } returns Result.success(1)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val referenceRead = async {
+            repository.withTrackUrls {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        entered.await()
+
+        val import = async(start = CoroutineStart.UNDISPATCHED) { repository.importPublicMirror("external snapshot") }
+        assertFalse("playlist imports must wait while converted files are being reclaimed", import.isCompleted)
+
+        release.complete(Unit)
+        referenceRead.await()
+        assertTrue(import.await().isSuccess)
+        coVerify(exactly = 1) { publicMirror.importAndMerge("external snapshot") }
+    }
+
+    @Test
+    fun syncPlaylistReplacementWaitsUntilTheLocalFileReferenceLeaseEnds() = runBlocking {
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
+        coEvery { dao.updateTracksIfUnchanged(playlistEntity.id, any(), any()) } returns 1
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val localAudio = GeneratedTrack(name = "Converted", artist = "Artist", url = "/local/video-audio/converted.mp3")
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val referenceRead = async {
+            repository.withTrackUrls {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        entered.await()
+
+        val replacement = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.replaceTracksForSync(playlistEntity.id, listOf(localAudio), emptyList())
+        }
+        assertFalse("sync replacement must wait before adding another converted-file reference", replacement.isCompleted)
+
+        release.complete(Unit)
+        referenceRead.await()
+        assertEquals(localAudio.url, replacement.await()?.tracks?.single()?.url)
+        coVerify(exactly = 1) { dao.updateTracksIfUnchanged(playlistEntity.id, any(), match { it.contains(localAudio.url) }) }
+    }
+
+    @Test
+    fun publicExportCapturesRecoveredPlaylistsAndDoesNotHoldReferenceLeaseDuringWrite() = runBlocking {
+        val recovering = CompletableDeferred<Unit>()
+        val allowRecovery = CompletableDeferred<Unit>()
+        val exported = CompletableDeferred<String>()
+        val allowExport = CompletableDeferred<Unit>()
+        var stored = emptyList<SavedPlaylistEntity>()
+        coEvery { dao.getAll() } answers { stored }
+        coEvery { dao.upsertAll(any()) } answers { stored = firstArg() }
+        coEvery { fileExportHelper.readPublicPlaylistMirror() } coAnswers {
+            recovering.complete(Unit)
+            allowRecovery.await()
+            Result.success(STALE_MIRROR_JSON)
+        }
+        coEvery { fileExportHelper.readPublicPlaylistRecovery() } returns Result.success(null)
+        coEvery { fileExportHelper.writePublicPlaylistMirrorToDownloads(any()) } coAnswers {
+            exported.complete(firstArg())
+            allowExport.await()
+            Result.success(Unit)
+        }
+        val recoveringRepository = newRepository(PlaylistPublicMirror(dao, fileExportHelper))
+
+        try {
+            withTimeout(10_000) {
+                recovering.await()
+                val export = async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                    recoveringRepository.exportPublicMirror()
+                }
+                assertFalse("export must wait for startup recovery", exported.isCompleted)
+                allowRecovery.complete(Unit)
+                assertTrue(exported.await().contains("Stale Snapshot"))
+                recoveringRepository.withTrackUrls { assertTrue(it.isEmpty()) }
+                allowExport.complete(Unit)
+                assertTrue(export.await().isSuccess)
+            }
+        } finally {
+            allowRecovery.complete(Unit)
+            allowExport.complete(Unit)
+        }
     }
 
     /** A failed re-read must not tear down the playlists flow (UI + the YT
