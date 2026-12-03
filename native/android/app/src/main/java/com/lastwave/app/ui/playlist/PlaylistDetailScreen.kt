@@ -198,6 +198,7 @@ fun PlaylistDetailScreen(
     playlistId: Long,
     onBack: () -> Unit,
     onOpenPlaylist: ((Long) -> Unit)? = null,
+    onImportVideo: (() -> Unit)? = null,
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -263,6 +264,7 @@ fun PlaylistDetailScreen(
         LocalMusicHub(
             playlist = playlist,
             onBack = onBack,
+            onImportVideo = onImportVideo,
         )
         return
     }

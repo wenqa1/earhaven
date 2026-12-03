@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string translatable="false" name="video_audio_title">视频转 MP3</string>
+    <string translatable="false" name="video_audio_intro">选择一段视频，将其中的音轨转成 MP3。成品会加入本地歌曲，也可以导出。</string>
+    <string translatable="false" name="video_audio_select">选择视频</string>
+    <string translatable="false" name="video_audio_select_another">选择其他视频</string>
+    <string translatable="false" name="video_audio_reading">正在读取视频</string>
+    <string translatable="false" name="video_audio_reading_cover">正在加载封面</string>
+    <string translatable="false" name="video_audio_no_cover">没有可预览的封面，可从相册选择</string>
+    <string translatable="false" name="video_audio_auto_cover">自动封面</string>
+    <string translatable="false" name="video_audio_frame">视频帧 %1$s</string>
+    <string translatable="false" name="video_audio_choose_frame">拖动选帧</string>
+    <string translatable="false" name="video_audio_choose_frame_at">拖动选帧 · %1$s</string>
+    <string translatable="false" name="video_audio_photo_cover">相册封面</string>
+    <string translatable="false" name="video_audio_choose_photo">从相册选封面</string>
+    <string translatable="false" name="video_audio_convert">转换并加入资料库</string>
+    <string translatable="false" name="video_audio_converting">正在转换 MP3</string>
+    <string translatable="false" name="video_audio_progress">正在转换 MP3 · %1$d%%</string>
+    <string translatable="false" name="video_audio_saving">正在保存到本地歌曲</string>
+    <string translatable="false" name="video_audio_cancelling">正在取消转换</string>
+    <string translatable="false" name="video_audio_cancelled">已取消转换</string>
+    <string translatable="false" name="video_audio_saved">MP3 已加入本地歌曲</string>
+    <string translatable="false" name="video_audio_already_converted">这段视频已转换，已打开现有成品。</string>
+    <string translatable="false" name="video_audio_play">播放成品</string>
+    <string translatable="false" name="video_audio_export">导出 MP3</string>
+    <string translatable="false" name="video_audio_exporting">正在导出 MP3</string>
+    <string translatable="false" name="video_audio_exported">MP3 已导出</string>
+    <string translatable="false" name="video_audio_export_failed">无法写入这个位置，请重新选择导出位置。</string>
+    <string translatable="false" name="video_audio_default_title">视频音频</string>
+    <string translatable="false" name="video_audio_read_failed">无法读取视频，请重新选择可访问的文件。</string>
+    <string translatable="false" name="video_audio_cover_failed">无法读取这张封面，请换一个画面或图片。</string>
+    <string translatable="false" name="video_audio_no_video">文件里没有可识别的视频轨道。</string>
+    <string translatable="false" name="video_audio_no_audio">这个视频没有音轨。</string>
+    <string translatable="false" name="video_audio_unsupported">当前设备无法转换此音轨。静听支持设备可解码的单声道或双声道音轨。</string>
+    <string translatable="false" name="video_audio_convert_failed">转换未完成。请检查视频能否播放，以及设备剩余空间，然后重试。</string>
+</resources>

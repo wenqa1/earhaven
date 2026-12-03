@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -386,6 +387,7 @@ class LocalMusicHubViewModel @Inject constructor(
 fun LocalMusicHub(
     playlist: SavedPlaylist,
     onBack: () -> Unit,
+    onImportVideo: (() -> Unit)? = null,
     viewModel: LocalMusicHubViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -773,6 +775,15 @@ fun LocalMusicHub(
                         { deletingPlaylist = pl }
                     },
                 )
+            }
+
+            if (detailRoute == null && onImportVideo != null) {
+                item(key = "local_video_audio") {
+                    FilledTonalButton(onClick = onImportVideo, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.VideoFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.video_audio_title), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
             }
 
             // 2. Permission CTA (if auto-scan enabled or library empty without audio permission)

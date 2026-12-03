@@ -37,6 +37,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -99,11 +101,12 @@ class LocalMusicLibrary @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private var job: Job? = null
-    private var clearingSavedData = false
+    @Volatile private var clearingSavedData = false
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     private val root: File get() = File(context.filesDir, DIR).apply { mkdirs() }
     private val artDir: File get() = File(root, ART_DIR).apply { mkdirs() }
+    private val videoAudioDir: File get() = File(context.filesDir, "$DIR/video-audio")
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
@@ -225,6 +228,9 @@ class LocalMusicLibrary @Inject constructor(
                         if (cover.isFile && !cover.delete()) throw IOException("Could not clear cached local artwork")
                     }
                     playlistRepository.clearAll()
+                    videoAudioDir.listFiles()?.forEach { audio ->
+                        if (audio.isFile && !audio.delete()) throw IOException("Could not clear converted video audio")
+                    }
                 }
             }
         } finally {
@@ -288,6 +294,49 @@ class LocalMusicLibrary @Inject constructor(
         )
     }
 
+    private fun videoAudioFile(source: Uri): File =
+        File(videoAudioDir, LocalMusicNaming.stableId(source.toString()) + ".mp3")
+
+    internal suspend fun findConvertedVideoAudio(source: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
+        val audio = videoAudioFile(source)
+        if (!audio.isFile) return@withContext null
+        playlistRepository.getLocalSongs()?.tracks?.firstOrNull { it.url == audio.absolutePath }
+    }
+
+    /** Keeps app-owned conversions separate from file and folder scans. */
+    internal suspend fun storeConvertedVideoAudio(source: Uri, stagingFile: File, title: String): GeneratedTrack =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (clearingSavedData) throw IOException("Local library reset in progress")
+                val output = videoAudioFile(source)
+                findConvertedVideoAudio(source)?.let { return@withLock it }
+                currentCoroutineContext().ensureActive()
+                withContext(NonCancellable) {
+                    if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {
+                        throw IOException("Could not create video audio directory")
+                    }
+                    Files.move(
+                        stagingFile.toPath(), output.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                    )
+                    val track = try {
+                        readTrack(DiscoveredEntry(output.absolutePath, "$title.mp3", prefillTitle = title))
+                            .also { converted ->
+                                val saved = playlistRepository.mergeLocalSongs(
+                                    updates = mapOf(converted.url to converted),
+                                    additions = listOf(converted),
+                                )
+                                if (saved == null) throw IOException("Could not add converted MP3 to the library")
+                            }
+                    } catch (error: Exception) {
+                        output.delete()
+                        throw error
+                    }
+                    track
+                }
+            }
+        }
+
     private fun launchImport(folders: List<Uri>, includeMediaStore: Boolean) {
         // A folder/filter change must not be discarded while an earlier scan is running.
         job?.cancel()
@@ -329,7 +378,9 @@ class LocalMusicLibrary @Inject constructor(
         val existingTracks = existingPlaylist.tracks
         val existingByUrl = existingTracks.associateBy { it.url }.toMutableMap()
 
-        val legacyUrlToTrack = existingTracks.filter { it.url.contains("/$DIR/") }.associateBy { it.url }
+        val managedVideoTracks = existingTracks.filter { File(it.url).parentFile == videoAudioDir }.mapTo(HashSet()) { it.url }
+        val legacyUrlToTrack = existingTracks.filter { it.url.contains("/$DIR/") && it.url !in managedVideoTracks }
+            .associateBy { it.url }
         val existingByNameArtist = existingTracks.groupBy {
             "${it.name.trim().lowercase()}|${it.artist.trim().lowercase()}"
         }
@@ -373,7 +424,7 @@ class LocalMusicLibrary @Inject constructor(
                 val fallbackMatches = if (matchedDirect == null && matchedLegacyTrack == null) {
                     val fallbackNames = LocalMusicNaming.fromFileName(entry.displayName)
                     existingByNameArtist["${fallbackNames.title.trim().lowercase()}|${(fallbackNames.artist ?: UNKNOWN_ARTIST).trim().lowercase()}"]
-                        ?.filter { it.url.contains("/$DIR/") }
+                        ?.filter { it.url in legacyUrlToTrack }
                 } else null
                 val matchedTrack = matchedDirect ?: matchedLegacyTrack ?: fallbackMatches?.firstOrNull()
                 matchedTrack?.let { processedUrls += it.url }
@@ -441,9 +492,13 @@ class LocalMusicLibrary @Inject constructor(
         // Accessible files outside the selected scope (or rejected by the filter) must
         // leave the index too. A failed source preserves its previous entries for retry.
         val removals = existingTracks.filter { track ->
-            track.isLocalFile() && (track.url in rejectedUrls ||
-                (track.url !in processedUrls && mediaStoreComplete &&
-                    unreachable.none { tree -> trackBelongsToTree(track.url, tree) }))
+            if (track.url in managedVideoTracks) {
+                !File(track.url).isFile
+            } else {
+                track.isLocalFile() && (track.url in rejectedUrls ||
+                    (track.url !in processedUrls && mediaStoreComplete &&
+                        unreachable.none { tree -> trackBelongsToTree(track.url, tree) }))
+            }
         }.mapTo(LinkedHashSet()) { it.url }
 
         currentCoroutineContext().ensureActive()
@@ -977,6 +1032,7 @@ class LocalMusicLibrary @Inject constructor(
 
         cleanLegacyCopiedAudioFiles()
         artDir.listFiles()?.forEach { file -> if (file.name !in art) file.delete() }
+        videoAudioDir.listFiles()?.forEach { file -> if (file.isFile && file.absolutePath !in audioUrls) file.delete() }
         saveStringMap(KEY_TRACK_FOLDERS, _trackFolders.value.filterKeys { it in audioUrls }) {
             _trackFolders.value = it
         }
@@ -985,7 +1041,7 @@ class LocalMusicLibrary @Inject constructor(
         }
     }
 
-    /** Bytes used by cached covers. Audio files play straight from storage. */
+    /** Bytes used by local artwork and app-owned video conversions. */
     fun storageBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun getFolderForTrack(trackUrl: String): Uri? =

@@ -19,6 +19,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,6 +149,24 @@ class LocalMusicLibraryScanTest {
             allowCommit.complete(Unit)
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun rescanKeepsConvertedAudioOutsideSelectedFoldersAndPrunesMissingOutputs() = runBlocking<Unit> {
+        val outputDir = File(context.filesDir, "${LocalMusicLibrary.DIR}/video-audio").apply { mkdirs() }
+        val current = File(outputDir, "converted.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val missing = File(outputDir, "missing.mp3")
+        val imported = GeneratedTrack(name = "Converted", artist = "Artist", url = current.absolutePath)
+        val removed = GeneratedTrack(name = "Missing", artist = "Artist", url = missing.absolutePath)
+        playlist = playlist.copy(tracks = listOf(imported, removed))
+        files["primary:Music"] = emptyList()
+        val library = LocalMusicLibrary(context, repository, offline)
+
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks).containsExactly(imported)
+        assertThat(current.isFile).isTrue()
     }
 
     @Test
