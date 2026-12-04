@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -40,6 +43,16 @@ class WebDavClientTest {
     }
 
     @Test
+    fun listsAllTracksInLargeDirectory() = runBlocking {
+        val root = webDavRoot("https://nas.example.test/dav/", false)
+        val entries = clientWithListing(musicDirectory(1_428)).list(root, root, authorization = null)
+
+        assertThat(entries).hasSize(1_428)
+        assertThat(entries.first().name).isEqualTo("Track 0001")
+        assertThat(entries.last().name).isEqualTo("Track 1428")
+    }
+
+    @Test
     fun emptyCollectionIsValidAndNonDavResponsesFail() {
         val root = webDavRoot("https://nas.example.test/dav/", false)
         val empty = multiStatus(response("/dav/", isFolder = true))
@@ -66,14 +79,32 @@ class WebDavClientTest {
     }
 
     @Test
-    fun rejectsExcessivelyNestedOrLargeElementCountInDirectoryResponse() {
+    fun rejectsExcessivelyNestedDirectoryResponse() {
         val root = webDavRoot("https://nas.example.test/dav/", false)
-        val self = response("/dav/", isFolder = true)
-        for (elements in listOf("<x>".repeat(65) + "</x>".repeat(65), "<x/>".repeat(10_001))) {
-            val xml = multiStatus(self, elements)
-            val error = assertThrows(WebDavException::class.java) { readDirectory(xml.toResponseBody(), root) }
-            assertThat(error.problem).isEqualTo(WebDavProblem.FOLDER)
+        val xml = multiStatus(response("/dav/", isFolder = true), "<x>".repeat(65) + "</x>".repeat(65))
+        val error = assertThrows(WebDavException::class.java) { readDirectory(xml.toResponseBody(), root) }
+        assertThat(error.problem).isEqualTo(WebDavProblem.FOLDER)
+    }
+
+    @Test
+    fun reportsDirectoryTooLargeWhenListingExceedsElementLimit() {
+        val root = webDavRoot("https://nas.example.test/dav/", false)
+        val client = clientWithListing(musicDirectory(6_300))
+        val error = assertThrows(WebDavException::class.java) {
+            runBlocking { client.list(root, root, authorization = null) }
         }
+        assertThat(error.problem).isEqualTo(WebDavProblem.DIRECTORY_TOO_LARGE)
+    }
+
+    @Test
+    fun reportsDirectoryTooLargeWhenListingExceedsByteLimit() {
+        val root = webDavRoot("https://nas.example.test/dav/", false)
+        val xml = multiStatus(response("/dav/", isFolder = true), " ".repeat(4 * 1024 * 1024))
+        val client = clientWithListing(xml)
+        val error = assertThrows(WebDavException::class.java) {
+            runBlocking { client.list(root, root, authorization = null) }
+        }
+        assertThat(error.problem).isEqualTo(WebDavProblem.DIRECTORY_TOO_LARGE)
     }
 
     @Test
@@ -134,11 +165,41 @@ class WebDavClientTest {
     private fun multiStatus(vararg responses: String): String =
         "<d:multistatus xmlns:d='DAV:'>${responses.joinToString("")}</d:multistatus>"
 
-    private fun response(href: String, isFolder: Boolean = false, name: String? = null, status: Int = 200): String {
+    private fun musicDirectory(trackCount: Int): String = multiStatus(
+        response("/dav/", isFolder = true),
+        *(1..trackCount).map { index ->
+            val number = index.toString().padStart(4, '0')
+            response(
+                "/dav/track-$number.flac",
+                name = "Track $number",
+                extraProperties = "<d:getcontentlength>5120000</d:getcontentlength>",
+            )
+        }.toTypedArray(),
+    )
+
+    private fun clientWithListing(xml: String): WebDavClient = WebDavClient(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(207)
+                .message("Multi-Status")
+                .body(xml.toResponseBody())
+                .build()
+        }.build(),
+    )
+
+    private fun response(
+        href: String,
+        isFolder: Boolean = false,
+        name: String? = null,
+        status: Int = 200,
+        extraProperties: String = "",
+    ): String {
         val collection = if (isFolder) "<d:collection/>" else ""
         val displayName = name?.let { "<d:displayname>$it</d:displayname>" }.orEmpty()
         return """<d:response><d:href>$href</d:href><d:propstat><d:prop>
-            <d:resourcetype>$collection</d:resourcetype>$displayName
+            <d:resourcetype>$collection</d:resourcetype>$displayName$extraProperties
             </d:prop><d:status>HTTP/1.1 $status Status</d:status></d:propstat></d:response>"""
     }
 }

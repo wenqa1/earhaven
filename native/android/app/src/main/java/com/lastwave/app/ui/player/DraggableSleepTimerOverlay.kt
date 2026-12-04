@@ -8,60 +8,78 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.lastwave.app.R
+import com.lastwave.app.ui.common.expressivePressScale
 import kotlin.math.roundToInt
 
 @Composable
-fun DraggableSleepTimerOverlay(
+internal fun DraggableSleepTimerOverlay(
+    visible: Boolean,
     sleepTimerRemainingMs: Long?,
+    sleepTimerDurationMs: Long?,
+    sleepTimerAtQueueEnd: Boolean,
     onCycleTimer: () -> Unit,
-    onCloseTimer: () -> Unit = {},
+    onOpenTimer: () -> Unit,
+    onCloseTimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var horizontalPosition by rememberSaveable { mutableStateOf(1f) }
+    var verticalPosition by rememberSaveable { mutableStateOf(0.5f) }
+    val closeTimer by rememberUpdatedState(onCloseTimer)
+    val showBadge = visible && (sleepTimerAtQueueEnd || sleepTimerRemainingMs != null)
     AnimatedVisibility(
-        visible = sleepTimerRemainingMs != null,
+        visible = showBadge,
         enter = fadeIn(tween(250)) + scaleIn(tween(250)),
         exit = fadeOut(tween(250)) + scaleOut(tween(250)),
         modifier = modifier.fillMaxSize(),
@@ -71,40 +89,41 @@ fun DraggableSleepTimerOverlay(
             val haptic = LocalHapticFeedback.current
 
             val remainingMs = sleepTimerRemainingMs ?: 0L
-            val hours = (remainingMs / 3600000).toInt()
-            val minutes = ((remainingMs % 3600000) / 60000).toInt()
-            val seconds = ((remainingMs % 60000) / 1000).toInt()
-            val timeText = if (hours > 0) {
-                String.format("%d:%02d:%02d", hours, minutes, seconds)
-            } else {
-                String.format("%02d:%02d", minutes, seconds)
+            val badgeText = if (sleepTimerAtQueueEnd) stringResource(R.string.earhaven_timer_queue_badge)
+            else formatSleepTimerRemaining(remainingMs)
+            val hasHours = remainingMs >= 3_600_000L
+            val textStyle = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            )
+            val textMeasurer = rememberTextMeasurer()
+            val sample = if (sleepTimerAtQueueEnd) badgeText else if (hasHours) "8:88:88" else "88:88"
+            val labelSize = remember(textMeasurer, sample, textStyle) {
+                textMeasurer.measure(sample, style = textStyle, softWrap = false, maxLines = 1).size
             }
-
-            // Circle dynamically scales with content length:
-            // Expands to 74dp for hours (e.g. 1:15:30) and 64dp for minutes/seconds (e.g. 24:59)
-            val diameterDp = if (hours > 0) 74.dp else 64.dp
-            val diameterPx = with(density) { diameterDp.toPx() }
+            val textWidth = with(density) {
+                labelSize.width.toDp()
+            }
+            val badgeWidth = minOf(maxWidth, textWidth + 64.dp)
+            val badgeHeight = minOf(maxHeight, maxOf(48.dp, with(density) { labelSize.height.toDp() } + 16.dp))
+            val badgeWidthPx = with(density) { badgeWidth.toPx() }
+            val badgeHeightPx = with(density) { badgeHeight.toPx() }
             val screenWidthPx = with(density) { maxWidth.toPx() }
             val screenHeightPx = with(density) { maxHeight.toPx() }
 
-            val minMarginX = with(density) { 12.dp.toPx() }
-            val maxMarginX = (screenWidthPx - diameterPx - minMarginX).coerceAtLeast(minMarginX)
-            val minMarginY = with(density) { 60.dp.toPx() }
-            val maxMarginY = (screenHeightPx - diameterPx - with(density) { 110.dp.toPx() }).coerceAtLeast(minMarginY)
+            val minMarginX = minOf(with(density) { 14.dp.toPx() }, (screenWidthPx - badgeWidthPx).coerceAtLeast(0f) / 2f)
+            val maxMarginX = (screenWidthPx - badgeWidthPx - minMarginX).coerceAtLeast(minMarginX)
+            val minMarginY = minOf(with(density) { 60.dp.toPx() }, (screenHeightPx - badgeHeightPx).coerceAtLeast(0f))
+            val maxMarginY = (screenHeightPx - badgeHeightPx - with(density) { 110.dp.toPx() }).coerceAtLeast(minMarginY)
+            val travelX = maxMarginX - minMarginX
+            val travelY = maxMarginY - minMarginY
 
-            // Initial position: center right
-            var offsetX by remember { mutableFloatStateOf(maxMarginX) }
-            var offsetY by remember { mutableFloatStateOf(screenHeightPx / 2f) }
             var isDragging by remember { mutableStateOf(false) }
-            LaunchedEffect(minMarginX, maxMarginX, minMarginY, maxMarginY) {
-                offsetX = offsetX.coerceIn(minMarginX, maxMarginX)
-                offsetY = offsetY.coerceIn(minMarginY, maxMarginY)
-            }
             var hoveringClose by remember { mutableStateOf(false) }
 
             // Drag-to-close target: bottom-center above mini-player/nav.
             // Shown only while dragging; dropping the pill on it cancels timer.
-            val closeSizeDp = 64.dp
+            val closeSizeDp = 52.dp
             val closeSizePx = with(density) { closeSizeDp.toPx() }
             val closeCenterX = screenWidthPx / 2f
             val closeCenterY = (screenHeightPx - with(density) { 190.dp.toPx() })
@@ -116,40 +135,64 @@ fun DraggableSleepTimerOverlay(
                 label = "sleepTimerCloseScale",
             )
 
-            // Track max duration for smooth circular remaining-time indicator
-            var maxDurationMs by remember { mutableLongStateOf(remainingMs.coerceAtLeast(1L)) }
-            LaunchedEffect(remainingMs) {
-                if (remainingMs > maxDurationMs) {
-                    maxDurationMs = remainingMs
-                }
-            }
-            val progressFraction = (remainingMs.toFloat() / maxDurationMs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val progressFraction = if (sleepTimerDurationMs != null && sleepTimerDurationMs > 0L) {
+                (remainingMs.toFloat() / sleepTimerDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
             val animatedProgress by animateFloatAsState(
                 targetValue = progressFraction,
                 animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
                 label = "sleepTimerProgress",
             )
+            val timerLabel = stringResource(R.string.menu_sleep_timer)
+            val openLabel = stringResource(R.string.earhaven_timer_open)
+            val cancelLabel = stringResource(R.string.earhaven_timer_cancel)
+            val actionLabel = if (sleepTimerAtQueueEnd) openLabel else stringResource(R.string.earhaven_timer_change)
+            val modeLabel = if (sleepTimerAtQueueEnd) stringResource(R.string.earhaven_timer_queue_active)
+            else stringResource(R.string.earhaven_timer_remaining, badgeText)
+            val badgeShape = RoundedCornerShape(100)
+            val press = remember { MutableInteractionSource() }
 
-            Box(
+            SleepTimerGlassSurface(
+                shape = badgeShape,
                 modifier = Modifier
-                    .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                    .size(diameterDp)
-                    .clip(CircleShape)
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                        onCycleTimer()
+                    .absoluteOffset {
+                        IntOffset(
+                            (minMarginX + horizontalPosition * travelX).roundToInt(),
+                            (minMarginY + verticalPosition * travelY).roundToInt(),
+                        )
                     }
-                    .pointerInput(minMarginX, maxMarginX, minMarginY, maxMarginY, diameterPx, closeCenterX, closeCenterY) {
+                    .size(width = badgeWidth, height = badgeHeight)
+                    .expressivePressScale(press)
+                    .semantics {
+                        contentDescription = timerLabel
+                        stateDescription = modeLabel
+                        customActions = listOf(CustomAccessibilityAction(cancelLabel) {
+                            closeTimer()
+                            true
+                        })
+                    }
+                    .combinedClickable(
+                        enabled = showBadge,
+                        interactionSource = press,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = actionLabel,
+                        onLongClickLabel = openLabel.takeUnless { sleepTimerAtQueueEnd },
+                        onLongClick = onOpenTimer.takeUnless { sleepTimerAtQueueEnd },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                            if (sleepTimerAtQueueEnd) onOpenTimer() else onCycleTimer()
+                        },
+                    )
+                    .pointerInput(minMarginX, minMarginY, travelX, travelY, badgeWidthPx, badgeHeightPx, closeCenterX, closeCenterY, closeHitRadiusPx, haptic) {
                         detectDragGestures(
-                            onDragStart = {
-                                isDragging = true
-                            },
+                            onDragStart = { isDragging = true },
                             onDragEnd = {
                                 isDragging = false
                                 if (hoveringClose) {
                                     hoveringClose = false
                                     haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                    onCloseTimer()
+                                    closeTimer()
                                 }
                             },
                             onDragCancel = {
@@ -158,12 +201,15 @@ fun DraggableSleepTimerOverlay(
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                offsetX = (offsetX + dragAmount.x).coerceIn(minMarginX, maxMarginX)
-                                offsetY = (offsetY + dragAmount.y).coerceIn(minMarginY, maxMarginY)
-                                val pillCx = offsetX + diameterPx / 2f
-                                val pillCy = offsetY + diameterPx / 2f
-                                val dist = kotlin.math.hypot(pillCx - closeCenterX, pillCy - closeCenterY)
-                                val hovering = dist <= closeHitRadiusPx
+                                if (travelX > 0f) {
+                                    horizontalPosition = (horizontalPosition + dragAmount.x / travelX).coerceIn(0f, 1f)
+                                }
+                                if (travelY > 0f) {
+                                    verticalPosition = (verticalPosition + dragAmount.y / travelY).coerceIn(0f, 1f)
+                                }
+                                val centerX = minMarginX + horizontalPosition * travelX + badgeWidthPx / 2f
+                                val centerY = minMarginY + verticalPosition * travelY + badgeHeightPx / 2f
+                                val hovering = kotlin.math.hypot(centerX - closeCenterX, centerY - closeCenterY) <= closeHitRadiusPx
                                 if (hovering && !hoveringClose) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -171,63 +217,47 @@ fun DraggableSleepTimerOverlay(
                             },
                         )
                     },
-                contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f),
-                    shadowElevation = if (isDragging) 12.dp else 6.dp,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(CircleShape)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                            shape = CircleShape,
-                        ),
+                        .padding(start = 7.dp, end = 15.dp),
                 ) {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
-                        // Circular progress ring showing time remaining
-                        CircularProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(3.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            strokeWidth = 3.dp,
-                            strokeCap = StrokeCap.Round,
-                        )
-
-                        // Timer text and icon inside the ring: perfectly straight single horizontal line
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Timer,
-                                contentDescription = "Sleep Timer",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(if (hours > 0) 12.dp else 14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (hours > 0) 10.5.sp else 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
+                        if (!sleepTimerAtQueueEnd) {
+                            CircularProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(2.dp)
+                                    .clearAndSetSemantics {},
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f),
+                                strokeWidth = 1.5.dp,
+                                strokeCap = StrokeCap.Round,
                             )
                         }
+                        Icon(
+                            imageVector = Icons.Filled.Bedtime,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
+                    Text(
+                        text = badgeText,
+                        style = textStyle,
+                        modifier = Modifier.clearAndSetSemantics {},
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                    )
                 }
             }
 
@@ -240,7 +270,7 @@ fun DraggableSleepTimerOverlay(
             ) {
                 Box(
                     modifier = Modifier
-                        .offset {
+                        .absoluteOffset {
                             IntOffset(
                                 (closeCenterX - closeSizePx / 2f).roundToInt(),
                                 (closeCenterY - closeSizePx / 2f).roundToInt(),
@@ -256,17 +286,9 @@ fun DraggableSleepTimerOverlay(
                     Surface(
                         shape = CircleShape,
                         color = if (hoveringClose) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f),
-                        shadowElevation = if (hoveringClose) 12.dp else 6.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .border(
-                                width = if (hoveringClose) 2.dp else 1.dp,
-                                color = if (hoveringClose) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                shape = CircleShape,
-                            ),
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shadowElevation = if (hoveringClose) 6.dp else 3.dp,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -274,7 +296,7 @@ fun DraggableSleepTimerOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Cancel sleep timer",
+                                contentDescription = null,
                                 tint = if (hoveringClose) MaterialTheme.colorScheme.onErrorContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(26.dp),

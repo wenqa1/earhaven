@@ -21,6 +21,7 @@ import com.lastwave.app.data.local.db.RecommendationExclusionDao
 import com.lastwave.app.data.local.db.RecommendationExclusionEntity
 import com.lastwave.app.data.local.readSafely
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.localmusic.pendingTrackCount
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistPublicMirror
 import com.lastwave.app.data.playlist.PlaylistRepository
@@ -44,7 +45,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val SCHEMA_VERSION = 10
+private const val SCHEMA_VERSION = 11
 private const val BACKUP_TYPE = "lastwave-backup"
 
 /**
@@ -109,7 +110,7 @@ internal data class BackupFile(
 }
 
 sealed interface RestoreResult {
-    data class Success(val playlistCount: Int, val exclusionCount: Int) : RestoreResult
+    data class Success(val playlistCount: Int, val exclusionCount: Int, val pendingTrackCount: Int = 0) : RestoreResult
     data object UnsupportedSchema : RestoreResult
     data object InvalidFile : RestoreResult
     data class Failed(val message: String) : RestoreResult
@@ -121,10 +122,15 @@ sealed interface BackupCheck {
     data object Invalid : BackupCheck
 }
 
+internal class PreparedBackup(
+    val content: String,
+    val trackLabelsWithoutFingerprints: List<String?>,
+)
+
 /**
  * Faithful port of settings.js's Backup & Restore (§8.6): serializes the
- * entire local storage (all DataStore prefs, saved playlists, and explicit
- * recommendation exclusions) into one JSON file, and restores it with a
+ * portable DataStore prefs, saved playlists, and explicit
+ * recommendation exclusions into one JSON file, and restores them with a
  * pre-restore snapshot so any failure mid-apply rolls back automatically
  * rather than leaving a half-restored state.
  *
@@ -154,11 +160,11 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    suspend fun buildBackup(appVersionName: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun buildBackup(appVersionName: String): PreparedBackup = withContext(Dispatchers.IO) {
         mutex.withLock { buildSnapshot(appVersionName) }
     }
 
-    private suspend fun buildSnapshot(appVersionName: String): String {
+    private suspend fun buildSnapshot(appVersionName: String): PreparedBackup {
         val prefsSnapshot = dataStore.data.first().toSnapshot()
         val extraStores = extraStores().mapValues { (_, store) -> store.data.first().toSnapshot() }
         val allPlaylists = playlistDao.getAll()
@@ -184,6 +190,7 @@ class BackupRepository @Inject constructor(
                 artistName = it.artistName,
             )
         }
+        val localOffline = localOfflineRepository.backupSnapshot(localTracks)
         val backup = BackupFile(
             createdAt = System.currentTimeMillis(),
             appVersion = appVersionName,
@@ -191,11 +198,11 @@ class BackupRepository @Inject constructor(
             playlists = playlists,
             recommendationExclusions = exclusions,
             extraStores = extraStores,
-            localOffline = localOfflineRepository.backupSnapshot(localTracks),
+            localOffline = localOffline,
         )
-        return json.encodeToString(backup).also {
-            if (it.length > FileExportHelper.MAX_RESTORE_TEXT_CHARS) throw IOException("备份超过可恢复的大小限制")
-        }
+        val content = json.encodeToString(backup)
+        if (content.length > FileExportHelper.MAX_RESTORE_TEXT_CHARS) throw IOException("备份超过可恢复的大小限制")
+        return PreparedBackup(content, localOffline.trackLabelsWithoutFingerprints())
     }
 
     suspend fun restore(
@@ -224,11 +231,18 @@ class BackupRepository @Inject constructor(
         val previousStores: Map<String, BackupPrefsSnapshot>
         val previousPlaylists: List<SavedPlaylistEntity>
         val previousExclusions: List<RecommendationExclusionEntity>
+        val storedPlaylists = backup.playlists.filterNot { backup.localOffline != null && it.mode == LOCAL_SONGS_MODE }
+        val targetLocal: List<SavedPlaylistEntity>
+        val preparedOffline: LocalOfflineRepository.BackupSnapshot?
         try {
             currentPrefs = dataStore.data.first()
             previousStores = extraStores().mapValues { (_, store) -> store.data.first().toSnapshot() }
             previousPlaylists = playlistDao.getAll()
             previousExclusions = recommendationExclusionDao.getAll()
+            targetLocal = if (backup.localOffline == null) emptyList() else previousPlaylists.filter { local ->
+                local.mode == LOCAL_SONGS_MODE && storedPlaylists.none { it.id == local.id }
+            }
+            preparedOffline = backup.localOffline?.let { localOfflineRepository.prepareBackupRestore(it, localIndex(targetLocal)) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -246,8 +260,10 @@ class BackupRepository @Inject constructor(
         return withContext(NonCancellable) {
             try {
                 dataStore.edit { mutablePrefs ->
+                    val deviceLanguage = mutablePrefs.readSafely(APP_LANGUAGE_PREFERENCE)
                     mutablePrefs.clear()
                     mutablePrefs.applySnapshot(backup.prefs)
+                    mutablePrefs.restoreDeviceLanguage(deviceLanguage)
                     if (preserveSignedInSession) {
                         preservedAuthStrings.forEach { (name, value) ->
                             mutablePrefs[stringPreferencesKey(name)] = value
@@ -256,12 +272,6 @@ class BackupRepository @Inject constructor(
                     }
                 }
                 restoreExtraStores(backup.extraStores)
-                // The local index points to storage on this installation. For v10 backups,
-                // keep the target index and associate offline metadata with it or a later scan.
-                val storedPlaylists = backup.playlists.filterNot { backup.localOffline != null && it.mode == LOCAL_SONGS_MODE }
-                val targetLocal = if (backup.localOffline == null) emptyList() else previousPlaylists.filter { local ->
-                    local.mode == LOCAL_SONGS_MODE && storedPlaylists.none { it.id == local.id }
-                }
                 playlistDao.replaceAll(targetLocal + storedPlaylists.map { p ->
                     SavedPlaylistEntity(
                         id = p.id,
@@ -289,11 +299,19 @@ class BackupRepository @Inject constructor(
                     )
                 }
                 playlistPublicMirror.writeFromDatabase().getOrThrow()
-                backup.localOffline?.let { localOfflineRepository.restoreBackup(it, localIndex(targetLocal)) }
-                RestoreResult.Success(backup.playlistCount, backup.recommendationExclusions.size)
+                preparedOffline?.let { localOfflineRepository.installPreparedBackup(it) }
+                RestoreResult.Success(
+                    backup.playlistCount,
+                    backup.recommendationExclusions.size,
+                    preparedOffline?.library?.pendingTrackCount() ?: 0,
+                )
             } catch (error: Exception) {
                 try {
-                    dataStore.updateData { currentPrefs }
+                    dataStore.updateData { latest ->
+                        currentPrefs.toMutablePreferences().apply {
+                            restoreDeviceLanguage(latest.readSafely(APP_LANGUAGE_PREFERENCE))
+                        }
+                    }
                     restoreExtraStores(previousStores)
                     playlistDao.replaceAll(previousPlaylists)
                     recommendationExclusionDao.clear()
@@ -337,6 +355,7 @@ class BackupRepository @Inject constructor(
         val stringSets = mutableMapOf<String, Set<String>>()
         for (entry in asMap()) {
             val key = entry.key.name
+            if (key == APP_LANGUAGE_PREFERENCE.name) continue
             when (val value = entry.value) {
                 is String -> strings[key] = value
                 is Boolean -> booleans[key] = value
@@ -365,7 +384,13 @@ class BackupRepository @Inject constructor(
         snapshot.stringSets.forEach { (k, v) -> this[stringSetPreferencesKey(k)] = v }
     }
 
+    private fun MutablePreferences.restoreDeviceLanguage(language: String?) {
+        if (language == null) remove(APP_LANGUAGE_PREFERENCE)
+        else this[APP_LANGUAGE_PREFERENCE] = language
+    }
+
     private companion object {
+        val APP_LANGUAGE_PREFERENCE = stringPreferencesKey("lw_app_language")
         const val GUEST_MODE_PREFERENCE = "lw_guest_mode"
         val AUTH_PREFERENCE_NAMES = listOf(
             "lw_apikey",

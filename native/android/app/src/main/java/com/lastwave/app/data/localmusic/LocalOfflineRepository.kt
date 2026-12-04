@@ -3,18 +3,23 @@ package com.lastwave.app.data.localmusic
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.LocalAudioFormats
 import com.lastwave.app.data.generate.isLocalAudioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -25,6 +30,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 import javax.inject.Inject
@@ -55,9 +61,11 @@ class LocalOfflineRepository @Inject constructor(
         val album: String?,
         val durationMs: Long?,
         val sourceTrackKey: String? = null,
-        val ambiguousInBackup: Boolean = false,
+        val contentSha256: String? = null,
+        val contentSizeBytes: Long? = null,
     ) {
         val metadataKey get() = Triple(title.lowercase(), artist.lowercase(), album?.lowercase())
+        val hasContentFingerprint get() = contentSha256?.let(SHA256::matches) == true
     }
 
     @Serializable
@@ -68,11 +76,22 @@ class LocalOfflineRepository @Inject constructor(
         val pendingMedia: Map<String, MediaIdentity> = emptyMap(),
     )
 
+    private data class MediaDigest(val sha256: String, val sizeBytes: Long)
+
     @Serializable
     internal data class BackupSnapshot(
         val library: StoreSnapshot,
         val creatorCovers: Map<String, String> = emptyMap(),
-    )
+    ) {
+        fun trackLabelsWithoutFingerprints(): List<String?> = library.pendingTrackUrls()
+            .filter { library.pendingMedia[it]?.hasContentFingerprint != true }
+            .map { url ->
+                library.pendingMedia[url]?.let { identity ->
+                    listOf(identity.title, identity.artist).filter(String::isNotBlank).joinToString(" · ").ifBlank { null }
+                }
+            }
+            .toList()
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -92,6 +111,9 @@ class LocalOfflineRepository @Inject constructor(
 
     private val _categories = MutableStateFlow(snapshot.categories)
     internal val categories: StateFlow<LocalLibraryCategories> = _categories.asStateFlow()
+
+    private val _pendingTrackCount = MutableStateFlow<Int>(snapshot.pendingTrackCount())
+    internal val pendingTrackCount: StateFlow<Int> = _pendingTrackCount.asStateFlow()
 
     internal suspend fun createCategory(kind: LocalCategoryKind, name: String): String {
         val id = UUID.randomUUID().toString()
@@ -180,7 +202,7 @@ class LocalOfflineRepository @Inject constructor(
     }
 
     internal suspend fun backupSnapshot(index: List<GeneratedTrack>): BackupSnapshot = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        val (saved, covers) = mutex.withLock {
             readFailure?.let { throw it }
             var bytesRemaining = MAX_BACKUP_COVER_BYTES.toLong()
             val covers = buildMap {
@@ -196,18 +218,29 @@ class LocalOfflineRepository @Inject constructor(
                     put(group.id, Base64.getEncoder().encodeToString(bytes))
                 }
             }
-            val portable = snapshot.portableMedia(index)
-            BackupSnapshot(
-                library = portable.copy(
-                    categories = portable.categories.copy(groups = portable.categories.groups.map { it.copy(coverUri = null) }),
-                ),
-                creatorCovers = covers,
-            )
+            snapshot to covers
         }
+        val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
+        val detached = saved.detachMedia(tracksByKey)
+        val portable = detached.pendingMedia.mapValues { (_, identity) ->
+            val track = identity.sourceTrackKey?.let(tracksByKey::get)
+            if (track == null) identity.copy(sourceTrackKey = null)
+            else {
+                val digest = digestTrack(track)
+                track.mediaIdentity().copy(contentSha256 = digest?.sha256, contentSizeBytes = digest?.sizeBytes)
+            }
+        }
+        BackupSnapshot(
+            library = detached.copy(
+                categories = detached.categories.copy(groups = detached.categories.groups.map { it.copy(coverUri = null) }),
+                pendingMedia = portable,
+            ),
+            creatorCovers = covers,
+        )
     }
 
-    internal suspend fun restoreBackup(backup: BackupSnapshot, index: List<GeneratedTrack>) = withContext(Dispatchers.IO) {
-        mutex.withLock {
+    internal suspend fun prepareBackupRestore(backup: BackupSnapshot, index: List<GeneratedTrack>): BackupSnapshot =
+        withContext(Dispatchers.IO) {
             val groups = backup.library.categories.groups
             val creators = groups.filter { it.kind == LocalCategoryKind.CREATOR }.mapTo(HashSet()) { it.id }
             val tags = groups.filter { it.kind == LocalCategoryKind.TAG }.mapTo(HashSet()) { it.id }
@@ -218,6 +251,15 @@ class LocalOfflineRepository @Inject constructor(
             })
             require(backup.creatorCovers.values.sumOf { it.length.toLong() } <= MAX_BACKUP_COVER_BYTES * 4L / 3 + 4L * creators.size)
 
+            val portable = backup.library.copy(
+                pendingMedia = backup.library.pendingMedia.mapValues { (_, identity) -> identity.copy(sourceTrackKey = null) },
+            )
+            backup.copy(library = portable.withResolvedMedia(resolveMedia(portable.pendingMedia, index)))
+        }
+
+    internal suspend fun installPreparedBackup(backup: BackupSnapshot) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val groups = backup.library.categories.groups
             val installed = mutableMapOf<String, String>()
             val createdFiles = mutableListOf<File>()
             val oldCovers = snapshot.categories.groups.mapNotNull { it.coverUri }
@@ -242,8 +284,7 @@ class LocalOfflineRepository @Inject constructor(
                 }
                 val next = backup.library.copy(
                     categories = backup.library.categories.copy(groups = groups.map { it.copy(coverUri = installed[it.id]) }),
-                    pendingMedia = backup.library.pendingMedia.mapValues { (_, identity) -> identity.copy(sourceTrackKey = null) },
-                ).resolveMedia(index)
+                )
                 persistToDisk(next)
                 readFailure = null
                 publishLocked(next)
@@ -450,8 +491,102 @@ class LocalOfflineRepository @Inject constructor(
         }
     }
 
-    internal suspend fun resolveRestoredTracks(index: List<GeneratedTrack>) = withContext(Dispatchers.IO) {
-        mutex.withLock { commitLocked(snapshot.resolveMedia(index), reportFailure = true) }
+    internal suspend fun resolveRestoredTracks(index: List<GeneratedTrack>, sizes: Map<String, Long?> = emptyMap()) = withContext(Dispatchers.IO) {
+        val pending = mutex.withLock { snapshot.pendingMedia }
+        val replacements = resolveMedia(pending, index, sizes)
+        mutex.withLock {
+            if (snapshot.pendingMedia === pending) {
+                commitLocked(snapshot.withResolvedMedia(replacements), reportFailure = true)
+            }
+        }
+    }
+
+    private suspend fun resolveMedia(
+        pending: Map<String, MediaIdentity>,
+        index: List<GeneratedTrack>,
+        sizes: Map<String, Long?> = emptyMap(),
+    ): Map<String, String> {
+        if (pending.isEmpty() || index.isEmpty()) return emptyMap()
+        val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
+        val portable = pending.values.filter { it.sourceTrackKey == null && it.hasContentFingerprint }
+        val hashes = portable.mapTo(HashSet()) { it.contentSha256 }
+        val metadataKeys = portable.mapTo(HashSet()) { it.metadataKey }
+        val byteCounts = portable.mapNotNullTo(HashSet()) { it.contentSizeBytes?.takeIf { size -> size in 1..MAX_MEDIA_DIGEST_BYTES } }
+        val matchingTracks = mutableMapOf<String, MutableList<GeneratedTrack>>()
+        if (hashes.isNotEmpty()) for (track in tracksByKey.values) {
+            currentCoroutineContext().ensureActive()
+            // The matching hash identifies the recording. Metadata and size only narrow the reads.
+            val requiredSizes = byteCounts.takeUnless { track.mediaIdentity().metadataKey in metadataKeys }
+            if (requiredSizes?.isEmpty() == true) continue
+            val digest = digestTrack(track, requiredSizes, sizes[track.url])?.sha256 ?: continue
+            if (digest in hashes) matchingTracks.getOrPut(digest) { mutableListOf() }.add(track)
+        }
+        val candidates = pending.mapNotNull { (url, identity) ->
+            val match = if (identity.sourceTrackKey != null) {
+                tracksByKey[identity.sourceTrackKey]
+            } else {
+                identity.contentSha256?.let { matchingTracks[it]?.singleOrNull() }
+            }
+            if (match == null) return@mapNotNull null
+            url to match.url
+        }
+        return candidates.groupBy { localCategoryTrackKey(it.second) }.values.mapNotNull { it.singleOrNull() }.toMap()
+    }
+
+    private suspend fun digestTrack(
+        track: GeneratedTrack,
+        requiredSizes: Set<Long>? = null,
+        knownSize: Long? = null,
+    ): MediaDigest? {
+        val path = LocalAudioFormats.importedPathOrNull(track.url) ?: return null
+        if (requiredSizes != null && knownSize != null && knownSize !in requiredSizes) return null
+        val maxBytes = requiredSizes?.maxOrNull() ?: MAX_MEDIA_DIGEST_BYTES
+        return withTimeoutOrNull(MEDIA_DIGEST_TIMEOUT_MS) {
+            val readContext = currentCoroutineContext()
+            runInterruptible {
+                try {
+                    val stream = if (path.startsWith("content://")) {
+                        val uri = Uri.parse(path)
+                        val resolver = context.contentResolver
+                        if (requiredSizes != null && knownSize == null) {
+                            val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) cursor.getLong(column) else null
+                            }
+                            if (size != null && size !in requiredSizes) return@runInterruptible null
+                        }
+                        resolver.openInputStream(uri)
+                    } else {
+                        val file = File(path)
+                        val size = file.length()
+                        file.takeIf { it.isFile && size in 1..MAX_MEDIA_DIGEST_BYTES &&
+                            (requiredSizes == null || size in requiredSizes) }?.inputStream()
+                    }
+                    stream?.use { input ->
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var bytes = 0L
+                        while (true) {
+                            readContext.ensureActive()
+                            val remaining = minOf(buffer.size.toLong(), maxBytes - bytes + 1).toInt()
+                            val count = input.read(buffer, 0, remaining)
+                            if (count < 0) break
+                            if (count == 0) return@runInterruptible null
+                            bytes += count
+                            if (bytes > maxBytes) return@runInterruptible null
+                            digest.update(buffer, 0, count)
+                        }
+                        if (bytes > 0L) MediaDigest(digest.digest().toHexString(), bytes) else null
+                    }
+                } catch (_: IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
+        }
     }
 
     suspend fun removeTracks(
@@ -523,6 +658,7 @@ class LocalOfflineRepository @Inject constructor(
         _likedUrls.value = next.likedUrls.mapTo(LinkedHashSet()) { normalizeUrl(it) }
         _playlists.value = next.playlists
         _categories.value = next.categories
+        _pendingTrackCount.value = next.pendingTrackCount()
     }
 
     private fun loadFromDisk(): StoreSnapshot {
@@ -556,6 +692,9 @@ class LocalOfflineRepository @Inject constructor(
     companion object {
         private const val MAX_CREATOR_COVER_BYTES = 16 * 1024 * 1024
         private const val MAX_BACKUP_COVER_BYTES = 32 * 1024 * 1024
+        private const val MAX_MEDIA_DIGEST_BYTES = 512L * 1024 * 1024
+        private const val MEDIA_DIGEST_TIMEOUT_MS = 30_000L
+        private val SHA256 = Regex("[0-9a-f]{64}")
 
         fun normalizeUrl(raw: String): String {
             val trimmed = raw.trim()
@@ -563,6 +702,12 @@ class LocalOfflineRepository @Inject constructor(
         }
     }
 }
+
+internal fun LocalOfflineRepository.StoreSnapshot.pendingTrackCount(): Int = pendingTrackUrls().count()
+
+private fun LocalOfflineRepository.StoreSnapshot.pendingTrackUrls(): Sequence<String> =
+    (likedUrls.asSequence() + playlists.asSequence().flatMap { it.trackUrls.asSequence() } + categories.tracks.keys.asSequence())
+        .filter { it.startsWith("pending-local:") }.distinct()
 
 internal fun LocalOfflineRepository.OfflinePlaylist.reordered(
     expected: List<String>,
@@ -593,36 +738,9 @@ private fun LocalOfflineRepository.StoreSnapshot.detachMedia(
     return relinkTracks(replacements, touchPlaylists = false).copy(pendingMedia = pendingMedia + identities)
 }
 
-private fun LocalOfflineRepository.StoreSnapshot.portableMedia(index: List<GeneratedTrack>): LocalOfflineRepository.StoreSnapshot {
-    val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
-    val detached = detachMedia(tracksByKey)
-    if (detached.pendingMedia.isEmpty()) return detached
-    // Include unreferenced copies and unavailable original files when checking for ambiguous metadata.
-    val unavailable = detached.pendingMedia.values.filter { it.sourceTrackKey == null || it.sourceTrackKey !in tracksByKey }
-    val sourceTracks = (tracksByKey.values.map { it.mediaIdentity() } + unavailable).groupBy { it.metadataKey }
-    val portable = detached.pendingMedia.mapValues { (_, saved) ->
-        val identity = saved.sourceTrackKey?.let(tracksByKey::get)?.mediaIdentity() ?: saved
-        val copies = sourceTracks.getValue(identity.metadataKey).count {
-            identity.durationMs == null || it.durationMs == null || identity.durationMs == it.durationMs
-        }
-        identity.copy(sourceTrackKey = null, ambiguousInBackup = saved.ambiguousInBackup || copies > 1)
-    }
-    return detached.copy(pendingMedia = portable)
-}
-
-private fun LocalOfflineRepository.StoreSnapshot.resolveMedia(index: List<GeneratedTrack>): LocalOfflineRepository.StoreSnapshot {
-    if (pendingMedia.isEmpty() || index.isEmpty()) return this
-    val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
-    val tracksByMetadata = tracksByKey.values.groupBy { it.mediaIdentity().metadataKey }
-    val candidates = pendingMedia.mapNotNull { (url, identity) ->
-        val match = when {
-            identity.sourceTrackKey != null -> tracksByKey[identity.sourceTrackKey]
-            identity.ambiguousInBackup -> null
-            else -> tracksByMetadata[identity.metadataKey]?.singleOrNull { identity.durationMs == null || it.durationMs == identity.durationMs }
-        } ?: return@mapNotNull null
-        url to match.url
-    }
-    val replacements = candidates.groupBy { localCategoryTrackKey(it.second) }.values.mapNotNull { it.singleOrNull() }.toMap()
+private fun LocalOfflineRepository.StoreSnapshot.withResolvedMedia(
+    replacements: Map<String, String>,
+): LocalOfflineRepository.StoreSnapshot {
     if (replacements.isEmpty()) return this
     return relinkTracks(replacements, touchPlaylists = false).copy(pendingMedia = pendingMedia - replacements.keys)
 }

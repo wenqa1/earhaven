@@ -230,6 +230,7 @@ private fun WebDavProblem.messageRes(): Int = when (this) {
     WebDavProblem.HTTPS -> R.string.webdav_https_required
     WebDavProblem.AUTH -> R.string.webdav_auth_error
     WebDavProblem.FOLDER -> R.string.webdav_folder_error
+    WebDavProblem.DIRECTORY_TOO_LARGE -> R.string.webdav_directory_too_large
     WebDavProblem.CONNECTION -> R.string.webdav_connection_error
     WebDavProblem.TLS -> R.string.webdav_tls_error
     WebDavProblem.STORAGE -> R.string.webdav_storage_error

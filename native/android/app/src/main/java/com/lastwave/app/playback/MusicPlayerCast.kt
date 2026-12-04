@@ -172,10 +172,11 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
             player.stop()
             player.clearMediaItems()
         }
+        clearQueueSleepTimer()
         if (snapshot.current != null) ensureForegroundService()
         musicHapticsController.setCastingOrAutoActive(true)
         // While casting, the volume UI shows/controls the cast device.
-        _state.update { it.copy(isCasting = true, appVolume = castVolume) }
+        _state.update { it.copy(isCasting = true, appVolume = castVolume, canSetSleepTimerAtQueueEnd = false) }
         return snapshot
     }
 

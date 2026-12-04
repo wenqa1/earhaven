@@ -809,6 +809,13 @@
     <string name="feed_quick_access">Quick access</string>
     <string name="feed_your_sound">My genres</string>
     <string name="feed_your_sound_sub">Tap a vibe to start instant radio</string>
+    <string name="feed_genre_synthwave">Synthwave</string>
+    <string name="feed_genre_alternative">Alternative</string>
+    <string name="feed_genre_metal">Metal</string>
+    <string name="feed_genre_jazz">Jazz</string>
+    <string name="feed_genre_classical">Classical</string>
+    <string name="feed_genre_lo_fi">Lo-fi</string>
+    <string name="feed_genre_country">Country</string>
     <string name="feed_picked_you">Picked for you</string>
     <string name="feed_quick_picks">Quick picks</string>
     <string name="feed_from_listening">From your listening - refreshed for you</string>

@@ -192,7 +192,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -202,7 +201,6 @@ import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -282,6 +280,7 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.lyrics.LyricsRepository
 import com.lastwave.app.data.lyrics.LyricsResult
 import com.lastwave.app.data.lyrics.LyricsSyncType
+import com.lastwave.app.R
 import kotlinx.coroutines.flow.update
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
@@ -310,6 +309,7 @@ import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
+import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
@@ -358,28 +358,17 @@ internal fun AudioControlsSheet(
     onOpenAutoEq: () -> Unit = {},
     showAutoEq: Boolean = true,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalHapticFeedback.current
     var isLocked by remember { mutableStateOf(true) }
     var currentSpeed by remember(state.speed) { mutableFloatStateOf(state.speed) }
     var currentPitch by remember(state.pitch) { mutableFloatStateOf(state.pitch) }
 
-    ModalBottomSheet(
+    LiquidGlassBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 36.dp, height = 4.dp),
-            ) {}
-        },
-    ) {
+    ) { glass ->
+        val colors = MaterialTheme.colorScheme
+        val sectionColor = if (glass) colors.onSurface.copy(alpha = 0.065f) else colors.surfaceContainerHigh
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -395,6 +384,7 @@ internal fun AudioControlsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -412,27 +402,19 @@ internal fun AudioControlsSheet(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    Column {
-                        Text(
-                            text = "Audio & Playback",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Volume, seamless transitions & speed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.earhaven_player_audio_controls),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -442,7 +424,7 @@ internal fun AudioControlsSheet(
             // 2. In-App Volume Card: Independent playback volume
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = sectionColor,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -454,9 +436,10 @@ internal fun AudioControlsSheet(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -467,7 +450,7 @@ internal fun AudioControlsSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "In-App Volume",
+                                text = stringResource(R.string.earhaven_app_volume),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -478,7 +461,8 @@ internal fun AudioControlsSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         ) {
                             Text(
-                                text = if (state.appVolume <= 0.001f) "Muted" else "${(state.appVolume * 100).roundToInt()}%",
+                                text = if (state.appVolume <= 0.001f) stringResource(R.string.earhaven_audio_muted)
+                                else "${(state.appVolume * 100).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -498,7 +482,7 @@ internal fun AudioControlsSheet(
             // 3. Slowed & Pitch Section Card
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = sectionColor,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -510,17 +494,17 @@ internal fun AudioControlsSheet(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Speed & Pitch",
+                                text = stringResource(R.string.earhaven_audio_speed_pitch),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (isLocked) "Tempo & pitch linked" else "Independent tempo and pitch stretch",
+                                text = stringResource(if (isLocked) R.string.earhaven_audio_linked_sub else R.string.earhaven_audio_independent_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -542,7 +526,7 @@ internal fun AudioControlsSheet(
                                 },
                                 label = {
                                     Text(
-                                        if (isLocked) "Linked" else "Free",
+                                        stringResource(if (isLocked) R.string.earhaven_audio_linked else R.string.earhaven_audio_independent),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -580,7 +564,7 @@ internal fun AudioControlsSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.RestartAlt,
-                                    contentDescription = "Reset speed and pitch",
+                                    contentDescription = stringResource(R.string.earhaven_audio_reset),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -596,7 +580,7 @@ internal fun AudioControlsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Playback Speed",
+                                text = stringResource(R.string.earhaven_audio_speed),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -643,7 +627,7 @@ internal fun AudioControlsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Pitch",
+                                text = stringResource(R.string.earhaven_audio_pitch),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -688,7 +672,7 @@ internal fun AudioControlsSheet(
             if (showAutoEq) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = sectionColor,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -717,15 +701,15 @@ internal fun AudioControlsSheet(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "Acoustic Tuning & EQ",
+                                    text = stringResource(R.string.settings_equalizer),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "AutoEQ correction, target curves & PEQ",
+                                    text = stringResource(R.string.earhaven_audio_equalizer_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -751,7 +735,7 @@ internal fun AudioControlsSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Open AutoEQ / Parametric EQ",
+                                text = stringResource(R.string.earhaven_audio_equalizer_open),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )

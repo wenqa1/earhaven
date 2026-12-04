@@ -14,6 +14,7 @@ import com.lastwave.app.data.videoimport.VideoAudioSource
 import com.lastwave.app.data.videoimport.VideoCoverFrame
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.toPlayableTrack
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -147,7 +148,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
 
     fun play() {
         val track = _state.value.result ?: return
-        player.playQueue(listOf(track.toPlayableTrack()), 0, context.getString(R.string.earhaven_local_songs),
+        player.playQueue(listOf(track.toPlayableTrack()), 0, AppLocaleManager.wrap(context).getString(R.string.earhaven_local_songs),
             enableRadioContinuation = false)
     }
 

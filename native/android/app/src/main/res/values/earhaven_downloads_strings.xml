@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_artists">Artists</string>
+    <string name="downloads_category_count">%1$s (%2$d)</string>
+    <string name="downloads_active_count">Downloading (%1$d)</string>
+    <string name="downloads_active_progress">%1$s • %2$s • %3$d%%</string>
+    <string name="downloads_waiting_progress">%1$s • Waiting for connection • %2$d%% saved</string>
+    <string name="downloads_search_songs">Search songs, artists, or albums</string>
+    <string name="downloads_search_artists">Search artists</string>
+    <string name="downloads_search_albums">Search albums</string>
+    <string name="downloads_no_matching_songs">No matching downloads</string>
+    <string name="downloads_no_matching_artists">No downloaded artists found</string>
+    <string name="downloads_no_matching_albums">No downloaded albums found</string>
+    <string name="downloads_by_artist">By %1$s</string>
+    <string name="downloads_unknown_artist">Unknown artist</string>
+    <string name="downloads_storage_internal">Internal storage</string>
+    <string name="downloads_storage_sd_card">SD card</string>
+    <string name="downloads_sort_recent">Recently added</string>
+    <string name="downloads_sort_oldest">Oldest first</string>
+    <string name="downloads_sort_title">Title (A–Z)</string>
+    <string name="downloads_sort_artist">Artist (A–Z)</string>
+    <string name="downloads_sort_name">Name (A–Z)</string>
+    <string name="downloads_sort_file_size">File size</string>
+    <string name="downloads_sort_most_songs">Most songs</string>
+    <string name="downloads_sort_storage">Storage size</string>
+    <string name="downloads_sort_most_tracks">Most tracks</string>
+    <string name="downloads_clear_history_message">Remove downloads from the app history. The audio files will stay on your device.</string>
+    <string name="downloads_empty_help">To save a song offline, open its options menu and tap Download or Download (Max Quality).</string>
+    <string name="downloads_notification_channel_description">Download progress and results</string>
+    <string name="downloads_notification_downloading">Downloading “%1$s”</string>
+    <string name="downloads_notification_waiting">Waiting for connection</string>
+    <string name="downloads_notification_saved_progress">“%1$s” by %2$s • %3$d%% saved</string>
+    <string name="downloads_notification_complete">Download complete</string>
+    <string name="downloads_notification_track_detail">“%1$s” by %2$s • %3$s</string>
+    <string name="downloads_notification_failed">Download failed</string>
+    <string name="downloads_notification_reconnect">Reconnect</string>
+    <string name="downloads_notification_retry">Retry</string>
+    <string name="downloads_stage_preparing">Preparing the audio stream…</string>
+    <string name="downloads_stage_lossless_cooldown">Trying YouTube while lossless downloads are temporarily limited</string>
+    <string name="downloads_stage_finding_lossless">Finding a lossless stream…</string>
+    <string name="downloads_stage_finding_youtube">Finding a YouTube stream…</string>
+    <string name="downloads_error_folder">Choose the download folder again in Downloads → Download location.</string>
+    <string name="downloads_error_network">Check your network connection and retry.</string>
+    <string name="downloads_error_stream">A playable audio stream could not be downloaded.</string>
+    <string name="downloads_error_memory">Not enough memory. Retry one song at a time.</string>
+    <string name="downloads_error_generic">Try the download again.</string>
+    <string name="downloads_missing_lyrics">Lyrics unavailable</string>
+    <string name="downloads_missing_artwork">No cover art</string>
+    <string name="downloads_missing_tags">Tags unavailable</string>
+
+    <plurals name="downloads_count_songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="downloads_count_artists">
+        <item quantity="one">%d artist</item>
+        <item quantity="other">%d artists</item>
+    </plurals>
+    <plurals name="downloads_count_albums">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
+    <plurals name="downloads_count_tracks">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <plurals name="downloads_delete_all_message">
+        <item quantity="one">Permanently delete %1$d downloaded audio file and free up to %2$s?</item>
+        <item quantity="other">Permanently delete all %1$d downloaded audio files and free up to %2$s?</item>
+    </plurals>
+</resources>

@@ -286,7 +286,7 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
             }
             return false
         }
-        if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) return false
+        if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return false
         // Time the handoff off the best-known duration. Requiring the TRUE
         // container duration alone means TIME_UNSET streams (YouTube WebM/MP4
         // takes 30-40s to parse) never arm. Fall back to the seeded /
@@ -329,7 +329,7 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
                 crossfadeEnabled = true,
                 bitPerfectEnabled = false,
                 isPlaying = player.isPlaying,
-                repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE,
+                repeatOne = player.repeatMode == Player.REPEAT_MODE_ONE,
                 durationMs = timingDurationMs,
                 positionMs = livePosMs,
                 crossfadeMs = crossfadeDurationMs,

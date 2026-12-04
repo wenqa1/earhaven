@@ -1,32 +1,45 @@
 package com.lastwave.app.ui.stats
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.lastwave.app.R
 
-enum class StatsTimeRange(val label: String) {
-    ALL_TIME("All Time"),
-    WEEK("Week"),
-    MONTH_TO_DATE("Month"),
-    YEAR_TO_DATE("Year"),
+enum class StatsTimeRange(
+    @StringRes val label: Int,
+    @StringRes val description: Int,
+    @StringRes val progression: Int,
+    @StringRes val grouping: Int,
+) {
+    ALL_TIME(R.string.stats_all_time, R.string.stats_timeline_all, R.string.stats_progression_all, R.string.stats_group_year),
+    WEEK(R.string.stats_week, R.string.stats_timeline_week, R.string.stats_progression_week, R.string.stats_group_day),
+    MONTH_TO_DATE(R.string.stats_month, R.string.stats_timeline_month, R.string.stats_progression_month, R.string.stats_group_day),
+    YEAR_TO_DATE(R.string.stats_year, R.string.stats_timeline_year, R.string.stats_progression_year, R.string.stats_group_month),
 }
 
-enum class TimelineMetric(val label: String) {
-    LISTENING_TIME("Listening time"),
-    PLAY_COUNT("Play count"),
-    AVG_SESSION("Avg. session"),
+enum class TimelineMetric(@StringRes val label: Int) {
+    LISTENING_TIME(R.string.stats_listening_time),
+    PLAY_COUNT(R.string.stats_play_count),
+    AVG_SESSION(R.string.stats_average_session),
 }
 
-enum class CategoryFilter(val label: String) {
-    SONG("Song"),
-    ALBUM("Album"),
-    ARTIST("Artist"),
-    GENRE("Genre"),
+enum class CategoryFilter(
+    @StringRes val label: Int,
+    @StringRes val heading: Int,
+    @StringRes val emptyMessage: Int,
+) {
+    SONG(R.string.stats_song, R.string.stats_by_song, R.string.stats_no_song_plays),
+    ALBUM(R.string.stats_album, R.string.stats_by_album, R.string.stats_no_album_plays),
+    ARTIST(R.string.stats_artist, R.string.stats_by_artist, R.string.stats_no_artist_plays),
+    GENRE(R.string.details_genre, R.string.stats_by_genre, R.string.stats_no_genre_plays),
 }
 
 @Immutable
 data class TimelineBar(
-    val label: String,
+    val period: Int,
     val value: Float,
-    val valueLabel: String,
+    val listeningMs: Long,
+    val playCount: Int,
+    val averageSessionMinutes: Int,
     val isPeak: Boolean = false,
 )
 
@@ -34,33 +47,38 @@ data class TimelineBar(
 data class RankedCategoryItem(
     val rank: Int,
     val title: String,
-    val subtitle: String,
-    val durationLabel: String,
+    val playCount: Long,
+    val durationMs: Long,
     val progress: Float,
     val artworkUrl: String? = null,
+    val artist: String? = null,
+    val trackCount: Int? = null,
+    @StringRes val titleFallback: Int = R.string.stats_unknown_title,
 )
 
 @Immutable
 data class ListeningHabitsData(
     val totalSessions: Int,
-    val avgSessionLabel: String,
-    val longestSessionLabel: String,
-    val sessionsPerDay: String,
-    val mostActiveDay: String,
-    val peakTimelineSlot: String,
+    val avgSessionMinutes: Long,
+    val longestSessionMs: Long,
+    val sessionsPerDay: Float,
+    val mostActiveWeekday: Int?,
+    val mostActiveDayMs: Long,
+    val peakTimelineYear: Int?,
+    val peakTimelineMs: Long,
 )
 
 @Immutable
 data class TrackConcentrationData(
     val top3SharePercent: Int,
-    val avgPlaysPerTrack: String,
+    val avgPlaysPerTrack: Float,
     val uniqueTracksCount: Int,
     val top1Percent: Int,
-    val top1DurationLabel: String,
+    val top1DurationMs: Long,
     val top2To3Percent: Int,
-    val top2To3DurationLabel: String,
+    val top2To3DurationMs: Long,
     val othersPercent: Int,
-    val othersDurationLabel: String,
+    val othersDurationMs: Long,
 )
 
 @Immutable
@@ -70,39 +88,38 @@ data class RankedTrackItem(
     val artist: String,
     val artworkUrl: String?,
     val playCount: Int,
-    val durationLabel: String,
+    val durationMs: Long,
     val progress: Float,
 )
 
 @Immutable
 data class PersonalRecordsData(
     val bestDayPlays: Int,
-    val bestDayDurationLabel: String,
-    val bestDayDate: String,
+    val bestDayDurationMs: Long,
+    val bestDayDateMs: Long?,
     val bestWeekPlays: Int,
-    val bestWeekDurationLabel: String,
+    val bestWeekDurationMs: Long,
     val bestMonthPlays: Int,
-    val bestMonthDurationLabel: String,
+    val bestMonthDurationMs: Long,
     val longestStreakDays: Int,
 )
 
 @Immutable
 data class WeeklyRhythmData(
-    val weekdayAvgLabel: String,
-    val weekendAvgLabel: String,
+    val weekdayAvgMs: Long,
+    val weekendAvgMs: Long,
 )
 
 @Immutable
 data class MonthComparisonData(
-    val thisMonthLabel: String,
-    val lastMonthLabel: String,
+    val thisMonthMs: Long,
+    val lastMonthMs: Long,
     val progress: Float,
 )
 
 @Immutable
 data class HourlyRhythmBar(
     val hour: Int,
-    val label: String,
     val count: Int,
     val fraction: Float,
     val isPeak: Boolean = false,
@@ -110,18 +127,17 @@ data class HourlyRhythmBar(
 
 @Immutable
 data class HeatmapDay(
-    val dateString: String,
+    val dateMs: Long,
     val dayOfWeek: Int,
     val weekIndex: Int,
     val intensity: Int,
-    val durationLabel: String,
+    val durationMs: Long,
 )
 
 @Immutable
 data class ConsistencyScoreData(
     val score: Int,
-    val rating: String,
-    val subtitle: String,
+    @StringRes val rating: Int,
     val avgSessionMinutes: Int,
     val activeDaysThisWeek: Int,
     val streakDays: Int,
@@ -129,10 +145,8 @@ data class ConsistencyScoreData(
 
 @Immutable
 data class ListeningStage(
-    val name: String,
     val percent: Int,
-    val durationLabel: String,
-    val description: String,
+    val durationMs: Long,
 )
 
 @Immutable
@@ -149,11 +163,10 @@ data class ListeningStatsUiState(
     val selectedRange: StatsTimeRange = StatsTimeRange.ALL_TIME,
     val selectedTimelineMetric: TimelineMetric = TimelineMetric.LISTENING_TIME,
     val selectedCategory: CategoryFilter = CategoryFilter.SONG,
-    val totalListeningLabel: String = "0m",
+    val totalListeningMs: Long = 0L,
     val totalPlays: Int = 0,
     val timelineBars: List<TimelineBar> = emptyList(),
-    val peakSegmentName: String = "",
-    val peakSegmentDuration: String = "",
+    val peakSegment: TimelineBar? = null,
     val categoryItems: List<RankedCategoryItem> = emptyList(),
     val habits: ListeningHabitsData? = null,
     val concentration: TrackConcentrationData? = null,

@@ -102,6 +102,16 @@ data class SettingsEntry(
  */
 object SettingsSearchIndex {
 
+    fun entriesFor(context: android.content.Context): List<SettingsEntry> = allEntries.map { entry ->
+        if (entry.id == "about.language") {
+            entry.copy(
+                title = context.getString(com.lastwave.app.R.string.settings_language_title),
+                subtitle = context.getString(com.lastwave.app.R.string.settings_language_system_sub),
+                section = context.getString(com.lastwave.app.R.string.settings_section_language),
+            )
+        } else entry
+    }
+
     val allEntries: List<SettingsEntry> by lazy {
         buildList {
             // ==========================================
@@ -1446,10 +1456,10 @@ object SettingsSearchIndex {
                     SettingsEntry(
                         id = "about.language",
                         title = "App Language",
-                        subtitle = "Change app language (English, Spanish, Russian, and more)",
+                        subtitle = "Follow device language or select English or Simplified Chinese",
                         keywords = listOf(
-                            "language", "locale", "translation", "english", "spanish", "russian",
-                            "idioma", "sprache", "change language"
+                            "language", "locale", "translation", "english", "chinese",
+                            "change language", "应用语言", "跟随系统", "简体中文", "英文"
                         ),
                         icon = Icons.Filled.Language,
                         iconContainer = { MaterialTheme.colorScheme.primaryContainer },

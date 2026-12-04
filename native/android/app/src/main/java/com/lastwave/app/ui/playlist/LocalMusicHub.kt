@@ -157,6 +157,7 @@ import com.lastwave.app.ui.settings.formatBytes
 import com.lastwave.app.ui.settings.formatDuration
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 import com.lastwave.app.ui.theme.ExpressivePillShape
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -261,6 +262,7 @@ class LocalMusicHubViewModel @Inject constructor(
     val offlineLikedUrls = offlineRepository.likedUrls
     val offlinePlaylists = offlineRepository.playlists
     internal val categories = offlineRepository.categories
+    internal val pendingTrackCount = offlineRepository.pendingTrackCount
 
     internal suspend fun createCategory(kind: LocalCategoryKind, name: String): String =
         offlineRepository.createCategory(kind, name)
@@ -335,7 +337,7 @@ class LocalMusicHubViewModel @Inject constructor(
     fun addTracksToOfflinePlaylist(playlistId: String, tracks: List<GeneratedTrack>) = editOfflineLibrary {
         val added = offlineRepository.addTracksToPlaylist(playlistId, tracks.map(GeneratedTrack::url))
         if (added > 0) {
-            val message = context.getString(R.string.earhaven_local_added_count, added)
+            val message = AppLocaleManager.wrap(context).getString(R.string.earhaven_local_added_count, added)
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
@@ -345,7 +347,7 @@ class LocalMusicHubViewModel @Inject constructor(
             try {
                 edit()
             } catch (_: FileNotFoundException) {
-                Toast.makeText(context, R.string.local_unavailable_track, Toast.LENGTH_SHORT).show()
+                Toast.makeText(AppLocaleManager.wrap(context), R.string.local_unavailable_track, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -362,13 +364,13 @@ class LocalMusicHubViewModel @Inject constructor(
             try {
                 val kept = library.removeTracks(tracks.map(GeneratedTrack::url))
                 if (kept > 0) {
-                    val message = context.getString(R.string.earhaven_local_remove_referenced, kept)
+                    val message = AppLocaleManager.wrap(context).getString(R.string.earhaven_local_remove_referenced, kept)
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                Toast.makeText(context, R.string.earhaven_local_remove_failed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(AppLocaleManager.wrap(context), R.string.earhaven_local_remove_failed, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -422,6 +424,7 @@ fun LocalMusicHub(
     val offlineLikedUrls by viewModel.offlineLikedUrls.collectAsStateWithLifecycle()
     val offlinePlaylists by viewModel.offlinePlaylists.collectAsStateWithLifecycle()
     val libraryCategories by viewModel.categories.collectAsStateWithLifecycle()
+    val pendingTrackCount by viewModel.pendingTrackCount.collectAsStateWithLifecycle()
     val organizationEdit = rememberLocalLibraryEditState()
     val resources = androidx.compose.ui.platform.LocalResources.current
     val localTitle = stringResource(R.string.earhaven_local_songs)
@@ -795,6 +798,28 @@ fun LocalMusicHub(
                         { deletingPlaylist = pl }
                     },
                 )
+            }
+
+            if (detailRoute == null && pendingTrackCount > 0) {
+                item(key = "local_pending_backup_tracks") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(R.string.earhaven_backup_pending_title, pendingTrackCount),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.earhaven_backup_pending_help),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
             if (detailRoute == null && onImportVideo != null) {

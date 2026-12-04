@@ -42,17 +42,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
 import com.lastwave.app.R
 import com.lastwave.app.ui.settings.startActivitySafely
 import com.lastwave.app.util.EarHavenLinks
@@ -60,26 +61,20 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -142,6 +137,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.ui.common.AmbientAnimationsGate
 import com.lastwave.app.ui.common.ExpressiveMotion
+import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import com.lastwave.app.ui.common.PredictiveBackScreen
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.feed.FeedScreen
@@ -150,6 +146,7 @@ import com.lastwave.app.ui.player.LocalChromeCollapse
 import com.lastwave.app.ui.player.collapsedNavPill
 import com.lastwave.app.ui.player.collapsingNavBar
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
+import com.lastwave.app.ui.player.LocalOpenSleepTimer
 import com.lastwave.app.ui.playlist.PlaylistScreen
 import androidx.compose.foundation.shape.CornerBasedShape
 import com.kyant.backdrop.drawBackdrop
@@ -194,12 +191,6 @@ class MainShellViewModel @Inject constructor(
 
     fun openUpdate(context: android.content.Context) {
         appUpdateManager.openUpdate(context)
-    }
-
-    fun setSuppressYouTubeLoginPrompt(suppress: Boolean) {
-        viewModelScope.launch {
-            settingsPreferences.setSuppressYouTubeLoginPrompt(suppress)
-        }
     }
 
     fun setDismissedJoinSupportPrompt(dismissed: Boolean = true) {
@@ -294,13 +285,9 @@ fun MainShell(
     }
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     var showAccountMenu by remember { mutableStateOf(false) }
-    var showJamSheet by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var showCustomTimerDialog by remember { mutableStateOf(false) }
-    var customDurationText by remember { mutableStateOf("") }
+    val openSleepTimer = LocalOpenSleepTimer.current
     val ytConnection by mainShellViewModel.ytConnection.collectAsStateWithLifecycle()
     val settings by mainShellViewModel.settings.collectAsStateWithLifecycle(initialValue = null)
-    var promptDismissedThisSession by rememberSaveable { mutableStateOf(false) }
     var joinSupportDismissedThisSession by rememberSaveable { mutableStateOf(false) }
 
     val currentSettings = settings
@@ -313,84 +300,6 @@ fun MainShell(
             onDismiss = {
                 mainShellViewModel.setDismissedJoinSupportPrompt(true)
                 joinSupportDismissedThisSession = true
-            },
-        )
-    }
-
-    val shouldShowLoginPrompt = currentSettings != null &&
-        !shouldShowJoinSupport &&
-        !ytConnection.isConnected &&
-        currentSettings.enabledHttpAddons.isEmpty() &&
-        !currentSettings.suppressYouTubeLoginPrompt &&
-        !promptDismissedThisSession
-
-    if (shouldShowLoginPrompt) {
-        var dontShowAgain by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = {
-                if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                promptDismissedThisSession = true
-            },
-            shape = RoundedCornerShape(28.dp),
-            containerColor = if (LocalLiquidGlass.current) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.earhaven_music_connect_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(
-                        text = stringResource(R.string.earhaven_music_connect_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { dontShowAgain = !dontShowAgain }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Checkbox(
-                            checked = dontShowAgain,
-                            onCheckedChange = { dontShowAgain = it },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.earhaven_music_connect_hide),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                        promptDismissedThisSession = true
-                        onOpenYouTubeLogin()
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(stringResource(R.string.earhaven_music_connect_action))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                        promptDismissedThisSession = true
-                    },
-                ) {
-                    Text(stringResource(R.string.earhaven_music_connect_skip))
-                }
             },
         )
     }
@@ -607,14 +516,15 @@ fun MainShell(
     }
 
     if (showAccountMenu) {
-        ModalBottomSheet(
+        LiquidGlassBottomSheet(
             onDismissRequest = { showAccountMenu = false },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
+        ) { glass ->
+            val colors = MaterialTheme.colorScheme
+            val itemColor = if (glass) colors.onSurface.copy(alpha = 0.065f) else colors.surfaceContainerHighest
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(com.lastwave.app.ui.common.GroupGap),
@@ -627,9 +537,10 @@ fun MainShell(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Quick Actions",
+                        text = stringResource(R.string.earhaven_quick_actions),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { showAccountMenu = false }) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.common_close))
@@ -643,7 +554,7 @@ fun MainShell(
                         onOpenSettings()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.TOP),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = itemColor,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -672,50 +583,14 @@ fun MainShell(
                     }
                 }
 
-                // 2. Jam
-                Surface(
-                    onClick = {
-                        showAccountMenu = false
-                        showJamSheet = true
-                    },
-                    shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.MIDDLE),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Filled.Group,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.earhaven_quick_jam), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.earhaven_quick_jam_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                // 3. Listening stats
+                // Listening stats
                 Surface(
                     onClick = {
                         showAccountMenu = false
                         onOpenListeningStats()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.MIDDLE),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = itemColor,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -746,6 +621,8 @@ fun MainShell(
 
                 // 4. Cast
                 val castAvailable = remember(musicPlayer) { musicPlayer.initializeCast() }
+                val castTheme = if (LocalIsDarkTheme.current) androidx.appcompat.R.style.Theme_AppCompat
+                    else androidx.appcompat.R.style.Theme_AppCompat_Light
                 var routeButton by remember { mutableStateOf<androidx.mediarouter.app.MediaRouteButton?>(null) }
                 Surface(
                     onClick = {
@@ -754,7 +631,7 @@ fun MainShell(
                         else android.widget.Toast.makeText(context, context.getString(R.string.cast_unavailable), android.widget.Toast.LENGTH_SHORT).show()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.MIDDLE),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = itemColor,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -772,7 +649,8 @@ fun MainShell(
                                 androidx.compose.ui.viewinterop.AndroidView(
                                     modifier = Modifier.size(24.dp),
                                     factory = { viewContext ->
-                                        androidx.mediarouter.app.MediaRouteButton(viewContext).apply {
+                                        val themedContext = androidx.appcompat.view.ContextThemeWrapper(viewContext, castTheme)
+                                        androidx.mediarouter.app.MediaRouteButton(themedContext).apply {
                                             background = null
                                             com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(viewContext, this)
                                             routeButton = this
@@ -800,10 +678,10 @@ fun MainShell(
                 Surface(
                     onClick = {
                         showAccountMenu = false
-                        showSleepTimerDialog = true
+                        openSleepTimer()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.BOTTOM),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = itemColor,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -835,89 +713,6 @@ fun MainShell(
         }
     }
 
-    if (showJamSheet) {
-        com.lastwave.app.ui.jam.LastWaveJamSheet(
-            onDismiss = { showJamSheet = false },
-        )
-    }
-
-    if (showSleepTimerDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showSleepTimerDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Sleep timer",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = {
-                                showSleepTimerDialog = false
-                                showCustomTimerDialog = true
-                            },
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Custom timer")
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    listOf(0, 15, 30, 45, 60).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                musicPlayer.setSleepTimerMinutes(minutes)
-                                showSleepTimerDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                if (minutes == 0) "Turn timer off" else "$minutes minutes",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showCustomTimerDialog) {
-        AlertDialog(
-            onDismissRequest = { showCustomTimerDialog = false },
-            title = { Text(stringResource(R.string.earhaven_custom_timer)) },
-            text = {
-                OutlinedTextField(
-                    value = customDurationText,
-                    onValueChange = { customDurationText = it.filter(Char::isDigit).take(4) },
-                    label = { Text(stringResource(R.string.earhaven_timer_minutes)) },
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = customDurationText.toIntOrNull()?.let { it > 0 } == true,
-                    onClick = {
-                        val mins = customDurationText.toIntOrNull() ?: 0
-                        if (mins > 0) musicPlayer.setSleepTimerMinutes(mins)
-                        showCustomTimerDialog = false
-                    },
-                ) { Text(stringResource(R.string.earhaven_timer_set)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomTimerDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
 }
 
 

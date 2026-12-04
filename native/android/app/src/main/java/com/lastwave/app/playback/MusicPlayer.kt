@@ -112,6 +112,7 @@ import com.lastwave.app.playback.resolve.toYouTubeAudioStream
 import com.lastwave.app.data.music.meetsBitrateLimit
 import com.lastwave.app.data.music.racePlaybackCandidates
 import com.lastwave.app.playback.usb.UsbExclusivePrefs
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.widget.WidgetUpdater
 import kotlinx.coroutines.flow.first
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -425,8 +426,11 @@ class MusicPlayer @Inject constructor(
      *  (0 = not parked). A track change always starts a fresh grace. */
     private var tailPinnedKey: String? = null
     private var tailPinnedSinceMs = 0L
-    private var sleepTimerDeadlineMs: Long? = null
-    private var sleepTimerStep = 0
+    @Volatile private var sleepTimer: SleepTimer? = null
+    private val canContinueQueueAutomatically: Boolean get() = sleepTimer != SleepTimer.QueueEnd
+    // Media3 has no timeline while a retry is resolving. Keep the previous
+    // permutation so a later retry cannot reinsert songs before its cursor.
+    private var queueTimerRetryOrder: List<Int> = emptyList()
     @Volatile
     internal var crossfadeEnabled = false
     /** Settings -> Autoplay similar songs. Off: the queue ends where the user left it. */
@@ -983,6 +987,7 @@ class MusicPlayer @Inject constructor(
         }
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (player !== this@MusicPlayer.player) return
+            if (sleepTimer == SleepTimer.QueueEnd) return
             _state.update { it.copy(repeatMode = repeatMode) }
         }
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -1048,8 +1053,9 @@ class MusicPlayer @Inject constructor(
             // lossless-first advance; the call is debounced and a no-op
             // when ExoPlayer already moved on.
             if (playbackState == Player.STATE_ENDED) {
+                if (finishQueueSleepTimerAtEnd(live)) return
                 checkpointPodcastProgress(completed = true)
-                if (live.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) {
+                if (live.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
                         if (!live.playWhenReady) return@onMain
                         runCatching {
@@ -1248,7 +1254,7 @@ class MusicPlayer @Inject constructor(
                 updateBitPerfectState()
                 enrichUpcomingQueue(currentIndex)
                 scheduleDeferredRecommendations()
-                if (player.repeatMode != Player.REPEAT_MODE_ONE && _state.value.repeatMode != Player.REPEAT_MODE_ONE) {
+                if (player.repeatMode != Player.REPEAT_MODE_ONE) {
                     val nextIndex = if (player.shuffleModeEnabled) {
                         player.nextMediaItemIndex
                     } else {
@@ -1266,7 +1272,7 @@ class MusicPlayer @Inject constructor(
             val currentTrack = _state.value.current
             if (currentTrack?.isWebDavTrack() == true) {
                 _state.update { it.copy(
-                    error = appContext.getString(com.lastwave.app.R.string.webdav_playback_error),
+                    error = AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.webdav_playback_error),
                     isPlaying = false,
                     isBuffering = false,
                 ) }
@@ -2123,9 +2129,10 @@ class MusicPlayer @Inject constructor(
                         }
                     }
                     restoredPlayer.shuffleModeEnabled = restoredSession.shuffleEnabled
-                    restoredPlayer.repeatMode = restoredSession.repeatMode.takeIf {
+                    val restoredRepeat = restoredSession.repeatMode.takeIf {
                         it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL
                     } ?: _state.value.repeatMode
+                    restoredPlayer.repeatMode = sleepTimer.effectiveRepeatMode(restoredRepeat)
                     val restoredSpeed = restoredSession.speed.coerceIn(0.25f, 3f)
                     val restoredPitch = restoredSession.pitch.coerceIn(0.25f, 3f)
                     userPlaybackSpeed = restoredSpeed
@@ -2136,7 +2143,7 @@ class MusicPlayer @Inject constructor(
                     )
                     restoredPlayer.pause()
                 } else {
-                    restoredPlayer.repeatMode = _state.value.repeatMode
+                    restoredPlayer.repeatMode = sleepTimer.effectiveRepeatMode(_state.value.repeatMode)
                     restoredPlayer.shuffleModeEnabled = _state.value.shuffleEnabled
                     if (!bitPerfectEnabled && (userPlaybackSpeed != 1f || userPlaybackPitch != 1f)) {
                         restoredPlayer.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch)
@@ -2229,15 +2236,19 @@ class MusicPlayer @Inject constructor(
                 var cadenceMs = 500L
                 try {
                     // The same monotonic deadline applies to local, Cast and exclusive USB playback.
-                    sleepTimerDeadlineMs?.let { deadline ->
-                        val remaining = deadline - SystemClock.elapsedRealtime()
-                        if (remaining <= 0L) {
-                            sleepTimerDeadlineMs = null
-                            sleepTimerStep = 0
-                            _state.update { it.copy(sleepTimerRemainingMs = null) }
-                            pause()
+                    (sleepTimer as? SleepTimer.Countdown)?.let { timer ->
+                        val remaining = timer.remainingMs(SystemClock.elapsedRealtime())
+                        if (remaining == 0L) {
+                            updateSleepTimer(null)
+                            pauseOnMain(focusInitiated = false)
                         } else {
                             _state.update { it.copy(sleepTimerRemainingMs = remaining) }
+                        }
+                    }
+                    if (isUsbExclusiveActive) {
+                        clearQueueSleepTimer()
+                        if (_state.value.canSetSleepTimerAtQueueEnd) {
+                            _state.update { it.copy(canSetSleepTimerAtQueueEnd = false) }
                         }
                     }
                     val usbAlive = !exclusiveUsbOutput.isActive() || exclusiveUsbOutput.isStreamingAudio()
@@ -2411,7 +2422,7 @@ class MusicPlayer @Inject constructor(
                         !player.isPlaying &&
                         player.playbackState == Player.STATE_READY &&
                         _state.value.error == null &&
-                        (player.nextMediaItemIndex != C.INDEX_UNSET || player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE)
+                        (player.nextMediaItemIndex != C.INDEX_UNSET || player.repeatMode == Player.REPEAT_MODE_ONE)
                     ) {
                         handleNaturalTrackEnd()
                     }
@@ -2435,7 +2446,7 @@ class MusicPlayer @Inject constructor(
                         player.playWhenReady &&
                         _state.value.error == null &&
                         player.playbackState != Player.STATE_ENDED &&
-                        (player.nextMediaItemIndex != C.INDEX_UNSET || player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE)
+                        (player.nextMediaItemIndex != C.INDEX_UNSET || player.repeatMode == Player.REPEAT_MODE_ONE)
                     if (!tailPinned || tailKey != tailPinnedKey) {
                         tailPinnedKey = tailKey.takeIf { tailPinned }
                         tailPinnedSinceMs = 0L
@@ -2743,6 +2754,7 @@ class MusicPlayer @Inject constructor(
             sourceLabel = sourceLabel,
             endlessDiscover = false,
             playWhenReady = playWhenReady,
+            replaceQueue = true,
         )
         if (radioAllowed) {
             _state.update { it.copy(isEndlessQueue = true) }
@@ -2798,6 +2810,7 @@ class MusicPlayer @Inject constructor(
             startPositionMs = startPositionMs.coerceAtLeast(0L),
             sourceLabel = sourceLabel,
             endlessDiscover = false,
+            replaceQueue = true,
         )
     }
 
@@ -2846,6 +2859,7 @@ class MusicPlayer @Inject constructor(
             sourceLabel = sourceLabel,
             endlessDiscover = endlessDiscover || (enableRadioContinuation && autoplaySimilarEnabled),
             startShuffled = startShuffled,
+            replaceQueue = true,
         )
     }
 
@@ -2857,6 +2871,7 @@ class MusicPlayer @Inject constructor(
         endlessDiscover: Boolean,
         startShuffled: Boolean = false,
         playWhenReady: Boolean = true,
+        replaceQueue: Boolean = false,
     ) {
         if (playWhenReady && zeroVolumePlaybackObserver.shouldBlockPlayAction()) return
         if (playWhenReady) zeroVolumePlaybackObserver.onManualAction()
@@ -2893,10 +2908,19 @@ class MusicPlayer @Inject constructor(
             losslessBypassMediaIds.clear()
             errorRetryCount = 0
             retryMediaId = null
+            queueTimerRetryOrder = when {
+                replaceQueue || sleepTimer != SleepTimer.QueueEnd ||
+                    tracks != _state.value.queue || !_state.value.shuffleEnabled -> emptyList()
+                playerDelegate.isInitialized() && player.mediaItemCount == tracks.size -> currentPlayOrder(player)
+                else -> queueTimerRetryOrder
+            }
+            val shuffleEnabled = startShuffled || (playerDelegate.isInitialized() && player.shuffleModeEnabled)
             if (playerDelegate.isInitialized()) {
                 player.stop()
                 player.clearMediaItems()
+                player.shuffleModeEnabled = shuffleEnabled
             }
+            if (replaceQueue) clearQueueSleepTimer()
             resetPlayhead(startPositionMs, selectedTrack.mediaIdKey())
             resetRenderWatchdog()
             _state.update { live -> MusicPlayerState(
@@ -2914,7 +2938,7 @@ class MusicPlayer @Inject constructor(
                 // until ExoPlayer parsed the container (TIME_UNSET -> READY),
                 // while the notification extrapolated via speed and looked fine.
                 durationMs = selectedTrack.durationMs ?: findKnownDuration(selectedTrack) ?: 0L,
-                shuffleEnabled = if (playerDelegate.isInitialized()) player.shuffleModeEnabled else startShuffled,
+                shuffleEnabled = shuffleEnabled,
                 repeatMode = live.repeatMode,
             ).withSubsystemStateFrom(live) }
             durationOwnerMediaId = selectedTrack.mediaIdKey()
@@ -2935,7 +2959,7 @@ class MusicPlayer @Inject constructor(
                 if (generation != playRequestGeneration.get()) return@launch
                 withContext(Dispatchers.Main.immediate) {
                     if (generation != playRequestGeneration.get()) return@withContext
-                    val isShuffle = startShuffled || (playerDelegate.isInitialized() && player.shuffleModeEnabled)
+                    val isShuffle = _state.value.shuffleEnabled
                     resolved?.let {
                         registerPreparedStream(it)
                         stagePendingQuality(selectedTrack.mediaIdKey(), it)
@@ -2963,15 +2987,14 @@ class MusicPlayer @Inject constructor(
                     player.setMediaItems(mediaItems, selectedIndex, targetStartCue)
                     if (isShuffle) {
                         if (mediaItems.size > 1) {
-                            val remaining = mediaItems.indices.filter { it != selectedIndex }.shuffled()
-                            val order = (listOf(selectedIndex) + remaining).toIntArray()
-                            player.setShuffleOrder(DefaultShuffleOrder(order, Random.nextLong()))
+                            val order = retryPlayOrder(mediaItems.indices, selectedIndex)
+                            player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
                         }
                         player.shuffleModeEnabled = true
                     } else {
                         player.shuffleModeEnabled = false
                     }
-                    player.repeatMode = _state.value.repeatMode
+                    player.repeatMode = sleepTimer.effectiveRepeatMode(_state.value.repeatMode)
                     if (!bitPerfectEnabled && (userPlaybackSpeed != 1f || userPlaybackPitch != 1f)) {
                         runCatching { player.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch) }
                     }
@@ -3027,7 +3050,7 @@ class MusicPlayer @Inject constructor(
                     if (ytFallback != null && generation == playRequestGeneration.get()) {
                         withContext(Dispatchers.Main.immediate) {
                             if (generation != playRequestGeneration.get()) return@withContext
-                            val isShuffle = startShuffled || (playerDelegate.isInitialized() && player.shuffleModeEnabled)
+                            val isShuffle = _state.value.shuffleEnabled
                             registerPreparedStream(ytFallback)
                             stagePendingQuality(selectedTrack.mediaIdKey(), ytFallback)
                             publishResolvedQuality(ytFallback, expectedMediaId = selectedTrack.mediaIdKey())
@@ -3038,15 +3061,14 @@ class MusicPlayer @Inject constructor(
                             player.setMediaItems(mediaItems, selectedIndex, startPositionMs.coerceAtLeast(0L))
                             if (isShuffle) {
                                 if (mediaItems.size > 1) {
-                                    val remaining = mediaItems.indices.filter { it != selectedIndex }.shuffled()
-                                    val order = (listOf(selectedIndex) + remaining).toIntArray()
-                                    player.setShuffleOrder(DefaultShuffleOrder(order, Random.nextLong()))
+                                    val order = retryPlayOrder(mediaItems.indices, selectedIndex)
+                                    player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
                                 }
                                 player.shuffleModeEnabled = true
                             } else {
                                 player.shuffleModeEnabled = false
                             }
-                            player.repeatMode = _state.value.repeatMode
+                            player.repeatMode = sleepTimer.effectiveRepeatMode(_state.value.repeatMode)
                             player.prepare()
                             if (playWhenReady) player.play() else player.pause()
                             enrichUpcomingQueue(selectedIndex)
@@ -3085,8 +3107,11 @@ class MusicPlayer @Inject constructor(
                             return@withContext
                         }
                         unavailableMediaIds += failedKey
-                        val isShuffle = startShuffled || (playerDelegate.isInitialized() && player.shuffleModeEnabled)
-                        val nextIndex = if (isShuffle) {
+                        val isShuffle = _state.value.shuffleEnabled
+                        val nextIndex = if (sleepTimer == SleepTimer.QueueEnd) {
+                            val order = if (isShuffle) retryPlayOrder(tracks.indices, selectedIndex) else tracks.indices
+                            queueEndSuccessor(order, selectedIndex) { tracks[it].mediaIdKey() !in unavailableMediaIds }
+                        } else if (isShuffle) {
                             tracks.indices
                                 .filter { tracks[it].mediaIdKey() !in unavailableMediaIds }
                                 .randomOrNull()
@@ -3103,8 +3128,10 @@ class MusicPlayer @Inject constructor(
                                 sourceLabel = sourceLabel,
                                 endlessDiscover = endlessDiscover,
                                 startShuffled = isShuffle,
+                                playWhenReady = playWhenReady,
                             )
                         } else {
+                            finishQueueSleepTimer()
                             val isOffline = isNetworkException(error)
                             val userMessage = if (isOffline) {
                                 "Track not available offline"
@@ -3123,6 +3150,17 @@ class MusicPlayer @Inject constructor(
                 }
             }
         }
+    }
+
+    @MainThread
+    private fun retryPlayOrder(indices: IntRange, selectedIndex: Int): List<Int> {
+        val retainedOrder = queueTimerRetryOrder.takeIf {
+            sleepTimer == SleepTimer.QueueEnd && it.size == indices.count()
+        }
+        if (retainedOrder != null) return retainedOrder
+        val order = listOf(selectedIndex) + indices.filter { it != selectedIndex }.shuffled()
+        if (sleepTimer == SleepTimer.QueueEnd) queueTimerRetryOrder = order
+        return order
     }
 
     fun playNext(track: PlayableTrack) = onMain {
@@ -3272,6 +3310,9 @@ class MusicPlayer @Inject constructor(
     }
 
     fun resume() = onMain {
+        if (!isCasting && _state.value.current == null &&
+            (!playerDelegate.isInitialized() || player.mediaItemCount == 0)
+        ) return@onMain
         if (zeroVolumePlaybackObserver.shouldBlockPlayAction()) return@onMain
         zeroVolumePlaybackObserver.onManualAction()
         // An explicit resume replaces any focus-induced pause we owed.
@@ -3352,7 +3393,16 @@ class MusicPlayer @Inject constructor(
      *   request, so abandoning it here would strand [pauseForAudioFocus]'s
      *   recovery and a brief interruption would never resume.
      */
-    private fun pauseInternal(focusInitiated: Boolean, zeroVolumeInitiated: Boolean = false) {
+    private fun pauseInternal(focusInitiated: Boolean, zeroVolumeInitiated: Boolean = false) = onMain {
+        pauseOnMain(focusInitiated, zeroVolumeInitiated)
+    }
+
+    @MainThread
+    private fun pauseOnMain(
+        focusInitiated: Boolean,
+        zeroVolumeInitiated: Boolean = false,
+        podcastCompleted: Boolean = false,
+    ) {
         if (!zeroVolumeInitiated) {
             zeroVolumePlaybackObserver.onManualAction()
         }
@@ -3364,26 +3414,20 @@ class MusicPlayer @Inject constructor(
             resolvingMediaIds[mediaId] == playRequestGeneration.get()
         }
         cancelPendingPlaybackResolution()
-        onMain {
-            exclusiveUsbOutput.setPaused(true)
-            if (isCasting) castPlayback?.pause()
-            // Set for the duration of the player pause so the
-            // onPlayWhenReadyChanged listener sees it no matter which thread
-            // this ran on, and clear it before the state bookkeeping below.
-            pausingForAudioFocus = focusInitiated
-            try {
-                // Pauses the incoming AutoMix deck too (it is not the active
-                // player until the blend's hand-over point).
-                runCatching { autoMixCoordinator.get().setTransportPaused(true) }
-                outgoingPlayer?.pause()
-                if (playerDelegate.isInitialized()) player.pause()
-            } finally {
-                pausingForAudioFocus = false
-            }
-            _state.update { it.copy(isPlaying = false, isBuffering = false) }
-            checkpointPodcastProgress()
-            persistPlaybackSession()
+        exclusiveUsbOutput.setPaused(true)
+        if (isCasting) castPlayback?.pause()
+        pausingForAudioFocus = focusInitiated
+        try {
+            // Pause the incoming deck before it can take over.
+            runCatching { autoMixCoordinator.get().setTransportPaused(true) }
+            outgoingPlayer?.pause()
+            if (playerDelegate.isInitialized()) player.pause()
+        } finally {
+            pausingForAudioFocus = false
         }
+        _state.update { it.copy(isPlaying = false, isBuffering = false) }
+        checkpointPodcastProgress(completed = podcastCompleted)
+        persistPlaybackSession()
     }
 
     /**
@@ -3987,6 +4031,7 @@ class MusicPlayer @Inject constructor(
         // back ("unsuffles itself") on the next event.
         if (player.shuffleModeEnabled == enabled && _state.value.shuffleEnabled == enabled) return@onMain
         cancelCrossfade()
+        queueTimerRetryOrder = emptyList()
         if (enabled && player.mediaItemCount > 1) {
             reshuffleFrom(player.currentMediaItemIndex.takeIf { it in 0 until player.mediaItemCount } ?: 0)
         }
@@ -4021,7 +4066,7 @@ class MusicPlayer @Inject constructor(
             return@onMain
         }
         cancelCrossfade()
-        player.repeatMode = supportedMode
+        player.repeatMode = sleepTimer.effectiveRepeatMode(supportedMode)
         _state.update { it.copy(repeatMode = supportedMode) }
         persistPlaybackSession()
     }
@@ -4079,17 +4124,80 @@ class MusicPlayer @Inject constructor(
         setPlaybackParameters(1f, 1f)
     }
     fun cycleSleepTimer() = onMain {
-        setSleepTimerMinutes(SLEEP_TIMER_MINUTES[(sleepTimerStep + 1) % SLEEP_TIMER_MINUTES.size])
+        val countdown = sleepTimer as? SleepTimer.Countdown ?: return@onMain
+        val minutes = (countdown.durationMs / 60_000L).toInt()
+        val next = SLEEP_TIMER_PRESET_MINUTES.getOrNull(SLEEP_TIMER_PRESET_MINUTES.indexOf(minutes) + 1)
+        updateSleepTimer(next?.let { countdownSleepTimer(it) })
     }
 
     fun setSleepTimerMinutes(minutes: Int) = onMain {
-        if (minutes < 0) return@onMain
-        sleepTimerStep = SLEEP_TIMER_MINUTES.indexOf(minutes).coerceAtLeast(0)
-        sleepTimerDeadlineMs = minutes.takeIf { it > 0 }
-            ?.let { SystemClock.elapsedRealtime() + it * 60_000L }
-        _state.update {
-            it.copy(sleepTimerRemainingMs = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime()))
+        if (minutes !in 0..180) return@onMain
+        updateSleepTimer(minutes.takeIf { it > 0 }?.let { countdownSleepTimer(it) })
+    }
+
+    @MainThread
+    internal fun setSleepTimerAtQueueEnd(): Boolean {
+        if (!playerDelegate.isInitialized() || !canSetQueueSleepTimer(player)) return false
+        if (sleepTimer == SleepTimer.QueueEnd) return true
+        cancelCrossfade()
+        updateSleepTimer(SleepTimer.QueueEnd)
+        discoverQueueLoadJob?.cancel()
+        radioQueueLoadJob?.cancel()
+        return true
+    }
+
+    private fun countdownSleepTimer(minutes: Int): SleepTimer.Countdown {
+        val duration = minutes * 60_000L
+        return SleepTimer.Countdown(SystemClock.elapsedRealtime() + duration, duration)
+    }
+
+    private fun canSetQueueSleepTimer(player: Player): Boolean =
+        !isCasting && !isUsbExclusiveActive && player.mediaItemCount > 0 && player.playerError == null &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+
+    @MainThread
+    private fun updateSleepTimer(timer: SleepTimer?) {
+        val queueModeChanged = (sleepTimer == SleepTimer.QueueEnd) != (timer == SleepTimer.QueueEnd)
+        sleepTimer = timer
+        if (timer != SleepTimer.QueueEnd) queueTimerRetryOrder = emptyList()
+        if (queueModeChanged && playerDelegate.isInitialized()) {
+            player.repeatMode = timer.effectiveRepeatMode(_state.value.repeatMode)
         }
+        val countdown = timer as? SleepTimer.Countdown
+        _state.update {
+            it.copy(
+                sleepTimerRemainingMs = countdown?.remainingMs(SystemClock.elapsedRealtime()),
+                sleepTimerDurationMs = countdown?.durationMs,
+                sleepTimerAtQueueEnd = timer == SleepTimer.QueueEnd,
+            )
+        }
+    }
+
+    @MainThread
+    internal fun clearQueueSleepTimer() {
+        if (sleepTimer == SleepTimer.QueueEnd) updateSleepTimer(null)
+    }
+
+    @MainThread
+    private fun finishQueueSleepTimerAtEnd(live: Player): Boolean {
+        if (!sleepTimer.shouldPauseAtQueueEnd(live)) return false
+        if (unavailableSkipJob?.isActive == true ||
+            (playRequest?.isActive == true && _state.value.currentIndex != live.currentMediaItemIndex)
+        ) return false
+        finishQueueSleepTimer(podcastCompleted = true)
+        return true
+    }
+
+    @MainThread
+    private fun finishQueueSleepTimer(podcastCompleted: Boolean = false) {
+        if (sleepTimer != SleepTimer.QueueEnd) return
+        disableDiscoverQueue()
+        disableRadioQueue()
+        _state.update { it.copy(isEndlessQueue = false) }
+        // Clear playWhenReady before restoring repeat; a pending tail callback
+        // must not wrap the queue or restart the final item.
+        pauseOnMain(focusInitiated = false, podcastCompleted = podcastCompleted)
+        clearQueueSleepTimer()
     }
     fun clearUpcoming() = onMain {
         if (isCasting) {
@@ -4116,7 +4224,10 @@ class MusicPlayer @Inject constructor(
      *   playing) and the last session should still be restorable the next
      *   time the app opens.
      */
-    fun stopAndClear(clearSession: Boolean = true) = onMain {
+    fun stopAndClear(clearSession: Boolean = true) = onMain { stopAndClearOnMain(clearSession) }
+
+    @MainThread
+    private fun stopAndClearOnMain(clearSession: Boolean) {
         zeroVolumePlaybackObserver.onManualAction()
         // Captured before the player is torn down: afterwards it reports 0.
         val stoppedAtMs = runCatching {
@@ -4131,16 +4242,18 @@ class MusicPlayer @Inject constructor(
         disableDiscoverQueue()
         disableRadioQueue()
         unavailableSkipJob?.cancel()
-        sleepTimerDeadlineMs = null
-        sleepTimerStep = 0
         // Save the podcast resume position before the queue is torn down.
         checkpointPodcastProgress()
+        focusPauseAwaitingRecovery = false
+        pausedResolutionMediaId = null
         // stop() keeps playWhenReady unchanged, so no listener callback would
         // ever abandon the focus we still hold — do it explicitly, or every
         // other media app keeps ducking to a stopped player.
         abandonMediaAudioFocus()
+        player.pause()
         player.stop()
         player.clearMediaItems()
+        updateSleepTimer(null)
         // Shuffle is engine state that survives stop()/clearMediaItems(): without
         // this reset the next fresh queue silently inherits shuffle while the
         // fresh state says off â€” until the first refresh() flips it back on.
@@ -4154,30 +4267,65 @@ class MusicPlayer @Inject constructor(
             // Keep the song where it stopped, for resume() and for the saved
             // session that restores it after the process is gone.
             resumeAfterStopPositionMs = stoppedAtMs.coerceAtLeast(0L)
-            _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = stoppedAtMs.coerceAtLeast(0L), sleepTimerRemainingMs = null) }
+            _state.update { it.copy(isPlaying = false, isBuffering = false, positionMs = stoppedAtMs.coerceAtLeast(0L), canSetSleepTimerAtQueueEnd = false) }
             persistPlaybackSession()
         }
         if (clearSession) resumeAfterStopPositionMs = null
         appContext.stopService(Intent(appContext, MusicPlaybackService::class.java))
     }
-    fun removeQueueItem(index: Int) = onMain {
-        if (isCasting) {
-            val snapshot = _state.value
-            if (index !in snapshot.queue.indices) return@onMain
-            val queue = snapshot.queue.toMutableList().apply { removeAt(index) }
-            if (queue.isEmpty()) {
-                stopAndClear()
-                return@onMain
+    fun removeQueueItem(index: Int) = onMain { removeQueueItemOnMain(index) }
+
+    @MainThread
+    internal fun removeQueueItemOnMain(
+        index: Int,
+        expectedTrack: PlayableTrack? = null,
+        onQueueEmptied: ((() -> Boolean) -> Unit)? = null,
+    ): Boolean {
+        val snapshot = _state.value
+        val casting = isCasting
+        val count = if (casting) snapshot.queue.size else player.mediaItemCount
+        val track = snapshot.queue.getOrNull(index)
+        if (expectedTrack != null) {
+            val expectedId = expectedTrack.mediaIdKey()
+            if (track?.mediaIdKey() != expectedId) return false
+            if (!casting && count > 0 &&
+                (index !in 0 until count || player.getMediaItemAt(index).toPlayableTrack().mediaIdKey() != expectedId)
+            ) return false
+        }
+        if (index == 0 && (count == 1 || (count == 0 && snapshot.queue.size == 1))) {
+            val removalGeneration = playRequestGeneration.get() + 1
+            stopAndClearOnMain(clearSession = true)
+            if (track != null) onQueueEmptied?.invoke {
+                restoreRemovedQueueTrack(track, snapshot.sourceLabel, removalGeneration)
             }
+            return true
+        }
+        if (index !in 0 until count) return false
+        if (casting) {
+            val queue = snapshot.queue.toMutableList().apply { removeAt(index) }
             val currentIndex = (snapshot.currentIndex - if (index < snapshot.currentIndex) 1 else 0)
                 .coerceIn(queue.indices)
             _state.value = snapshot.copy(queue = queue, currentIndex = currentIndex, current = queue[currentIndex])
             if (index == snapshot.currentIndex) seekToQueueItem(currentIndex)
             persistPlaybackSession()
-            return@onMain
+        } else {
+            cancelCrossfade()
+            player.removeMediaItem(index)
         }
-        cancelCrossfade()
-        if (index in 0 until player.mediaItemCount) player.removeMediaItem(index)
+        return true
+    }
+
+    @MainThread
+    private fun restoreRemovedQueueTrack(track: PlayableTrack, sourceLabel: String, removalGeneration: Long): Boolean {
+        val snapshot = _state.value
+        if (playRequestGeneration.get() != removalGeneration || isCasting || snapshot.current != null ||
+            snapshot.queue.isNotEmpty() || player.mediaItemCount != 0
+        ) return false
+        player.pause()
+        _state.update { it.copy(sourceLabel = sourceLabel) }
+        player.addMediaItem(track.withYoutubeArtwork().toMediaItem())
+        refresh(player)
+        return true
     }
     fun insertQueueItem(index: Int, track: PlayableTrack) = onMain {
         val enriched = track.withYoutubeArtwork()
@@ -4338,7 +4486,7 @@ class MusicPlayer @Inject constructor(
      */
     @MainThread
     internal fun preloadNextQueueItem(currentIndex: Int) {
-        if (player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) return
+        if (player.repeatMode == Player.REPEAT_MODE_ONE) return
         val nextIndex = if (player.shuffleModeEnabled) player.nextMediaItemIndex else currentIndex + 1
         if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until player.mediaItemCount || nextIndex == currentIndex) return
         val nextItem = player.getMediaItemAt(nextIndex)
@@ -4778,7 +4926,8 @@ class MusicPlayer @Inject constructor(
 
     /** Keeps a Discover-started queue supplied before its loaded tail is reached. */
     private fun extendDiscoverQueueIfNeeded(currentIndex: Int) {
-        if (!discoverQueueActive || discoverQueueLoadJob?.isActive == true) return
+        if (!canContinueQueueAutomatically || !discoverQueueActive || discoverQueueLoadJob?.isActive == true) return
+        val generation = playRequestGeneration.get()
         discoverQueueLoadJob = applicationScope.launch {
             try {
                 val shouldLoad = withContext(Dispatchers.Main.immediate) {
@@ -4793,16 +4942,17 @@ class MusicPlayer @Inject constructor(
                 }.onFailure { error ->
                     android.util.Log.d("MusicPlayer", "Discover queue refill failed", error)
                 }.getOrDefault(emptyList())
-                appendMissingDiscoverTracks(batch.map(GeneratedTrack::toPlayableTrack))
+                appendMissingDiscoverTracks(batch.map(GeneratedTrack::toPlayableTrack), generation)
             } finally {
                 discoverQueueLoadJob = null
             }
         }
     }
 
-    private fun appendMissingDiscoverTracks(tracks: List<PlayableTrack>) {
+    private fun appendMissingDiscoverTracks(tracks: List<PlayableTrack>, generation: Long = playRequestGeneration.get()) {
         if (tracks.isEmpty()) return
         onMain {
+            if (!canContinueQueueAutomatically || !discoverQueueActive || generation != playRequestGeneration.get()) return@onMain
             val known = (0 until player.mediaItemCount).map {
                 player.getMediaItemAt(it).toPlayableTrack().queueKey()
             }.toSet()
@@ -4937,7 +5087,7 @@ class MusicPlayer @Inject constructor(
 
     private fun startRadioQueue(seed: PlayableTrack, resumePlaybackImmediately: Boolean = false) {
         // Podcast and private WebDAV queues are finite lists the user picked.
-        if (seed.mediaType != MediaType.SONG || seed.isWebDavTrack()) return
+        if (!canContinueQueueAutomatically || seed.mediaType != MediaType.SONG || seed.isWebDavTrack()) return
         radioQueueLoadJob?.cancel()
         radioUsedSeeds.clear()
         currentRadioContinuationToken = null
@@ -5053,7 +5203,7 @@ class MusicPlayer @Inject constructor(
                     if (toAdd.isEmpty() || !radioQueueActive || expectedGeneration != playRequestGeneration.get()) return@withLock
 
                     withContext(Dispatchers.Main.immediate) {
-                        if (!radioQueueActive || !playerDelegate.isInitialized() || expectedGeneration != playRequestGeneration.get()) return@withContext
+                        if (!canContinueQueueAutomatically || !radioQueueActive || !playerDelegate.isInitialized() || expectedGeneration != playRequestGeneration.get()) return@withContext
                         val current = player.currentMediaItem?.toPlayableTrack()
                         val stillCurrentSeed = resumePlaybackImmediately ||
                             (seed.videoId != null && current?.videoId == seed.videoId) ||
@@ -5094,19 +5244,15 @@ class MusicPlayer @Inject constructor(
     }
 
     private fun extendRadioQueueIfNeeded(currentIndex: Int, forceIfAtEnd: Boolean = false) {
-        if (!radioQueueActive || !autoplaySimilarEnabled || radioQueueLoadJob?.isActive == true) return
+        if (!canContinueQueueAutomatically || !radioQueueActive || !autoplaySimilarEnabled || radioQueueLoadJob?.isActive == true) return
         val currentCount = player.mediaItemCount
         val remaining = currentCount - currentIndex - 1
         if (!forceIfAtEnd && (currentIndex < 0 || remaining > RADIO_QUEUE_REFILL_THRESHOLD)) return
 
-        if (!radioQueueMutex.tryLock()) {
-            android.util.Log.d("MusicPlayer", "Radio queue extension already in progress; skipping concurrent trigger")
-            return
-        }
-
         val expectedGeneration = playRequestGeneration.get()
 
         radioQueueLoadJob = applicationScope.launch(Dispatchers.IO) {
+            if (!radioQueueMutex.tryLock()) return@launch
             try {
                 if (expectedGeneration != playRequestGeneration.get() || !radioQueueActive) return@launch
 
@@ -5210,7 +5356,7 @@ class MusicPlayer @Inject constructor(
                 if (finalToAdd.isEmpty() || !radioQueueActive || expectedGeneration != playRequestGeneration.get()) return@launch
 
                 withContext(Dispatchers.Main.immediate) {
-                    if (!radioQueueActive || !playerDelegate.isInitialized() || expectedGeneration != playRequestGeneration.get()) return@withContext
+                    if (!canContinueQueueAutomatically || !radioQueueActive || !playerDelegate.isInitialized() || expectedGeneration != playRequestGeneration.get()) return@withContext
                     val existingKeys = (0 until player.mediaItemCount).mapTo(mutableSetOf()) {
                         player.getMediaItemAt(it).toPlayableTrack().queueKey()
                     }
@@ -5259,6 +5405,7 @@ class MusicPlayer @Inject constructor(
         if (isCasting) return
         if (!playerDelegate.isInitialized()) return
         if (!player.playWhenReady || player.mediaItemCount == 0) return
+        if (finishQueueSleepTimerAtEnd(player)) return
         // An explicit user action or error-recovery path already owns the
         // next transition â€” never steal it. This keeps manual next(),
         // queue-taps and unavailable-skips authoritative.
@@ -5275,7 +5422,7 @@ class MusicPlayer @Inject constructor(
         if (mediaId != null && resolvingMediaIds.containsKey(mediaId)) return
 
         // REPEAT_ONE loops the same track: always replay the current item, never advance
-        if (player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) {
+        if (player.repeatMode == Player.REPEAT_MODE_ONE) {
             runCatching {
                 player.seekTo(currentIndex, 0L)
                 player.prepare()
@@ -5315,6 +5462,7 @@ class MusicPlayer @Inject constructor(
         if (timeline.isEmpty) return
         var nextIndex = timeline.getNextWindowIndex(currentIndex, player.repeatMode, player.shuffleModeEnabled)
         if (nextIndex == C.INDEX_UNSET) {
+            if (!canContinueQueueAutomatically) return
             // Queue end: endless queues refill asynchronously â€” kick them
             // and seamlessly resume once items land without pausing/stopping.
             if (discoverQueueActive) {
@@ -5325,8 +5473,8 @@ class MusicPlayer @Inject constructor(
                 extendRadioQueueIfNeeded(currentIndex, forceIfAtEnd = true)
                 return
             }
-            val isRepeatAll = player.repeatMode == Player.REPEAT_MODE_ALL || _state.value.repeatMode == Player.REPEAT_MODE_ALL
-            val isRepeatOne = player.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE
+            val isRepeatAll = player.repeatMode == Player.REPEAT_MODE_ALL
+            val isRepeatOne = player.repeatMode == Player.REPEAT_MODE_ONE
             if (isRepeatOne) {
                 runCatching {
                     player.seekTo(currentIndex, 0L)
@@ -5373,6 +5521,10 @@ class MusicPlayer @Inject constructor(
             nextIndex = timeline.getNextWindowIndex(nextIndex, player.repeatMode, player.shuffleModeEnabled)
         }
         if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until player.mediaItemCount) {
+            if (sleepTimer == SleepTimer.QueueEnd) {
+                finishQueueSleepTimer()
+                return
+            }
             _state.update { it.copy(isPlaying = false, isBuffering = false) }
             persistPlaybackSession()
             return
@@ -5839,8 +5991,9 @@ class MusicPlayer @Inject constructor(
             unavailableMediaIds += failedMediaId
             if (!hasTimeline) {
                 unavailableSkipJob = null
-                val nextIndex = nextQueueIndex(snapshot, wrap = snapshot.repeatMode == Player.REPEAT_MODE_ALL)
+                val nextIndex = nextQueueIndex(snapshot, wrap = sleepTimer.effectiveRepeatMode(snapshot.repeatMode) == Player.REPEAT_MODE_ALL)
                 if (nextIndex == C.INDEX_UNSET) {
+                    finishQueueSleepTimer()
                     player.pause()
                     player.stop()
                     _state.update { it.copy(isPlaying = false, isBuffering = false, error = "Track unavailable") }
@@ -5877,6 +6030,7 @@ class MusicPlayer @Inject constructor(
             }
             unavailableSkipJob = null
             if (nextIndex == C.INDEX_UNSET) {
+                finishQueueSleepTimer()
                 player.pause()
                 player.stop()
                 _state.update {
@@ -9089,7 +9243,7 @@ class MusicPlayer @Inject constructor(
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0),
             durationMs = dur,
             shuffleEnabled = player.shuffleModeEnabled,
-            repeatMode = player.repeatMode,
+            repeatMode = if (sleepTimer == SleepTimer.QueueEnd) previous.repeatMode else player.repeatMode,
             speed = (autoMixCoordinator.get().userParametersFor(player) ?: player.playbackParameters).speed,
             pitch = (autoMixCoordinator.get().userParametersFor(player) ?: player.playbackParameters).pitch,
             bitrateKbps = previous.bitrateKbps.takeIf { hasExplicitPrevious } ?: streamForCurrent?.bitrateKbps,
@@ -9097,7 +9251,7 @@ class MusicPlayer @Inject constructor(
             isLossless = (previous.isLossless && sameTrack) || (streamForCurrent?.isLossless == true),
             bitDepth = previous.bitDepth.takeIf { hasExplicitPrevious } ?: streamForCurrent?.bitDepth,
             samplingRateKHz = previous.samplingRateKHz.takeIf { hasExplicitPrevious } ?: streamForCurrent?.samplingRateKHz,
-            sleepTimerRemainingMs = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())?.coerceAtLeast(0),
+            canSetSleepTimerAtQueueEnd = canSetQueueSleepTimer(player),
             error = if (isPlayingState) null else previous.error,
         )
         // automix telemetry is written from another thread, take it from the
@@ -9317,7 +9471,6 @@ class MusicPlayer @Inject constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         )
-        val SLEEP_TIMER_MINUTES = intArrayOf(0, 15, 30, 60)
     }
 }
 

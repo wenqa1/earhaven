@@ -288,7 +288,9 @@ internal fun FolderOrganizationDialog(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             )
                             Text(
-                                structure.example.replace("<dir>", downloadFolder),
+                                structure.example.split(" and ").joinToString(" · ") {
+                                    it.replace("<dir>", downloadFolder)
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -1,0 +1,153 @@
+package com.lastwave.app.data.videoimport
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.localmusic.LocalMusicNaming
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.localmusic.videoAudioDirectory
+import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.playlist.SavedPlaylist
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE, application = android.app.Application::class)
+class VideoAudioReuseTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val uri = Uri.parse("content://example.test/document/same-video")
+    private val resolver = mockk<ContentResolver>()
+    private val context = mockk<Context>()
+    private val repository = mockk<PlaylistRepository>()
+    private var sourceBytes = ByteArray(600_000) { 7 }
+    private var playlist = SavedPlaylist(1L, "Local songs", "", "local", emptyList(), 0L)
+    private lateinit var library: LocalMusicLibrary
+    private lateinit var importer: VideoAudioImporter
+
+    @Before
+    fun setUp() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("local_music", Context.MODE_PRIVATE)
+        prefs.edit().clear().putBoolean("auto_scan_enabled", false).commit()
+        every { context.getSharedPreferences("local_music", Context.MODE_PRIVATE) } returns prefs
+        every { context.filesDir } returns temp.newFolder("files")
+        every { context.cacheDir } returns temp.newFolder("cache")
+        every { context.contentResolver } returns resolver
+        every { resolver.openInputStream(uri) } answers { sourceBytes.inputStream() }
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        coEvery { repository.getAll() } answers { listOf(playlist) }
+        coEvery { repository.mergeLocalSongs(any(), any(), emptySet()) } answers {
+            val updates = firstArg<Map<String, GeneratedTrack>>()
+            val additions = secondArg<List<GeneratedTrack>>()
+            val urls = playlist.tracks.mapTo(HashSet(), GeneratedTrack::url)
+            playlist = playlist.copy(tracks = playlist.tracks.map { updates[it.url] ?: it } +
+                additions.filterNot { it.url in urls })
+            playlist
+        }
+        library = LocalMusicLibrary(context, repository, mockk<LocalOfflineRepository>(relaxed = true))
+        importer = VideoAudioImporter(context, library)
+    }
+
+    @Test
+    fun sameUriAndSizeReuseOnlyTheMatchingBytesAndKeepOlderPaths() = runBlocking<Unit> {
+        val original = save("first MP3")
+        assertThat(importer.savedConversion(uri)).isEqualTo(original)
+
+        sourceBytes[sourceBytes.lastIndex] = 8
+        assertThat(importer.savedConversion(uri)).isNull()
+        val replacement = save("second MP3")
+        assertThat(replacement.url).isNotEqualTo(original.url)
+        assertThat(importer.savedConversion(uri)).isEqualTo(replacement)
+        assertThat(save("unused duplicate MP3")).isEqualTo(replacement)
+        assertThat(playlist.tracks).containsExactly(original, replacement).inOrder()
+        assertThat(File(original.url).readText()).isEqualTo("first MP3")
+        assertThat(File(replacement.url).readText()).isEqualTo("second MP3")
+
+        sourceBytes[sourceBytes.lastIndex] = 7
+        assertThat(importer.savedConversion(uri)).isEqualTo(original)
+        verify(exactly = 0) { resolver.query(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun legacyConversionStaysIndexedWithoutMatchingNewLookup() = runBlocking<Unit> {
+        val outputDir = videoAudioDirectory(context.filesDir).apply { mkdirs() }
+        val path = File(outputDir, LocalMusicNaming.stableId(uri.toString()) + ".mp3")
+            .apply { writeText("legacy MP3") }
+        val legacy = GeneratedTrack(name = "Legacy", artist = "Artist", url = path.absolutePath)
+        playlist = playlist.copy(tracks = listOf(legacy))
+
+        assertThat(importer.savedConversion(uri)).isNull()
+        val current = save("proven MP3")
+
+        assertThat(playlist.tracks).containsExactly(legacy, current).inOrder()
+        assertThat(path.readText()).isEqualTo("legacy MP3")
+        assertThat(importer.savedConversion(uri)).isEqualTo(current)
+    }
+
+    @Test
+    fun savedPlaylistConversionIsReusedAfterRemovalFromLocalSongs() = runBlocking<Unit> {
+        val original = save("MP3 with original cover")
+        val retained = original.copy(name = "Saved conversion", url = "file://${original.url}")
+        val savedPlaylist = SavedPlaylist(2L, "Favorites", "", "custom", listOf(retained), 0L)
+        playlist = playlist.copy(tracks = emptyList())
+        coEvery { repository.getAll() } answers { listOf(savedPlaylist, playlist) }
+
+        val expected = retained.copy(url = original.url)
+        assertThat(importer.savedConversion(uri)).isEqualTo(expected)
+        assertThat(save("MP3 with another cover")).isEqualTo(expected)
+        assertThat(File(original.url).readText()).isEqualTo("MP3 with original cover")
+        assertThat(playlist.tracks).isEmpty()
+    }
+
+    @Test
+    fun conversionLeftOnDiskBeforeIndexingDoesNotSkipSave() = runBlocking<Unit> {
+        val previous = save("MP3 moved into place before the playlist commit")
+        playlist = playlist.copy(tracks = emptyList())
+
+        assertThat(importer.savedConversion(uri)).isNull()
+        val converted = save("MP3 written during retry")
+
+        assertThat(playlist.tracks).containsExactly(converted)
+        assertThat(File(converted.url).readText()).isEqualTo("MP3 written during retry")
+        assertThat(importer.savedConversion(uri)).isEqualTo(converted)
+        assertThat(converted.url).isEqualTo(previous.url)
+    }
+
+    @Test
+    fun failedReplacementCommitKeepsPriorConversion() = runBlocking<Unit> {
+        val original = save("first MP3")
+        sourceBytes[sourceBytes.lastIndex] = 8
+        coEvery { repository.mergeLocalSongs(any(), any(), emptySet()) } returns null
+
+        val failure = runCatching { save("failed MP3") }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(IOException::class.java)
+        assertThat(playlist.tracks).containsExactly(original)
+        assertThat(File(original.url).readText()).isEqualTo("first MP3")
+        assertThat(videoAudioDirectory(context.filesDir).listFiles()?.toList()).containsExactly(File(original.url))
+        assertThat(importer.savedConversion(uri)).isNull()
+    }
+
+    private suspend fun save(output: String): GeneratedTrack {
+        val digest = MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+        val staging = File.createTempFile("converted-", ".part", context.cacheDir).apply { writeText(output) }
+        return library.storeConvertedVideoAudio(uri, digest, staging, "Video")
+    }
+}

@@ -92,6 +92,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.data.download.DownloadProgress
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.ui.common.ArtworkImage
@@ -116,13 +118,25 @@ import com.lastwave.app.ui.player.LocalMusicPlayer
 import com.lastwave.app.ui.player.PlayingWaveBars
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 import com.lastwave.app.ui.theme.ArtworkShape
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 
-internal fun formatDate(millis: Long): String =
-    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(millis))
+@Composable
+private fun formatDate(millis: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
+}
+
+@Composable
+internal fun downloadArtistLabel(artist: String): String =
+    downloadArtistLabel(artist, stringResource(R.string.downloads_unknown_artist))
+
+internal fun downloadArtistLabel(artist: String, unknownArtist: String): String =
+    if (artist.isBlank() || artist.equals("Unknown Artist", ignoreCase = true)) unknownArtist else artist
+
+internal fun String.matchesDownloadArtist(query: String, unknownArtist: String): Boolean =
+    contains(query, ignoreCase = true) || downloadArtistLabel(this, unknownArtist).contains(query, ignoreCase = true)
 
 internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 MB"
@@ -183,9 +197,18 @@ internal fun ActiveDownloadCard(
                     )
                     Text(
                         text = if (download.isWaitingForConnection) {
-                            "${download.artist} \u2022 Waiting for connection \u2022 ${download.progressPercent}% saved"
+                            stringResource(
+                                R.string.downloads_waiting_progress,
+                                downloadArtistLabel(download.artist),
+                                download.progressPercent,
+                            )
                         } else {
-                            "${download.artist} \u2022 ${download.formatBadge} \u2022 ${download.progressPercent}%"
+                            stringResource(
+                                R.string.downloads_active_progress,
+                                downloadArtistLabel(download.artist),
+                                download.stageRes?.let { stringResource(it) } ?: download.formatBadge,
+                                download.progressPercent,
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,7 +336,7 @@ internal fun DownloadedTrackCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = track.artist,
+                        text = downloadArtistLabel(track.artist),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
@@ -413,7 +436,7 @@ internal fun DownloadedTrackCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(com.lastwave.app.R.string.dl_view_artist, track.artist)) },
+                        text = { Text(stringResource(R.string.dl_view_artist, downloadArtistLabel(track.artist))) },
                         leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
@@ -476,7 +499,7 @@ internal fun EmptyDownloadsState() {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                stringResource(com.lastwave.app.R.string.dl_empty_hint),
+                stringResource(R.string.downloads_empty_help),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

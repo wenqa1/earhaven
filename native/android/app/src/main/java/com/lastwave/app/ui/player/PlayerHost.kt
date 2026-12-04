@@ -32,6 +32,7 @@ import com.lastwave.app.playback.haptics.MusicHapticsMode
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -202,7 +203,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -240,9 +241,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
@@ -340,8 +338,16 @@ val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> {
     error("MusicPlayer is only available inside PlayerHost")
 }
 
+internal val LocalOpenSleepTimer = staticCompositionLocalOf<() -> Unit> {
+    error("Sleep timer is only available inside PlayerHost")
+}
+
 val LocalAddToPlaylist = staticCompositionLocalOf<(PlayableTrack) -> Unit> {
     error("Add-to-playlist is only available inside PlayerHost")
+}
+
+internal val LocalShowLastQueueRemovalUndo = staticCompositionLocalOf<(String, () -> Boolean) -> Unit> {
+    error("Queue undo is only available inside PlayerHost")
 }
 
 /**
@@ -387,6 +393,11 @@ fun PlayerHost(
     val playbackState by viewModel.player.stateWithoutProgress.collectAsStateWithLifecycle()
     val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerPanel by rememberSaveable { mutableStateOf(false) }
+    val openSleepTimer = remember { { showSleepTimerPanel = true } }
+    val closeSleepTimer = remember { { showSleepTimerPanel = false } }
+    val sleepTimerInFullPlayer = expanded && state.current != null
+    val sleepTimerBackground = Modifier.hideBehindSleepTimerPanel(showSleepTimerPanel)
     var currentTab by rememberSaveable { mutableStateOf(FullPlayerTab.NOW_PLAYING) }
     // Lyrics shown inline on Now Playing. Kept beside currentTab, not as a tab,
     // so the regular lyrics tab returns to it on back.
@@ -536,6 +547,23 @@ fun PlayerHost(
     // While docking, the card slides down over the fading bar, not under it.
     val chromeDocking by remember { derivedStateOf { chromeCollapse.progress() > 0f } }
     val snackbarHostState = remember { SnackbarHostState() }
+    val queueUndoScope = rememberCoroutineScope()
+    val queueUndoHaptics = LocalHapticFeedback.current
+    val queueUndoResources = LocalResources.current
+    var queueUndoJob by remember { mutableStateOf<Job?>(null) }
+    val showLastQueueRemovalUndo: (String, () -> Boolean) -> Unit = { title, undo ->
+        queueUndoJob?.cancel()
+        queueUndoJob = queueUndoScope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = queueUndoResources.getString(com.lastwave.app.R.string.earhaven_queue_removed, title),
+                actionLabel = queueUndoResources.getString(com.lastwave.app.R.string.earhaven_queue_undo),
+                duration = androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && undo()) {
+                queueUndoHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.toastMessage.collect { msg ->
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -551,7 +579,9 @@ fun PlayerHost(
     }
     CompositionLocalProvider(
         LocalMusicPlayer provides viewModel.player,
+        LocalOpenSleepTimer provides openSleepTimer,
         LocalAddToPlaylist provides requestAddToPlaylist,
+        LocalShowLastQueueRemovalUndo provides showLastQueueRemovalUndo,
         LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp,
         LocalMiniPlayerSnackbarClearance provides if (miniPlayerVisible) {
             // Keep snackbars clear of the tray: its bottom lift plus its ~80dp card.
@@ -575,6 +605,7 @@ fun PlayerHost(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .then(sleepTimerBackground)
                     .drawWithContent {
                         // Under the opaque full player the shell is invisible, but drawing it anyway
                         // re-rendered the whole feed (and its path clip, masked on the CPU) every frame.
@@ -618,6 +649,7 @@ fun PlayerHost(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .zIndex(if (miniOnTop || chromeDocking) 1f else 0f)
+                        .then(sleepTimerBackground)
                         .graphicsLayer {
                             val p = playerExpansion.value.coerceIn(0f, 1f)
                             alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
@@ -628,14 +660,16 @@ fun PlayerHost(
                 )
             }
 
-            // Sleep Timer Overlay Button (shown whenever timer is active, regardless of mini-player or button mode)
-            if (!expanded && playbackState.sleepTimerRemainingMs != null) {
-                DraggableSleepTimerOverlay(
-                    sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
-                    onCycleTimer = { viewModel.player.cycleSleepTimer() },
-                    onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },
-                )
-            }
+            DraggableSleepTimerOverlay(
+                visible = !expanded && !showSleepTimerPanel,
+                sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
+                sleepTimerDurationMs = playbackState.sleepTimerDurationMs,
+                sleepTimerAtQueueEnd = playbackState.sleepTimerAtQueueEnd,
+                onCycleTimer = { viewModel.player.cycleSleepTimer() },
+                onOpenTimer = openSleepTimer,
+                onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },
+                modifier = sleepTimerBackground,
+            )
             val currentTrack = state.current
             if (currentTrack != null && !expanded && settings.buttonNowPlayingEnabled) {
                 DraggableNowPlayingButton(
@@ -644,6 +678,7 @@ fun PlayerHost(
                     isPlaying = state.isPlaying,
                     onExpand = expandPlayer,
                     onClose = viewModel.player::stopAndClear,
+                    modifier = sleepTimerBackground,
                 )
             }
             if (activeDownloads.isNotEmpty() && !expanded) {
@@ -652,6 +687,7 @@ fun PlayerHost(
                     activeDownloadsCount = activeDownloads.size,
                     latestProgressPercent = latestProgress,
                     onOpenDownloads = { viewModel.navigateToDownloads() },
+                    modifier = sleepTimerBackground,
                 )
             }
             if ((playerLayerShown || playerMounted) && state.current != null) {
@@ -696,7 +732,7 @@ fun PlayerHost(
                             },
                     ) {
                         PredictiveBackScreen(
-                            enabled = expanded && state.current != null && currentTab == FullPlayerTab.NOW_PLAYING,
+                            enabled = expanded && state.current != null && currentTab == FullPlayerTab.NOW_PLAYING && !showSleepTimerPanel,
                             // The player's only back handler: leave Player Lyrics first, then close.
                             onBack = { if (playerLyrics) playerLyrics = false else expanded = false },
                         ) {
@@ -714,6 +750,8 @@ fun PlayerHost(
                                 },
                                 onDragStatusChange = { isPlayerDragging = it },
                                 isOpen = expanded,
+                                showSleepTimerPanel = showSleepTimerPanel && sleepTimerInFullPlayer,
+                                onDismissSleepTimer = closeSleepTimer,
                             )
                         }
                     }
@@ -724,6 +762,7 @@ fun PlayerHost(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .then(sleepTimerBackground)
                         .graphicsLayer {
                             val p = if (state.current == null) 1f else (1f - playerExpansion.value * 1.6f).coerceIn(0f, 1f)
                             val e = if (state.current == null) 0f else playerExpansion.value.coerceIn(0f, 1f)
@@ -764,7 +803,17 @@ fun PlayerHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .zIndex(100f),
+                    .zIndex(if (showSleepTimerPanel) -1f else 100f)
+                    .then(if (state.current == null) {
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                            .padding(bottom = if (hasBottomNavigation) 84.dp else 0.dp)
+                    } else Modifier)
+                    .then(sleepTimerBackground),
+            )
+            SleepTimerPanel(
+                player = viewModel.player,
+                visible = showSleepTimerPanel && !sleepTimerInFullPlayer,
+                onDismiss = closeSleepTimer,
             )
         }
     }
@@ -782,6 +831,8 @@ internal fun ExpandedPlayer(
     onOpenArtist: (String) -> Unit,
     onDragStatusChange: (Boolean) -> Unit = {},
     isOpen: Boolean = true,
+    showSleepTimerPanel: Boolean,
+    onDismissSleepTimer: () -> Unit,
 ) {
     val state by viewModel.fullPlayerState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
@@ -838,6 +889,8 @@ internal fun ExpandedPlayer(
         onToggleYouTubeLike = { currentTrack?.let(viewModel::toggleYouTubeLike) },
         onDragStatusChange = onDragStatusChange,
         isOpen = isOpen,
+        showSleepTimerPanel = showSleepTimerPanel,
+        onDismissSleepTimer = onDismissSleepTimer,
         onSelectLyricsProvider = viewModel::selectLyricsProvider,
         onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
     )

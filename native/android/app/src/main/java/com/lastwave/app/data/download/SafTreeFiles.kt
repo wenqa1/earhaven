@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.lastwave.app.R
 import java.io.OutputStream
 
 /**
@@ -68,12 +69,11 @@ object SafTreeFiles {
             val relative = treeId.substringAfter(':', "").trim('/').trim()
             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeId)
             val dirName = documentDisplayName(context, docUri)
-            when {
-                volume == "primary" && relative.isNotBlank() -> "Internal storage › $relative"
-                volume == "primary" -> "Internal storage › ${dirName.orEmpty()}".trimEnd(' ', '›')
-                relative.isNotBlank() -> "SD card › $relative"
-                else -> "SD card › ${dirName.orEmpty()}".trimEnd(' ', '›').ifBlank { "SD card" }
-            }
+            val storageName = context.getString(
+                if (volume == "primary") R.string.downloads_storage_internal else R.string.downloads_storage_sd_card,
+            )
+            val pathLabel = relative.ifBlank { dirName.orEmpty().trimEnd(' ', '›') }
+            if (pathLabel.isEmpty()) storageName else "$storageName › $pathLabel"
         }.getOrNull()
     }
 

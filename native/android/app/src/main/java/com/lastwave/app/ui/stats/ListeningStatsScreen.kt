@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,11 +46,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 
@@ -59,6 +63,7 @@ fun ListeningStatsScreen(
     viewModel: ListeningStatsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val format = rememberListeningStatsFormat()
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -77,19 +82,19 @@ fun ListeningStatsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.pd_back_cd),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Listening Stats",
+                        text = stringResource(R.string.stats_title),
                         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = viewModel::refresh) {
+                    IconButton(onClick = viewModel::refresh, enabled = !uiState.isRefreshing) {
                         if (uiState.isRefreshing) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
@@ -99,7 +104,7 @@ fun ListeningStatsScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Refresh",
+                                contentDescription = stringResource(R.string.ytimp_refresh),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -141,7 +146,7 @@ fun ListeningStatsScreen(
                 ) {
                     items(StatsTimeRange.entries) { range ->
                         StatsFilterChip(
-                            label = range.label,
+                            label = stringResource(range.label),
                             selected = (uiState.selectedRange == range),
                             onClick = { viewModel.setTimeRange(range) },
                         )
@@ -152,20 +157,20 @@ fun ListeningStatsScreen(
             // ── TOP SUMMARY CARDS (Listening & Plays) ──
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SummaryStatCard(
-                        label = "Listening",
-                        value = uiState.totalListeningLabel,
-                        modifier = Modifier.weight(1f),
+                        label = stringResource(R.string.stats_listening_time),
+                        value = format.duration(uiState.totalListeningMs),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )
                     SummaryStatCard(
-                        label = "Plays",
-                        value = uiState.totalPlays.toString(),
-                        modifier = Modifier.weight(1f),
+                        label = stringResource(R.string.stats_plays_total),
+                        value = format.number(uiState.totalPlays),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )
@@ -224,18 +229,13 @@ fun ListeningStatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Listening timeline",
+                        text = stringResource(R.string.stats_timeline),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = when (uiState.selectedRange) {
-                            StatsTimeRange.WEEK -> "Total listening captured this week. Daily bars summarize your progression."
-                            StatsTimeRange.MONTH_TO_DATE -> "Total listening captured this month. Daily bars summarize your progression."
-                            StatsTimeRange.YEAR_TO_DATE -> "Total listening captured this year. Monthly bars summarize your progression."
-                            StatsTimeRange.ALL_TIME -> "Total listening captured in the selected range. Yearly bars summarize your full history."
-                        },
+                        text = stringResource(uiState.selectedRange.description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -247,7 +247,7 @@ fun ListeningStatsScreen(
                     ) {
                         items(TimelineMetric.entries) { metric ->
                             StatsFilterChip(
-                                label = metric.label,
+                                label = stringResource(metric.label),
                                 selected = (uiState.selectedTimelineMetric == metric),
                                 onClick = { viewModel.setTimelineMetric(metric) },
                             )
@@ -266,25 +266,15 @@ fun ListeningStatsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = when (uiState.selectedRange) {
-                                            StatsTimeRange.WEEK -> "Current week progression"
-                                            StatsTimeRange.MONTH_TO_DATE -> "Current month progression"
-                                            StatsTimeRange.YEAR_TO_DATE -> "Year-to-date progression"
-                                            StatsTimeRange.ALL_TIME -> "All-time progression"
-                                        },
+                                        text = stringResource(uiState.selectedRange.progression),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = when (uiState.selectedRange) {
-                                            StatsTimeRange.WEEK -> "Grouped by day"
-                                            StatsTimeRange.MONTH_TO_DATE -> "Grouped by day"
-                                            StatsTimeRange.YEAR_TO_DATE -> "Grouped by month"
-                                            StatsTimeRange.ALL_TIME -> "Grouped by year"
-                                        },
+                                        text = stringResource(uiState.selectedRange.grouping),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -294,7 +284,7 @@ fun ListeningStatsScreen(
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                 ) {
                                     Text(
-                                        text = uiState.selectedTimelineMetric.label,
+                                        text = stringResource(uiState.selectedTimelineMetric.label),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -307,6 +297,8 @@ fun ListeningStatsScreen(
 
                             ListeningStatsBarChart(
                                 bars = uiState.timelineBars,
+                                range = uiState.selectedRange,
+                                metric = uiState.selectedTimelineMetric,
                                 highlightColor = MaterialTheme.colorScheme.primary,
                                 barColor = MaterialTheme.colorScheme.surfaceVariant,
                             )
@@ -314,7 +306,7 @@ fun ListeningStatsScreen(
                     }
 
                     // Peak segment card
-                    if (uiState.peakSegmentName.isNotBlank()) {
+                    uiState.peakSegment?.let { peak ->
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -343,18 +335,18 @@ fun ListeningStatsScreen(
                                 Spacer(Modifier.width(14.dp))
                                 Column {
                                     Text(
-                                        text = "Peak segment",
+                                        text = stringResource(R.string.stats_peak_segment),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = uiState.peakSegmentName,
+                                        text = format.period(uiState.selectedRange, peak.period),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = uiState.peakSegmentDuration,
+                                        text = format.duration(peak.listeningMs),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -369,13 +361,13 @@ fun ListeningStatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Top categories",
+                        text = stringResource(R.string.stats_categories),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Compare how you listen across genres, artists, albums, and songs.",
+                        text = stringResource(R.string.stats_categories_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -387,7 +379,7 @@ fun ListeningStatsScreen(
                     ) {
                         items(CategoryFilter.entries) { cat ->
                             StatsFilterChip(
-                                label = cat.label,
+                                label = stringResource(cat.label),
                                 selected = (uiState.selectedCategory == cat),
                                 onClick = { viewModel.setCategory(cat) },
                             )
@@ -402,7 +394,7 @@ fun ListeningStatsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Listening by ${uiState.selectedCategory.label.lowercase()}",
+                                text = stringResource(uiState.selectedCategory.heading),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -411,7 +403,7 @@ fun ListeningStatsScreen(
 
                             if (uiState.categoryItems.isEmpty()) {
                                 Text(
-                                    text = "No ${uiState.selectedCategory.label.lowercase()} plays captured in this range yet.",
+                                    text = stringResource(uiState.selectedCategory.emptyMessage),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 12.dp),
@@ -432,7 +424,7 @@ fun ListeningStatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Listening habits",
+                        text = stringResource(R.string.stats_habits),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -441,33 +433,37 @@ fun ListeningStatsScreen(
                     val habits = uiState.habits
                     if (habits != null) {
                         HabitItemRow(
-                            title = "Total sessions",
-                            value = habits.totalSessions.toString(),
+                            title = stringResource(R.string.stats_total_sessions),
+                            value = format.number(habits.totalSessions),
                             icon = Icons.Filled.History,
                         )
                         HabitItemRow(
-                            title = "Avg session",
-                            value = habits.avgSessionLabel,
+                            title = stringResource(R.string.stats_average_session),
+                            value = format.minutes(habits.avgSessionMinutes),
                             icon = Icons.Filled.Timer,
                         )
                         HabitItemRow(
-                            title = "Longest session",
-                            value = habits.longestSessionLabel,
+                            title = stringResource(R.string.stats_longest_session),
+                            value = format.duration(habits.longestSessionMs),
                             icon = Icons.Filled.Bolt,
                         )
                         HabitItemRow(
-                            title = "Sessions/day",
-                            value = habits.sessionsPerDay,
+                            title = stringResource(R.string.stats_sessions_per_day),
+                            value = format.decimal(habits.sessionsPerDay),
                             icon = Icons.Filled.AutoAwesome,
                         )
                         HabitItemRow(
-                            title = "Most active day",
-                            value = habits.mostActiveDay,
+                            title = stringResource(R.string.stats_most_active_day),
+                            value = habits.mostActiveWeekday?.let { day ->
+                                stringResource(R.string.stats_segment_value, format.weekday(day), format.duration(habits.mostActiveDayMs))
+                            } ?: stringResource(R.string.stats_no_record),
                             icon = Icons.Filled.CalendarMonth,
                         )
                         HabitItemRow(
-                            title = "Peak timeline slot",
-                            value = habits.peakTimelineSlot,
+                            title = stringResource(R.string.stats_peak_timeline_slot),
+                            value = habits.peakTimelineYear?.let { year ->
+                                stringResource(R.string.stats_segment_value, format.year(year), format.duration(habits.peakTimelineMs))
+                            } ?: stringResource(R.string.stats_no_record),
                             icon = Icons.Filled.TrendingUp,
                         )
                     }
@@ -478,13 +474,13 @@ fun ListeningStatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Track concentration",
+                        text = stringResource(R.string.stats_track_concentration),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "How your listening time is distributed across your top tracks.",
+                        text = stringResource(R.string.stats_concentration_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -509,14 +505,14 @@ fun ListeningStatsScreen(
                                 Spacer(Modifier.height(16.dp))
 
                                 Text(
-                                    text = "Listening concentration",
+                                    text = stringResource(R.string.stats_listening_concentration),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "Top 3 tracks account for ${conc.top3SharePercent}% of your listening time.",
+                                    text = stringResource(R.string.stats_top_three_description, format.percent(conc.top3SharePercent)),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -535,13 +531,13 @@ fun ListeningStatsScreen(
                                     ) {
                                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                             Text(
-                                                text = conc.avgPlaysPerTrack,
+                                                text = format.decimal(conc.avgPlaysPerTrack),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                text = "Avg plays/track",
+                                                text = stringResource(R.string.stats_average_plays_per_track),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -554,13 +550,13 @@ fun ListeningStatsScreen(
                                     ) {
                                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                             Text(
-                                                text = conc.uniqueTracksCount.toString(),
+                                                text = format.number(conc.uniqueTracksCount),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                text = "Unique tracks",
+                                                text = stringResource(R.string.stats_unique_tracks),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -573,21 +569,21 @@ fun ListeningStatsScreen(
                                 // Breakdown rows with colored dots
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                     ConcentrationRow(
-                                        label = "Top 1",
-                                        percentage = conc.top1Percent,
-                                        duration = conc.top1DurationLabel,
+                                        label = stringResource(R.string.stats_top_one),
+                                        percentage = format.percent(conc.top1Percent),
+                                        duration = format.duration(conc.top1DurationMs),
                                         dotColor = MaterialTheme.colorScheme.primary,
                                     )
                                     ConcentrationRow(
-                                        label = "Top 2-3",
-                                        percentage = conc.top2To3Percent,
-                                        duration = conc.top2To3DurationLabel,
+                                        label = stringResource(R.string.stats_top_two_three),
+                                        percentage = format.percent(conc.top2To3Percent),
+                                        duration = format.duration(conc.top2To3DurationMs),
                                         dotColor = MaterialTheme.colorScheme.tertiary,
                                     )
                                     ConcentrationRow(
-                                        label = "Others",
-                                        percentage = conc.othersPercent,
-                                        duration = conc.othersDurationLabel,
+                                        label = stringResource(R.string.stats_other_tracks),
+                                        percentage = format.percent(conc.othersPercent),
+                                        duration = format.duration(conc.othersDurationMs),
                                         dotColor = MaterialTheme.colorScheme.outlineVariant,
                                     )
                                 }
@@ -601,20 +597,20 @@ fun ListeningStatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Tracks in this range",
+                        text = stringResource(R.string.stats_tracks_in_range),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Most played tracks for the selected time range.",
+                        text = stringResource(R.string.stats_tracks_in_range_description),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     if (uiState.tracksInRange.isEmpty()) {
                         Text(
-                            text = "No track playback recorded for this range.",
+                            text = stringResource(R.string.stats_no_track_plays),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -634,7 +630,7 @@ fun ListeningStatsScreen(
 @Composable
 private fun ConcentrationRow(
     label: String,
-    percentage: Int,
+    percentage: String,
     duration: String,
     dotColor: androidx.compose.ui.graphics.Color,
 ) {
@@ -657,7 +653,7 @@ private fun ConcentrationRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "${percentage}%",
+            text = percentage,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,

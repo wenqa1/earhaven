@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.lastwave.app.MainShellActivity
@@ -44,6 +45,7 @@ import com.lastwave.app.data.local.sanitizeDownloadFolderName
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.data.artwork.ArtworkRepository
 import com.lastwave.app.playback.formatDetailedQualityBadge
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.util.ArtistHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -107,7 +109,10 @@ internal fun TrackDownloadManager.showDownloadNotification(
         isIndeterminate: Boolean,
         badgeText: String,
         isWaitingForConnection: Boolean = false,
+        @StringRes stageRes: Int? = null,
     ) {
+        val strings = AppLocaleManager.wrap(context)
+        val displayArtist = strings.notificationArtist(artist)
         val cancelIntent = Intent(context, DownloadCancelReceiver::class.java).apply {
             action = ACTION_CANCEL_DOWNLOAD
             putExtra(EXTRA_DOWNLOAD_KEY, downloadKey)
@@ -121,10 +126,17 @@ internal fun TrackDownloadManager.showDownloadNotification(
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(if (isWaitingForConnection) "Waiting for connection" else "Downloading \"$title\"")
+            .setContentTitle(
+                if (isWaitingForConnection) strings.getString(R.string.downloads_notification_waiting)
+                else strings.getString(R.string.downloads_notification_downloading, title),
+            )
             .setContentText(
-                if (isWaitingForConnection) "\"$title\" by $artist \u2022 $progress% saved"
-                else "$artist \u2022 $badgeText ($progress%)",
+                if (isWaitingForConnection) {
+                    strings.getString(R.string.downloads_notification_saved_progress, title, displayArtist, progress)
+                } else {
+                    val badge = stageRes?.let(strings::getString) ?: badgeText
+                    strings.getString(R.string.downloads_active_progress, displayArtist, badge, progress)
+                },
             )
             .setProgress(100, progress, isIndeterminate)
             .setOngoing(true)
@@ -134,12 +146,16 @@ internal fun TrackDownloadManager.showDownloadNotification(
         if (isWaitingForConnection) {
             builder.addAction(
                 android.R.drawable.ic_popup_sync,
-                "Reconnect",
+                strings.getString(R.string.downloads_notification_reconnect),
                 reconnectPendingIntent(notificationId, downloadKey, title, artist),
             )
         }
         val notification = builder
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPendingIntent)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                strings.getString(R.string.dl_cancel_dl_cd),
+                cancelPendingIntent,
+            )
             .build()
 
         runCatching { notificationManager?.notify(notificationId, notification) }
@@ -151,10 +167,13 @@ internal fun TrackDownloadManager.showCompletedNotification(
         artist: String,
         badgeText: String,
     ) {
+        val strings = AppLocaleManager.wrap(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Download Complete")
-            .setContentText("\"$title\" by $artist ($badgeText)")
+            .setContentTitle(strings.getString(R.string.downloads_notification_complete))
+            .setContentText(
+                strings.getString(R.string.downloads_notification_track_detail, title, strings.notificationArtist(artist), badgeText),
+            )
             .setOngoing(false)
             .setAutoCancel(true)
             .setContentIntent(viewDownloadsPendingIntent(notificationId))
@@ -168,24 +187,37 @@ internal fun TrackDownloadManager.showErrorNotification(
         downloadKey: String,
         title: String,
         artist: String,
-        error: String,
+        @StringRes error: Int,
     ) {
+        val strings = AppLocaleManager.wrap(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Download Failed")
-            .setContentText("\"$title\" by $artist: $error")
+            .setContentTitle(strings.getString(R.string.downloads_notification_failed))
+            .setContentText(
+                strings.getString(
+                    R.string.downloads_notification_track_detail,
+                    title,
+                    strings.notificationArtist(artist),
+                    strings.getString(error),
+                ),
+            )
             .setOngoing(false)
             .setAutoCancel(true)
             .setContentIntent(viewDownloadsPendingIntent(notificationId))
             .addAction(
                 android.R.drawable.ic_popup_sync,
-                "Reconnect",
+                strings.getString(R.string.downloads_notification_retry),
                 reconnectPendingIntent(notificationId, downloadKey, title, artist),
             )
             .build()
 
         runCatching { notificationManager?.notify(notificationId, notification) }
     }
+
+private fun Context.notificationArtist(artist: String): String =
+    if (artist.isBlank() || artist.equals("Unknown Artist", ignoreCase = true)) {
+        getString(R.string.downloads_unknown_artist)
+    } else artist
 
 internal fun TrackDownloadManager.viewDownloadsPendingIntent(requestCode: Int): PendingIntent {
         val intent = Intent(context, MainShellActivity::class.java).apply {

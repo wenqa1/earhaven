@@ -41,9 +41,9 @@ enum class AppLanguage(val tag: String) {
         const val SYNC_KEY = "app_language_tag"
 
         /** Languages enabled in the current EarHaven release. */
-        val SELECTABLE: List<AppLanguage> = listOf(CHINESE_SIMPLIFIED)
+        val SELECTABLE: List<AppLanguage> = listOf(SYSTEM, CHINESE_SIMPLIFIED, ENGLISH)
 
-        fun forRelease(raw: String?): AppLanguage = fromTag(raw).takeIf { it in SELECTABLE } ?: SELECTABLE.first()
+        fun forRelease(raw: String?): AppLanguage = fromTag(raw).takeIf { it in SELECTABLE } ?: SYSTEM
 
         /**
          * Normalizes any stored/system tag to a supported [AppLanguage].
@@ -61,7 +61,7 @@ enum class AppLanguage(val tag: String) {
             entries.firstOrNull { it.tag.equals(cleaned, ignoreCase = true) }
                 ?.let { return it }
             when (cleaned.lowercase()) {
-                "zh-hans", "zh-cn", "zh-sg" -> return CHINESE_SIMPLIFIED
+                "zh", "zh-hans", "zh-hans-cn", "zh-hans-sg", "zh-cn", "zh-sg" -> return CHINESE_SIMPLIFIED
                 "in" -> return INDONESIAN
                 "zh-hant", "zh-tw", "zh-hk", "zh-mo" -> return SYSTEM
                 "iw", "he", "ji", "yi" -> return SYSTEM

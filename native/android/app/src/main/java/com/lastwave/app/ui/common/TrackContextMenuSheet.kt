@@ -2,7 +2,6 @@ package com.lastwave.app.ui.common
 
 import android.widget.Toast
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Cast
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.animation.core.animateDpAsState
@@ -31,7 +29,6 @@ import kotlinx.coroutines.CoroutineStart
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +52,6 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
@@ -69,12 +65,9 @@ import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.ThumbDown
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -101,7 +94,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import com.lastwave.app.R
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -420,10 +412,8 @@ fun TrackContextMenuSheet(
     val musicPlayer = LocalMusicPlayer.current
     val addToPlaylist = LocalAddToPlaylist.current
     var showDetailsSheet by remember { mutableStateOf(false) }
-    var showJamSheet by remember { mutableStateOf(false) }
     var showSyncedVideoDialog by remember { mutableStateOf(false) }
     val musicVideoEnabled by downloadViewModel.musicVideoEnabled.collectAsStateWithLifecycle()
-    var showTimerDialog by remember { mutableStateOf(false) }
     var resolvedGenre by remember(target) { mutableStateOf<String?>(null) }
     var resolvingGenre by remember(target) { mutableStateOf(false) }
     val activeDownloads by downloadViewModel.activeDownloads.collectAsStateWithLifecycle()
@@ -486,88 +476,6 @@ fun TrackContextMenuSheet(
         return
     }
 
-    if (showJamSheet) {
-        com.lastwave.app.ui.jam.LastWaveJamSheet(
-            onDismiss = {
-                showJamSheet = false
-                onDismiss()
-            },
-        )
-        return
-    }
-
-    if (showTimerDialog) {
-        var customMinutes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-        val customDuration = customMinutes.toIntOrNull()?.takeIf { it > 0 }
-        var showCustomDialog by remember { mutableStateOf(false) }
-
-        if (showCustomDialog) {
-            AlertDialog(
-                onDismissRequest = { showCustomDialog = false },
-                title = { Text(stringResource(R.string.menu_custom_sleep_timer)) },
-                text = {
-                    OutlinedTextField(
-                        value = customMinutes,
-                        onValueChange = { customMinutes = it },
-                        label = { Text(stringResource(R.string.menu_minutes)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        isError = customMinutes.isNotEmpty() && customDuration == null,
-                        supportingText = {
-                            if (customMinutes.isNotEmpty() && customDuration == null) {
-                                Text(stringResource(R.string.menu_positive_number))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = customDuration != null,
-                        onClick = {
-                            customDuration?.let { musicPlayer.setSleepTimerMinutes(it) }
-                            showCustomDialog = false
-                            showTimerDialog = false
-                        },
-                    ) { Text(stringResource(R.string.menu_set_timer)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCustomDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-                }
-            )
-        }
-
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showTimerDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.menu_sleep_timer), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        androidx.compose.material3.IconButton(
-                            onClick = { showCustomDialog = true },
-                            modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        ) {
-                            Icon(Icons.Filled.Add, stringResource(R.string.menu_custom_timer))
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    listOf(0, 15, 30, 60).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                musicPlayer.setSleepTimerMinutes(minutes)
-                                showTimerDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (minutes == 0) stringResource(R.string.menu_timer_off) else stringResource(R.string.menu_timer_minutes, minutes)) }
-                    }
-                }
-            }
-        }
-    }
-
     val sheetShape = if (useLegacyTrackMenu) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -623,9 +531,7 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openJam = { showJamSheet = true },
                 openSyncedVideo = { showSyncedVideoDialog = true },
-                openTimer = { showTimerDialog = true },
             )
         } else {
             RedesignedTrackMenuContent(
@@ -658,9 +564,7 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openJam = { showJamSheet = true },
                 openSyncedVideo = { showSyncedVideoDialog = true },
-                openTimer = { showTimerDialog = true },
             )
         }
     }
@@ -698,9 +602,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openJam: () -> Unit,
     openSyncedVideo: () -> Unit,
-    openTimer: () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -786,12 +688,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
                 )
                 val actions = buildList<@Composable () -> Unit> {
-                    // Row 1: Jam | Add to queue
-                    add {
-                        MenuActionRow(Icons.Outlined.Group, stringResource(R.string.menu_quick_jam), enabled = !dismissing) {
-                            openJam()
-                        }
-                    }
                     add {
                         MenuActionRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.menu_add_queue), enabled = !dismissing) {
                             musicPlayer.addToQueue(playable)
@@ -799,7 +695,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                         }
                     }
 
-                    // Row 2: Download | Copy song
                     val downloadKey = com.lastwave.app.data.download.TrackDownloadManager.makeDownloadKey(t.name, t.artist)
                     val isDownloading = activeDownloads[downloadKey]?.let { !it.isFinished } == true
                     if (!isLocalFile) {
@@ -986,9 +881,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openJam: () -> Unit,
     openSyncedVideo: () -> Unit,
-    openTimer: () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -1013,7 +906,6 @@ private fun ColumnScope.ClassicTrackMenuContent(
             }
             ClassicQuickActionsRow(
                 enabled = !dismissing,
-                onJam = openJam,
                 onPlayNext = { musicPlayer.playNext(playable); dismissMenu() },
                 onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
             )
@@ -1284,7 +1176,6 @@ private fun ClassicStartMixCard(enabled: Boolean = true, onClick: () -> Unit) {
 @Composable
 private fun ClassicQuickActionsRow(
     enabled: Boolean = true,
-    onJam: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
@@ -1292,7 +1183,6 @@ private fun ClassicQuickActionsRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ClassicQuickActionCard(Icons.Outlined.Group, stringResource(R.string.menu_quick_jam), Modifier.weight(1f), enabled, onJam)
         ClassicQuickActionCard(Icons.Outlined.QueuePlayNext, stringResource(R.string.menu_quick_play_next), Modifier.weight(1f), enabled, onPlayNext)
         ClassicQuickActionCard(Icons.Outlined.PlaylistAdd, stringResource(R.string.menu_quick_add_playlist), Modifier.weight(1f), enabled, onAddToPlaylist)
     }

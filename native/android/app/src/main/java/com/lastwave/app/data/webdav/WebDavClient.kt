@@ -28,12 +28,12 @@ internal const val WEBDAV_SCHEME = "earhaven-webdav"
 private const val DAV_NAMESPACE = "DAV:"
 private const val MAX_DIRECTORY_BYTES = 4L * 1024 * 1024
 private const val MAX_DIRECTORY_DEPTH = 64
-private const val MAX_DIRECTORY_ELEMENTS = 10_000
+private const val MAX_DIRECTORY_ELEMENTS = 50_000
 private val PATH_ESCAPE = Regex("%[0-9a-fA-F]{2}")
 private val BYTE_RANGE = Regex("""bytes (\d+)-\d+/(?:\d+|\*)""")
 private const val PROPFIND = """<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>"""
 
-internal enum class WebDavProblem { ADDRESS, HTTPS, AUTH, FOLDER, CONNECTION, TLS, STORAGE, PLAYBACK, CAST }
+internal enum class WebDavProblem { ADDRESS, HTTPS, AUTH, FOLDER, DIRECTORY_TOO_LARGE, CONNECTION, TLS, STORAGE, PLAYBACK, CAST }
 internal class WebDavException(val problem: WebDavProblem) : IOException()
 internal data class WebDavEntry(val url: HttpUrl, val name: String, val isFolder: Boolean)
 
@@ -174,7 +174,7 @@ internal fun webDavAuthorization(username: String, password: String): String? {
 internal fun readDirectory(body: ResponseBody, folder: HttpUrl): List<WebDavEntry> {
     // Bound the decoded body even when the server uses chunked or gzip transfer.
     val source = body.source()
-    if (source.request(MAX_DIRECTORY_BYTES + 1)) throw WebDavException(WebDavProblem.FOLDER)
+    if (source.request(MAX_DIRECTORY_BYTES + 1)) throw WebDavException(WebDavProblem.DIRECTORY_TOO_LARGE)
     val xml = BoundedDavXml(Xml.newPullParser()).apply {
         setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
         setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
@@ -229,8 +229,9 @@ private class BoundedDavXml(private val parser: XmlPullParser) : XmlPullParser b
     override fun nextToken(): Int = checkToken(parser.nextToken())
 
     private fun checkToken(token: Int): Int {
-        if (token == XmlPullParser.START_TAG && (depth > MAX_DIRECTORY_DEPTH || ++elements > MAX_DIRECTORY_ELEMENTS)) {
-            throw WebDavException(WebDavProblem.FOLDER)
+        if (token == XmlPullParser.START_TAG) {
+            if (depth > MAX_DIRECTORY_DEPTH) throw WebDavException(WebDavProblem.FOLDER)
+            if (++elements > MAX_DIRECTORY_ELEMENTS) throw WebDavException(WebDavProblem.DIRECTORY_TOO_LARGE)
         }
         return token
     }

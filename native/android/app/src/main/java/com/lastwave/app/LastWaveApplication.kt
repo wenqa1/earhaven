@@ -16,6 +16,7 @@ import coil.request.SuccessResult
 import com.lastwave.app.data.local.CacheStoragePolicy
 import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.repository.ThemeRepository
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.widget.WidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -50,9 +51,9 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
     private val artworkCacheRefreshAt = AtomicLong(0L)
 
     override fun attachBaseContext(base: Context) {
-        // Pin the selected locale before any component (providers, services,
-        // widgets) can load resources with the wrong configuration.
-        super.attachBaseContext(com.lastwave.app.util.AppLocaleManager.wrap(base))
+        runCatching { AppLocaleManager.migrateLegacyPreference(base) }
+            .onFailure { android.util.Log.w("AppLocaleManager", "Could not migrate app language", it) }
+        super.attachBaseContext(base)
         // Content providers (including AndroidX startup/profile components)
         // are created before Application.onCreate(). Install diagnostics here
         // so failures in that earlier device-dependent phase are not lost.
@@ -68,9 +69,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         StartupTrail.mark("app.onCreate.start")
         runCatching { com.lastwave.app.util.AppVisibility.install(this) }
-        // Sync per-app locale (Settings -> Language) before any UI is drawn.
-        // AppCompat restores the last requested locale itself; the collector
-        // inside keeps it in sync with DataStore afterwards.
+        // Keep the settings display in sync with the effective app locale.
         runCatching { appLocaleManager.get().start() }
         runCatching { com.lastwave.app.playback.PlaybackDiagnostics.install(this) }
         runCatching { com.lastwave.app.data.music.potoken.BotGuardTokenGenerator.initialize(this) }
