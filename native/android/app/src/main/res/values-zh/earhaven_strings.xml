@@ -9,7 +9,17 @@
     <string name="earhaven_quick_cast_sub">在电视或音箱上播放</string>
     <string name="earhaven_quick_timer_sub">按时间或在队列播完时停止</string>
     <string name="earhaven_backup_pending_title">%1$d 首本地曲目待关联</string>
-    <string name="earhaven_backup_pending_help">导入原音频可自动关联收藏、歌单和分类。若使用的是旧备份，请从原设备更新静听并重新导出备份。</string>
+    <string name="earhaven_backup_pending_help">导入原音频后，有指纹的条目可以自动匹配。若仍有曲目未匹配，请在原设备确认静听能读取这些音频，再重新导出备份。</string>
+    <string name="earhaven_backup_preparing">正在检查备份…</string>
+    <string name="earhaven_backup_saving">正在保存备份…</string>
+    <string name="earhaven_backup_missing_fingerprints">备份缺少音频指纹</string>
+    <plurals name="earhaven_backup_partial_details">
+        <item quantity="other">以下 %1$d 首音频缺少指纹。恢复这份备份后，静听无法自动找回这些音频在收藏、歌单和分类中的关联。</item>
+    </plurals>
+    <string name="earhaven_backup_unknown_track">未知本地曲目</string>
+    <string name="earhaven_backup_confirm_partial">仍要保存</string>
+    <string name="earhaven_backup_partial_saved">备份已保存，部分曲目缺少音频指纹</string>
+    <string name="earhaven_backup_export_interrupted">备份中断，刚选的文件可能为空。请重新导出。</string>
     <string name="earhaven_backup_restoring">正在处理备份</string>
     <string name="earhaven_backup_confirm_sync">同步歌单文件</string>
     <string name="earhaven_backup_sync_details">将合并文件中的 %1$d 个歌单，并恢复自动同步。</string>

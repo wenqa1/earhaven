@@ -145,7 +145,7 @@ class BackupScrobblerCredentialsTest {
         )
         source.edit { prefs -> lastFm.forEach { (name, value) -> prefs[stringPreferencesKey(name)] = value } }
 
-        val content = repository(source).buildBackup("test")
+        val content = repository(source).buildBackup("test").content
         val backup = Json.decodeFromString<BackupFile>(content)
         val expectedProviderStrings = mapOf(
             "lw_lb_token" to accounts.getValue(ExtraService.LISTENBRAINZ).credential,
@@ -178,7 +178,7 @@ class BackupScrobblerCredentialsTest {
             it[languageKey] = AppLanguage.CHINESE_SIMPLIFIED.tag
             it[otherKey] = "restored"
         }
-        val backup = Json.decodeFromString<BackupFile>(repository(source).buildBackup("test"))
+        val backup = Json.decodeFromString<BackupFile>(repository(source).buildBackup("test").content)
         assertThat(backup.prefs.strings).containsExactly(otherKey.name, "restored")
 
         val legacyBackup = backup.copy(prefs = backup.prefs.copy(
@@ -204,7 +204,7 @@ class BackupScrobblerCredentialsTest {
         source.setLiked(first.url, true)
         source.relinkTracks(emptyMap(), listOf(first))
         val index = listOf(second)
-        val backup = repository(MemoryPreferences(), source, index).buildBackup("test")
+        val backup = repository(MemoryPreferences(), source, index).buildBackup("test").content
         assertThat(backup).doesNotContain(first.url)
         assertThat(backup).doesNotContain(second.url)
 
@@ -236,6 +236,30 @@ class BackupScrobblerCredentialsTest {
     }
 
     @Test
+    fun exportReportsUnreadableAndUnindexedTracksOnceAcrossOfflineReferences() = runBlocking<Unit> {
+        val unreadable = GeneratedTrack("Unreadable recording", "Fixture artist", url = "content://fixtures/audio/unreadable")
+        val unindexed = unreadable.copy(name = "No longer indexed", url = "content://fixtures/audio/unindexed")
+        val readable = unreadable.copy(name = "Readable recording", url = "content://fixtures/audio/readable")
+        val source = offlineRepository("missing-export-fingerprints", mapOf(readable.url to byteArrayOf(1, 2, 3)))
+        val creator = source.createCategory(LocalCategoryKind.CREATOR, "Fixture creator")
+        source.createPlaylist("Offline playlist", listOf(unreadable.url, unindexed.url, readable.url))
+        source.setLiked(unreadable.url, true)
+        source.editTrackCategories(listOf(unreadable.url), LocalCategoryEdit(true, creator, emptyMap()))
+
+        val prepared = repository(MemoryPreferences(), source, listOf(unreadable, readable)).buildBackup("test")
+
+        assertThat(prepared.trackLabelsWithoutFingerprints).containsExactly("Unreadable recording · Fixture artist", null)
+        val exported = requireNotNull(Json.decodeFromString<BackupFile>(prepared.content).localOffline).library
+        val exportedOrder = exported.playlists.single().trackUrls
+        assertThat(exportedOrder).hasSize(3)
+        assertThat(exported.likedUrls).containsExactly(exportedOrder[0])
+        assertThat(exported.categories.categoriesFor(exportedOrder[0])?.creatorId).isEqualTo(creator)
+        assertThat(exported.pendingMedia[exportedOrder[2]]?.contentSha256).isNotNull()
+        assertThat(source.playlists.value.single().trackUrls)
+            .containsExactly(unreadable.url, unindexed.url, readable.url).inOrder()
+    }
+
+    @Test
     fun portableBackupWaitsForMatchingBytesAcrossSeparateImports() = runBlocking<Unit> {
         val original = GeneratedTrack("Shared title", "Shared artist", album = "Album", url = "content://fixtures/audio/original", durationMs = 80_000L)
         val firstImport = original.copy(url = "content://fixtures/audio/first")
@@ -244,7 +268,9 @@ class BackupScrobblerCredentialsTest {
         val source = offlineRepository("portable-source", mapOf(original.url to originalBytes))
         source.createPlaylist("Fixture", listOf(original.url))
         source.setLiked(original.url, true)
-        val content = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test")
+        val prepared = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test")
+        assertThat(prepared.trackLabelsWithoutFingerprints).isEmpty()
+        val content = prepared.content
 
         val target = offlineRepository("portable-target", mapOf(firstImport.url to byteArrayOf(1, 2, 4), secondImport.url to originalBytes))
         assertThat(repository(MemoryPreferences(), target).restore(content)).isEqualTo(RestoreResult.Success(1, 0, 1))
@@ -270,7 +296,7 @@ class BackupScrobblerCredentialsTest {
         val originalBytes = byteArrayOf(1, 2, 3)
         val source = offlineRepository("rename-source", mapOf(original.url to originalBytes))
         source.setLiked(original.url, true)
-        val content = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test")
+        val content = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test").content
 
         val target = offlineRepository("rename-target", mapOf(renamed.url to originalBytes, lookalike.url to byteArrayOf(1, 2, 4)))
         val result = repository(MemoryPreferences(), target, listOf(lookalike, renamed)).restore(content)
@@ -288,7 +314,7 @@ class BackupScrobblerCredentialsTest {
         val source = offlineRepository("unknown-size-source", mapOf(original.url to originalBytes))
         source.setLiked(original.url, true)
         source.createPlaylist("Fixture", listOf(original.url))
-        val content = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test")
+        val content = repository(MemoryPreferences(), source, listOf(original)).buildBackup("test").content
 
         val target = offlineRepository(
             "unknown-size-target",
@@ -340,6 +366,8 @@ class BackupScrobblerCredentialsTest {
         assertThat(target.likedUrls.value).containsExactly("pending-local:legacy")
         assertThat(target.playlists.value.single().trackUrls).containsExactly("pending-local:legacy")
         assertThat(target.backupSnapshot(listOf(track)).library.pendingMedia.keys).containsExactly("pending-local:legacy")
+        assertThat(destination.buildBackup("test").trackLabelsWithoutFingerprints)
+            .containsExactly("Shared title · Shared artist")
     }
 
     @Test
@@ -391,7 +419,7 @@ class BackupScrobblerCredentialsTest {
         val sourceIndex = listOf(firstTrack, secondTrack)
         assertThat(source.backupSnapshot(sourceIndex).creatorCovers.keys).containsExactly(creator)
 
-        val backup = repository(MemoryPreferences(), source, sourceIndex).buildBackup("test")
+        val backup = repository(MemoryPreferences(), source, sourceIndex).buildBackup("test").content
         assertThat(backup).doesNotContain(originalCover)
         val target = offlineRepository("target", mapOf(targetFirst to firstBytes, targetSecond to secondBytes))
         val destination = repository(MemoryPreferences(), target, listOf(wrongTrack, wrongDocument))

@@ -65,6 +65,7 @@ class LocalOfflineRepository @Inject constructor(
         val contentSizeBytes: Long? = null,
     ) {
         val metadataKey get() = Triple(title.lowercase(), artist.lowercase(), album?.lowercase())
+        val hasContentFingerprint get() = contentSha256?.let(SHA256::matches) == true
     }
 
     @Serializable
@@ -81,7 +82,16 @@ class LocalOfflineRepository @Inject constructor(
     internal data class BackupSnapshot(
         val library: StoreSnapshot,
         val creatorCovers: Map<String, String> = emptyMap(),
-    )
+    ) {
+        fun trackLabelsWithoutFingerprints(): List<String?> = library.pendingTrackUrls()
+            .filter { library.pendingMedia[it]?.hasContentFingerprint != true }
+            .map { url ->
+                library.pendingMedia[url]?.let { identity ->
+                    listOf(identity.title, identity.artist).filter(String::isNotBlank).joinToString(" · ").ifBlank { null }
+                }
+            }
+            .toList()
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -498,7 +508,7 @@ class LocalOfflineRepository @Inject constructor(
     ): Map<String, String> {
         if (pending.isEmpty() || index.isEmpty()) return emptyMap()
         val tracksByKey = index.associateBy { localCategoryTrackKey(it.url) }
-        val portable = pending.values.filter { it.sourceTrackKey == null && it.contentSha256?.let(SHA256::matches) == true }
+        val portable = pending.values.filter { it.sourceTrackKey == null && it.hasContentFingerprint }
         val hashes = portable.mapTo(HashSet()) { it.contentSha256 }
         val metadataKeys = portable.mapTo(HashSet()) { it.metadataKey }
         val byteCounts = portable.mapNotNullTo(HashSet()) { it.contentSizeBytes?.takeIf { size -> size in 1..MAX_MEDIA_DIGEST_BYTES } }
@@ -693,9 +703,11 @@ class LocalOfflineRepository @Inject constructor(
     }
 }
 
-internal fun LocalOfflineRepository.StoreSnapshot.pendingTrackCount(): Int =
+internal fun LocalOfflineRepository.StoreSnapshot.pendingTrackCount(): Int = pendingTrackUrls().count()
+
+private fun LocalOfflineRepository.StoreSnapshot.pendingTrackUrls(): Sequence<String> =
     (likedUrls.asSequence() + playlists.asSequence().flatMap { it.trackUrls.asSequence() } + categories.tracks.keys.asSequence())
-        .filter { it.startsWith("pending-local:") }.distinct().count()
+        .filter { it.startsWith("pending-local:") }.distinct()
 
 internal fun LocalOfflineRepository.OfflinePlaylist.reordered(
     expected: List<String>,

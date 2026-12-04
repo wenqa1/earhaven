@@ -122,6 +122,11 @@ sealed interface BackupCheck {
     data object Invalid : BackupCheck
 }
 
+internal class PreparedBackup(
+    val content: String,
+    val trackLabelsWithoutFingerprints: List<String?>,
+)
+
 /**
  * Faithful port of settings.js's Backup & Restore (§8.6): serializes the
  * portable DataStore prefs, saved playlists, and explicit
@@ -155,11 +160,11 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    suspend fun buildBackup(appVersionName: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun buildBackup(appVersionName: String): PreparedBackup = withContext(Dispatchers.IO) {
         mutex.withLock { buildSnapshot(appVersionName) }
     }
 
-    private suspend fun buildSnapshot(appVersionName: String): String {
+    private suspend fun buildSnapshot(appVersionName: String): PreparedBackup {
         val prefsSnapshot = dataStore.data.first().toSnapshot()
         val extraStores = extraStores().mapValues { (_, store) -> store.data.first().toSnapshot() }
         val allPlaylists = playlistDao.getAll()
@@ -185,6 +190,7 @@ class BackupRepository @Inject constructor(
                 artistName = it.artistName,
             )
         }
+        val localOffline = localOfflineRepository.backupSnapshot(localTracks)
         val backup = BackupFile(
             createdAt = System.currentTimeMillis(),
             appVersion = appVersionName,
@@ -192,11 +198,11 @@ class BackupRepository @Inject constructor(
             playlists = playlists,
             recommendationExclusions = exclusions,
             extraStores = extraStores,
-            localOffline = localOfflineRepository.backupSnapshot(localTracks),
+            localOffline = localOffline,
         )
-        return json.encodeToString(backup).also {
-            if (it.length > FileExportHelper.MAX_RESTORE_TEXT_CHARS) throw IOException("备份超过可恢复的大小限制")
-        }
+        val content = json.encodeToString(backup)
+        if (content.length > FileExportHelper.MAX_RESTORE_TEXT_CHARS) throw IOException("备份超过可恢复的大小限制")
+        return PreparedBackup(content, localOffline.trackLabelsWithoutFingerprints())
     }
 
     suspend fun restore(

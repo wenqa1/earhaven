@@ -9,7 +9,18 @@
     <string name="earhaven_quick_cast_sub">Play on a TV or speaker</string>
     <string name="earhaven_quick_timer_sub">Stop after a set time or when the queue ends</string>
     <string name="earhaven_backup_pending_title">Local tracks to match (%1$d)</string>
-    <string name="earhaven_backup_pending_help">Import the original audio to match your favorites, playlists, and categories. For an older backup, update EarHaven on the original device and export a new backup.</string>
+    <string name="earhaven_backup_pending_help">Import the original audio to match entries that have an audio fingerprint. If tracks stay unmatched, check that EarHaven can read them on the original device and export a new backup there.</string>
+    <string name="earhaven_backup_preparing">Checking backup…</string>
+    <string name="earhaven_backup_saving">Saving backup…</string>
+    <string name="earhaven_backup_missing_fingerprints">Missing audio fingerprints</string>
+    <plurals name="earhaven_backup_partial_details">
+        <item quantity="one">The track below lacks a fingerprint. Its links in favorites, playlists, and categories cannot be matched automatically when you restore this backup.</item>
+        <item quantity="other">The %1$d tracks below lack fingerprints. Their links in favorites, playlists, and categories cannot be matched automatically when you restore this backup.</item>
+    </plurals>
+    <string name="earhaven_backup_unknown_track">Unknown local track</string>
+    <string name="earhaven_backup_confirm_partial">Save anyway</string>
+    <string name="earhaven_backup_partial_saved">Backup saved with missing audio fingerprints</string>
+    <string name="earhaven_backup_export_interrupted">Backup interrupted. The selected file may be empty. Export the backup again.</string>
     <string name="earhaven_backup_restoring">Processing backup…</string>
     <string name="earhaven_backup_confirm_sync">Sync playlist file</string>
     <string name="earhaven_backup_sync_details">Merge the playlists in this file (%1$d) and resume automatic sync.</string>

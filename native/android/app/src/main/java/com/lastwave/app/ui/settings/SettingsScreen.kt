@@ -231,6 +231,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.data.local.nativeDisplayName
@@ -496,8 +497,11 @@ fun SettingsScreen(
     // Lets the user pick exactly where the backup file is saved (SAF), so
     // it's guaranteed to be somewhere restoreLauncher's picker can browse
     // back to later — unlike a silent write into app-private storage.
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) viewModel.exportBackup(uri, appVersionName(context))
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), viewModel::savePreparedBackup)
+    LaunchedEffect(state.backupExport) {
+        if (state.backupExport == BackupExportState.ChooseLocation) {
+            viewModel.openBackupLocation { backupLauncher.launch("lastwave-backup-${System.currentTimeMillis()}.json") }
+        }
     }
 
     CompositionLocalProvider(
@@ -2104,11 +2108,8 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_backup),
-                                subtitle = stringResource(R.string.settings_backup_sub),
-                                onClick = {
-                                    runCatching { backupLauncher.launch("lastwave-backup-${System.currentTimeMillis()}.json") }
-                                        .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
-                                },
+                                subtitle = stringResource(if (state.readingRestoreBackup) R.string.earhaven_backup_restoring else R.string.settings_backup_sub),
+                                onClick = { viewModel.prepareBackup(appVersionName(context)) },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "backup.create"),
                             )
@@ -2117,10 +2118,12 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_restore),
-                                subtitle = stringResource(R.string.settings_restore_sub),
+                                subtitle = stringResource(if (state.readingRestoreBackup) R.string.earhaven_backup_restoring else R.string.settings_restore_sub),
                                 onClick = {
-                                    runCatching { restoreLauncher.launch(arrayOf("*/*")) }
-                                        .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                    if (!state.readingRestoreBackup) {
+                                        runCatching { restoreLauncher.launch(arrayOf("*/*")) }
+                                            .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                    }
                                 },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "backup.restore"),
@@ -2458,6 +2461,46 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+
+    when (val export = state.backupExport) {
+        BackupExportState.Preparing -> AlertDialog(
+            onDismissRequest = viewModel::cancelBackupPreparation,
+            title = { Text(stringResource(R.string.earhaven_backup_preparing)) },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) },
+            confirmButton = {
+                TextButton(onClick = viewModel::cancelBackupPreparation) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+        is BackupExportState.ConfirmPartial -> AlertDialog(
+            onDismissRequest = viewModel::cancelBackupPreparation,
+            title = { Text(stringResource(R.string.earhaven_backup_missing_fingerprints)) },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        val count = export.trackLabels.size
+                        Text(pluralStringResource(R.plurals.earhaven_backup_partial_details, count, count))
+                    }
+                    items(export.trackLabels) { label ->
+                        Text(label ?: stringResource(R.string.earhaven_backup_unknown_track))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmPartialBackup) { Text(stringResource(R.string.earhaven_backup_confirm_partial)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::cancelBackupPreparation) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+        BackupExportState.Writing -> AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text(stringResource(R.string.earhaven_backup_saving)) },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) },
+            confirmButton = {},
+        )
+        BackupExportState.ChooseLocation, BackupExportState.PickerOpen, null -> Unit
     }
 
     if (state.restoringBackup) {

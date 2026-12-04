@@ -960,12 +960,13 @@ fun FeedScreen(
                                         HomeContainerSection(
                                             shape = getContainerShape("taste_strip"),
                                         ) {
+                                            val title = stringResource(R.string.feed_your_sound)
                                             TasteStrip(
                                                 tags = displayTags,
                                                 launching = state.launchingRadio,
                                                 onTagClick = { tag -> viewModel.playDiscoveryQuery(tag.displayName(), tag) },
                                                 onActionClick = onOpenGenres,
-                                                onLongClick = { sectionMenuTarget = "taste_strip" to "My genres" },
+                                                onLongClick = { sectionMenuTarget = "taste_strip" to title },
                                             )
                                         }
                                     }

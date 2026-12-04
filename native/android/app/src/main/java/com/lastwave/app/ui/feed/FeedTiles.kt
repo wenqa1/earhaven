@@ -430,6 +430,22 @@ internal fun TasteStrip(
         ) {
             items(tags, key = { it }, contentType = { "filter_tag" }) { tag ->
                 val isLoading = launching?.equals(tag.displayName(), ignoreCase = true) == true
+                val label = when (tag.trim().lowercase().replace('-', ' ').replace('_', ' ')) {
+                    "pop" -> R.string.stats_genre_pop
+                    "rock" -> R.string.stats_genre_rock
+                    "hip hop" -> R.string.stats_genre_hip_hop
+                    "indie" -> R.string.stats_genre_indie
+                    "electronic" -> R.string.stats_genre_electronic
+                    "r&b" -> R.string.stats_genre_rnb
+                    "synthwave" -> R.string.feed_genre_synthwave
+                    "alternative" -> R.string.feed_genre_alternative
+                    "metal" -> R.string.feed_genre_metal
+                    "jazz" -> R.string.feed_genre_jazz
+                    "classical" -> R.string.feed_genre_classical
+                    "lo fi" -> R.string.feed_genre_lo_fi
+                    "country" -> R.string.feed_genre_country
+                    else -> null
+                }?.let { stringResource(it) } ?: tag.displayName()
                 Surface(
                     onClick = { onTagClick(tag) },
                     shape = CircleShape,
@@ -448,17 +464,7 @@ internal fun TasteStrip(
                                 .background(MaterialTheme.colorScheme.primary),
                         )
                         Text(
-                            when (tag.lowercase().replace('-', ' ')) {
-                                "pop" -> "流行"
-                                "rock" -> "摇滚"
-                                "hip hop" -> "嘻哈"
-                                "indie" -> "独立音乐"
-                                "electronic" -> "电子音乐"
-                                "r&b" -> "节奏布鲁斯"
-                                "synthwave" -> "合成器浪潮"
-                                "alternative" -> "另类音乐"
-                                else -> tag.displayName()
-                            },
+                            text = label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,

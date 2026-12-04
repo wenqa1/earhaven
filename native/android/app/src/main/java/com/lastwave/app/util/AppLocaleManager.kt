@@ -78,15 +78,17 @@ class AppLocaleManager @Inject constructor(
      * (user changed it via system Settings), adopt it so the in-app picker
      * shows the truth. Called when MainActivity returns to the foreground.
      */
-    suspend fun syncFromSystemIfNeeded() = localeChange.withLock {
-        val persistedTag = withContext(Dispatchers.IO) { settingsPreferences.readLanguageTagSync() }
-        val adopted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            AppLanguage.forRelease(readFrameworkTag(appContext))
-        } else {
-            AppLanguage.forRelease(persistedTag)
-        }
-        if (adopted.tag != persistedTag || adopted.tag != settingsPreferences.settings.first().appLanguageTag) {
-            settingsPreferences.setAppLanguage(adopted)
+    suspend fun syncFromSystemIfNeeded() = withContext(Dispatchers.IO) {
+        localeChange.withLock {
+            val persistedTag = settingsPreferences.readLanguageTagSync()
+            val adopted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                AppLanguage.forRelease(readFrameworkTag(appContext))
+            } else {
+                AppLanguage.forRelease(persistedTag)
+            }
+            if (adopted.tag != persistedTag || adopted.tag != settingsPreferences.settings.first().appLanguageTag) {
+                settingsPreferences.setAppLanguage(adopted)
+            }
         }
     }
 

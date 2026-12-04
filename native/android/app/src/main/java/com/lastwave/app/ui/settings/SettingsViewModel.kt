@@ -3,8 +3,10 @@ package com.lastwave.app.ui.settings
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.backup.BackupCheck
 import com.lastwave.app.data.backup.BackupRepository
+import com.lastwave.app.data.backup.PreparedBackup
 import com.lastwave.app.data.backup.RestoreResult
 import com.lastwave.app.data.generate.GenerateRepository
 import com.lastwave.app.data.local.AccentMode
@@ -65,6 +67,14 @@ import javax.inject.Inject
 
 enum class PendingRestoreKind { FULL_BACKUP, PLAYLIST_MIRROR }
 
+sealed interface BackupExportState {
+    data object Preparing : BackupExportState
+    data class ConfirmPartial(val trackLabels: List<String?>) : BackupExportState
+    data object ChooseLocation : BackupExportState
+    data object PickerOpen : BackupExportState
+    data object Writing : BackupExportState
+}
+
 private val SettingsSharing = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000)
 private const val SETTINGS_TAG = "SettingsViewModel"
 
@@ -87,11 +97,13 @@ data class SettingsScreenState(
     val showColorWheel: Boolean = false,
     val showClearAllConfirm: Boolean = false,
     val showRestoreConfirm: Boolean = false,
+    val readingRestoreBackup: Boolean = false,
     val restoringBackup: Boolean = false,
     val pendingRestoreContent: String? = null,
     val pendingRestorePlaylistCount: Int? = null,
     val pendingRestoreKind: PendingRestoreKind? = null,
     val pendingRestoreUri: android.net.Uri? = null,
+    val backupExport: BackupExportState? = null,
     val showSessionKeyDialog: Boolean = false,
     val sessionKeyError: String? = null,
     val sessionKeyLoading: Boolean = false,
@@ -951,7 +963,9 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun requestClearAllData() = _uiState.update { if (it.restoringBackup) it else it.copy(showClearAllConfirm = true) }
+    fun requestClearAllData() = _uiState.update {
+        if (it.readingRestoreBackup || it.restoringBackup || it.backupExport != null) it else it.copy(showClearAllConfirm = true)
+    }
     fun dismissClearAllConfirm() = _uiState.update { it.copy(showClearAllConfirm = false) }
     fun confirmClearAllData(onComplete: () -> Unit) {
         if (_uiState.value.restoringBackup) return
@@ -983,25 +997,96 @@ class SettingsViewModel @Inject constructor(
 
     // ── Backup & Restore (§8.6) ──
 
-    fun exportBackup(uri: android.net.Uri, appVersionName: String) {
-        if (_uiState.value.restoringBackup) return
-        viewModelScope.launch {
+    private var backupPreparationJob: Job? = null
+    private var preparedBackup: PreparedBackup? = null
+
+    fun prepareBackup(appVersionName: String) {
+        val state = _uiState.value
+        if (state.backupExport != null || state.readingRestoreBackup || state.restoringBackup ||
+            state.showRestoreConfirm || state.showClearAllConfirm
+        ) return
+        _uiState.update { it.copy(backupExport = BackupExportState.Preparing) }
+        backupPreparationJob = viewModelScope.launch {
             try {
-                val json = backupRepository.buildBackup(appVersionName)
-                if (json.isBlank()) {
-                    _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_backup_empty)) }
-                    return@launch
+                val backup = backupRepository.buildBackup(appVersionName)
+                preparedBackup = backup
+                val labels = backup.trackLabelsWithoutFingerprints
+                _uiState.update {
+                    it.copy(backupExport = if (labels.isEmpty()) BackupExportState.ChooseLocation else BackupExportState.ConfirmPartial(labels))
                 }
-                val bytesWritten = fileExportHelper.writeTextToUri(uri, json)
-                runCatching { playlistRepository.exportPublicMirror() }
-                _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_backup_ok, bytesWritten / 1024)) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_backup_fail, e.localizedMessage ?: e.message)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ensureActive()
+                finishBackupExport(appContext.getString(R.string.toast_backup_fail, error.localizedMessage ?: error.message))
             }
         }
     }
 
+    fun cancelBackupPreparation() {
+        if (_uiState.value.backupExport == BackupExportState.Preparing || _uiState.value.backupExport is BackupExportState.ConfirmPartial) {
+            backupPreparationJob?.cancel()
+            finishBackupExport()
+        }
+    }
+
+    fun confirmPartialBackup() = _uiState.update {
+        if (it.backupExport is BackupExportState.ConfirmPartial) it.copy(backupExport = BackupExportState.ChooseLocation) else it
+    }
+
+    fun openBackupLocation(launchPicker: () -> Unit) {
+        if (_uiState.value.backupExport != BackupExportState.ChooseLocation) return
+        _uiState.update { it.copy(backupExport = BackupExportState.PickerOpen) }
+        try {
+            launchPicker()
+        } catch (_: Exception) {
+            finishBackupExport(appContext.getString(R.string.toast_no_picker))
+        }
+    }
+
+    fun savePreparedBackup(uri: android.net.Uri?) {
+        val backup = preparedBackup
+        if (_uiState.value.backupExport != BackupExportState.PickerOpen || backup == null) {
+            if (uri != null && _uiState.value.backupExport == null) {
+                showToast(appContext.getString(R.string.earhaven_backup_export_interrupted))
+            }
+            return
+        }
+        if (uri == null) {
+            finishBackupExport()
+            return
+        }
+        _uiState.update { it.copy(backupExport = BackupExportState.Writing) }
+        viewModelScope.launch {
+            val bytesWritten = try {
+                fileExportHelper.writeTextToUri(uri, backup.content)
+            } catch (error: CancellationException) {
+                finishBackupExport()
+                throw error
+            } catch (error: Exception) {
+                finishBackupExport(appContext.getString(R.string.toast_backup_fail, error.localizedMessage ?: error.message))
+                return@launch
+            }
+            val message = if (backup.trackLabelsWithoutFingerprints.isEmpty()) {
+                appContext.getString(R.string.toast_backup_ok, bytesWritten / 1024)
+            } else {
+                appContext.getString(R.string.earhaven_backup_partial_saved)
+            }
+            finishBackupExport(message)
+            runCatching { playlistRepository.exportPublicMirror() }
+        }
+    }
+
+    private fun finishBackupExport(message: String? = null) {
+        preparedBackup = null
+        backupPreparationJob = null
+        _uiState.update { it.copy(backupExport = null, toastMessage = message ?: it.toastMessage) }
+    }
+
     fun handleRestorePicked(uri: android.net.Uri) {
+        val state = _uiState.value
+        if (state.readingRestoreBackup || state.restoringBackup || state.backupExport != null) return
+        _uiState.update { it.copy(readingRestoreBackup = true) }
         viewModelScope.launch {
             try {
                 val content = fileExportHelper.readTextFromUri(uri)
@@ -1010,8 +1095,12 @@ class SettingsViewModel @Inject constructor(
                     return@launch
                 }
                 stagePendingRestore(content, uri)
+            } catch (error: CancellationException) {
+                throw error
             } catch (e: Exception) {
                 _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_restore_read, e.localizedMessage ?: e.message)) }
+            } finally {
+                _uiState.update { it.copy(readingRestoreBackup = false) }
             }
         }
     }
@@ -1046,28 +1135,27 @@ class SettingsViewModel @Inject constructor(
     /** Called once the file picker returns raw file content — validates and
      *  stages the restore, showing a confirm dialog with the item count
      *  before actually applying anything (§8.6). */
-    fun stagePendingRestore(content: String, uri: android.net.Uri) {
-        launchSettingsAction("stage the restore") {
-            val check = backupRepository.checkBackup(content)
-            if (check == BackupCheck.UnsupportedSchema) {
-                _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_newer_backup)) }
-                return@launchSettingsAction
-            }
-            val backupCount = (check as? BackupCheck.Valid)?.playlistCount
-            val playlistCount = backupCount ?: withContext(Dispatchers.IO) { playlistRepository.publicMirrorPlaylistCount(content) }
-            if (playlistCount == null) {
-                _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_not_json)) }
-                return@launchSettingsAction
-            }
-            _uiState.update {
-                if (it.restoringBackup) it else it.copy(
-                    showRestoreConfirm = true,
-                    pendingRestoreContent = content,
-                    pendingRestorePlaylistCount = playlistCount,
-                    pendingRestoreKind = if (backupCount != null) PendingRestoreKind.FULL_BACKUP else PendingRestoreKind.PLAYLIST_MIRROR,
-                    pendingRestoreUri = uri,
-                )
-            }
+    private suspend fun stagePendingRestore(content: String, uri: android.net.Uri) {
+        val check = backupRepository.checkBackup(content)
+        if (check == BackupCheck.UnsupportedSchema) {
+            _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_newer_backup)) }
+            return
+        }
+        val backupCount = (check as? BackupCheck.Valid)?.playlistCount
+        val playlistCount = backupCount ?: withContext(Dispatchers.IO) { playlistRepository.publicMirrorPlaylistCount(content) }
+        if (playlistCount == null) {
+            _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_not_json)) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                readingRestoreBackup = false,
+                showRestoreConfirm = true,
+                pendingRestoreContent = content,
+                pendingRestorePlaylistCount = playlistCount,
+                pendingRestoreKind = if (backupCount != null) PendingRestoreKind.FULL_BACKUP else PendingRestoreKind.PLAYLIST_MIRROR,
+                pendingRestoreUri = uri,
+            )
         }
     }
 
