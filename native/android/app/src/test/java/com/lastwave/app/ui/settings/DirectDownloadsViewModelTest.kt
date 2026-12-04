@@ -11,6 +11,7 @@ import com.lastwave.app.data.download.DirectDownloadTask
 import com.lastwave.app.data.download.DirectMediaKind
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.playback.MusicPlayer
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -45,6 +46,7 @@ class DirectDownloadsViewModelTest {
     private val repository = mockk<DirectDownloadRepository>()
     private val library = mockk<LocalMusicLibrary>()
     private val player = mockk<MusicPlayer>(relaxed = true)
+    private val conversion = mockk<VideoAudioConversion>()
     private val source = Uri.parse("content://downloads/11")
     private val task = DirectDownloadTask("task", "Song", "example.test", DirectDownloadStatus.COMPLETE,
         media = DirectDownloadMedia(DirectMediaKind.AUDIO, "audio/mpeg", "mp3"), importKey = "task-attempt-11")
@@ -58,7 +60,8 @@ class DirectDownloadsViewModelTest {
         coEvery { repository.tasks() } answers { tasks.value }
         coEvery { repository.completed(task.id) } returns (task to source)
         coEvery { repository.markImported(task.id) } returns Unit
-        viewModel = DirectDownloadsViewModel(RuntimeEnvironment.getApplication(), repository, library, player)
+        coEvery { conversion.hasUnfinishedTask() } returns false
+        viewModel = DirectDownloadsViewModel(RuntimeEnvironment.getApplication(), repository, library, player, conversion)
         viewModel.observe()
     }
 
@@ -143,5 +146,20 @@ class DirectDownloadsViewModelTest {
         val saveEvent = async { viewModel.events.first() }
         viewModel.prepareSave(task.id)
         assertThat(saveEvent.await()).isEqualTo(DirectDownloadEvent.Save(task.id, "Song.mp4"))
+    }
+
+    @Test
+    fun secondConversionCanBeOpenedAfterTheCurrentTaskFinishes() = runTest(dispatcher) {
+        val video = task.copy(media = DirectDownloadMedia(DirectMediaKind.VIDEO, "video/mp4", "mp4", canConvertToMp3 = true))
+        coEvery { repository.completed(task.id) } returns (video to source)
+        coEvery { conversion.hasUnfinishedTask() } returns true
+
+        viewModel.convert(task.id)
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_finish_current)
+
+        coEvery { conversion.hasUnfinishedTask() } returns false
+        val event = async { viewModel.events.first() }
+        viewModel.convert(task.id)
+        assertThat(event.await()).isEqualTo(DirectDownloadEvent.Convert(source))
     }
 }

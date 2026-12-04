@@ -464,10 +464,10 @@
     <string name="menu_download_progress">下载正在进行中</string>
     <string name="menu_download_tier">下载 (%1$s)</string>
     <string name="menu_quality_atmos">Dolby Atmos</string>
-    <string name="menu_quality_hires">高分辨率</string>
-    <string name="menu_quality_cd">无损CD</string>
-    <string name="menu_quality_standard">标准型</string>
-    <string name="menu_quality_saver">数据保护程序</string>
+    <string name="menu_quality_hires">高解析度</string>
+    <string name="menu_quality_cd">CD 无损</string>
+    <string name="menu_quality_standard">标准</string>
+    <string name="menu_quality_saver">节省流量</string>
     <string name="menu_quality_youtube">YouTube</string>
     <string name="menu_resolving_genre">解决类型...</string>
     <string name="menu_genre_value">类型：%1$s</string>
@@ -709,8 +709,8 @@
     <string name="player_play_pause_cd">播放或暂停</string>
     <string name="player_create_cd">创建播放列表</string>
     <string name="player_lyrics_offset_cd">歌词同步偏移</string>
-    <string name="player_seek_back_cd">寻求倒带</string>
-    <string name="player_seek_fwd_cd">向前寻求</string>
+    <string name="player_seek_back_cd">快退</string>
+    <string name="player_seek_fwd_cd">快进</string>
     <string name="player_show_lyrics_cd">显示歌词</string>
     <string name="player_delete_cd">删除</string>
     <string name="player_menu_cd">菜单</string>

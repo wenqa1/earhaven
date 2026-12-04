@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -439,7 +440,7 @@ internal fun ModernLyricsControls(
                                 modifier = Modifier.height(26.dp),
                             ) {
                                 Text(
-                                    "Reset",
+                                    stringResource(R.string.common_reset),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -518,7 +519,9 @@ internal fun ModernLyricsControls(
                 ) {
                     Icon(
                         if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                        contentDescription = if (isFullscreen) "Exit fullscreen lyrics" else "Fullscreen lyrics",
+                        contentDescription = stringResource(
+                            if (isFullscreen) R.string.video_exit_fullscreen else R.string.video_enter_fullscreen,
+                        ),
                         modifier = Modifier.size(24.dp),
                         tint = Color.White.copy(alpha = 0.90f),
                     )
@@ -553,7 +556,7 @@ internal fun ModernLyricsControls(
             ) {
                 Icon(
                     Icons.Filled.MoreVert,
-                    contentDescription = "Lyrics options",
+                    contentDescription = stringResource(R.string.earhaven_lyrics_options),
                     modifier = Modifier.size(24.dp),
                     tint = Color.White.copy(alpha = 0.90f),
                 )
@@ -805,7 +808,7 @@ internal fun LyricsOptionsMenuDialog(
                         }
                     }
                     Text(
-                        text = "Lyrics options",
+                        text = stringResource(R.string.earhaven_lyrics_options),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -815,11 +818,10 @@ internal fun LyricsOptionsMenuDialog(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             Icons.Filled.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.common_close),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
@@ -828,8 +830,8 @@ internal fun LyricsOptionsMenuDialog(
 
                 // Provider and Share sit side by side as one connected pair.
                 val actions = listOfNotNull(
-                    onOpenLyricsSource?.let { Triple(Icons.Filled.Lyrics, "Provider", it) },
-                    if (canShareLyrics) Triple(Icons.Filled.Share, "Share lyrics", onShareLyrics) else null,
+                    onOpenLyricsSource?.let { Triple(Icons.Filled.Lyrics, R.string.earhaven_lyrics_provider, it) },
+                    if (canShareLyrics) Triple(Icons.Filled.Share, R.string.earhaven_lyrics_share, onShareLyrics) else null,
                 )
                 if (actions.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -846,10 +848,8 @@ internal fun LyricsOptionsMenuDialog(
                                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    label,
+                                    stringResource(label),
                                     style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
@@ -860,15 +860,18 @@ internal fun LyricsOptionsMenuDialog(
                 var localScale by remember(lyricsFontScale) { mutableFloatStateOf(lyricsFontScale) }
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Text size", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            stringResource(R.string.ly_size_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
                         Text(
                             "${(localScale * 100).roundToInt()}%",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 16.dp),
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                         if (localScale != 1.0f) {
                             TextButton(
@@ -878,9 +881,8 @@ internal fun LyricsOptionsMenuDialog(
                                     onLyricsFontScaleChange(1.0f)
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(32.dp),
                             ) {
-                                Text("Reset", style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.common_reset), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -909,9 +911,9 @@ internal fun LyricsOptionsMenuDialog(
                 val onCenteredChange = alignment.onCenteredChange
                 if (onCenteredChange != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Alignment", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(stringResource(R.string.earhaven_lyrics_alignment), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(false to "Auto", true to "Center").forEachIndexed { index, (centered, label) ->
+                            listOf(false to R.string.earhaven_lyrics_auto, true to R.string.earhaven_lyrics_center).forEachIndexed { index, (centered, label) ->
                                 val selected = alignment.centered == centered
                                 LyricsOptionsPill(
                                     selected = selected,
@@ -923,7 +925,7 @@ internal fun LyricsOptionsMenuDialog(
                                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(label, style = MaterialTheme.typography.titleSmall)
+                                    Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
                                 }
                             }
                         }
@@ -934,11 +936,11 @@ internal fun LyricsOptionsMenuDialog(
 
                 LyricsOptionsRow(
                     Icons.Filled.Palette,
-                    "Lyrics style",
+                    stringResource(R.string.earhaven_lyrics_style),
                     onClick = { showStyleDialog = true },
                 ) {
                     Text(
-                        lyricsStyle.displayName,
+                        stringResource(lyricsStyle.labelRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -963,13 +965,13 @@ internal fun LyricsOptionsMenuDialog(
                 }
 
                 if (translationAvailable) {
-                    LyricsOptionsRow(Icons.Filled.Translate, "Translate lyrics", onToggleTranslation) {
+                    LyricsOptionsRow(Icons.Filled.Translate, stringResource(R.string.ly_translate_cd), onToggleTranslation) {
                         androidx.compose.material3.Switch(
                             checked = displayMode == LyricsDisplayMode.Translated,
                             onCheckedChange = { onToggleTranslation() },
                         )
                     }
-                    LyricsOptionsRow(Icons.Filled.Language, "Romanize lyrics", onToggleRomanization) {
+                    LyricsOptionsRow(Icons.Filled.Language, stringResource(R.string.ly_romanize_cd), onToggleRomanization) {
                         androidx.compose.material3.Switch(
                             checked = displayMode == LyricsDisplayMode.Romanized,
                             onCheckedChange = { onToggleRomanization() },
@@ -980,7 +982,7 @@ internal fun LyricsOptionsMenuDialog(
                 if (onOpenLyricsOffset != null) {
                     LyricsOptionsRow(
                         Icons.Filled.Timer,
-                        "Sync offset",
+                        stringResource(R.string.ly_offset_title),
                         onClick = {
                             onDismiss()
                             onOpenLyricsOffset()
@@ -1004,11 +1006,9 @@ internal fun LyricsOptionsMenuDialog(
                 androidx.compose.material3.Button(
                     onClick = onDismiss,
                     shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(38.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Done", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.common_done), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1040,10 +1040,10 @@ private fun LyricsOptionsPill(
         shape = shape,
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.height(38.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -1061,6 +1061,7 @@ private fun LyricsOptionsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),

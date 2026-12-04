@@ -536,7 +536,7 @@ internal fun PinnedChipsBar(
                             .padding(horizontal = 16.dp),
                     ) {
                         Text(
-                            text = "All",
+                            text = stringResource(R.string.earhaven_library_all),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
                             color = textColor,

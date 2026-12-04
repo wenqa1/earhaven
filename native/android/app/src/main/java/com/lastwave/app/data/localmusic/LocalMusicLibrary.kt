@@ -421,6 +421,14 @@ class LocalMusicLibrary @Inject constructor(
             }
         }
 
+    internal suspend fun findConvertedVideoAudioByPath(path: String): GeneratedTrack? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val audio = File(path)
+            if (clearingSavedData || audio.parentFile != videoAudioDir || audio.extension != "mp3") return@withLock null
+            findSavedManagedAudio(audio)
+        }
+    }
+
     private suspend fun findSavedManagedAudio(audio: File): GeneratedTrack? {
         if (!audio.isFile || audio.length() == 0L) return null
         val path = audio.absolutePath

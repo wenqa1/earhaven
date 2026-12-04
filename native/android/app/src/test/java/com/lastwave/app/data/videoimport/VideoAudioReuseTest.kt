@@ -2,7 +2,10 @@ package com.lastwave.app.data.videoimport
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
@@ -16,9 +19,15 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +59,11 @@ class VideoAudioReuseTest {
         every { context.filesDir } returns temp.newFolder("files")
         every { context.cacheDir } returns temp.newFolder("cache")
         every { context.contentResolver } returns resolver
-        every { resolver.openInputStream(uri) } answers { sourceBytes.inputStream() }
+        every { resolver.openAssetFileDescriptor(uri, "r", any()) } answers {
+            val source = File(temp.root, "synthetic-video").apply { writeBytes(sourceBytes) }
+            AssetFileDescriptor(ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY), 0,
+                AssetFileDescriptor.UNKNOWN_LENGTH)
+        }
         coEvery { repository.getLocalSongs() } answers { playlist }
         coEvery { repository.getAll() } answers { listOf(playlist) }
         coEvery { repository.mergeLocalSongs(any(), any(), emptySet()) } answers {
@@ -143,6 +156,51 @@ class VideoAudioReuseTest {
         assertThat(File(original.url).readText()).isEqualTo("first MP3")
         assertThat(videoAudioDirectory(context.filesDir).listFiles()?.toList()).containsExactly(File(original.url))
         assertThat(importer.savedConversion(uri)).isNull()
+    }
+
+    @Test
+    fun cancellationSignalsProviderWhenOpeningSourceIsBlocked() = runBlocking<Unit> {
+        val opened = CompletableDeferred<Unit>()
+        val signalled = CountDownLatch(1)
+        every { resolver.openAssetFileDescriptor(uri, "r", any()) } answers {
+            val signal = thirdArg<CancellationSignal>()
+            signal.setOnCancelListener { signalled.countDown() }
+            opened.complete(Unit)
+            if (!signalled.await(5, TimeUnit.SECONDS)) throw IOException("Provider was not cancelled")
+            signal.throwIfCanceled()
+            null
+        }
+        val reading = launch { importer.snapshot(uri, File(temp.root, "snapshot")) }
+
+        withTimeout(2_000L) { opened.await() }
+        reading.cancel()
+        withTimeout(2_000L) { reading.join() }
+
+        assertThat(signalled.count).isEqualTo(0L)
+    }
+
+    @Test
+    fun cancellationClosesSourceWhileReadIsBlocked() = runBlocking<Unit> {
+        val readingStarted = CompletableDeferred<Unit>()
+        val closed = CountDownLatch(1)
+        val stream = mockk<FileInputStream>()
+        val descriptor = mockk<AssetFileDescriptor>()
+        every { resolver.openAssetFileDescriptor(uri, "r", any()) } returns descriptor
+        every { descriptor.createInputStream() } returns stream
+        every { stream.read(any<ByteArray>()) } answers {
+            readingStarted.complete(Unit)
+            if (!closed.await(5, TimeUnit.SECONDS)) throw IOException("Source was not closed")
+            throw IOException("Source closed")
+        }
+        every { stream.close() } answers { closed.countDown() }
+        val reading = launch { importer.snapshot(uri, File(temp.root, "snapshot")) }
+
+        withTimeout(2_000L) { readingStarted.await() }
+        reading.cancel()
+        withTimeout(2_000L) { reading.join() }
+
+        verify(exactly = 1) { stream.close() }
+        verify(exactly = 0) { descriptor.close() }
     }
 
     private suspend fun save(output: String): GeneratedTrack {

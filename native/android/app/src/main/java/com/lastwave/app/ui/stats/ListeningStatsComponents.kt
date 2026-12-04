@@ -83,10 +83,10 @@ fun StatsFilterChip(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(38.dp).semantics { this.selected = selected },
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected },
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

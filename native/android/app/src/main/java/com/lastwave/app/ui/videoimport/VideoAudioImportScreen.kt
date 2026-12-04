@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,21 +21,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,16 +56,30 @@ import coil.compose.AsyncImage
 import com.lastwave.app.R
 import com.lastwave.app.data.videoimport.VideoAudioSource
 import com.lastwave.app.data.videoimport.VideoCoverFrame
+import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.PredictiveBackScreen
+import com.lastwave.app.ui.common.safeDrawingBottomPadding
+import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.ui.settings.formatDuration
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.Uri? = null,
-    viewModel: VideoAudioImportViewModel = hiltViewModel()) {
+internal fun VideoAudioImportScreen(
+    onBack: () -> Unit,
+    initialUri: android.net.Uri? = null,
+    taskRequested: Boolean = false,
+    onTaskRequestHandled: () -> Unit = {},
+    viewModel: VideoAudioImportViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(initialUri) { initialUri?.let(viewModel::loadInitialVideoOnce) }
+    LaunchedEffect(taskRequested) {
+        if (taskRequested) {
+            viewModel.showBackgroundTask()
+            onTaskRequestHandled()
+        }
+    }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::loadVideo)
     }
@@ -79,27 +90,33 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.
         uri?.let(viewModel::export)
     }
     val pickVideo = { videoPicker.launch(arrayOf("video/*")) }
-    val canGoBack = !state.step.busy || state.step == ImportStep.READING
-    val back = {
-        if (state.step == ImportStep.CONVERTING) viewModel.cancel()
-        else if (canGoBack) onBack()
-    }
+    val canGoBack = state.step != ImportStep.EXPORTING
+    val back = { if (canGoBack) onBack() }
     PredictiveBackScreen(onBack = back) {
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.video_audio_title)) },
-                navigationIcon = {
-                    IconButton(onClick = back, enabled = canGoBack || state.step == ImportStep.CONVERTING) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.storage_back))
-                    }
-                },
-            )
-        }) { insets ->
-            Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+        GlassHeaderLayout(
+            modifier = Modifier.fillMaxSize(),
+            header = { modifier, backdrop ->
+                ExpressiveHeader(
+                    title = stringResource(R.string.video_audio_title),
+                    modifier = modifier,
+                    onBack = back,
+                    backdrop = backdrop,
+                    backEnabled = canGoBack,
+                    titleMaxLines = 2,
+                )
+            },
+        ) { topInset ->
+            Box(Modifier.fillMaxSize().safeHorizontalContentPadding(), contentAlignment = Alignment.TopCenter) {
                 Column(
-                    Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Modifier
+                        .widthIn(max = 620.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
-                        .padding(top = 12.dp, bottom = LocalMiniPlayerScrollClearance.current + 24.dp),
+                        .padding(
+                            top = topInset + 16.dp,
+                            bottom = LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding() + 24.dp,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     val feedback = state.error ?: state.message
@@ -113,6 +130,28 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.
                     val video = state.video
                     val result = state.result
                     when {
+                        state.step == ImportStep.PREPARING || state.step == ImportStep.CONVERTING ||
+                            state.step == ImportStep.CANCELLING || state.step == ImportStep.SAVING ||
+                            state.step == ImportStep.INTERRUPTED || state.step == ImportStep.CLEANUP_FAILED -> {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    val title = state.taskTitle ?: video?.title
+                                    val duration = state.taskDurationMs.takeIf { it > 0 } ?: video?.durationMs
+                                    if (title != null) Text(title, style = MaterialTheme.typography.titleLarge)
+                                    if (duration != null && duration > 0) {
+                                        Text(formatDuration(duration), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    ConversionProgress(state, viewModel::cancel, viewModel::resumeConversion)
+                                }
+                            }
+                        }
                         result != null -> {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(14.dp),
@@ -125,7 +164,9 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text(result.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        val resultLabel = if (video == null) R.string.video_audio_reused else R.string.video_audio_saved
+                                        val resultLabel = if (video == null && state.taskTitle == null) {
+                                            R.string.video_audio_reused
+                                        } else R.string.video_audio_saved
                                         Text(stringResource(resultLabel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
@@ -143,31 +184,43 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.
                             if (state.step == ImportStep.EXPORTING) Progress(R.string.video_audio_exporting)
                         }
                         video == null -> {
-                            Text(stringResource(R.string.video_audio_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (state.step == ImportStep.READING) Progress(R.string.video_audio_reading)
-                            else Button(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.video_audio_select))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Icon(Icons.Filled.VideoFile, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        stringResource(R.string.video_audio_intro),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    if (state.step == ImportStep.READING) Progress(R.string.video_audio_reading)
+                                    else Button(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.video_audio_select))
+                                    }
+                                }
                             }
                         }
                         else -> {
                             Text(video.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (video.durationMs > 0) Text(formatDuration(video.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (state.step == ImportStep.CONVERTING || state.step == ImportStep.CANCELLING || state.step == ImportStep.SAVING) {
-                                ConversionProgress(state, viewModel::cancel)
-                            } else {
-                                CoverOptions(
-                                    video = video, cover = state.cover, enabled = state.step == ImportStep.READY,
-                                    onFrame = viewModel::selectFrame, onFrameAt = viewModel::loadFrame,
-                                    onAutomatic = viewModel::selectSuggestedCover,
-                                    onPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                )
-                                if (state.step == ImportStep.LOADING_COVER) Progress(R.string.video_audio_reading_cover)
-                                Button(onClick = viewModel::convert, enabled = !state.step.busy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(stringResource(R.string.video_audio_convert))
-                                }
-                                TextButton(onClick = pickVideo, enabled = !state.step.busy) {
-                                    Text(stringResource(R.string.video_audio_select_another))
-                                }
+                            CoverOptions(
+                                video = video, cover = state.cover, enabled = state.step == ImportStep.READY,
+                                onFrame = viewModel::selectFrame, onFrameAt = viewModel::loadFrame,
+                                onAutomatic = viewModel::selectSuggestedCover,
+                                onPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            )
+                            if (state.step == ImportStep.LOADING_COVER) Progress(R.string.video_audio_reading_cover)
+                            Button(onClick = viewModel::convert, enabled = !state.step.busy, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.video_audio_convert))
+                            }
+                            TextButton(onClick = pickVideo, enabled = !state.step.busy) {
+                                Text(stringResource(R.string.video_audio_select_another))
                             }
                         }
                     }
@@ -177,6 +230,7 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun CoverOptions(
     video: VideoAudioSource,
@@ -229,28 +283,49 @@ private fun CoverOptions(
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = frameCd },
         )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = onPhoto, enabled = enabled, modifier = Modifier.weight(1f)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = onPhoto, enabled = enabled) {
             Text(stringResource(R.string.video_audio_choose_photo))
         }
-        if (video.suggestedFrame != null) TextButton(onClick = onAutomatic, enabled = enabled, modifier = Modifier.weight(1f)) {
+        if (video.suggestedFrame != null) TextButton(onClick = onAutomatic, enabled = enabled) {
             Text(stringResource(R.string.video_audio_auto_cover))
         }
     }
 }
 
 @Composable
-private fun ConversionProgress(state: VideoAudioImportState, onCancel: () -> Unit) {
+private fun ConversionProgress(
+    state: VideoAudioImportState,
+    onCancel: () -> Unit,
+    onResume: () -> Unit,
+) {
     when (state.step) {
+        ImportStep.PREPARING -> {
+            Progress(R.string.video_audio_preparing)
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
+        }
         ImportStep.SAVING -> Progress(R.string.video_audio_saving)
         ImportStep.CANCELLING -> Progress(R.string.video_audio_cancelling)
-        else -> {
-            if ((state.video?.durationMs ?: 0L) > 0) {
+        ImportStep.CLEANUP_FAILED -> {
+            Button(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.video_audio_retry_cleanup))
+            }
+        }
+        ImportStep.INTERRUPTED -> {
+            Text(stringResource(R.string.video_audio_interrupted), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.video_audio_resume))
+            }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
+        }
+        ImportStep.CONVERTING -> {
+            if (state.taskDurationMs > 0L) {
                 Text(stringResource(R.string.video_audio_progress, state.progress))
                 LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
             } else Progress(R.string.video_audio_converting)
             TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
         }
+        else -> Unit
     }
 }
 

@@ -14,11 +14,17 @@
     <string name="video_audio_photo_cover">Photo cover</string>
     <string name="video_audio_choose_photo">Choose a photo</string>
     <string name="video_audio_convert">Convert and add to library</string>
+    <string name="video_audio_preparing">Preparing video…</string>
     <string name="video_audio_converting">Converting to MP3…</string>
     <string name="video_audio_progress">Converting to MP3 · %1$d%%</string>
     <string name="video_audio_saving">Saving to Local songs…</string>
     <string name="video_audio_cancelling">Cancelling conversion…</string>
     <string name="video_audio_cancelled">Conversion cancelled</string>
+    <string name="video_audio_interrupted">Conversion was interrupted. Restart to finish saving the MP3.</string>
+    <string name="video_audio_resume">Restart conversion</string>
+    <string name="video_audio_retry_cleanup">Retry cleanup</string>
+    <string name="video_audio_background_start_failed">Could not start background conversion. Keep this screen open and try again.</string>
+    <string name="video_audio_cleanup_failed">Could not clear temporary conversion files. Try again.</string>
     <string name="video_audio_saved">MP3 added to Local songs</string>
     <string name="video_audio_reused">Opened existing MP3</string>
     <string name="video_audio_already_converted">This video was already converted. The existing MP3 is ready to play.</string>

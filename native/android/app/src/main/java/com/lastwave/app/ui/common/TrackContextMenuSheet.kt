@@ -72,7 +72,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -477,13 +476,13 @@ fun TrackContextMenuSheet(
     }
 
     val sheetShape = if (useLegacyTrackMenu) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ModalBottomSheet(
+    LiquidGlassBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        glassEnabled = useMenuBlur,
         dragHandle = {
             if (useLegacyTrackMenu) {
                 Surface(
@@ -498,7 +497,6 @@ fun TrackContextMenuSheet(
             }
         },
     ) {
-        EdgeToEdgeDialogWindow(blurBehind = true)
         if (useLegacyTrackMenu) {
             ClassicTrackMenuContent(
                 target = target,

@@ -156,7 +156,11 @@ fun LastWaveNavHost(
         if (route != null && currentRoute != null &&
             currentRoute != Screen.Splash.route && currentRoute != Screen.Login.route
         ) {
-            if (currentRoute != route) {
+            val alreadyInVideoImport = currentRoute == Screen.VideoAudioImport.route &&
+                route == Screen.VideoAudioImport.createRoute()
+            if (alreadyInVideoImport) {
+                currentBackStackEntry?.savedStateHandle?.set("showVideoConversionTask", true)
+            } else if (currentRoute != route) {
                 navController.navigate(route) {
                     launchSingleTop = true
                 }
@@ -455,9 +459,13 @@ fun LastWaveNavHost(
         composable(Screen.VideoAudioImport.route, arguments = listOf(
             androidx.navigation.navArgument("uri") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null },
         )) { backStackEntry ->
+            val taskRequested by backStackEntry.savedStateHandle
+                .getStateFlow("showVideoConversionTask", false).collectAsStateWithLifecycle()
             com.lastwave.app.ui.videoimport.VideoAudioImportScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
                 initialUri = backStackEntry.arguments?.getString("uri")?.let(android.net.Uri::parse),
+                taskRequested = taskRequested,
+                onTaskRequestHandled = { backStackEntry.savedStateHandle["showVideoConversionTask"] = false },
             )
         }
 

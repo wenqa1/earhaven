@@ -1,0 +1,244 @@
+package com.lastwave.app.data.videoimport
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
+import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.R
+import com.lastwave.app.data.generate.GeneratedTrack
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE, application = Application::class)
+class VideoAudioConversionTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val context = mockk<Context>()
+    private val resolver = mockk<ContentResolver>(relaxed = true)
+    private val importer = mockk<VideoAudioImporter>()
+    private val uri = Uri.parse("content://example.test/document/synthetic-video")
+    private val digest = ByteArray(32) { 7 }
+    private val artwork = byteArrayOf(10, 20, 30)
+    private val track = GeneratedTrack(name = "Synthetic", artist = "", url = "/test/synthetic.mp3")
+    private lateinit var store: VideoAudioTaskStore
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val root = temp.newFolder("no-backup")
+        store = VideoAudioTaskStore(File(root, "video-audio-task"))
+        every { context.noBackupFilesDir } returns root
+        every { context.contentResolver } returns resolver
+        every { context.packageName } returns "com.lastwave.app"
+        every { context.getSystemService(NotificationManager::class.java) } returns null
+        every { context.startForegroundService(any()) } returns ComponentName("com.lastwave.app", "TestService")
+        coEvery { importer.savedConversion(uri, any()) } returns null
+        coEvery { importer.savedResult(track.url) } returns track
+        store.save(SavedVideoAudioTask(
+            id = "task",
+            title = "Synthetic",
+            durationMs = 120L,
+            source = uri.toString(),
+            artwork = Base64.encodeToString(artwork, Base64.NO_WRAP),
+            snapshotDigest = Base64.encodeToString(digest, Base64.NO_WRAP),
+        ))
+        store.snapshot.writeText("Original source bytes")
+        store.staging.writeText("Unfinished MP3")
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun resumesFromCommittedSourceAndRestoresResultAfterAnotherProcessStart() = runTest {
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            assertThat(arg<File>(3).readText()).isEqualTo("Original source bytes")
+            assertThat(arg<ByteArray>(4)).isEqualTo(digest)
+            assertThat(arg<ByteArray>(5)).isEqualTo(artwork)
+            assertThat(arg<File>(6).exists()).isFalse()
+            arg<suspend () -> Unit>(8).invoke()
+            track
+        }
+        val conversion = reopen()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
+        conversion.resume("task")
+        checkNotNull(conversion.run("task", this)).join()
+
+        assertThat(conversion.task.value?.result).isEqualTo(track)
+        assertThat(store.snapshot.exists()).isFalse()
+        assertThat(store.staging.exists()).isFalse()
+        assertThat(store.load()?.source).isNull()
+        assertThat(store.load()?.artwork).isNull()
+        assertThat(reopen().task.value?.result).isEqualTo(track)
+        coVerify(exactly = 0) { importer.snapshot(any(), any()) }
+        verify(exactly = 0) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    @Test
+    fun staleNotificationCannotCancelCurrentTaskAndCancellationRemovesParts() = runTest {
+        val encoding = CompletableDeferred<Unit>()
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            arg<File>(6).writeText("Still encoding")
+            arg<(Int) -> Unit>(7).invoke(24)
+            encoding.complete(Unit)
+            awaitCancellation()
+        }
+        val conversion = reopen()
+        conversion.resume("task")
+        val worker = checkNotNull(conversion.run("task", this))
+        encoding.await()
+
+        assertThat(conversion.cancel("previous-task")).isNull()
+        assertThat(conversion.task.value?.progress).isEqualTo(24)
+        checkNotNull(conversion.cancel("task")).join()
+
+        assertThat(worker.isCancelled).isTrue()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CANCELLED)
+        assertThat(store.snapshot.exists()).isFalse()
+        assertThat(store.staging.exists()).isFalse()
+        assertThat(store.load()).isNull()
+    }
+
+    @Test
+    fun cleanupBeforeLibraryResetWaitsForAnInFlightCommit() = runTest {
+        val committing = CompletableDeferred<Unit>()
+        val finishCommit = CompletableDeferred<Unit>()
+        val libraryReset = CompletableDeferred<Unit>()
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            arg<suspend () -> Unit>(8).invoke()
+            withContext(NonCancellable) {
+                committing.complete(Unit)
+                finishCommit.await()
+                track
+            }
+        }
+        val conversion = reopen()
+        conversion.resume("task")
+        val worker = checkNotNull(conversion.run("task", this))
+        committing.await()
+        val reset = async { conversion.clearSavedData { libraryReset.complete(Unit) } }
+        conversion.task.filterNotNull().first { it.phase == VideoAudioPhase.CANCELLING }
+
+        assertThat(libraryReset.isCompleted).isFalse()
+        finishCommit.complete(Unit)
+        reset.await()
+
+        assertThat(worker.isCompleted).isTrue()
+        assertThat(libraryReset.isCompleted).isTrue()
+        assertThat(conversion.task.value).isNull()
+        assertThat(store.load()).isNull()
+    }
+
+    @Test
+    fun failedResetCanRetryCleanupWithoutResumingTheConversion() = runTest {
+        val conversion = reopen()
+        val blockedMarker = File(store.snapshot.parentFile, "discarded")
+        check(blockedMarker.mkdir())
+        val reset = runCatching {
+            conversion.clearSavedData { error("Library should stay intact when task cleanup fails") }
+        }
+        assertThat(reset.exceptionOrNull()).isInstanceOf(IOException::class.java)
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
+        conversion.resume("task")
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
+
+        check(blockedMarker.delete())
+        checkNotNull(conversion.cancel("task")).join()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CANCELLED)
+        assertThat(conversion.task.value?.error).isNull()
+        assertThat(store.load()).isNull()
+        assertThat(store.snapshot.exists()).isFalse()
+    }
+
+    @Test
+    fun restartAfterLibraryCommitShowsResultWithoutReencoding() = runTest {
+        coEvery { importer.savedConversion(uri, any()) } returns track
+
+        assertThat(reopen().task.value?.result).isEqualTo(track)
+        assertThat(store.snapshot.exists()).isFalse()
+        assertThat(store.staging.exists()).isFalse()
+        assertThat(store.load()?.resultPath).isEqualTo(track.url)
+        coVerify(exactly = 0) { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun cancellationPersistedBeforeProcessDeathCannotBeResumed() = runTest {
+        store.save(checkNotNull(store.load()).copy(releaseReadPermission = true))
+        store.markDiscarded()
+        val conversion = VideoAudioConversion(context, importer)
+        conversion.refreshCompletedTask()
+
+        assertThat(conversion.task.value).isNull()
+        assertThat(store.load()).isNull()
+        assertThat(store.snapshot.exists()).isFalse()
+        assertThat(store.staging.exists()).isFalse()
+        verify(exactly = 1) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    @Test
+    fun interruptionDuringCoverEncodingRequiresReselection() = runTest {
+        store.save(checkNotNull(store.load()).copy(artworkReady = false, artwork = null, snapshotDigest = null))
+        val conversion = reopen()
+
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.FAILED)
+        assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_cover_failed)
+        assertThat(conversion.hasUnfinishedTask()).isFalse()
+        assertThat(store.load()?.source).isNull()
+        assertThat(store.snapshot.exists()).isFalse()
+        coVerify(exactly = 0) { importer.snapshot(any(), any()) }
+    }
+
+    @Test
+    fun terminalFailureReopensWithFeedbackAndNoPrivateSource() = runTest {
+        store.save(checkNotNull(store.load()).copy(snapshotDigest = null))
+        coEvery { importer.snapshot(uri, any()) } throws FileNotFoundException("Synthetic document was moved")
+        val conversion = reopen()
+        conversion.resume("task")
+        checkNotNull(conversion.run("task", this)).join()
+        val state = reopen().task.value
+
+        assertThat(state?.phase).isEqualTo(VideoAudioPhase.FAILED)
+        assertThat(state?.error).isEqualTo(R.string.video_audio_read_failed)
+        assertThat(store.load()?.source).isNull()
+        assertThat(store.load()?.artwork).isNull()
+    }
+
+    private suspend fun reopen(): VideoAudioConversion =
+        VideoAudioConversion(context, importer).also { it.task.filterNotNull().first() }
+}

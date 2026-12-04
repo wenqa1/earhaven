@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Vibration
 import com.lastwave.app.data.local.CELLULAR_QUALITY_AUTO
+import com.lastwave.app.data.local.HiResStart
 import com.lastwave.app.data.local.musicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
@@ -278,6 +279,7 @@ import com.lastwave.app.data.local.eqBandLabel
 import com.lastwave.app.ui.common.ConnectedButtonGroup
 import com.lastwave.app.ui.common.ConnectedButtonItem
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.common.adaptiveContentWidth
@@ -367,16 +369,23 @@ enum class SettingsTab(
     ),
 }
 
-private fun streamingQualityLabel(quality: Int): String = when (quality) {
-    CELLULAR_QUALITY_AUTO -> "Auto"
-    28 -> "Dolby Atmos"
-    27, 7 -> "Hi-Res Lossless"
-    6 -> "CD Lossless"
-    5 -> "Standard (320 kbps)"
-    4 -> "Data Saver"
-    -1 -> "YouTube Music"
-    else -> "Hi-Res Lossless"
+private fun streamingQualityLabel(quality: Int): Int = when (quality) {
+    CELLULAR_QUALITY_AUTO -> R.string.earhaven_audio_quality_auto
+    28 -> R.string.menu_quality_atmos
+    27, 7 -> R.string.earhaven_audio_quality_hires
+    6 -> R.string.menu_quality_cd
+    5 -> R.string.earhaven_audio_quality_standard
+    4 -> R.string.menu_quality_saver
+    -1 -> R.string.earhaven_audio_quality_youtube
+    else -> R.string.earhaven_audio_quality_hires
 }
+
+private val HiResStart.labelRes: Int
+    get() = when (this) {
+        HiResStart.FAST -> R.string.earhaven_playback_start_fast
+        HiResStart.DIRECT -> R.string.earhaven_playback_start_quality
+        HiResStart.NEVER -> R.string.earhaven_playback_start_keep
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -788,18 +797,20 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_audio))
-                    val wifiQualitySubtitle = streamingQualityLabel(misc.wifiStreamingQuality)
-                    val cellularQualitySubtitle = streamingQualityLabel(misc.cellularStreamingQuality)
-                    val downloadQualitySubtitle = when (misc.downloadQuality) {
-                        28 -> "Dolby Atmos (Spatial Immersive Audio)"
-                        27 -> "Hi-Res (24-bit / 192 kHz FLAC)"
-                        7 -> "Hi-Res (24-bit / 96 kHz FLAC)"
-                        6 -> "CD Lossless (16-bit / 44.1 kHz FLAC)"
-                        5 -> "Standard (320 kbps MP3)"
-                        4 -> "Data Saver (96 kbps HE-AAC)"
-                        -1 -> "YouTube Music (AAC / Opus)"
-                        else -> "Hi-Res (24-bit / 192 kHz FLAC)"
-                    }
+                    val wifiQualitySubtitle = stringResource(streamingQualityLabel(misc.wifiStreamingQuality))
+                    val cellularQualitySubtitle = stringResource(streamingQualityLabel(misc.cellularStreamingQuality))
+                    val downloadQualitySubtitle = stringResource(
+                        when (misc.downloadQuality) {
+                            28 -> R.string.menu_quality_atmos
+                            27 -> R.string.earhaven_audio_quality_192
+                            7 -> R.string.earhaven_audio_quality_96
+                            6 -> R.string.menu_quality_cd
+                            5 -> R.string.earhaven_audio_quality_standard
+                            4 -> R.string.menu_quality_saver
+                            -1 -> R.string.earhaven_audio_quality_youtube
+                            else -> R.string.earhaven_audio_quality_192
+                        },
+                    )
 
                     val isIgnored = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
                     val audioRows = buildList<@Composable (GroupPosition) -> Unit> {
@@ -808,7 +819,7 @@ fun SettingsScreen(
                                 icon = Icons.Filled.Wifi,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = "Wi-Fi streaming quality",
+                                title = stringResource(R.string.earhaven_audio_quality_wifi),
                                 subtitle = wifiQualitySubtitle,
                                 onClick = {
                                     editingCellularQuality = false
@@ -823,7 +834,7 @@ fun SettingsScreen(
                                 icon = Icons.Filled.SignalCellularAlt,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = "Cellular streaming quality",
+                                title = stringResource(R.string.earhaven_audio_quality_cellular),
                                 subtitle = cellularQualitySubtitle,
                                 onClick = {
                                     editingCellularQuality = true
@@ -839,7 +850,7 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 title = stringResource(R.string.settings_download_quality),
-                                subtitle = "$downloadQualitySubtitle \u2022 Lossless & YouTube",
+                                subtitle = downloadQualitySubtitle,
                                 onClick = { showDownloadQualityDialog = true },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "audio.download_quality"),
@@ -850,8 +861,8 @@ fun SettingsScreen(
                                 icon = Icons.Filled.HighQuality,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = "Playback start",
-                                subtitle = misc.hiResStart.title,
+                                title = stringResource(R.string.earhaven_playback_start),
+                                subtitle = stringResource(misc.hiResStart.labelRes),
                                 onClick = { showHiResStartDialog = true },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "audio.auto_upgrade_hi_res"),
@@ -2425,8 +2436,8 @@ fun SettingsScreen(
     if (showSpotifyDisconnectConfirm) {
         AlertDialog(
             onDismissRequest = { showSpotifyDisconnectConfirm = false },
-            title = { Text("Disconnect Spotify?") },
-            text = { Text("This will remove your Spotify session and log you out. Spotify Canvas loops and synced playlists will be disabled until you reconnect.") },
+            title = { Text(stringResource(R.string.earhaven_disconnect_spotify)) },
+            text = { Text(stringResource(R.string.earhaven_disconnect_spotify_sub)) },
             confirmButton = {
                 TextButton(onClick = {
                     showSpotifyDisconnectConfirm = false
@@ -2951,34 +2962,22 @@ fun SettingsScreen(
         val tiers = listOfNotNull(
             Triple(
                 CELLULAR_QUALITY_AUTO,
-                "Auto",
-                "Adapts to your connection • Up to your Wi-Fi quality" to "AUTO",
+                R.string.earhaven_audio_quality_auto,
+                R.string.earhaven_audio_quality_auto_sub,
             ).takeIf { editingCellularQuality },
-            Triple(28, "Dolby Atmos", "Spatial Immersive Audio • Master Audio" to "ATMOS"),
-            Triple(27, "Hi-Res Lossless", "Up to 24-bit / 192 kHz • Lossless FLAC" to "HI-RES"),
-            Triple(6, "CD Lossless", "16-bit / 44.1 kHz • Lossless FLAC" to "CD"),
-            Triple(5, "Standard Quality", "Up to 320 kbps • MP3 / AAC" to "320 kbps"),
-            Triple(-1, "YouTube Music", "128-256 kbps • YouTube Music AAC / Opus stream" to "YOUTUBE"),
-            Triple(4, "Data Saver", "Low-bitrate audio to reduce mobile data use" to "DATA SAVER"),
+            Triple(28, R.string.menu_quality_atmos, R.string.earhaven_audio_quality_atmos_sub),
+            Triple(27, R.string.earhaven_audio_quality_hires, R.string.earhaven_audio_quality_192_sub),
+            Triple(6, R.string.menu_quality_cd, R.string.earhaven_audio_quality_cd_sub),
+            Triple(5, R.string.menu_quality_standard, R.string.earhaven_audio_quality_standard_sub),
+            Triple(-1, R.string.earhaven_audio_quality_youtube, R.string.earhaven_audio_quality_youtube_sub),
+            Triple(4, R.string.menu_quality_saver, R.string.earhaven_audio_quality_stream_saver_sub),
         )
         val selectedQuality = if (editingCellularQuality) misc.cellularStreamingQuality else misc.wifiStreamingQuality
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-        ModalBottomSheet(
+        LiquidGlassBottomSheet(
             onDismissRequest = { showQualityDialog = false },
-            sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            dragHandle = {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 8.dp)
-                        .size(width = 36.dp, height = 4.dp),
-                ) {}
-            },
         ) {
             Column(
                 modifier = Modifier
@@ -2987,7 +2986,7 @@ fun SettingsScreen(
                     .align(Alignment.CenterHorizontally)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp + safeDrawingBottomPadding()),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
@@ -3009,29 +3008,24 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            if (editingCellularQuality) "Cellular streaming quality" else "Wi-Fi streaming quality",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "Choose the preferred quality for this connection",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        stringResource(
+                            if (editingCellularQuality) R.string.earhaven_audio_quality_cellular
+                            else R.string.earhaven_audio_quality_wifi,
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
 
                 Text(
-                    "YouTube Music plays strictly as-is (never upgrades). Dolby Atmos plays only when selected — otherwise it never plays. Atmos falls back to Hi-Res → CD → 320 kbps → YouTube. Hi-Res steps down to lower lossless tiers, then YouTube last.",
+                    stringResource(R.string.earhaven_audio_quality_stream_fallback),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tiers.forEach { (qualityId, title, meta) ->
-                        val (subtitle, badge) = meta
+                    tiers.forEach { (qualityId, title, subtitle) ->
                         val isSelected = selectedQuality == qualityId
                         Surface(
                             onClick = {
@@ -3054,30 +3048,15 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            title,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        ) {
-                                            Text(
-                                                badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        stringResource(title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        subtitle,
+                                        stringResource(subtitle),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -3110,13 +3089,22 @@ fun SettingsScreen(
     if (showHiResStartDialog) {
         AlertDialog(
             onDismissRequest = { showHiResStartDialog = false },
-            title = { Text("Playback start") },
+            title = { Text(stringResource(R.string.earhaven_playback_start)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    com.lastwave.app.data.local.HiResStart.entries.forEach { mode ->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    HiResStart.entries.forEach { mode ->
                         SettingsRadioOption(
-                            label = mode.title,
-                            subtitle = mode.subtitle,
+                            label = stringResource(mode.labelRes),
+                            subtitle = stringResource(
+                                when (mode) {
+                                    HiResStart.FAST -> R.string.earhaven_playback_start_fast_sub
+                                    HiResStart.DIRECT -> R.string.earhaven_playback_start_quality_sub
+                                    HiResStart.NEVER -> R.string.earhaven_playback_start_keep_sub
+                                },
+                            ),
                             selected = misc.hiResStart == mode,
                             onClick = {
                                 viewModel.setHiResStart(mode)
@@ -3134,31 +3122,19 @@ fun SettingsScreen(
 
     if (showDownloadQualityDialog) {
         val downloadTiers = listOf(
-            Triple(28, "Dolby Atmos", "Spatial Immersive Audio • Master Audio" to "ATMOS"),
-            Triple(27, "Hi-Res Audio (Max)", "Up to 24-bit / 192 kHz • Studio Master FLAC" to "24-BIT / 192k"),
-            Triple(7, "Hi-Res Audio", "24-bit / 96 kHz • Studio FLAC" to "24-BIT / 96k"),
-            Triple(6, "CD Lossless", "16-bit / 44.1 kHz • Bit-Exact CD FLAC" to "16-BIT / 44.1k"),
-            Triple(5, "Standard Quality", "320 kbps • High-Bitrate MP3 / AAC" to "320 kbps"),
-            Triple(4, "Data Saver", "96 kbps • High Efficiency AAC" to "96 kbps"),
-            Triple(-1, "YouTube Music", "128-256 kbps • YouTube Music AAC / Opus stream" to "YOUTUBE"),
+            Triple(28, R.string.menu_quality_atmos, R.string.earhaven_audio_quality_atmos_sub),
+            Triple(27, R.string.earhaven_audio_quality_hires, R.string.earhaven_audio_quality_192_sub),
+            Triple(7, R.string.menu_quality_hires, R.string.earhaven_audio_quality_96_sub),
+            Triple(6, R.string.menu_quality_cd, R.string.earhaven_audio_quality_cd_sub),
+            Triple(5, R.string.menu_quality_standard, R.string.earhaven_audio_quality_standard_sub),
+            Triple(4, R.string.menu_quality_saver, R.string.earhaven_audio_quality_saver_sub),
+            Triple(-1, R.string.earhaven_audio_quality_youtube, R.string.earhaven_audio_quality_youtube_sub),
         )
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-        ModalBottomSheet(
+        LiquidGlassBottomSheet(
             onDismissRequest = { showDownloadQualityDialog = false },
-            sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            dragHandle = {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 8.dp)
-                        .size(width = 36.dp, height = 4.dp),
-                ) {}
-            },
         ) {
             Column(
                 modifier = Modifier
@@ -3167,7 +3143,7 @@ fun SettingsScreen(
                     .align(Alignment.CenterHorizontally)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp + safeDrawingBottomPadding()),
+                        .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
@@ -3191,27 +3167,21 @@ fun SettingsScreen(
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(
-                            "Download Quality",
+                            stringResource(R.string.settings_download_quality),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "Select offline audio resolution & bit depth",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
 
                 Text(
-                    "YouTube Music downloads strictly as-is (never upgrades). Dolby Atmos downloads only when selected — otherwise it never downloads. Atmos falls back to Hi-Res → CD → 320 kbps → YouTube. Hi-Res steps down to lower tiers, then YouTube last.",
+                    stringResource(R.string.earhaven_audio_quality_download_fallback),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    downloadTiers.forEach { (qualityId, title, meta) ->
-                        val (subtitle, badge) = meta
+                    downloadTiers.forEach { (qualityId, title, subtitle) ->
                         val isSelected = misc.downloadQuality == qualityId
                         Surface(
                             onClick = {
@@ -3230,30 +3200,15 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            title,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        ) {
-                                            Text(
-                                                badge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        stringResource(title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        subtitle,
+                                        stringResource(subtitle),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -3380,7 +3335,7 @@ fun SettingsScreen(
                                 color = if (detail.checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                             ) {
                                 Text(
-                                    text = if (detail.checked) "Enabled" else "Disabled",
+                                    text = stringResource(if (detail.checked) R.string.earhaven_settings_enabled else R.string.earhaven_settings_disabled),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (detail.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3408,7 +3363,7 @@ fun SettingsScreen(
                             modifier = Modifier.align(Alignment.End),
                             shape = CircleShape,
                         ) {
-                            Text("Close", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.common_close), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

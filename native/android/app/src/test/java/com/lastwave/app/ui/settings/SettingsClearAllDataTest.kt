@@ -69,6 +69,7 @@ class SettingsClearAllDataTest {
     private val playlistRepository = mockk<com.lastwave.app.data.playlist.PlaylistRepository>(relaxed = true)
     private val musicPlayer = mockk<MusicPlayer>(relaxed = true)
     private val downloadManager = mockk<TrackDownloadManager>(relaxed = true)
+    private val videoAudioConversion = mockk<com.lastwave.app.data.videoimport.VideoAudioConversion>()
     private val fileExportHelper = mockk<com.lastwave.app.util.FileExportHelper>(relaxed = true)
     private val scrobblerPreferences = mockk<com.lastwave.app.data.local.ScrobblerPreferences>(relaxed = true)
     private val extraScrobblerPreferences = mockk<com.lastwave.app.data.scrobbler.ExtraScrobblerPreferences>(relaxed = true)
@@ -124,6 +125,10 @@ class SettingsClearAllDataTest {
         every { musicPlayer.state } returns playerState
         every { musicPlayer.stopAndClear(clearSession = true) } answers { order += "player" }
         coEvery { downloadManager.clearAllDownloads() } coAnswers { order += "downloads" }
+        coEvery { videoAudioConversion.clearSavedData(any()) } coAnswers {
+            val clear = firstArg<suspend () -> Unit>()
+            clear()
+        }
         coEvery { discoverRepository.clearRecommendationExclusions() } coAnswers { order += "exclusions" }
         coEvery { podcastProgressStore.clear() } coAnswers { order += "podcast-progress" }
         coEvery { localMusicLibrary.clearSavedData(null) } coAnswers { order += "local-library" }
@@ -144,6 +149,7 @@ class SettingsClearAllDataTest {
             musicPlayer = musicPlayer,
             downloadManager = downloadManager,
             directDownloads = mockk(relaxed = true),
+            videoAudioConversion = dagger.Lazy { videoAudioConversion },
             fileExportHelper = fileExportHelper,
             scrobblerPreferences = scrobblerPreferences,
             extraScrobblerPreferences = extraScrobblerPreferences,

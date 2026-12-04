@@ -137,7 +137,7 @@ fun LyricsOffsetDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.RestartAlt,
-                            contentDescription = "Reset",
+                            contentDescription = stringResource(R.string.common_reset),
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(2.dp))
