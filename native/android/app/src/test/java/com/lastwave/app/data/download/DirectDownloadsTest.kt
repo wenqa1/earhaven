@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
+import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -23,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE, application = Application::class)
@@ -40,6 +42,7 @@ class DirectDownloadsTest {
     private var visible = true
     private val descriptions = linkedMapOf<Long, String>()
     private var interruptRegistration = false
+    private var loseRegistrationReply = false
     private lateinit var repository: DirectDownloadRepository
 
     @Before
@@ -62,7 +65,7 @@ class DirectDownloadsTest {
             val id = nextId++
             descriptions[id] = Shadows.shadowOf(firstArg<DownloadManager.Request>()).description.toString()
             if (interruptRegistration) throw RegistrationInterrupted()
-            id
+            if (loseRegistrationReply) -1L else id
         }
         every { manager.query(any()) } answers {
             val ids = Shadows.shadowOf(firstArg<DownloadManager.Query>()).ids
@@ -129,6 +132,27 @@ class DirectDownloadsTest {
     }
 
     @Test
+    fun aDownloadBecomingVisibleAfterTheFirstRecoveryQueryKeepsItsTaskIdentity() = runBlocking<Unit> {
+        loseRegistrationReply = true
+        assertThat(runCatching { repository.enqueue("https://example.test/delayed.mp3", "Delayed") }.exceptionOrNull())
+            .isInstanceOf(IOException::class.java)
+        visible = false
+        val restored = DirectDownloadRepository(context, inspector)
+        val missing = restored.tasks().single()
+        assertThat(missing.status).isEqualTo(DirectDownloadStatus.QUEUED)
+        restored.retry(missing.id)
+
+        visible = true
+        val recovered = restored.tasks().single()
+        assertThat(recovered.id).isEqualTo(missing.id)
+        assertThat(recovered.importKey).isEqualTo("${missing.id}-10")
+        assertThat(recovered.status).isEqualTo(DirectDownloadStatus.RUNNING)
+        restored.clearAll()
+        assertThat(descriptions).isEmpty()
+        verify(exactly = 1) { manager.enqueue(any()) }
+    }
+
+    @Test
     fun interruptedRetryRecoversReplacementAndRemovesPreviousSystemTask() = runBlocking<Unit> {
         val id = repository.enqueue("https://example.test/retry.mp3", "Retry")
         status = DownloadManager.STATUS_FAILED
@@ -162,6 +186,7 @@ class DirectDownloadsTest {
         assertThat(runCatching { repository.enqueue("https://example.test/unavailable.mp3", "Retry later") }.exceptionOrNull())
             .isInstanceOf(IOException::class.java)
         val restored = DirectDownloadRepository(context, inspector)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
         val failed = restored.tasks().single()
         assertThat(failed.status).isEqualTo(DirectDownloadStatus.FAILED)
         every { manager.enqueue(any()) } answers {
