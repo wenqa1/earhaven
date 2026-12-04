@@ -1,5 +1,7 @@
 # Android v1.0 首发范围
 
+> **历史归档**：本文保留早期 Flutter 方案及当时的任务、设计状态，供历史查阅，不作为当前原生工程的执行清单。当前架构与开发命令见[原生开发说明](DEVELOPMENT.md)，功能进度和验收结果见 [Android 路线图](native-android-roadmap.md)。
+
 ## 产品边界
 
 EarHaven v1.0 面向 Android 手机和平板，为用户主动添加的本机音频和自有 WebDAV 媒体提供私人 ASMR 资料库与睡前播放。应用不提供在线曲库、账号体系、广告或社区内容。

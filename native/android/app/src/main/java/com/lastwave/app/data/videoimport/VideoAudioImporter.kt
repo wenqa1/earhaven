@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.AudioFormat
 import android.media.MediaCodec
-import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -41,8 +40,6 @@ internal data class VideoAudioSource(
     val suggestedFrame: VideoCoverFrame?,
 )
 
-private data class AudioTrackSelection(val index: Int, val decoderName: String)
-
 internal enum class VideoAudioProblem { NOT_VIDEO, NO_AUDIO, UNSUPPORTED_AUDIO }
 
 internal class VideoAudioException(val problem: VideoAudioProblem) : IOException()
@@ -63,7 +60,7 @@ internal class VideoAudioImporter @Inject constructor(
             val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
             val video = formats.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
                 ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
-            val audio = extractor.getTrackFormat(audioTrackSelection(extractor).index)
+            val audio = extractor.getTrackFormat(selectVideoAudioTrack(extractor).index)
             (video.durationUs() ?: audio.durationUs() ?: 0L) / 1000L
         }
         val coroutine = currentCoroutineContext()
@@ -164,10 +161,9 @@ internal class VideoAudioImporter @Inject constructor(
     ) {
         val coroutine = currentCoroutineContext()
         withExtractor({ extractor -> snapshot.inputStream().use { extractor.setDataSource(it.fd) } }) { extractor ->
-            val selection = audioTrackSelection(extractor)
+            val selection = selectVideoAudioTrack(extractor)
             val trackIndex = selection.index
             val format = extractor.getTrackFormat(trackIndex)
-            extractor.selectTrack(trackIndex)
             val codec = try {
                 MediaCodec.createByCodecName(selection.decoderName)
             } catch (_: IOException) {
@@ -270,19 +266,6 @@ internal class VideoAudioImporter @Inject constructor(
         codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0), 0)
         extractor.advance()
         return false
-    }
-
-    private fun audioTrackSelection(extractor: MediaExtractor): AudioTrackSelection {
-        val audioTracks = (0 until extractor.trackCount).filter { index ->
-            extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
-        }
-        if (audioTracks.isEmpty()) throw VideoAudioException(VideoAudioProblem.NO_AUDIO)
-
-        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        return audioTracks.firstNotNullOfOrNull { index ->
-            runCatching { codecs.findDecoderForFormat(extractor.getTrackFormat(index)) }
-                .getOrNull()?.let { decoderName -> AudioTrackSelection(index, decoderName) }
-        } ?: throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
     }
 
     private inline fun <T> withExtractor(open: (MediaExtractor) -> Unit, block: (MediaExtractor) -> T): T {

@@ -110,6 +110,10 @@ class LocalMusicLibrary @Inject constructor(
     private val root: File get() = File(context.filesDir, DIR).apply { mkdirs() }
     private val artDir: File get() = File(root, ART_DIR).apply { mkdirs() }
     private val videoAudioDir: File get() = videoAudioDirectory(context.filesDir)
+    private val downloadedAudioDir: File get() = File(root, "download-audio")
+
+    private fun isManagedAudioFile(file: File): Boolean =
+        file.parentFile == videoAudioDir || file.parentFile == downloadedAudioDir
 
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
@@ -231,8 +235,10 @@ class LocalMusicLibrary @Inject constructor(
                         if (cover.isFile && !cover.delete()) throw IOException("Could not clear cached local artwork")
                     }
                     playlistRepository.clearAll()
-                    videoAudioDir.listFiles()?.forEach { audio ->
-                        if (audio.isFile && !audio.delete()) throw IOException("Could not clear converted video audio")
+                    for (directory in listOf(videoAudioDir, downloadedAudioDir)) {
+                        directory.listFiles()?.forEach { audio ->
+                            if (audio.isFile && !audio.delete()) throw IOException("Could not clear saved local audio")
+                        }
                     }
                 }
             }
@@ -246,14 +252,14 @@ class LocalMusicLibrary @Inject constructor(
         mutex.withLock {
             playlistRepository.withTrackReferenceLease {
                 offlineRepository.withTrackUrls { offlineReferences ->
-                    val protectedConversions = urls.mapTo(HashSet(), LocalOfflineRepository.Companion::normalizeUrl)
+                    val protectedManagedAudio = urls.mapTo(HashSet(), LocalOfflineRepository.Companion::normalizeUrl)
                         .filterTo(HashSet()) { url ->
-                            url in offlineReferences && File(url).parentFile == videoAudioDir
+                            url in offlineReferences && isManagedAudioFile(File(url))
                         }
                     val removalSet = urls.filterNotTo(HashSet()) {
-                        LocalOfflineRepository.normalizeUrl(it) in protectedConversions
+                        LocalOfflineRepository.normalizeUrl(it) in protectedManagedAudio
                     }
-                    if (removalSet.isEmpty()) return@withTrackUrls protectedConversions.size
+                    if (removalSet.isEmpty()) return@withTrackUrls protectedManagedAudio.size
                     // Finish the index update and file cleanup together, even if the caller leaves the screen.
                     withContext(NonCancellable) {
                         val retainedCategoryKeys = playlistRepository
@@ -265,21 +271,20 @@ class LocalMusicLibrary @Inject constructor(
                         )
 
                         val normalizedRemovalSet = removalSet.mapTo(HashSet(), LocalOfflineRepository.Companion::normalizeUrl)
-                        val convertedFiles = videoAudioDir.listFiles {
-                            it.absolutePath in normalizedRemovalSet
-                        }.orEmpty()
-                        if (convertedFiles.isNotEmpty()) {
+                        val managedFiles = (videoAudioDir.listFiles().orEmpty().toList() + downloadedAudioDir.listFiles().orEmpty().toList())
+                            .filter { it.absolutePath in normalizedRemovalSet }.toTypedArray()
+                        if (managedFiles.isNotEmpty()) {
                             try {
                                 val playlistUrls = playlistRepository.trackUrlsWhileTrackReferenceLeaseHeld()
-                                deleteUnreferencedConversions(convertedFiles, playlistUrls + offlineReferences)
+                                deleteUnreferencedManagedAudio(managedFiles, playlistUrls + offlineReferences)
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
-                                Log.w(TAG, "Could not check playlist references for converted audio", error)
+                                Log.w(TAG, "Could not check playlist references for saved local audio", error)
                             }
                         }
                     }
-                    protectedConversions.size
+                    protectedManagedAudio.size
                 }
             }
         }
@@ -324,6 +329,75 @@ class LocalMusicLibrary @Inject constructor(
         )
     }
 
+    /** Copies an already validated direct download before its system download record can be removed. */
+    suspend fun storeDownloadedAudio(source: Uri, downloadId: String, filename: String): GeneratedTrack =
+        withContext(Dispatchers.IO) {
+            require(source.scheme == "content" && downloadId.isNotBlank() && filename.isNotBlank())
+            mutex.withLock {
+                if (clearingSavedData) throw IOException("Local library reset in progress")
+                // A codec does not identify its container. Preserve the supplied extension without inventing one.
+                val extension = LocalAudioFormats.extensionOf(filename)
+                    .takeIf { it.length in 1..16 && it.all { character -> character in 'a'..'z' || character in '0'..'9' } }
+                    ?: "audio"
+                val output = File(downloadedAudioDir, "${LocalMusicNaming.stableId(downloadId)}.$extension")
+                if (output.isFile && output.length() > 0L) {
+                    val saved = playlistRepository.getLocalSongs()?.tracks?.firstOrNull {
+                        LocalOfflineRepository.normalizeUrl(it.url) == output.absolutePath
+                    }
+                    if (saved != null) return@withLock saved.copy(url = output.absolutePath)
+                    val recovered = findSavedManagedAudio(output)
+                        ?: readTrack(DiscoveredEntry(output.absolutePath, filename))
+                    currentCoroutineContext().ensureActive()
+                    return@withLock withContext(NonCancellable) {
+                        val indexed = playlistRepository.mergeLocalSongs(mapOf(recovered.url to recovered), listOf(recovered))
+                        if (indexed == null) throw IOException("Could not add downloaded audio to the library")
+                        recovered
+                    }
+                }
+                if (!downloadedAudioDir.mkdirs() && !downloadedAudioDir.isDirectory) {
+                    throw IOException("Could not create downloaded audio directory")
+                }
+                val staging = File.createTempFile("download-", ".part", downloadedAudioDir)
+                try {
+                    val copyContext = currentCoroutineContext()
+                    context.contentResolver.openInputStream(source).use { input ->
+                        if (input == null) throw FileNotFoundException("Downloaded audio is unavailable")
+                        staging.outputStream().use { target ->
+                            val buffer = ByteArray(COPY_BUFFER)
+                            while (true) {
+                                copyContext.ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                target.write(buffer, 0, count)
+                            }
+                            target.fd.sync()
+                        }
+                    }
+                    if (staging.length() == 0L) throw IOException("Downloaded audio is empty")
+                    copyContext.ensureActive()
+                    withContext(NonCancellable) {
+                        Files.move(
+                            staging.toPath(), output.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                        )
+                        try {
+                            val downloaded = readTrack(DiscoveredEntry(output.absolutePath, filename))
+                            val indexed = playlistRepository.mergeLocalSongs(
+                                updates = mapOf(downloaded.url to downloaded), additions = listOf(downloaded),
+                            )
+                            if (indexed == null) throw IOException("Could not add downloaded audio to the library")
+                            downloaded
+                        } catch (error: Exception) {
+                            output.delete()
+                            throw error
+                        }
+                    }
+                } finally {
+                    staging.delete()
+                }
+            }
+        }
+
     private fun videoAudioFilePrefix(source: Uri): String = LocalMusicNaming.stableId(source.toString()) + "-"
 
     private fun videoAudioFile(source: Uri, sourceDigest: ByteArray): File {
@@ -343,11 +417,11 @@ class LocalMusicLibrary @Inject constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (clearingSavedData) return@withLock null
-                findSavedVideoAudio(videoAudioFile(source, sourceDigest))
+                findSavedManagedAudio(videoAudioFile(source, sourceDigest))
             }
         }
 
-    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? {
+    private suspend fun findSavedManagedAudio(audio: File): GeneratedTrack? {
         if (!audio.isFile || audio.length() == 0L) return null
         val path = audio.absolutePath
         val matches: (GeneratedTrack) -> Boolean = { LocalOfflineRepository.normalizeUrl(it.url) == path }
@@ -367,7 +441,7 @@ class LocalMusicLibrary @Inject constructor(
         mutex.withLock {
             if (clearingSavedData) throw IOException("Local library reset in progress")
             val output = videoAudioFile(source, sourceDigest)
-            findSavedVideoAudio(output)?.let { return@withLock it }
+            findSavedManagedAudio(output)?.let { return@withLock it }
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {
@@ -437,8 +511,10 @@ class LocalMusicLibrary @Inject constructor(
         val existingTracks = existingPlaylist.tracks
         val existingByUrl = existingTracks.associateBy { it.url }.toMutableMap()
 
-        val managedVideoTracks = existingTracks.filter { File(it.url).parentFile == videoAudioDir }.mapTo(HashSet()) { it.url }
-        val legacyUrlToTrack = existingTracks.filter { it.url.contains("/$DIR/") && it.url !in managedVideoTracks }
+        val managedAudioTracks = existingTracks.filter {
+            isManagedAudioFile(File(LocalOfflineRepository.normalizeUrl(it.url)))
+        }.mapTo(HashSet()) { it.url }
+        val legacyUrlToTrack = existingTracks.filter { it.url.contains("/$DIR/") && it.url !in managedAudioTracks }
             .associateBy { it.url }
         val existingByNameArtist = existingTracks.groupBy {
             "${it.name.trim().lowercase()}|${it.artist.trim().lowercase()}"
@@ -560,8 +636,8 @@ class LocalMusicLibrary @Inject constructor(
         // Accessible files outside the selected scope (or rejected by the filter) must
         // leave the index too. A failed source preserves its previous entries for retry.
         val removals = existingTracks.filter { track ->
-            if (track.url in managedVideoTracks) {
-                val audio = File(track.url)
+            if (track.url in managedAudioTracks) {
+                val audio = File(LocalOfflineRepository.normalizeUrl(track.url))
                 !audio.isFile || audio.length() == 0L
             } else {
                 track.isLocalFile() && (track.url in rejectedUrls ||
@@ -1113,7 +1189,10 @@ class LocalMusicLibrary @Inject constructor(
         val tracks = playlists.flatten()
         val playlistUrls = tracks.map(GeneratedTrack::url)
         offlineRepository.withTrackUrls { offlineUrls ->
-            deleteUnreferencedConversions(videoAudioDir.listFiles().orEmpty(), playlistUrls + offlineUrls)
+            deleteUnreferencedManagedAudio(
+                (videoAudioDir.listFiles().orEmpty().toList() + downloadedAudioDir.listFiles().orEmpty().toList()).toTypedArray(),
+                playlistUrls + offlineUrls,
+            )
         }
         if (playlists.isEmpty()) return@withTrackReferenceLease
         val audioUrls = tracks.filter { it.isLocalFile() }.mapTo(mutableSetOf(), GeneratedTrack::url)
@@ -1131,17 +1210,19 @@ class LocalMusicLibrary @Inject constructor(
         }
     }
 
-    private fun deleteUnreferencedConversions(files: Array<out File>, playlistUrls: Collection<String>) {
+    private fun deleteUnreferencedManagedAudio(files: Array<out File>, playlistUrls: Collection<String>) {
         if (files.isEmpty()) return
         val retained = playlistUrls.mapTo(HashSet()) { LocalOfflineRepository.normalizeUrl(it) }
         files.forEach { file ->
-            if (file.extension == "mp3" && file.absolutePath !in retained && file.isFile && !file.delete()) {
-                Log.w(TAG, "Could not delete an unused converted audio file")
+            val ownedAudio = file.parentFile == downloadedAudioDir ||
+                (file.parentFile == videoAudioDir && file.extension == "mp3")
+            if (ownedAudio && file.absolutePath !in retained && file.isFile && !file.delete()) {
+                Log.w(TAG, "Could not delete an unused saved local audio file")
             }
         }
     }
 
-    /** Bytes used by local artwork and app-owned video conversions. */
+    /** Bytes used by local artwork, downloaded audio, and app-owned video conversions. */
     fun storageBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun getFolderForTrack(trackUrl: String): Uri? =

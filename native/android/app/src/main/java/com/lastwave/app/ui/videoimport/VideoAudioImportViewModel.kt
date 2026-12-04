@@ -54,6 +54,13 @@ internal class VideoAudioImportViewModel @Inject constructor(
     private val _state = MutableStateFlow(VideoAudioImportState())
     val state = _state.asStateFlow()
     private var conversion: Job? = null
+    private var initialVideoConsumed = false
+
+    fun loadInitialVideoOnce(uri: Uri) {
+        if (initialVideoConsumed || _state.value.step != ImportStep.EMPTY) return
+        initialVideoConsumed = true
+        loadVideo(uri)
+    }
 
     fun loadVideo(uri: Uri) {
         if (_state.value.step.busy) return

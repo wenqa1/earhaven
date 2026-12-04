@@ -140,6 +140,7 @@ sealed interface DownloadSubView {
 @Composable
 fun DownloadsScreen(
     onBack: (() -> Unit)? = null,
+    onOpenDirectDownloads: () -> Unit,
     viewModel: DownloadsViewModel = hiltViewModel(),
 ) {
     val tracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
@@ -505,6 +506,17 @@ fun DownloadsScreen(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
+                }
+            }
+
+            if (currentSubView is DownloadSubView.Root) {
+                FilledTonalButton(
+                    onClick = onOpenDirectDownloads,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Filled.Download, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.direct_download_entry))
                 }
             }
 

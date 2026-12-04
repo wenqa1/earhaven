@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="file" path="local_music/video-audio" />
+    <exclude domain="file" path="local_music/download-audio" />
+    <exclude domain="external" path="Download/direct-downloads" />
+    <exclude domain="sharedpref" path="direct_downloads.xml" />
     <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
 </full-backup-content>

@@ -28,6 +28,7 @@ sealed class Screen(val route: String) {
     data object Storage : Screen("storage")
     data object Friends : Screen("friends")
     data object Downloads : Screen("downloads")
+    data object DirectDownloads : Screen("direct_downloads")
     data object ProviderModules : Screen("provider_modules")
     data object HomeSections : Screen("home_sections")
     data object ExcludedSongs : Screen("excluded_songs")
@@ -41,7 +42,10 @@ sealed class Screen(val route: String) {
         fun createRoute(code: String? = null) = if (code.isNullOrBlank()) "jam" else "jam?code=${encodeArg(code)}"
     }
     data object ExternalPlaylistImport : Screen("external_playlist_import")
-    data object VideoAudioImport : Screen("video_audio_import")
+    data object VideoAudioImport : Screen("video_audio_import?uri={uri}") {
+        fun createRoute(uri: String? = null) = if (uri.isNullOrBlank()) "video_audio_import"
+            else "video_audio_import?uri=${encodeArg(uri)}"
+    }
     data object NewReleases : Screen("new_releases")
     data object Podcasts : Screen("podcasts")
     data object PodcastShow : Screen("podcast_show/{showId}") {

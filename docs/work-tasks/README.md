@@ -1,5 +1,7 @@
 # EarHaven 工作任务目录
 
+> **历史归档**：本文保留早期 Flutter 方案及当时的任务、设计状态，供历史查阅，不作为当前原生工程的执行清单。当前架构与开发命令见[原生开发说明](../DEVELOPMENT.md)，功能进度和验收结果见 [Android 路线图](../native-android-roadmap.md)。
+
 本目录把 EarHaven 从当前工程状态推进到 Android 首发、功能完整和上线后的维护工作拆成可执行任务。任务依据当前代码、`docs/rebuild-plan.md` 和已确认的产品方向整理。
 
 ## 先看哪一份
