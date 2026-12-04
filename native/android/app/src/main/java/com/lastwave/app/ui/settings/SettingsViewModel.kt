@@ -131,6 +131,7 @@ class SettingsViewModel @Inject constructor(
     private val webDavRepository: com.lastwave.app.data.webdav.WebDavRepository,
     private val musicPlayer: MusicPlayer,
     private val downloadManager: TrackDownloadManager,
+    private val directDownloads: com.lastwave.app.data.download.DirectDownloadRepository,
     private val fileExportHelper: FileExportHelper,
     private val scrobblerPreferences: ScrobblerPreferences,
     private val extraScrobblerPreferences: ExtraScrobblerPreferences,
@@ -978,6 +979,7 @@ class SettingsViewModel @Inject constructor(
                 musicPlayer.stopAndClear(clearSession = true)
             }
             downloadManager.clearAllDownloads()
+            directDownloads.clearAll()
             discoverRepository.clearRecommendationExclusions()
             podcastProgressStore.clear()
             val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)

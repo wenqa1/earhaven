@@ -143,6 +143,7 @@ class SettingsClearAllDataTest {
             localMusicLibrary = localMusicLibrary,
             musicPlayer = musicPlayer,
             downloadManager = downloadManager,
+            directDownloads = mockk(relaxed = true),
             fileExportHelper = fileExportHelper,
             scrobblerPreferences = scrobblerPreferences,
             extraScrobblerPreferences = extraScrobblerPreferences,

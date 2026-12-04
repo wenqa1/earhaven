@@ -2,11 +2,17 @@
 
 2026 年 11 月 30 日，静听以 [LastWave Native 5.3.0](https://github.com/Clash-Projects/LastWave-Native/releases/tag/5.3.0) 为 Android 源码底座。导入提交为 [`b34ff3a46d7546df1ceb03b4002e5e05d942bb51`](https://github.com/Clash-Projects/LastWave-Native/commit/b34ff3a46d7546df1ceb03b4002e5e05d942bb51)。作者名单见 [上游 5.3.0 署名](docs/releases/5.3.0/CREDITS.md)，源码中的版权声明继续有效。
 
-本次衍生修改包括静听应用名、四种桌面图标、应用内品牌标志、关于页和支持链接。标准安装 ID 为 `com.pcxx.earhaven.lastwave`，更新和反馈指向静听自己的 GitHub 仓库。关于页保留上游桌面版与作者来源。静听使用独立的 Last.fm 回调地址，Jam 和 Sync 的邀请链接沿用上游协议。首页、原版本地与在线流程、界面布局和动效沿用上游。Android 派生代码适用 [GPL-3.0-only](LICENSE)，其他组件见 [第三方声明](THIRD-PARTY-NOTICES.md)。
+本次衍生修改包括静听应用名、四种桌面图标、应用内品牌标志、关于页和支持链接。标准安装 ID 为 `com.pcxx.earhaven.lastwave`，更新和反馈指向静听自己的 GitHub 仓库。关于页保留上游桌面版与作者来源。静听使用独立的 Last.fm 回调地址，Jam 和 Sync 的邀请链接沿用上游协议。首页、原版本地与在线流程、界面布局和动效沿用上游。当前主项目与 Android 派生代码按 [GPL-3.0-only](LICENSE) 分发，根目录[许可证](../../LICENSE)与此一致。其他组件见 [第三方声明](THIRD-PARTY-NOTICES.md)，早期 Apache 2.0 版本的原有授权见[历史许可证](../../docs/licenses/apache-2.0-legacy.txt)。
 
 ## 本地播放与首次启动
 
-本地歌曲增加博主、标签、标签筛选和歌单排序。分类与歌单在设备上保存。首次启动保留原版弹窗顺序，「更新与支持」链接至静听仓库的发布页与问题页，油管音乐登录提示使用简体中文。简体中文是当前启用的应用语言，英语和语言切换列入后续路线图。
+本地歌曲增加博主、标签、标签筛选和歌单排序，分类与歌单在设备上保存。首页不再弹出连接油管音乐的提示，用户可从设置主动连接。「更新与支持」链接至静听仓库的发布页与问题页。「一起听」的页面入口已移除，房间、协议和播放同步源码保留。
+
+应用默认跟随手机首选语言，中文使用简体中文，其他不受支持的语言回退为英语。设置中可手动选择简体中文或英语。统计、下载、队列、定时、视频转换与 WebDAV 等界面使用对应语言资源；曲名、文件名、歌词和第三方内容保留原文。
+
+品牌基线之后已增加 WebDAV 浏览和远程音频、本地视频转 MP3 与封面选择、统一睡眠定时面板，以及按音频内容重新关联备份资料。备份导出前提示缺失的音频指纹，避免将无法自动恢复的关联静默报告为完整备份。详细改动与每轮真实验证范围见 [Android 路线图](../../docs/native-android-roadmap.md)。
+
+「下载」页增加 HTTPS 音视频直链工具，使用 Android 系统下载服务执行后台传输。任务支持进度、取消、重试、媒体校验和另存；下载音频复制到应用托管资料库，下载视频接入既有选帧转 MP3 页面。每次重试使用独立导入身份，旧歌单仍可引用原录音。私有链接及下载文件排除在系统备份之外。此功能不解析网页或流媒体播放列表，也不替代后续的后台转码任务。
 
 ## 构建与检查
 
@@ -18,7 +24,7 @@
 ./gradlew --no-daemon --console=plain --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-全量单测失败会使检查失败。上游 `lintDebug` 会生成含错误级诊断的报告，当前设置仍允许它完成。运行结果见 [Android 路线图](../../docs/native-android-roadmap.md)。
+全量单测失败会使检查失败。`lintDebug` 会生成含底座错误级诊断的报告，安全类错误会阻止 CI 通过。运行结果见 [Android 路线图](../../docs/native-android-roadmap.md)。
 
 ## 可选在线服务配置
 

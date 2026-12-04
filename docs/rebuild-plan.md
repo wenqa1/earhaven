@@ -1,5 +1,7 @@
 # 耳畔 EarHaven 从零重建方案
 
+> **历史归档**：本文保留早期 Flutter 方案及当时的任务、设计状态，供历史查阅，不作为当前原生工程的执行清单。当前架构与开发命令见[原生开发说明](DEVELOPMENT.md)，功能进度和验收结果见 [Android 路线图](native-android-roadmap.md)。
+
 2026-11-28 · Android 手机和平板优先 · iOS 后续自签 IPA
 
 ## 产品目标

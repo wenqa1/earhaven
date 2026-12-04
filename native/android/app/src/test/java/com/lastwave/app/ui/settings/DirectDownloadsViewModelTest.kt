@@ -1,0 +1,131 @@
+package com.lastwave.app.ui.settings
+
+import android.app.Application
+import android.net.Uri
+import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.R
+import com.lastwave.app.data.download.DirectDownloadMedia
+import com.lastwave.app.data.download.DirectDownloadRepository
+import com.lastwave.app.data.download.DirectDownloadStatus
+import com.lastwave.app.data.download.DirectDownloadTask
+import com.lastwave.app.data.download.DirectMediaKind
+import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.playback.MusicPlayer
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import androidx.lifecycle.viewModelScope
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE, application = Application::class)
+class DirectDownloadsViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val repository = mockk<DirectDownloadRepository>()
+    private val library = mockk<LocalMusicLibrary>()
+    private val player = mockk<MusicPlayer>(relaxed = true)
+    private val source = Uri.parse("content://downloads/11")
+    private val task = DirectDownloadTask("task", "Song", "example.test", DirectDownloadStatus.COMPLETE,
+        media = DirectDownloadMedia(DirectMediaKind.AUDIO, "audio/mpeg", "mp3"), importKey = "task-attempt-11")
+    private val tasks = MutableStateFlow(listOf(task))
+    private lateinit var viewModel: DirectDownloadsViewModel
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        every { repository.observeTasks() } returns tasks
+        coEvery { repository.tasks() } answers { tasks.value }
+        coEvery { repository.completed(task.id) } returns (task to source)
+        coEvery { repository.markImported(task.id) } returns Unit
+        viewModel = DirectDownloadsViewModel(RuntimeEnvironment.getApplication(), repository, library, player)
+        viewModel.observe()
+    }
+
+    @After
+    fun tearDown() {
+        viewModel.viewModelScope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun savePickerIsPreparedWithoutHoldingAnActionLockOrWaitingForRefresh() = runTest(dispatcher) {
+        val blockedRefresh = CompletableDeferred<List<DirectDownloadTask>>()
+        coEvery { repository.tasks() } coAnswers { blockedRefresh.await() }
+        val event = async { viewModel.events.first() }
+
+        viewModel.prepareSave(task.id)
+
+        assertThat(event.await()).isEqualTo(DirectDownloadEvent.Save(task.id, "Song.mp3"))
+        assertThat(viewModel.state.value.busyId).isNull()
+        coVerify(exactly = 0) { repository.tasks() }
+    }
+
+    @Test
+    fun stoppingThePageStopsPollingAndReturningRefreshesTheTasks() = runTest(dispatcher) {
+        assertThat(tasks.subscriptionCount.value).isEqualTo(1)
+        viewModel.stopObserving()
+        assertThat(tasks.subscriptionCount.value).isEqualTo(0)
+        tasks.value = emptyList()
+        assertThat(viewModel.state.value.tasks).hasSize(1)
+        viewModel.observe()
+        assertThat(viewModel.state.value.tasks).isEmpty()
+        assertThat(tasks.subscriptionCount.value).isEqualTo(1)
+    }
+
+    @Test
+    fun importsUsingAttemptIdentityAndMarksOnlyCommittedAudioAsImported() = runTest(dispatcher) {
+        coEvery { library.storeDownloadedAudio(source, task.importKey, "Song.mp3") } returns
+            GeneratedTrack("Song", "Artist", url = "/data/local/song.mp3")
+
+        viewModel.importAudio(task.id)
+
+        coVerify(exactly = 1) { library.storeDownloadedAudio(source, "task-attempt-11", "Song.mp3") }
+        coVerify(exactly = 1) { repository.markImported(task.id) }
+        assertThat(viewModel.state.value.message).isEqualTo(R.string.direct_download_imported)
+        assertThat(viewModel.state.value.busyId).isNull()
+    }
+
+    @Test
+    fun failedImportKeepsTheTaskAvailableForRetryAndDoesNotClaimSuccess() = runTest(dispatcher) {
+        coEvery { library.storeDownloadedAudio(any(), any(), any()) } throws IOException("Disk full")
+
+        viewModel.importAudio(task.id)
+
+        coVerify(exactly = 0) { repository.markImported(any()) }
+        assertThat(viewModel.state.value.message).isNull()
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.direct_download_action_failed)
+        assertThat(viewModel.state.value.busyId).isNull()
+    }
+
+    @Test
+    fun videoConversionReceivesTheRealDownloadedContentUri() = runTest(dispatcher) {
+        val video = task.copy(media = DirectDownloadMedia(DirectMediaKind.VIDEO, "video/mp4", "mp4"))
+        coEvery { repository.completed(task.id) } returns (video to source)
+        val event = async { viewModel.events.first() }
+
+        viewModel.convert(task.id)
+
+        assertThat(event.await()).isEqualTo(DirectDownloadEvent.Convert(source))
+    }
+}

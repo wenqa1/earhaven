@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +65,10 @@ import com.lastwave.app.ui.settings.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VideoAudioImportScreen(onBack: () -> Unit, viewModel: VideoAudioImportViewModel = hiltViewModel()) {
+internal fun VideoAudioImportScreen(onBack: () -> Unit, initialUri: android.net.Uri? = null,
+    viewModel: VideoAudioImportViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(initialUri) { initialUri?.let(viewModel::loadInitialVideoOnce) }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::loadVideo)
     }

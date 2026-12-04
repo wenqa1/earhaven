@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="file" path="local_music/download-audio" />
+        <exclude domain="external" path="Download/direct-downloads" />
+        <exclude domain="sharedpref" path="direct_downloads.xml" />
         <exclude domain="file" path="local_music/video-audio" />
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="file" path="local_music/download-audio" />
+        <exclude domain="external" path="Download/direct-downloads" />
+        <exclude domain="sharedpref" path="direct_downloads.xml" />
         <exclude domain="file" path="local_music/video-audio" />
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
     </device-transfer>

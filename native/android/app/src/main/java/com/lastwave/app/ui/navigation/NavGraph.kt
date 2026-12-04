@@ -452,8 +452,13 @@ fun LastWaveNavHost(
             com.lastwave.app.ui.webdav.WebDavScreen(onBack = { navController.safePopBackStack(backStackEntry) })
         }
 
-        composable(Screen.VideoAudioImport.route) { backStackEntry ->
-            com.lastwave.app.ui.videoimport.VideoAudioImportScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+        composable(Screen.VideoAudioImport.route, arguments = listOf(
+            androidx.navigation.navArgument("uri") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null },
+        )) { backStackEntry ->
+            com.lastwave.app.ui.videoimport.VideoAudioImportScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
+                initialUri = backStackEntry.arguments?.getString("uri")?.let(android.net.Uri::parse),
+            )
         }
 
       composable(Screen.SpotifyLogin.route) { backStackEntry ->
@@ -532,8 +537,18 @@ fun LastWaveNavHost(
 
         composable(Screen.Downloads.route) { backStackEntry ->
             PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
-                com.lastwave.app.ui.settings.DownloadsScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+                com.lastwave.app.ui.settings.DownloadsScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                    onOpenDirectDownloads = { navController.navigate(Screen.DirectDownloads.route) },
+                )
             }
+        }
+
+        composable(Screen.DirectDownloads.route) { backStackEntry ->
+            com.lastwave.app.ui.settings.DirectDownloadsScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
+                onConvertVideo = { uri -> navController.navigate(Screen.VideoAudioImport.createRoute(uri.toString())) },
+            )
         }
 
         composable(Screen.Storage.route) { backStackEntry ->
@@ -691,7 +706,7 @@ fun LastWaveNavHost(
                 com.lastwave.app.ui.playlist.PlaylistDetailScreen(
                     playlistId = playlistId,
                     onBack = { navController.safePopBackStack(backStackEntry) },
-                    onImportVideo = { navController.navigate(Screen.VideoAudioImport.route) { launchSingleTop = true } },
+                    onImportVideo = { navController.navigate(Screen.VideoAudioImport.createRoute()) { launchSingleTop = true } },
                     onOpenPlaylist = { newId ->
                         navController.navigate(Screen.PlaylistDetail.createRoute(newId))
                     },
