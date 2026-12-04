@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.settings
 
+import androidx.annotation.StringRes
 import com.lastwave.app.ui.common.PredictiveBackScreen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -94,6 +95,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.data.download.DownloadProgress
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.ui.common.ArtworkImage
@@ -121,10 +124,10 @@ import java.util.Date
 import java.util.Locale
 
 
-enum class DownloadTab(val label: String) {
-    SONGS("Songs"),
-    ARTISTS("Artists"),
-    ALBUMS("Albums"),
+enum class DownloadTab(@StringRes val labelRes: Int) {
+    SONGS(R.string.local_tab_songs),
+    ARTISTS(R.string.downloads_artists),
+    ALBUMS(R.string.local_tab_albums),
 }
 
 sealed interface DownloadSubView {
@@ -164,6 +167,7 @@ fun DownloadsScreen(
     val currentSubView = subViewStack.last()
 
     var searchQuery by remember { mutableStateOf("") }
+    val unknownArtist = stringResource(R.string.downloads_unknown_artist)
     // Replaced by the DataStore-backed ViewModel state above so these values
     // survive navigation. Original screen-local state kept for upstream review:
     // var songSort by remember { mutableStateOf(SongSortOption.RECENT) }
@@ -189,7 +193,6 @@ fun DownloadsScreen(
         com.lastwave.app.data.download.SafTreeFiles.describeLocation(context, downloadTreeUri)
     }
     val customLocationStale = hasCustomLocation && customLocationLabel == null
-    val storageNoun = customLocationLabel ?: "Music/$downloadFolder"
     val locationPicker =
         rememberLauncherForActivityResult(PersistableOpenDocumentTree()) { uri: android.net.Uri? ->
             if (uri != null) {
@@ -265,20 +268,28 @@ fun DownloadsScreen(
             }
 
             val headerTitle = when (currentSubView) {
-                is DownloadSubView.Root -> "Downloads"
-                is DownloadSubView.ArtistDetail -> currentSubView.artistName
+                is DownloadSubView.Root -> stringResource(R.string.downloads_title)
+                is DownloadSubView.ArtistDetail -> downloadArtistLabel(currentSubView.artistName)
                 is DownloadSubView.AlbumDetail -> currentSubView.albumTitle
             }
 
             val headerSubtitle = when (currentSubView) {
-                is DownloadSubView.Root -> "${tracks.size} songs \u2022 ${artists.size} artists \u2022 $totalSizeText"
+                is DownloadSubView.Root -> listOf(
+                    pluralStringResource(R.plurals.downloads_count_songs, tracks.size, tracks.size),
+                    pluralStringResource(R.plurals.downloads_count_artists, artists.size, artists.size),
+                    totalSizeText,
+                ).joinToString(" · ")
                 is DownloadSubView.ArtistDetail -> {
                     val aTracks = tracks.filter {
                         it.artist.equals(currentSubView.artistName, ignoreCase = true) ||
                             it.artist.contains(currentSubView.artistName, ignoreCase = true)
                     }
                     val aAlbums = aTracks.map { it.album.trim() }.filter { it.isNotBlank() && !it.equals("Singles", ignoreCase = true) }.distinct()
-                    "${aTracks.size} songs \u2022 ${aAlbums.size} albums \u2022 ${formatBytes(aTracks.sumOf { it.fileSizeBytes })}"
+                    listOf(
+                        pluralStringResource(R.plurals.downloads_count_songs, aTracks.size, aTracks.size),
+                        pluralStringResource(R.plurals.downloads_count_albums, aAlbums.size, aAlbums.size),
+                        formatBytes(aTracks.sumOf { it.fileSizeBytes }),
+                    ).joinToString(" · ")
                 }
                 is DownloadSubView.AlbumDetail -> {
                     val alTracks = tracks.filter {
@@ -288,7 +299,11 @@ fun DownloadsScreen(
                                 it.artist.contains(currentSubView.artistName, ignoreCase = true) ||
                                 currentSubView.artistName.contains(it.artist, ignoreCase = true))
                     }
-                    "${currentSubView.artistName} \u2022 ${alTracks.size} tracks \u2022 ${formatBytes(alTracks.sumOf { it.fileSizeBytes })}"
+                    listOf(
+                        downloadArtistLabel(currentSubView.artistName),
+                        pluralStringResource(R.plurals.downloads_count_tracks, alTracks.size, alTracks.size),
+                        formatBytes(alTracks.sumOf { it.fileSizeBytes }),
+                    ).joinToString(" · ")
                 }
             }
 
@@ -363,7 +378,7 @@ fun DownloadsScreen(
                                 leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
                                 onClick = {
                                     showOptionsMenu = false
-                                    viewModel.openInFileManager()
+                                    viewModel.openInFileManager(context)
                                 },
                             )
                             DropdownMenuItem(
@@ -530,12 +545,12 @@ fun DownloadsScreen(
 
                         when (selectedTab) {
                             DownloadTab.SONGS -> {
-                                val filteredTracks = remember(tracks, searchQuery, songSort, filterLosslessOnly, filterLyricsOnly) {
+                                val filteredTracks = remember(tracks, searchQuery, songSort, filterLosslessOnly, filterLyricsOnly, unknownArtist) {
                                     tracks
                                         .filter {
                                             if (searchQuery.isBlank()) true
                                             else it.title.contains(searchQuery, ignoreCase = true) ||
-                                                it.artist.contains(searchQuery, ignoreCase = true) ||
+                                                it.artist.matchesDownloadArtist(searchQuery, unknownArtist) ||
                                                 it.album.contains(searchQuery, ignoreCase = true)
                                         }
                                         .filter { if (filterLosslessOnly) it.isLossless else true }
@@ -567,16 +582,16 @@ fun DownloadsScreen(
                                     onSelectAlbum = { alb, art -> navigateTo(DownloadSubView.AlbumDetail(alb, art)) },
                                     onDeleteTrack = { trackToDelete = it },
                                     onCancelDownload = { viewModel.cancelDownload(it) },
-                                    onOpenFileManager = { viewModel.openInFileManager() },
+                                    onOpenFileManager = { viewModel.openInFileManager(context) },
                                     onChangeFolder = { showFolderDialog = true },
                                 )
                             }
                             DownloadTab.ARTISTS -> {
-                                val filteredArtists = remember(artists, searchQuery, artistSort) {
+                                val filteredArtists = remember(artists, searchQuery, artistSort, unknownArtist) {
                                     artists
                                         .filter {
                                             if (searchQuery.isBlank()) true
-                                            else it.name.contains(searchQuery, ignoreCase = true)
+                                            else it.name.matchesDownloadArtist(searchQuery, unknownArtist)
                                         }
                                         .let { list ->
                                             when (artistSort) {
@@ -595,12 +610,12 @@ fun DownloadsScreen(
                                 )
                             }
                             DownloadTab.ALBUMS -> {
-                                val filteredAlbums = remember(albums, searchQuery, albumSort) {
+                                val filteredAlbums = remember(albums, searchQuery, albumSort, unknownArtist) {
                                     albums
                                         .filter {
                                             if (searchQuery.isBlank()) true
                                             else it.title.contains(searchQuery, ignoreCase = true) ||
-                                                it.artist.contains(searchQuery, ignoreCase = true)
+                                                it.artist.matchesDownloadArtist(searchQuery, unknownArtist)
                                         }
                                         .let { list ->
                                             when (albumSort) {
@@ -734,7 +749,7 @@ fun DownloadsScreen(
         AlertDialog(
             onDismissRequest = { showClearHistoryConfirm = false },
             title = { Text(stringResource(com.lastwave.app.R.string.dl_clear_history_title)) },
-            text = { Text(stringResource(com.lastwave.app.R.string.dl_clear_history, storageNoun)) },
+            text = { Text(stringResource(R.string.downloads_clear_history_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -756,7 +771,9 @@ fun DownloadsScreen(
         AlertDialog(
             onDismissRequest = { showClearAllConfirm = false },
             title = { Text(stringResource(com.lastwave.app.R.string.dl_delete_all_title)) },
-            text = { Text(stringResource(com.lastwave.app.R.string.dl_delete_all, tracks.size, storageNoun, totalSizeText)) },
+            text = {
+                Text(pluralStringResource(R.plurals.downloads_delete_all_message, tracks.size, tracks.size, totalSizeText))
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

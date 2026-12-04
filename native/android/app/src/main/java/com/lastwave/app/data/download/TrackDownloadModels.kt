@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.lastwave.app.MainActivity
@@ -108,6 +109,7 @@ data class DownloadProgress(
     val isWaitingForConnection: Boolean = false,
     val isFinished: Boolean = false,
     val error: String? = null,
+    @StringRes val stageRes: Int? = null,
 )
 
 internal data class DownloadTransfer(

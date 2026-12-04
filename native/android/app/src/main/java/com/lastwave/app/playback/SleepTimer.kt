@@ -18,6 +18,15 @@ internal sealed interface SleepTimer {
 internal fun SleepTimer?.effectiveRepeatMode(requestedMode: Int): Int =
     if (this == SleepTimer.QueueEnd) Player.REPEAT_MODE_OFF else requestedMode
 
+internal fun queueEndSuccessor(
+    order: Iterable<Int>,
+    failedIndex: Int,
+    isPlayable: (Int) -> Boolean,
+): Int? = order.asSequence()
+    .dropWhile { it != failedIndex }
+    .drop(1)
+    .firstOrNull(isPlayable)
+
 @OptIn(UnstableApi::class)
 internal fun SleepTimer?.shouldPauseAtQueueEnd(player: Player): Boolean {
     if (this != SleepTimer.QueueEnd || !player.playWhenReady ||

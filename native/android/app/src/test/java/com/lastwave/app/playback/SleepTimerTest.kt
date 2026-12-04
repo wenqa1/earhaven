@@ -40,6 +40,15 @@ class SleepTimerTest {
     }
 
     @Test
+    fun `an exhausted retry skips failed successors without replaying earlier songs`() {
+        val actualShuffleOrder = listOf(2, 0, 3, 1)
+        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 0) { it != 3 }).isEqualTo(1)
+        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 1) { true }).isNull()
+        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { true }).isEqualTo(3)
+        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { it < 2 }).isNull()
+    }
+
+    @Test
     fun `only an active queue timer can consume an end callback`() {
         val atEnd = endedPlayer(index = 2)
         assertThat(countdown.shouldPauseAtQueueEnd(atEnd)).isFalse()

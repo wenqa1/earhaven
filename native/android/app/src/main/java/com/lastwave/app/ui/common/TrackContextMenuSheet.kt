@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
@@ -413,7 +412,6 @@ fun TrackContextMenuSheet(
     val musicPlayer = LocalMusicPlayer.current
     val addToPlaylist = LocalAddToPlaylist.current
     var showDetailsSheet by remember { mutableStateOf(false) }
-    var showJamSheet by remember { mutableStateOf(false) }
     var showSyncedVideoDialog by remember { mutableStateOf(false) }
     val musicVideoEnabled by downloadViewModel.musicVideoEnabled.collectAsStateWithLifecycle()
     var resolvedGenre by remember(target) { mutableStateOf<String?>(null) }
@@ -478,16 +476,6 @@ fun TrackContextMenuSheet(
         return
     }
 
-    if (showJamSheet) {
-        com.lastwave.app.ui.jam.LastWaveJamSheet(
-            onDismiss = {
-                showJamSheet = false
-                onDismiss()
-            },
-        )
-        return
-    }
-
     val sheetShape = if (useLegacyTrackMenu) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -543,7 +531,6 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openJam = { showJamSheet = true },
                 openSyncedVideo = { showSyncedVideoDialog = true },
             )
         } else {
@@ -577,7 +564,6 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openJam = { showJamSheet = true },
                 openSyncedVideo = { showSyncedVideoDialog = true },
             )
         }
@@ -616,7 +602,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openJam: () -> Unit,
     openSyncedVideo: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -703,12 +688,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
                 )
                 val actions = buildList<@Composable () -> Unit> {
-                    // Row 1: Jam | Add to queue
-                    add {
-                        MenuActionRow(Icons.Outlined.Group, stringResource(R.string.menu_quick_jam), enabled = !dismissing) {
-                            openJam()
-                        }
-                    }
                     add {
                         MenuActionRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.menu_add_queue), enabled = !dismissing) {
                             musicPlayer.addToQueue(playable)
@@ -716,7 +695,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                         }
                     }
 
-                    // Row 2: Download | Copy song
                     val downloadKey = com.lastwave.app.data.download.TrackDownloadManager.makeDownloadKey(t.name, t.artist)
                     val isDownloading = activeDownloads[downloadKey]?.let { !it.isFinished } == true
                     if (!isLocalFile) {
@@ -903,7 +881,6 @@ private fun ColumnScope.ClassicTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openJam: () -> Unit,
     openSyncedVideo: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -929,7 +906,6 @@ private fun ColumnScope.ClassicTrackMenuContent(
             }
             ClassicQuickActionsRow(
                 enabled = !dismissing,
-                onJam = openJam,
                 onPlayNext = { musicPlayer.playNext(playable); dismissMenu() },
                 onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
             )
@@ -1200,7 +1176,6 @@ private fun ClassicStartMixCard(enabled: Boolean = true, onClick: () -> Unit) {
 @Composable
 private fun ClassicQuickActionsRow(
     enabled: Boolean = true,
-    onJam: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
@@ -1208,7 +1183,6 @@ private fun ClassicQuickActionsRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ClassicQuickActionCard(Icons.Outlined.Group, stringResource(R.string.menu_quick_jam), Modifier.weight(1f), enabled, onJam)
         ClassicQuickActionCard(Icons.Outlined.QueuePlayNext, stringResource(R.string.menu_quick_play_next), Modifier.weight(1f), enabled, onPlayNext)
         ClassicQuickActionCard(Icons.Outlined.PlaylistAdd, stringResource(R.string.menu_quick_add_playlist), Modifier.weight(1f), enabled, onAddToPlaylist)
     }

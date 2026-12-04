@@ -3,39 +3,28 @@ package com.lastwave.app.util
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.local.appLocale
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Deterministic per-app locale control (Settings -> Language).
- *
- * Deliberately NOT based on AppCompatDelegate: the AppCompat backport only
- * works with an AppCompatActivity context on API <= 32 (per Google's docs),
- * while MainActivity is a FragmentActivity — the call can silently no-op.
- * Instead:
- * - API 33+: framework [LocaleManager] is the authority (this is also what
- *   the system Settings -> App languages screen drives, so both pickers
- *   stay in sync in both directions).
- * - All APIs: [wrap] pins the locale onto every base context in
- *   `attachBaseContext` (Application + MainActivity), so resources resolve
- *   correctly even before DataStore loads and on every recreation.
- * - API < 33: MainActivity observes DataStore and calls `recreate()`.
- *
- * Storage is DataStore (source of truth for the UI) plus a tiny
- * SharedPreferences mirror committed synchronously, so `attachBaseContext`
- * — which runs before any coroutine could deliver DataStore — never reads
- * a stale value, even if the process died mid-write.
+ * An empty framework locale list follows the device language on API 33+.
+ * Earlier releases read the preference mirror before Activity creation.
  */
 @Singleton
 class AppLocaleManager @Inject constructor(
@@ -45,12 +34,21 @@ class AppLocaleManager @Inject constructor(
 ) {
     @Volatile
     private var started = false
+    private val localeChange = Mutex()
 
     /** Call once from LastWaveApplication.onCreate. Never throws. */
     fun start() {
         if (started) return
         started = true
-        applicationScope.launch { adoptSystemLocaleIfNeeded() }
+        applicationScope.launch {
+            try {
+                syncFromSystemIfNeeded()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("AppLocaleManager", "Could not sync app language", error)
+            }
+        }
     }
 
     /**
@@ -60,15 +58,17 @@ class AppLocaleManager @Inject constructor(
     fun applyLanguage(language: AppLanguage) {
         applicationScope.launch {
             try {
-                settingsPreferences.setAppLanguage(language)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val tag = language.takeUnless { it == AppLanguage.SYSTEM }?.tag
-                    withContext(Dispatchers.Main) { setFrameworkLocales(tag) }
+                localeChange.withLock {
+                    val selected = AppLanguage.forRelease(language.tag)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        withContext(Dispatchers.Main) { setFrameworkLocale(appContext, selected) }
+                    }
+                    settingsPreferences.setAppLanguage(selected)
                 }
-                // Pre-33: MainActivity's DataStore observer recreates it.
-            } catch (_: Exception) {
-                // Locale switch must never crash the app.
-            } catch (_: LinkageError) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("AppLocaleManager", "Could not update app language", error)
             }
         }
     }
@@ -76,41 +76,59 @@ class AppLocaleManager @Inject constructor(
     /**
      * API 33+: if the framework holds a different value than DataStore
      * (user changed it via system Settings), adopt it so the in-app picker
-     * shows the truth. Public for MainActivity.onCreate refresh.
+     * shows the truth. Called when MainActivity returns to the foreground.
      */
-    suspend fun syncFromSystemIfNeeded() {
-        adoptSystemLocaleIfNeeded()
-    }
-
-    private suspend fun adoptSystemLocaleIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        try {
-            val frameworkTag = withContext(Dispatchers.IO) { readFrameworkTag(appContext) }
-            // Empty framework list means "system" — adopt that too, so a
-            // system-side reset is reflected instead of sticking.
-            val adopted = AppLanguage.forRelease(frameworkTag)
-            val current = AppLanguage.fromTag(settingsPreferences.readLanguageTagSync())
-            if (adopted != current) {
-                settingsPreferences.setAppLanguage(adopted)
-            }
-        } catch (_: Exception) {
-        } catch (_: LinkageError) {
+    suspend fun syncFromSystemIfNeeded() = localeChange.withLock {
+        val persistedTag = withContext(Dispatchers.IO) { settingsPreferences.readLanguageTagSync() }
+        val adopted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            AppLanguage.forRelease(readFrameworkTag(appContext))
+        } else {
+            AppLanguage.forRelease(persistedTag)
         }
-    }
-
-    private fun setFrameworkLocales(tag: String?) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        try {
-            val manager = appContext.getSystemService(LocaleManager::class.java) ?: return
-            manager.applicationLocales =
-                if (tag.isNullOrBlank()) LocaleList.getEmptyLocaleList()
-                else LocaleList.forLanguageTags(tag)
-        } catch (_: Exception) {
-        } catch (_: LinkageError) {
+        if (adopted.tag != persistedTag || adopted.tag != settingsPreferences.settings.first().appLanguageTag) {
+            settingsPreferences.setAppLanguage(adopted)
         }
     }
 
     companion object {
+        private const val FOLLOW_SYSTEM_MIGRATED = "follow_system_migrated"
+        private const val FRAMEWORK_LOCALE_MIGRATED = "framework_locale_migrated"
+
+        /** Reset the old fixed locale and transfer post-reset choices on a device upgrade. */
+        fun migrateLegacyPreference(context: Context) {
+            val preferences = context.getSharedPreferences(AppLanguage.SYNC_FILE, Context.MODE_PRIVATE)
+            val followsSystemMigrated = preferences.getBoolean(FOLLOW_SYSTEM_MIGRATED, false)
+            val frameworkAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            if (followsSystemMigrated && (!frameworkAvailable ||
+                    preferences.getBoolean(FRAMEWORK_LOCALE_MIGRATED, false))
+            ) return
+
+            val legacy = AppLanguage.forRelease(preferences.getString(AppLanguage.SYNC_KEY, null))
+            val edit = preferences.edit()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val frameworkTag = readFrameworkTag(context)
+                if (followsSystemMigrated && frameworkTag == null && legacy != AppLanguage.SYSTEM) {
+                    setFrameworkLocale(context, legacy)
+                } else if (!followsSystemMigrated && legacy == AppLanguage.CHINESE_SIMPLIFIED &&
+                    AppLanguage.forRelease(frameworkTag) == legacy
+                ) {
+                    setFrameworkLocale(context, AppLanguage.SYSTEM)
+                }
+                edit.putBoolean(FRAMEWORK_LOCALE_MIGRATED, true)
+            }
+            if (!followsSystemMigrated) {
+                edit.remove(AppLanguage.SYNC_KEY).putBoolean(FOLLOW_SYSTEM_MIGRATED, true)
+            }
+            edit.apply()
+        }
+
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun setFrameworkLocale(context: Context, language: AppLanguage) {
+            val manager = context.getSystemService(LocaleManager::class.java) ?: return
+            manager.applicationLocales = if (language == AppLanguage.SYSTEM) LocaleList.getEmptyLocaleList()
+                else LocaleList.forLanguageTags(language.tag)
+        }
+
         /** Null/blank when the framework list is empty (= follow system). */
         fun readFrameworkTag(context: Context): String? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
@@ -118,7 +136,7 @@ class AppLocaleManager @Inject constructor(
                 val manager = context.getSystemService(LocaleManager::class.java)
                     ?: return null
                 val list = manager.applicationLocales
-                if (list.isEmpty) null else list.toLanguageTags()
+                if (list.isEmpty) null else list[0]?.toLanguageTag()
             } catch (_: Exception) {
                 null
             } catch (_: LinkageError) {
@@ -126,40 +144,31 @@ class AppLocaleManager @Inject constructor(
             }
         }
 
-        fun readTagSync(context: Context): String =
-            runCatching {
-                context.getSharedPreferences(AppLanguage.SYNC_FILE, Context.MODE_PRIVATE)
-                    .getString(AppLanguage.SYNC_KEY, AppLanguage.SYSTEM.tag)
-            }.getOrNull().let { AppLanguage.fromTag(it).tag }
-
-        /**
-         * Effective tag for wrapping: on API 33+ the framework wins (covers
-         * changes made via system Settings while the app was alive); below
-         * that the synchronous mirror is authoritative.
-         */
-        fun effectiveTag(context: Context): String {
-            val frameworkTag = readFrameworkTag(context)
-            return AppLanguage.forRelease(frameworkTag ?: readTagSync(context)).tag
-        }
-
-        /** Pin the effective locale onto a base context. Never throws. */
-        fun wrap(base: Context): Context = wrapWithTag(base, effectiveTag(base))
-
-        fun wrapWithTag(base: Context, rawTag: String?): Context {
-            val language = AppLanguage.forRelease(rawTag)
-            if (language == AppLanguage.SYSTEM) return base
-            return try {
-                val locale: Locale = language.appLocale()
-                Locale.setDefault(locale)
-                val config = Configuration(base.resources.configuration)
-                config.setLocale(locale)
-                config.setLayoutDirection(locale)
-                base.createConfigurationContext(config)
-            } catch (_: Exception) {
-                base
-            } catch (_: LinkageError) {
-                base
+        /** Pick from the device's original language order, before resource matching reorders it. */
+        fun wrap(base: Context): Context {
+            val frameworkAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            val appTag = if (frameworkAvailable) readFrameworkTag(base) else {
+                base.getSharedPreferences(AppLanguage.SYNC_FILE, Context.MODE_PRIVATE)
+                    .getString(AppLanguage.SYNC_KEY, null)
             }
+            val chosen = AppLanguage.forRelease(appTag)
+            val locale = when {
+                chosen != AppLanguage.SYSTEM -> chosen.appLocale()
+                else -> {
+                    val systemLocales = if (frameworkAvailable) {
+                        base.getSystemService(LocaleManager::class.java)?.systemLocales
+                    } else null
+                    val primary = systemLocales?.get(0) ?: Resources.getSystem().configuration.locales[0]
+                    when (primary?.language) {
+                        "zh" -> Locale.SIMPLIFIED_CHINESE
+                        "en" -> primary
+                        else -> Locale.ENGLISH
+                    }
+                }
+            }
+            val current = base.resources.configuration.locales
+            if (current.size() == 1 && current[0] == locale) return base
+            return base.createConfigurationContext(Configuration().apply { setLocale(locale) })
         }
     }
 }

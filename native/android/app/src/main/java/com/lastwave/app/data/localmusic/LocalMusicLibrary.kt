@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -89,6 +90,7 @@ class LocalMusicLibrary @Inject constructor(
         val coverTreeUri: Uri? = null,
         val coverDocumentId: String? = null,
         val lrcUri: String? = null,
+        val sizeBytes: Long? = null,
         val mediaStoreAlbumId: Long? = null,
         val prefillTitle: String? = null,
         val prefillArtist: String? = null,
@@ -322,48 +324,77 @@ class LocalMusicLibrary @Inject constructor(
         )
     }
 
-    private fun videoAudioFile(source: Uri): File =
-        File(videoAudioDir, LocalMusicNaming.stableId(source.toString()) + ".mp3")
+    private fun videoAudioFilePrefix(source: Uri): String = LocalMusicNaming.stableId(source.toString()) + "-"
 
-    internal suspend fun findConvertedVideoAudio(source: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
-        val audio = videoAudioFile(source)
-        if (!audio.isFile) return@withContext null
-        playlistRepository.getLocalSongs()?.tracks?.firstOrNull { it.url == audio.absolutePath }
+    private fun videoAudioFile(source: Uri, sourceDigest: ByteArray): File {
+        require(sourceDigest.size == 32)
+        val fingerprint = sourceDigest.joinToString("") { "%02x".format(it) }
+        return File(videoAudioDir, "${videoAudioFilePrefix(source)}$fingerprint.mp3")
+    }
+
+    internal fun hasVideoAudioRevisions(source: Uri): Boolean {
+        val prefix = videoAudioFilePrefix(source)
+        return videoAudioDir.listFiles().orEmpty().any { audio ->
+            audio.name.startsWith(prefix) && audio.extension == "mp3" && audio.isFile && audio.length() > 0L
+        }
+    }
+
+    internal suspend fun findConvertedVideoAudio(source: Uri, sourceDigest: ByteArray): GeneratedTrack? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (clearingSavedData) return@withLock null
+                findSavedVideoAudio(videoAudioFile(source, sourceDigest))
+            }
+        }
+
+    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? {
+        if (!audio.isFile || audio.length() == 0L) return null
+        val path = audio.absolutePath
+        val matches: (GeneratedTrack) -> Boolean = { LocalOfflineRepository.normalizeUrl(it.url) == path }
+        val saved = playlistRepository.getLocalSongs()?.tracks?.firstOrNull(matches)
+            ?: playlistRepository.getAll().asSequence().flatMap { it.tracks }.firstOrNull(matches)
+        // A file left by an interrupted save still needs to be indexed.
+        return saved?.copy(url = path)
     }
 
     /** Keeps app-owned conversions separate from file and folder scans. */
-    internal suspend fun storeConvertedVideoAudio(source: Uri, stagingFile: File, title: String): GeneratedTrack =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                if (clearingSavedData) throw IOException("Local library reset in progress")
-                val output = videoAudioFile(source)
-                findConvertedVideoAudio(source)?.let { return@withLock it }
-                currentCoroutineContext().ensureActive()
-                withContext(NonCancellable) {
-                    if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {
-                        throw IOException("Could not create video audio directory")
-                    }
-                    Files.move(
-                        stagingFile.toPath(), output.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+    internal suspend fun storeConvertedVideoAudio(
+        source: Uri,
+        sourceDigest: ByteArray,
+        stagingFile: File,
+        title: String,
+    ): GeneratedTrack = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (clearingSavedData) throw IOException("Local library reset in progress")
+            val output = videoAudioFile(source, sourceDigest)
+            findSavedVideoAudio(output)?.let { return@withLock it }
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {
+                    throw IOException("Could not create video audio directory")
+                }
+                if (!stagingFile.isFile || stagingFile.length() == 0L) {
+                    throw IOException("Converted MP3 is empty or unavailable")
+                }
+                Files.move(
+                    stagingFile.toPath(), output.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                )
+                try {
+                    val converted = readTrack(DiscoveredEntry(output.absolutePath, "$title.mp3", prefillTitle = title))
+                    val saved = playlistRepository.mergeLocalSongs(
+                        updates = mapOf(converted.url to converted),
+                        additions = listOf(converted),
                     )
-                    val track = try {
-                        readTrack(DiscoveredEntry(output.absolutePath, "$title.mp3", prefillTitle = title))
-                            .also { converted ->
-                                val saved = playlistRepository.mergeLocalSongs(
-                                    updates = mapOf(converted.url to converted),
-                                    additions = listOf(converted),
-                                )
-                                if (saved == null) throw IOException("Could not add converted MP3 to the library")
-                            }
-                    } catch (error: Exception) {
-                        output.delete()
-                        throw error
-                    }
-                    track
+                    if (saved == null) throw IOException("Could not add converted MP3 to the library")
+                    converted
+                } catch (error: Exception) {
+                    output.delete()
+                    throw error
                 }
             }
         }
+    }
 
     private fun launchImport(folders: List<Uri>, includeMediaStore: Boolean) {
         // A folder/filter change must not be discarded while an earlier scan is running.
@@ -419,6 +450,7 @@ class LocalMusicLibrary @Inject constructor(
         val lrcMapping = _trackLrcUris.value.toMutableMap()
         val processedUrls = mutableSetOf<String>()
         val rejectedUrls = mutableSetOf<String>()
+        val sizes = mutableMapOf<String, Long?>()
         var unchanged = 0
         var failed = 0
 
@@ -448,6 +480,14 @@ class LocalMusicLibrary @Inject constructor(
                 val oldCopiedPath = oldId?.let { File(root, "$it.$ext").absolutePath }
                 val matchedLegacyTrack = oldCopiedPath?.let { legacyUrlToTrack[it] }
                 val matchedDirect = existingByUrl[audioUrl]
+                val size = sourceSize(entry)
+                sizes[audioUrl] = size
+                if (size == 0L) {
+                    rejectedUrls += audioUrl
+                    matchedLegacyTrack?.let { rejectedUrls += it.url }
+                    failed++
+                    return@forEachIndexed
+                }
 
                 val fallbackMatches = if (matchedDirect == null && matchedLegacyTrack == null) {
                     val fallbackNames = LocalMusicNaming.fromFileName(entry.displayName)
@@ -521,7 +561,8 @@ class LocalMusicLibrary @Inject constructor(
         // leave the index too. A failed source preserves its previous entries for retry.
         val removals = existingTracks.filter { track ->
             if (track.url in managedVideoTracks) {
-                !File(track.url).isFile
+                val audio = File(track.url)
+                !audio.isFile || audio.length() == 0L
             } else {
                 track.isLocalFile() && (track.url in rejectedUrls ||
                     (track.url !in processedUrls && mediaStoreComplete &&
@@ -530,8 +571,8 @@ class LocalMusicLibrary @Inject constructor(
         }.mapTo(LinkedHashSet()) { it.url }
 
         currentCoroutineContext().ensureActive()
-        withContext(NonCancellable) {
-            if (updates.isNotEmpty() || additions.isNotEmpty() || removals.isNotEmpty()) {
+        val indexedTracks = withContext(NonCancellable) {
+            val tracks = if (updates.isNotEmpty() || additions.isNotEmpty() || removals.isNotEmpty()) {
                 val replacements = updates.mapValues { it.value.url }.filter { (old, current) -> old != current }.toMutableMap()
                 if (removals.isNotEmpty()) {
                     val availableUrls = existingTracks.filterNot { it.url in removals }
@@ -546,15 +587,16 @@ class LocalMusicLibrary @Inject constructor(
                     .mapTo(HashSet()) { localCategoryTrackKey(it.url) }
                 val removed = existingTracks.filter { it.url in removals && localCategoryTrackKey(it.url) !in remainingKeys }
                 offlineRepository.relinkTracks(replacements, removed)
-                val updated = playlistRepository.mergeLocalSongs(updates, additions, removals)
-                offlineRepository.resolveRestoredTracks(updated?.tracks.orEmpty())
+                playlistRepository.mergeLocalSongs(updates, additions, removals)?.tracks.orEmpty()
             } else {
-                offlineRepository.resolveRestoredTracks(existingTracks)
+                existingTracks
             }
             saveStringMap(KEY_TRACK_FOLDERS, folderMapping - removals) { _trackFolders.value = it }
             saveStringMap(KEY_TRACK_LRC_URIS, lrcMapping - removals) { _trackLrcUris.value = it }
+            tracks
         }
         _state.value = ImportState.Copying(entries.size, entries.size, "")
+        offlineRepository.resolveRestoredTracks(indexedTracks, sizes)
 
         cleanLegacyCopiedAudioFiles()
 
@@ -581,7 +623,7 @@ class LocalMusicLibrary @Inject constructor(
     ): Boolean {
         currentCoroutineContext().ensureActive()
         if (depth > MAX_DEPTH) return false
-        data class Child(val id: String, val name: String, val mime: String?, val size: Long)
+        data class Child(val id: String, val name: String, val mime: String?, val size: Long?)
         val children = mutableListOf<Child>()
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId)
         val projection = arrayOf(
@@ -592,6 +634,7 @@ class LocalMusicLibrary @Inject constructor(
         )
         val ok = runCatching {
             context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                val idxSize = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                 while (c.moveToNext()) {
                     val id = c.getString(0)
                     if (id != null) {
@@ -599,7 +642,7 @@ class LocalMusicLibrary @Inject constructor(
                             id = id,
                             name = c.getString(1).orEmpty(),
                             mime = c.getString(2),
-                            size = if (c.isNull(3)) -1L else c.getLong(3),
+                            size = c.knownSize(idxSize),
                         )
                     }
                 }
@@ -624,11 +667,11 @@ class LocalMusicLibrary @Inject constructor(
             when {
                 LocalAudioFormats.isSupported(file.name) -> {
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(tree, file.id)
-                    val audioUrl = resolveAudioPathOrUri(docUri, file.id)
+                    val directFile = resolveAudioFile(file.id)
                     val lrcId = lrcByBase[file.name.substringBeforeLast('.').lowercase()]?.id
                     val lrcUri = lrcId?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it).toString() }
                     out += DiscoveredEntry(
-                        audioUrl = audioUrl,
+                        audioUrl = directFile?.absolutePath ?: docUri.toString(),
                         displayName = file.name,
                         filterPath = "$relativePath/${file.name}",
                         docUri = docUri,
@@ -637,6 +680,7 @@ class LocalMusicLibrary @Inject constructor(
                         coverTreeUri = tree,
                         coverDocumentId = folderCover?.id,
                         lrcUri = lrcUri,
+                        sizeBytes = directFile?.length() ?: file.size,
                     )
                 }
                 ext in LocalAudioFormats.UNSUPPORTED_AUDIO -> unsupported[ext] = (unsupported[ext] ?: 0) + 1
@@ -672,6 +716,7 @@ class LocalMusicLibrary @Inject constructor(
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.ALBUM_ID,
@@ -708,6 +753,7 @@ class LocalMusicLibrary @Inject constructor(
                 val idxTitle = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
                 val idxArtist = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
                 val idxAlbum = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val idxSize = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val idxTrack = c.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val idxDuration = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val idxAlbumId = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
@@ -803,6 +849,7 @@ class LocalMusicLibrary @Inject constructor(
                         filterPath = dataPath ?: "${relPath.orEmpty()}/$displayName",
                         docUri = contentUri,
                         lrcUri = fsLrc,
+                        sizeBytes = directFile?.length() ?: c.knownSize(idxSize),
                         mediaStoreAlbumId = albumId,
                         prefillTitle = rawTitle,
                         prefillArtist = rawArtist,
@@ -842,7 +889,7 @@ class LocalMusicLibrary @Inject constructor(
         }.getOrDefault(false)
     }
 
-    private fun resolveAudioPathOrUri(docUri: Uri, docId: String): String {
+    private fun resolveAudioFile(docId: String): File? {
         val decodedDocId = runCatching { Uri.decode(docId) }.getOrNull() ?: docId
         val candidateFile = when {
             docId.startsWith("primary:") || decodedDocId.startsWith("primary:") -> {
@@ -865,10 +912,7 @@ class LocalMusicLibrary @Inject constructor(
             }
             else -> null
         }
-        if (candidateFile != null && candidateFile.exists() && candidateFile.canRead()) {
-            return candidateFile.absolutePath
-        }
-        return docUri.toString()
+        return candidateFile?.takeIf { it.isFile && it.canRead() }
     }
 
     private fun resolveSingleAudioUrl(uri: Uri): String {
@@ -878,7 +922,7 @@ class LocalMusicLibrary @Inject constructor(
         runCatching {
             val docId = if (DocumentsContract.isDocumentUri(context, uri)) DocumentsContract.getDocumentId(uri) else null
             if (docId != null) {
-                return resolveAudioPathOrUri(uri, docId)
+                return resolveAudioFile(docId)?.absolutePath ?: uri.toString()
             }
         }
         return uri.toString()
@@ -907,6 +951,21 @@ class LocalMusicLibrary @Inject constructor(
         if (dest.exists()) dest.delete()
         check(tmp.renameTo(dest)) { "Can't finalize ${dest.name}" }
     }
+
+    private fun sourceSize(entry: DiscoveredEntry): Long? = entry.sizeBytes ?: entry.docUri?.let { uri ->
+        try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+                descriptor.length.takeIf { it >= 0L }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun Cursor.knownSize(index: Int): Long? =
+        if (index >= 0 && !isNull(index)) getLong(index).takeIf { it >= 0L } else null
 
     private fun readTrack(entry: DiscoveredEntry): GeneratedTrack {
         var title: String? = entry.prefillTitle

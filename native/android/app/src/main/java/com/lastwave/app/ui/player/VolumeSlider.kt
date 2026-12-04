@@ -36,9 +36,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.ui.theme.LiquidGlassPreset
 import com.lastwave.app.ui.theme.LocalLiquidGlass
@@ -80,17 +82,17 @@ fun VolumeSlider(
     val activeTrackColor = when {
         isGlassActive -> Color.White.copy(alpha = 0.95f)
         isTranslucent -> Color.White
-        else -> primaryColor.ensureLuminousForDarkBackground(0.38f)
+        else -> primaryColor
     }
     val inactiveTrackColor = when {
         isGlassActive -> Color.White.copy(alpha = 0.20f)
         isTranslucent -> Color.White.copy(alpha = 0.24f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.60f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     }
     val thumbColor = when {
         isGlassActive -> Color.White
         isTranslucent -> Color.White
-        else -> primaryColor.ensureLuminousForDarkBackground(0.38f)
+        else -> primaryColor
     }
     val iconColor = when {
         isGlassActive -> Color.White.copy(alpha = 0.90f)
@@ -152,7 +154,9 @@ fun VolumeSlider(
             ) {
                 Icon(
                     imageVector = if (displayFraction <= 0.001f) Icons.Filled.VolumeMute else Icons.Filled.VolumeDown,
-                    contentDescription = if (displayFraction <= 0.001f) "Unmute" else "Mute",
+                    contentDescription = stringResource(
+                        if (displayFraction <= 0.001f) R.string.earhaven_audio_unmute else R.string.earhaven_audio_mute,
+                    ),
                     tint = iconColor,
                     modifier = Modifier.size(20.dp),
                 )
@@ -262,7 +266,7 @@ fun VolumeSlider(
             ) {
                 Icon(
                     imageVector = Icons.Filled.VolumeUp,
-                    contentDescription = "Max volume",
+                    contentDescription = stringResource(R.string.earhaven_audio_max_volume),
                     tint = iconColor,
                     modifier = Modifier.size(20.dp),
                 )

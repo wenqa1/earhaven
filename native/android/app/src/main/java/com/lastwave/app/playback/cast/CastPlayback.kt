@@ -16,6 +16,7 @@ import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.*
 import com.lastwave.app.playback.MusicPlayerState
+import com.lastwave.app.util.AppLocaleManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +78,8 @@ internal class CastPlayback(
     private fun attach(newSession: CastSession) {
         val playback = owner.state.value
         if (playback.current?.isWebDavTrack() == true || playback.queue.any(PlayableTrack::isWebDavTrack)) {
-            owner._state.update { it.copy(error = context.getString(R.string.webdav_cast_error)) }
+            val error = AppLocaleManager.wrap(context).getString(R.string.webdav_cast_error)
+            owner._state.update { it.copy(error = error) }
             castContext.sessionManager.endCurrentSession(false)
             return
         }

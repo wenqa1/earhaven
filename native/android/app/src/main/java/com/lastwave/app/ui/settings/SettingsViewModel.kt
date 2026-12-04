@@ -87,6 +87,7 @@ data class SettingsScreenState(
     val showColorWheel: Boolean = false,
     val showClearAllConfirm: Boolean = false,
     val showRestoreConfirm: Boolean = false,
+    val restoringBackup: Boolean = false,
     val pendingRestoreContent: String? = null,
     val pendingRestorePlaylistCount: Int? = null,
     val pendingRestoreKind: PendingRestoreKind? = null,
@@ -141,7 +142,8 @@ class SettingsViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
 
-    private val appContext: android.content.Context get() = context
+    private val appContext: android.content.Context
+        get() = com.lastwave.app.util.AppLocaleManager.wrap(context)
 
     val authState: StateFlow<com.lastwave.app.data.model.AuthState> = authRepository.authState
     val updateInfo = appUpdateManager.updateInfo
@@ -301,7 +303,7 @@ class SettingsViewModel @Inject constructor(
                         _searchResults.value = emptyList()
                     } else {
                         val results = withContext(Dispatchers.Default) {
-                            FuzzyMatcher.search(query, SettingsSearchIndex.allEntries)
+                            FuzzyMatcher.search(query, SettingsSearchIndex.entriesFor(appContext))
                         }
                         _searchResults.value = results
                     }
@@ -949,9 +951,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun requestClearAllData() = _uiState.update { it.copy(showClearAllConfirm = true) }
+    fun requestClearAllData() = _uiState.update { if (it.restoringBackup) it else it.copy(showClearAllConfirm = true) }
     fun dismissClearAllConfirm() = _uiState.update { it.copy(showClearAllConfirm = false) }
     fun confirmClearAllData(onComplete: () -> Unit) {
+        if (_uiState.value.restoringBackup) return
         launchSettingsAction("clear saved data") {
             // MusicPlayer.stopAndClear posts through Dispatchers.Main.immediate.
             // Invoke it on the main dispatcher before any suspension so queue,
@@ -981,6 +984,7 @@ class SettingsViewModel @Inject constructor(
     // ── Backup & Restore (§8.6) ──
 
     fun exportBackup(uri: android.net.Uri, appVersionName: String) {
+        if (_uiState.value.restoringBackup) return
         viewModelScope.launch {
             try {
                 val json = backupRepository.buildBackup(appVersionName)
@@ -1056,7 +1060,7 @@ class SettingsViewModel @Inject constructor(
                 return@launchSettingsAction
             }
             _uiState.update {
-                it.copy(
+                if (it.restoringBackup) it else it.copy(
                     showRestoreConfirm = true,
                     pendingRestoreContent = content,
                     pendingRestorePlaylistCount = playlistCount,
@@ -1079,7 +1083,20 @@ class SettingsViewModel @Inject constructor(
 
     fun confirmRestore(onComplete: () -> Unit) {
         val pending = _uiState.value
+        if (pending.restoringBackup || !pending.showRestoreConfirm) return
         val content = pending.pendingRestoreContent ?: return
+        _uiState.update {
+            it.copy(
+                showRestoreConfirm = false,
+                showClearAllConfirm = false,
+                restoringBackup = true,
+                pendingRestoreContent = null,
+                pendingRestorePlaylistCount = null,
+                pendingRestoreKind = null,
+                pendingRestoreUri = null,
+                toastMessage = null,
+            )
+        }
         launchSettingsAction("restore the backup") {
             if (pending.pendingRestoreKind == PendingRestoreKind.PLAYLIST_MIRROR) {
                 pending.pendingRestoreUri?.let(fileExportHelper::rememberPlaylistMirrorUri)
@@ -1087,10 +1104,6 @@ class SettingsViewModel @Inject constructor(
                     .onSuccess { count ->
                         _uiState.update {
                             it.copy(
-                                showRestoreConfirm = false,
-                                pendingRestoreContent = null,
-                                pendingRestoreKind = null,
-                                pendingRestoreUri = null,
                                 toastMessage = appContext.getString(com.lastwave.app.R.string.toast_synced, count),
                             )
                         }
@@ -1099,7 +1112,7 @@ class SettingsViewModel @Inject constructor(
                     }
                     .onFailure { error ->
                         _uiState.update {
-                            it.copy(showRestoreConfirm = false, toastMessage = appContext.getString(com.lastwave.app.R.string.toast_sync_fail, error.message))
+                            it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_sync_fail, error.message))
                         }
                     }
                 return@launchSettingsAction
@@ -1113,18 +1126,24 @@ class SettingsViewModel @Inject constructor(
                     val exclusionNote = if (result.exclusionCount > 0) " and recommendation exclusions" else ""
                     _uiState.update {
                         it.copy(
-                            showRestoreConfirm = false,
-                            pendingRestoreContent = null,
-                            toastMessage = appContext.getString(com.lastwave.app.R.string.toast_restored, result.playlistCount, exclusionNote),
+                            toastMessage = if (result.pendingTrackCount > 0) {
+                                appContext.getString(com.lastwave.app.R.string.earhaven_backup_pending_title, result.pendingTrackCount)
+                            } else {
+                                appContext.getString(com.lastwave.app.R.string.toast_restored, result.playlistCount, exclusionNote)
+                            },
                         )
                     }
-                    kotlinx.coroutines.delay(900)
-                    onComplete()
+                    if (result.pendingTrackCount == 0) {
+                        kotlinx.coroutines.delay(900)
+                        onComplete()
+                    }
                 }
-                RestoreResult.UnsupportedSchema -> _uiState.update { it.copy(showRestoreConfirm = false, toastMessage = appContext.getString(com.lastwave.app.R.string.toast_newer_backup)) }
-                RestoreResult.InvalidFile -> _uiState.update { it.copy(showRestoreConfirm = false, toastMessage = appContext.getString(com.lastwave.app.R.string.toast_not_backup)) }
-                is RestoreResult.Failed -> _uiState.update { it.copy(showRestoreConfirm = false, toastMessage = appContext.getString(com.lastwave.app.R.string.toast_restore_fail, result.message)) }
+                RestoreResult.UnsupportedSchema -> _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_newer_backup)) }
+                RestoreResult.InvalidFile -> _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_not_backup)) }
+                is RestoreResult.Failed -> _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_restore_fail, result.message)) }
             }
+        }.invokeOnCompletion {
+            _uiState.update { it.copy(restoringBackup = false) }
         }
     }
 

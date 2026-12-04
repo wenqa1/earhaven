@@ -251,6 +251,8 @@ android {
         versionCode = 34
         versionName = "5.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Keep packaging and Lint on the same supported locales.
+        resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {

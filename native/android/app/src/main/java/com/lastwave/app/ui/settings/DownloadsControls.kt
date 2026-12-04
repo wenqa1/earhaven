@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.data.download.DownloadProgress
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.ui.common.ArtworkImage
@@ -168,7 +169,7 @@ internal fun DownloadTabBar(
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Text(
-                            text = "${tab.label} ($count)",
+                            text = stringResource(R.string.downloads_category_count, stringResource(tab.labelRes), count),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = textColor,
@@ -216,11 +217,13 @@ internal fun DownloadFilterControls(
                 onValueChange = onSearchQueryChange,
                 placeholder = {
                     Text(
-                        when (selectedTab) {
-                            DownloadTab.SONGS -> "Search songs, artists, albums..."
-                            DownloadTab.ARTISTS -> "Search downloaded artists..."
-                            DownloadTab.ALBUMS -> "Search downloaded albums..."
-                        },
+                        stringResource(
+                            when (selectedTab) {
+                                DownloadTab.SONGS -> R.string.downloads_search_songs
+                                DownloadTab.ARTISTS -> R.string.downloads_search_artists
+                                DownloadTab.ALBUMS -> R.string.downloads_search_albums
+                            },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                     )
@@ -273,7 +276,7 @@ internal fun DownloadFilterControls(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = option.label,
+                                            text = stringResource(option.labelRes),
                                             fontWeight = if (songSort == option) FontWeight.Bold else FontWeight.Normal,
                                             color = if (songSort == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         )
@@ -290,7 +293,7 @@ internal fun DownloadFilterControls(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = option.label,
+                                            text = stringResource(option.labelRes),
                                             fontWeight = if (artistSort == option) FontWeight.Bold else FontWeight.Normal,
                                             color = if (artistSort == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         )
@@ -307,7 +310,7 @@ internal fun DownloadFilterControls(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = option.label,
+                                            text = stringResource(option.labelRes),
                                             fontWeight = if (albumSort == option) FontWeight.Bold else FontWeight.Normal,
                                             color = if (albumSort == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         )

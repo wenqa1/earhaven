@@ -176,6 +176,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -185,6 +186,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -339,6 +341,7 @@ internal fun QueuePanel(
     val isQueueLocked = isQueueLockedState
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
+    val showLastQueueRemovalUndo by rememberUpdatedState(LocalShowLastQueueRemovalUndo.current)
     val scope = rememberCoroutineScope()
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var draggingIndex by remember { mutableIntStateOf(-1) }
@@ -465,40 +468,55 @@ internal fun QueuePanel(
                     }
                 }
             }
-            IconButton(
-                onClick = {
-                    userScrollHoldUntil = 0L
-                    scope.launch { listState.animateScrollToItem(state.currentIndex.coerceAtLeast(0)) }
-                },
-                enabled = state.currentIndex >= 0 && state.currentIndex < state.queue.size,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.14f)),
-            ) {
-                Icon(
-                    Icons.Filled.Visibility,
-                    stringResource(com.lastwave.app.R.string.earhaven_queue_scroll_current),
-                    tint = Color.White.copy(alpha = 0.90f),
+            Spacer(Modifier.width(12.dp))
+            val backdrop = LocalLiquidGlassBackdrop.current.takeIf { isLiquidGlassBackdropSupported() }
+            val colors = MaterialTheme.colorScheme
+            val foreground = if (backdrop != null) Color.White else colors.onSurface
+            val chrome = if (backdrop != null) {
+                Modifier.liquidGlass(
+                    backdrop = backdrop,
+                    luminanceAnimation = 0.5f,
+                    shape = CircleShape,
+                    interactive = false,
+                    minScrim = 0.57f,
+                    maxScrim = 0.67f,
+                    forceDark = true,
                 )
+            } else {
+                Modifier.background(colors.surfaceContainerHighest, CircleShape)
             }
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    player.clearQueueKeepCurrent()
-                },
-                enabled = state.queue.size > 1 && !isQueueLocked,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.14f)),
+            val buttonColors = IconButtonDefaults.iconButtonColors(
+                contentColor = foreground,
+                disabledContentColor = foreground.copy(alpha = 0.38f),
+            )
+            Row(
+                modifier = chrome.clip(CircleShape).padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Delete,
-                    contentDescription = stringResource(com.lastwave.app.R.string.earhaven_queue_clear),
-                    tint = if (state.queue.size > 1 && !isQueueLocked) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.35f),
-                )
+                IconButton(
+                    onClick = {
+                        userScrollHoldUntil = 0L
+                        scope.launch { listState.animateScrollToItem(state.currentIndex.coerceAtLeast(0)) }
+                    },
+                    enabled = state.currentIndex in state.queue.indices,
+                    colors = buttonColors,
+                ) {
+                    Icon(
+                        Icons.Filled.Visibility,
+                        stringResource(com.lastwave.app.R.string.earhaven_queue_scroll_current),
+                    )
+                }
+                VerticalDivider(Modifier.height(18.dp), color = foreground.copy(alpha = 0.23f))
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        player.clearQueueKeepCurrent()
+                    },
+                    enabled = state.queue.size > 1 && !isQueueLocked,
+                    colors = buttonColors,
+                ) {
+                    Icon(Icons.Filled.Delete, stringResource(com.lastwave.app.R.string.earhaven_queue_clear))
+                }
             }
 
         }
@@ -605,22 +623,28 @@ internal fun QueuePanel(
 
                 val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
                     confirmValueChange = { dismissValue ->
-                        if (dismissValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) {
-                            val resolvedIndex = currentQueueKeys.indexOf(stableKey).takeIf { it >= 0 } ?: currentIndex
-                            if (resolvedIndex in currentQueue.indices) {
-                                val removedTrack = currentQueue[resolvedIndex]
-                                player.removeQueueItem(resolvedIndex)
+                        if (dismissValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart && !isQueueLockedState) {
+                            val resolvedIndex = currentQueueKeys.indexOf(stableKey)
+                            val removedTrack = currentQueue.getOrNull(resolvedIndex) ?: return@rememberSwipeToDismissBoxState false
+                            var queueEmptied = false
+                            val removed = player.removeQueueItemOnMain(resolvedIndex, expectedTrack = removedTrack) { undo ->
+                                queueEmptied = true
+                                undoJob?.cancel()
+                                recentlyRemoved = null
+                                showLastQueueRemovalUndo(removedTrack.title, undo)
+                            }
+                            if (removed && !queueEmptied) {
                                 recentlyRemoved = removedTrack to resolvedIndex
                                 undoJob?.cancel()
                                 undoJob = scope.launch {
                                     delay(3000L)
                                     recentlyRemoved = null
                                 }
-                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                                true
-                            } else {
-                                false
                             }
+                            if (removed) {
+                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                            }
+                            removed
                         } else {
                             false
                         }

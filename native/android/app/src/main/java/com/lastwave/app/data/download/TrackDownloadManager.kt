@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.lastwave.app.MainActivity
@@ -44,6 +45,7 @@ import com.lastwave.app.data.local.sanitizeDownloadFolderName
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.data.artwork.ArtworkRepository
 import com.lastwave.app.playback.formatDetailedQualityBadge
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.util.ArtistHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -285,12 +287,13 @@ class TrackDownloadManager @Inject constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = notificationManager ?: return
         runCatching {
+            val strings = AppLocaleManager.wrap(context)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Downloads",
+                strings.getString(R.string.downloads_title),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Download progress and status notifications"
+                description = strings.getString(R.string.downloads_notification_channel_description)
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
@@ -586,27 +589,36 @@ class TrackDownloadManager @Inject constructor(
                 }
             }
             val notifId = key.hashCode()
-            updateProgress(DownloadProgress(key = key, title = title, artist = artist, progressPercent = 0))
+            updateProgress(DownloadProgress(key = key, title = title, artist = artist,
+                stageRes = R.string.downloads_stage_preparing))
             // Notifications are best-effort: a PendingIntent/Notification
             // failure must never escape the coroutine and kill the app.
             runCatching {
-                showDownloadNotification(notifId, key, title, artist, 0, false, "Preparing high-res stream...")
+                createNotificationChannel()
+                val preparing = AppLocaleManager.wrap(context).getString(R.string.downloads_stage_preparing)
+                showDownloadNotification(notifId, key, title, artist, 0, false, preparing)
             }
             // Live stage text: tier failures used to be invisible until the
             // terminal skip. Stage updates are progress-only except on major
             // transitions, so notifications don't spam per tier.
-            fun updateStage(stage: String, notify: Boolean = false) {
+            fun updateStage(@StringRes stageRes: Int, notify: Boolean = false) {
                 updateProgress(
                     DownloadProgress(
                         key = key, title = title, artist = artist,
-                        progressPercent = 0, formatBadge = stage,
+                        stageRes = stageRes,
                     ),
                 )
                 if (notify) {
                     runCatching {
+                        val stage = AppLocaleManager.wrap(context).getString(stageRes)
                         showDownloadNotification(notifId, key, title, artist, 0, false, stage)
                     }
                 }
+            }
+            fun reportFailure(@StringRes message: Int) {
+                val error = AppLocaleManager.wrap(context).getString(message)
+                updateProgress(DownloadProgress(key = key, title = title, artist = artist, error = error))
+                runCatching { showErrorNotification(notifId, key, title, artist, message) }
             }
 
             var destinationUri: Uri? = null
@@ -732,11 +744,7 @@ class TrackDownloadManager @Inject constructor(
                 // internal storage the user explicitly moved away from.
                 val customTreeUri = SafTreeFiles.parseTreeUri(misc.downloadTreeUri)
                 if (customTreeUri != null && !SafTreeFiles.hasPersistedAccess(context, misc.downloadTreeUri)) {
-                    val staleMsg = "Download folder unavailable — reselect it in Downloads → Download location"
-                    updateProgress(
-                        DownloadProgress(key = key, title = title, artist = artist, error = staleMsg),
-                    )
-                    runCatching { showErrorNotification(notifId, key, title, artist, staleMsg) }
+                    reportFailure(R.string.downloads_error_folder)
                     return
                 }
                 var resolvedUrl: String? = null
@@ -791,11 +799,11 @@ class TrackDownloadManager @Inject constructor(
                         "TrackDownloadManager",
                         "Lossless backend cooling down; '$finalTitle' goes straight to YouTube",
                     )
-                    updateStage("YouTube • lossless cooling down", notify = true)
+                    updateStage(R.string.downloads_stage_lossless_cooldown, notify = true)
                 }
 
                 if (!isYouTubeRequested && !losslessMusicApi.isCoolingDown) {
-                    updateStage("Finding lossless stream…")
+                    updateStage(R.string.downloads_stage_finding_lossless)
                     // Single source of truth: same tier order as streaming
                     // (LosslessMusicApi.getQualityAttemptOrder). Rules:
                     // - YouTube requested: strict, never reaches here.
@@ -1121,6 +1129,7 @@ class TrackDownloadManager @Inject constructor(
                                                         isIndeterminate = updated.totalBytes <= 0L,
                                                         badgeText = updated.formatBadge,
                                                         isWaitingForConnection = isWaiting,
+                                                        stageRes = updated.stageRes,
                                                     )
                                                 }
                                             }
@@ -1258,7 +1267,7 @@ class TrackDownloadManager @Inject constructor(
                     ytAttempt++
                     failedYtStream = null
                     try {
-                        updateStage("Finding YouTube stream…", notify = true)
+                        updateStage(R.string.downloads_stage_finding_youtube, notify = true)
                         val lookupArtist = safeArtist?.trim()?.takeIf { it.isNotBlank() } ?: ""
                         // Same path as playback (SimpMusic/Metrolist/ArchiveTune style):
                         // explicit videoId first, then cached/broad search candidates.
@@ -1418,6 +1427,7 @@ class TrackDownloadManager @Inject constructor(
                                             isIndeterminate = updated.totalBytes <= 0L,
                                             badgeText = updated.formatBadge,
                                             isWaitingForConnection = isWaiting,
+                                            stageRes = updated.stageRes,
                                         )
                                     }
                                 }
@@ -1517,26 +1527,14 @@ class TrackDownloadManager @Inject constructor(
                             }
                             continue
                         }
-                        // Surface the real reason (no match vs no stream vs
-                        // network) so a playable song never shows a generic skip.
-                        val reason = ytError.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Stream unavailable"
-                        val shortReason = if (reason.length > 90) reason.take(90) + "…" else reason
-                        android.util.Log.w("TrackDownloadManager", "YouTube download failed for $title by $artist: $reason", ytError)
+                        android.util.Log.w("TrackDownloadManager", "YouTube download failed (${ytError.javaClass.simpleName})")
                         tempDownloadFile?.let { runCatching { if (it.exists()) it.delete() } }
                         tempDownloadFile = null
-                        updateProgress(
-                            DownloadProgress(
-                                key = key,
-                                title = title,
-                                artist = artist,
-                                progressPercent = 0,
-                                error = "Skipped: $shortReason",
-                            ),
+                        reportFailure(
+                            if (!hasUsableNetwork()) {
+                                R.string.downloads_error_network
+                            } else R.string.downloads_error_stream,
                         )
-                        runCatching {
-                            showErrorNotification(notifId, key, title, artist, "Skipped: $shortReason")
-                        }
                         return
                     }
                 }
@@ -1910,21 +1908,22 @@ class TrackDownloadManager @Inject constructor(
 
                 // Surface missing extras honestly instead of silently:
                 // the file is fine, but the user sees what didn't attach.
-                val missingExtras = buildList {
-                    if (shouldDownloadLyrics && !hasLyrics) add("no lyrics")
-                    if (resolvedArtworkUrl == null) add("no art")
-                    if (!metadataEmbedded) add("untagged")
+                runCatching {
+                    val strings = AppLocaleManager.wrap(context)
+                    val missingExtras = buildList {
+                        if (shouldDownloadLyrics && !hasLyrics) add(strings.getString(R.string.downloads_missing_lyrics))
+                        if (resolvedArtworkUrl == null) add(strings.getString(R.string.downloads_missing_artwork))
+                        if (!metadataEmbedded) add(strings.getString(R.string.downloads_missing_tags))
+                    }
+                    if (missingExtras.isNotEmpty()) {
+                        android.util.Log.w(
+                            "TrackDownloadManager",
+                            "Download complete with missing extras: ${missingExtras.joinToString()}",
+                        )
+                    }
+                    val completedBadge = (listOf(formatBadge) + missingExtras).joinToString(" · ")
+                    showCompletedNotification(notifId, finalTitle, finalArtist, completedBadge)
                 }
-                if (missingExtras.isNotEmpty()) {
-                    android.util.Log.w(
-                        "TrackDownloadManager",
-                        "Download complete with missing extras for $finalTitle by $finalArtist: ${missingExtras.joinToString()}",
-                    )
-                }
-                val completedBadge = if (missingExtras.isEmpty()) formatBadge else {
-                    "$formatBadge • ${missingExtras.joinToString(" + ")}"
-                }
-                runCatching { showCompletedNotification(notifId, finalTitle, finalArtist, completedBadge) }
             } catch (cancelled: CancellationException) {
                 // Cancelled by user — clean up partial file
                 destinationUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
@@ -1938,31 +1937,15 @@ class TrackDownloadManager @Inject constructor(
                 android.util.Log.e("TrackDownloadManager", "Out of memory downloading $title", oom)
                 destinationUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
                 destinationFile?.let { runCatching { if (it.exists()) it.delete() } }
-                updateProgress(
-                    DownloadProgress(
-                        key = key,
-                        title = title,
-                        artist = artist,
-                        error = "Not enough memory — close other apps and download one song at a time",
-                    ),
-                )
-                runCatching {
-                    showErrorNotification(notifId, key, title, artist, "Not enough memory — retry one song at a time")
-                }
+                reportFailure(R.string.downloads_error_memory)
             } catch (error: Exception) {
                 destinationUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
                 destinationFile?.let { runCatching { if (it.exists()) it.delete() } }
-                updateProgress(
-                    DownloadProgress(
-                        key = key,
-                        title = title,
-                        artist = artist,
-                        error = error.localizedMessage ?: error.message ?: "Download failed",
-                    ),
+                reportFailure(
+                    if (!hasUsableNetwork()) {
+                        R.string.downloads_error_network
+                    } else R.string.downloads_error_generic,
                 )
-                runCatching {
-                    showErrorNotification(notifId, key, title, artist, error.localizedMessage ?: "Failed")
-                }
             } finally {
                 runCatching { downloadSlots.release() }
                 activeKeys.remove(key)

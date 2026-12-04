@@ -207,20 +207,16 @@ fun LastWaveNavHost(
         popExitTransition = { ExpressiveMotion.backExit() },
     ) {
 
-        // Wait for stored account and addon settings to avoid flashing Login.
+        // Let local listeners reach Home without account setup.
         composable(Screen.Splash.route) {
             val gateViewModel: LaunchGateViewModel = hiltViewModel()
             val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
 
             LaunchedEffect(gateTarget) {
-                when (gateTarget) {
-                    LaunchGateViewModel.GateTarget.MainShell -> navController.navigate(Screen.MainShell.route) {
+                if (gateTarget != LaunchGateViewModel.GateTarget.Loading) {
+                    navController.navigate(Screen.MainShell.route) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
-                    LaunchGateViewModel.GateTarget.Login -> navController.navigate(Screen.Login.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
-                    }
-                    LaunchGateViewModel.GateTarget.Loading -> Unit // keep waiting
                 }
             }
 
@@ -448,7 +444,6 @@ fun LastWaveNavHost(
                     onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
                     onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
                     onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
-                    onOpenJam = { navController.navigate(Screen.Jam.createRoute()) },
                 )
             }
         }
@@ -490,17 +485,15 @@ fun LastWaveNavHost(
                 },
             ),
         ) { backStackEntry ->
-            val code = backStackEntry.arguments?.getString("code")
-            val jamViewModel: com.lastwave.app.ui.jam.LastWaveJamViewModel = hiltViewModel()
-            androidx.compose.runtime.LaunchedEffect(code) {
-                if (!code.isNullOrBlank()) {
-                    jamViewModel.setPendingCode(code)
+            // An upgrade can restore a back stack containing the old room screen.
+            LaunchedEffect(backStackEntry) {
+                if (navController.currentBackStackEntry == backStackEntry && !navController.popBackStack()) {
+                    navController.navigate(Screen.MainShell.route) {
+                        popUpTo(Screen.Jam.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
             }
-            com.lastwave.app.ui.jam.JamScreen(
-                viewModel = jamViewModel,
-                onBack = { navController.safePopBackStack(backStackEntry) },
-            )
         }
 
         composable(Screen.YouTubeImport.route) { backStackEntry ->

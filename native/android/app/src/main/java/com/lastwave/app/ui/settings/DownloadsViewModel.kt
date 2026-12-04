@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.download.TrackDownloadManager
 import com.lastwave.app.data.local.db.DownloadedTrackDao
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
@@ -76,33 +78,33 @@ data class DownloadedAlbum(
     val totalDurationMs: Long,
 )
 
-enum class SongSortOption(val id: String, val label: String) {
-    RECENT("recent", "Recently Added"),
-    OLDEST("oldest", "Oldest First"),
-    TITLE_AZ("title_az", "Title (A-Z)"),
-    ARTIST_AZ("artist_az", "Artist (A-Z)"),
-    SIZE_DESC("size_desc", "File Size");
+enum class SongSortOption(val id: String, @StringRes val labelRes: Int) {
+    RECENT("recent", R.string.downloads_sort_recent),
+    OLDEST("oldest", R.string.downloads_sort_oldest),
+    TITLE_AZ("title_az", R.string.downloads_sort_title),
+    ARTIST_AZ("artist_az", R.string.downloads_sort_artist),
+    SIZE_DESC("size_desc", R.string.downloads_sort_file_size);
 
     companion object {
         fun fromId(id: String?): SongSortOption = entries.firstOrNull { it.id == id } ?: RECENT
     }
 }
 
-enum class ArtistSortOption(val id: String, val label: String) {
-    NAME_AZ("name_az", "Name (A-Z)"),
-    MOST_SONGS("most_songs", "Most Songs"),
-    STORAGE_SIZE("storage_size", "Storage Size");
+enum class ArtistSortOption(val id: String, @StringRes val labelRes: Int) {
+    NAME_AZ("name_az", R.string.downloads_sort_name),
+    MOST_SONGS("most_songs", R.string.downloads_sort_most_songs),
+    STORAGE_SIZE("storage_size", R.string.downloads_sort_storage);
 
     companion object {
         fun fromId(id: String?): ArtistSortOption = entries.firstOrNull { it.id == id } ?: NAME_AZ
     }
 }
 
-enum class AlbumSortOption(val id: String, val label: String) {
-    TITLE_AZ("title_az", "Title (A-Z)"),
-    ARTIST_AZ("artist_az", "Artist (A-Z)"),
-    MOST_TRACKS("most_tracks", "Most Tracks"),
-    RECENT("recent", "Recently Added");
+enum class AlbumSortOption(val id: String, @StringRes val labelRes: Int) {
+    TITLE_AZ("title_az", R.string.downloads_sort_title),
+    ARTIST_AZ("artist_az", R.string.downloads_sort_artist),
+    MOST_TRACKS("most_tracks", R.string.downloads_sort_most_tracks),
+    RECENT("recent", R.string.downloads_sort_recent);
 
     companion object {
         fun fromId(id: String?): AlbumSortOption = entries.firstOrNull { it.id == id } ?: TITLE_AZ
@@ -330,14 +332,6 @@ class DownloadsViewModel @Inject constructor(
             downloadTreeUri.value,
         )
 
-    /** Human-readable label ("SD card › Music/LastWave"), or null when the
-     *  default location is active or the grant was lost. */
-    fun describeCustomLocation(): String? =
-        com.lastwave.app.data.download.SafTreeFiles.describeLocation(
-            context,
-            downloadTreeUri.value,
-        )
-
     val downloadStructure: StateFlow<com.lastwave.app.data.local.DownloadFolderStructure> =
         settingsPreferences.settings
             .map { it.downloadStructure }
@@ -549,7 +543,7 @@ class DownloadsViewModel @Inject constructor(
         playTracks(currentTracks, startIndex = 0, startShuffled = startShuffled)
     }
 
-    fun openInFileManager() {
+    fun openInFileManager(uiContext: Context) {
         // Custom SAF location: hand its tree Uri to a file manager instead
         // of the default Music/<folder> path.
         val tree = downloadTreeUri.value
@@ -558,13 +552,13 @@ class DownloadsViewModel @Inject constructor(
         ) {
             try {
                 val treeUri = Uri.parse(tree)
-                val label = describeCustomLocation() ?: tree
+                val label = com.lastwave.app.data.download.SafTreeFiles.describeLocation(uiContext, tree) ?: tree
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(treeUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(
-                    Intent.createChooser(intent, context.getString(com.lastwave.app.R.string.dl_open_location, label))
+                    Intent.createChooser(intent, uiContext.getString(R.string.dl_open_location, label))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (e: Exception) {
@@ -581,7 +575,7 @@ class DownloadsViewModel @Inject constructor(
                 setDataAndType(Uri.parse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).path + "/$folder"), "resource/folder")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            context.startActivity(Intent.createChooser(intent, context.getString(com.lastwave.app.R.string.dl_open_folder, folder)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(intent, uiContext.getString(R.string.dl_open_folder, folder)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             // Fallback
         } catch (error: LinkageError) {

@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_title">听歌统计</string>
+    <string name="stats_all_time">全部</string>
+    <string name="stats_week">本周</string>
+    <string name="stats_month">本月</string>
+    <string name="stats_year">今年</string>
+    <string name="stats_listening_time">收听时长</string>
+    <string name="stats_plays_total">播放次数</string>
+    <string name="stats_play_count">播放次数</string>
+    <string name="stats_average_session">单次平均时长</string>
+    <string name="stats_duration_minutes">%1$s分钟</string>
+    <string name="stats_duration_hours_minutes">%1$s小时%2$s分钟</string>
+
+    <string name="stats_timeline">收听趋势</string>
+    <string name="stats_timeline_week">查看本周每天的收听情况。</string>
+    <string name="stats_timeline_month">查看本月每天的收听情况。</string>
+    <string name="stats_timeline_year">查看今年每月的收听情况。</string>
+    <string name="stats_timeline_all">按年查看完整的收听历史。</string>
+    <string name="stats_progression_week">本周趋势</string>
+    <string name="stats_progression_month">本月趋势</string>
+    <string name="stats_progression_year">今年趋势</string>
+    <string name="stats_progression_all">历史趋势</string>
+    <string name="stats_group_day">按天统计</string>
+    <string name="stats_group_month">按月统计</string>
+    <string name="stats_group_year">按年统计</string>
+    <string name="stats_peak_segment">收听峰值</string>
+    <string name="stats_chart_value">%1$s，%2$s</string>
+    <string name="stats_next_segment">下一时段</string>
+
+    <string name="stats_categories">收听排行</string>
+    <string name="stats_categories_description">比较不同流派、艺人、专辑和歌曲的收听情况。</string>
+    <string name="stats_song">歌曲</string>
+    <string name="stats_album">专辑</string>
+    <string name="stats_artist">艺人</string>
+    <string name="stats_by_song">歌曲排行</string>
+    <string name="stats_by_album">专辑排行</string>
+    <string name="stats_by_artist">艺人排行</string>
+    <string name="stats_by_genre">流派排行</string>
+    <string name="stats_no_song_plays">这个时段暂无歌曲播放记录。</string>
+    <string name="stats_no_album_plays">这个时段暂无专辑播放记录。</string>
+    <string name="stats_no_artist_plays">这个时段暂无艺人播放记录。</string>
+    <string name="stats_no_genre_plays">这个时段暂无流派播放记录。</string>
+    <string name="stats_unknown_title">未知曲名</string>
+    <string name="stats_unknown_artist">未知艺人</string>
+    <string name="stats_unknown_album">未知专辑</string>
+    <string name="stats_single_album">单曲或专辑</string>
+    <string name="stats_genre_pop">流行</string>
+    <string name="stats_genre_electronic">电子</string>
+    <string name="stats_genre_rock">摇滚</string>
+    <string name="stats_genre_hip_hop">嘻哈</string>
+    <string name="stats_genre_indie">独立音乐</string>
+    <string name="stats_genre_rnb">节奏布鲁斯</string>
+    <string name="stats_list_detail">%1$s · %2$s</string>
+
+    <string name="stats_habits">听歌习惯</string>
+    <string name="stats_total_sessions">收听场次</string>
+    <string name="stats_longest_session">单次最长时长</string>
+    <string name="stats_sessions_per_day">日均收听场次</string>
+    <string name="stats_most_active_day">最常收听的星期</string>
+    <string name="stats_peak_timeline_slot">收听峰值时段</string>
+    <string name="stats_segment_value">%1$s，%2$s</string>
+    <string name="stats_no_record">暂无记录</string>
+    <string name="stats_track_concentration">曲目集中度</string>
+    <string name="stats_concentration_description">查看收听时长在常听曲目间的分布。</string>
+    <string name="stats_listening_concentration">收听集中度</string>
+    <string name="stats_top_three_description">最常听的 3 首曲目占总收听时长的 %1$s。</string>
+    <string name="stats_top_three_share">前 3 首占比</string>
+    <string name="stats_average_plays_per_track">每首平均播放次数</string>
+    <string name="stats_unique_tracks">不同曲目数</string>
+    <string name="stats_top_one">第 1 首</string>
+    <string name="stats_top_two_three">第 2–3 首</string>
+    <string name="stats_other_tracks">其他曲目</string>
+    <string name="stats_tracks_in_range">该时段的曲目</string>
+    <string name="stats_tracks_in_range_description">所选时段内播放最多的曲目。</string>
+    <string name="stats_no_track_plays">这个时段暂无曲目播放记录。</string>
+
+    <string name="stats_personal_records">个人纪录</string>
+    <string name="stats_best_day">单日纪录</string>
+    <string name="stats_best_week">单周纪录</string>
+    <string name="stats_best_month">单月纪录</string>
+    <string name="stats_longest_streak">最长连续收听</string>
+    <string name="stats_play_count_and_time">%1$s（%2$s）</string>
+    <string name="stats_weekly_rhythm">每周收听规律</string>
+    <string name="stats_weekday_average">工作日平均</string>
+    <string name="stats_weekend_average">周末平均</string>
+    <string name="stats_month_comparison">本月与上月对比</string>
+    <string name="stats_this_month">本月</string>
+    <string name="stats_last_month">上月</string>
+    <string name="stats_hourly_rhythm">各时段收听情况</string>
+    <string name="stats_hourly_description">按小时查看全部收听记录的播放频次。</string>
+    <string name="stats_peak_hour_description">%1$s 点播放最多，共 %2$s</string>
+    <string name="stats_last_twelve_weeks">最近 12 周</string>
+    <string name="stats_heatmap_description">查看最近 3 个月每天的收听情况。</string>
+    <string name="stats_heatmap_peak_description">%1$s收听最久，共%2$s</string>
+    <string name="stats_less_activity">较少</string>
+    <string name="stats_more_activity">较多</string>
+
+    <string name="stats_consistency">收听规律</string>
+    <string name="stats_consistency_description">根据收听场次和活跃天数分析</string>
+    <string name="stats_rating_peak">高度规律</string>
+    <string name="stats_rating_optimal">规律良好</string>
+    <string name="stats_rating_steady">节奏稳定</string>
+    <string name="stats_rating_light">轻量收听</string>
+    <string name="stats_score">得分</string>
+    <string name="stats_streak">连续收听</string>
+    <string name="stats_active_days">活跃天数</string>
+    <string name="stats_active_day_ratio">%1$s / %2$s</string>
+    <string name="stats_active_streak">已连续收听 %1$s 天。</string>
+    <string name="stats_daily_consistency">每日收听节奏稳定</string>
+    <string name="stats_listening_stages">收听类型</string>
+    <string name="stats_stages_description">专注聆听、日常收听与探索新歌</string>
+    <string name="stats_stage_focus">专注聆听</string>
+    <string name="stats_stage_focus_description">长时间聆听与循环播放常听曲目</string>
+    <string name="stats_stage_flow">日常收听</string>
+    <string name="stats_stage_flow_description">背景音乐与日常轮播</string>
+    <string name="stats_stage_discovery">探索新歌</string>
+    <string name="stats_stage_discovery_description">尝试新曲目和不同音乐流派</string>
+
+    <plurals name="stats_plays">
+        <item quantity="other">%1$s 次播放</item>
+    </plurals>
+    <plurals name="stats_tracks">
+        <item quantity="other">%1$s 首曲目</item>
+    </plurals>
+    <plurals name="stats_days">
+        <item quantity="other">%1$s 天</item>
+    </plurals>
+</resources>

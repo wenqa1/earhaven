@@ -94,6 +94,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.data.download.DownloadProgress
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.ui.common.ArtworkImage
@@ -157,7 +159,7 @@ internal fun DownloadedSongsList(
         if (activeDownloads.isNotEmpty()) {
             item {
                 Text(
-                    "Downloading Now (${activeDownloads.size})",
+                    stringResource(R.string.downloads_active_count, activeDownloads.size),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -185,7 +187,7 @@ internal fun DownloadedSongsList(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Songs (${tracks.size})",
+                        stringResource(R.string.downloads_category_count, stringResource(DownloadTab.SONGS.labelRes), tracks.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,7 +205,7 @@ internal fun DownloadedSongsList(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.height(32.dp),
                         ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = stringResource(com.lastwave.app.R.string.dl_shuffle_cd), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(com.lastwave.app.R.string.dl_shuffle_cd), style = MaterialTheme.typography.labelMedium)
                         }
@@ -216,9 +218,9 @@ internal fun DownloadedSongsList(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.height(32.dp),
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(com.lastwave.app.R.string.dl_play_all_cd), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(com.lastwave.app.R.string.dl_play_cd), style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.dl_play_all_btn), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -273,7 +275,7 @@ internal fun DownloadedSongsList(
                             modifier = Modifier.size(36.dp),
                         )
                         Text(
-                            "No matching downloaded songs",
+                            stringResource(R.string.downloads_no_matching_songs),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -313,7 +315,7 @@ internal fun DownloadedArtistsList(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Artists (${artists.size})",
+                        stringResource(R.string.downloads_category_count, stringResource(DownloadTab.ARTISTS.labelRes), artists.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -327,7 +329,7 @@ internal fun DownloadedArtistsList(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.height(32.dp),
                     ) {
-                        Icon(Icons.Filled.Shuffle, contentDescription = stringResource(com.lastwave.app.R.string.dl_shuffle_all_cd), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(com.lastwave.app.R.string.dl_shuffle_all), style = MaterialTheme.typography.labelMedium)
                     }
@@ -367,16 +369,22 @@ internal fun DownloadedArtistsList(
 
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = artist.name,
+                                text = downloadArtistLabel(artist.name),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(2.dp))
-                            val albumText = if (artist.albumCount > 0) "${artist.albumCount} album(s) \u2022 " else ""
+                            val albumText = if (artist.albumCount > 0) {
+                                pluralStringResource(R.plurals.downloads_count_albums, artist.albumCount, artist.albumCount)
+                            } else null
                             Text(
-                                text = "$albumText${artist.tracks.size} song(s) \u2022 ${formatBytes(artist.totalSizeBytes)}",
+                                text = listOfNotNull(
+                                    albumText,
+                                    pluralStringResource(R.plurals.downloads_count_songs, artist.tracks.size, artist.tracks.size),
+                                    formatBytes(artist.totalSizeBytes),
+                                ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -424,7 +432,7 @@ internal fun DownloadedArtistsList(
                             modifier = Modifier.size(36.dp),
                         )
                         Text(
-                            "No downloaded artists found",
+                            stringResource(R.string.downloads_no_matching_artists),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -478,7 +486,7 @@ internal fun DownloadedAlbumsList(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.height(32.dp),
                     ) {
-                        Icon(Icons.Filled.Shuffle, contentDescription = stringResource(com.lastwave.app.R.string.dl_shuffle_all_cd), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(com.lastwave.app.R.string.dl_shuffle_all), style = MaterialTheme.typography.labelMedium)
                     }
@@ -526,7 +534,11 @@ internal fun DownloadedAlbumsList(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "${album.artist} \u2022 ${album.tracks.size} track(s) \u2022 ${formatBytes(album.totalSizeBytes)}",
+                                text = listOf(
+                                    downloadArtistLabel(album.artist),
+                                    pluralStringResource(R.plurals.downloads_count_tracks, album.tracks.size, album.tracks.size),
+                                    formatBytes(album.totalSizeBytes),
+                                ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -576,7 +588,7 @@ internal fun DownloadedAlbumsList(
                             modifier = Modifier.size(36.dp),
                         )
                         Text(
-                            "No downloaded albums found",
+                            stringResource(R.string.downloads_no_matching_albums),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -644,7 +656,7 @@ internal fun ArtistDetailView(
                     Spacer(Modifier.height(14.dp))
 
                     Text(
-                        text = artistName,
+                        text = downloadArtistLabel(artistName),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
@@ -653,7 +665,11 @@ internal fun ArtistDetailView(
                     Spacer(Modifier.height(4.dp))
 
                     Text(
-                        text = "${tracks.size} downloaded song(s) \u2022 ${albums.size} album(s) \u2022 ${formatBytes(totalSize)}",
+                        text = listOf(
+                            pluralStringResource(R.plurals.downloads_count_songs, tracks.size, tracks.size),
+                            pluralStringResource(R.plurals.downloads_count_albums, albums.size, albums.size),
+                            formatBytes(totalSize),
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -740,7 +756,7 @@ internal fun ArtistDetailView(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${album.tracks.size} tracks",
+                                    text = pluralStringResource(R.plurals.downloads_count_tracks, album.tracks.size, album.tracks.size),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -754,7 +770,7 @@ internal fun ArtistDetailView(
         // Songs by this artist
         item {
             Text(
-                text = "Songs (${tracks.size})",
+                text = stringResource(R.string.downloads_category_count, stringResource(DownloadTab.SONGS.labelRes), tracks.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -858,7 +874,7 @@ internal fun AlbumDetailView(
                     Spacer(Modifier.height(4.dp))
 
                     Text(
-                        text = "By $artistName",
+                        text = stringResource(R.string.downloads_by_artist, downloadArtistLabel(artistName)),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -868,7 +884,11 @@ internal fun AlbumDetailView(
                     Spacer(Modifier.height(4.dp))
 
                     Text(
-                        text = "${tracks.size} tracks \u2022 ${formatDuration(totalDuration)} \u2022 ${formatBytes(totalSize)}",
+                        text = listOf(
+                            pluralStringResource(R.plurals.downloads_count_tracks, tracks.size, tracks.size),
+                            formatDuration(totalDuration),
+                            formatBytes(totalSize),
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -909,7 +929,7 @@ internal fun AlbumDetailView(
         // Track List
         item {
             Text(
-                text = "Tracks (${tracks.size})",
+                text = stringResource(R.string.downloads_category_count, stringResource(R.string.pd_tracks_label), tracks.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

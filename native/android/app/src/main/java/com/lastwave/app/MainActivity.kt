@@ -77,8 +77,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        // FragmentActivity gets no AppCompat locale backport, so pin the
-        // selected locale here on every creation (all API levels).
         super.attachBaseContext(AppLocaleManager.wrap(newBase))
     }
 
@@ -90,13 +88,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             .getOrNull()
         super.onCreate(savedInstanceState)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Adopt choices made via system Settings -> App languages so the
-            // in-app picker shows the truth. The framework recreates us itself.
-            lifecycleScope.launch {
-                runCatching { appLocaleManager.syncFromSystemIfNeeded() }
-            }
-        } else {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             // No framework per-app locales here: recreate once per language
             // change so attachBaseContext re-wraps with the new locale.
             // drop(1) skips the initial emission — recreation never loops.
@@ -202,7 +194,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
                     val hasBottomNavigation = currentRoute == Screen.MainShell.route && !themeState.hideNavTabs
-                    val isJamScreen = currentRoute == Screen.Jam.route || currentRoute?.startsWith("jam") == true
 
                     val isWebLoginScreen = currentRoute == Screen.SpotifyLogin.route ||
                         currentRoute == Screen.SpotifyTokenImport.route ||
@@ -218,7 +209,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                         PlayerHost(
                             hasBottomNavigation = hasBottomNavigation,
                             material3NavigationEnabled = themeState.md3NavBar,
-                            hideMiniPlayer = isJamScreen,
                             webContentScreen = isWebLoginScreen,
                         ) {
                             LastWaveNavHost(navController)
@@ -250,6 +240,12 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // A same-language override in system Settings can leave this activity intact.
+            lifecycleScope.launch {
+                runCatching { appLocaleManager.syncFromSystemIfNeeded() }
+            }
+        }
         runCatching { discordPresenceManager.get().onAppForegrounded() }
         requestHighestSupportedRefreshRate()
     }
@@ -346,14 +342,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         }
         if (intent.action == com.lastwave.app.widget.wave.WaveWidgetNavigation.ACTION_OPEN_NOW_PLAYING) {
             com.lastwave.app.widget.wave.WaveWidgetNavigation.requestOpen()
-            return
-        }
-        val uri = intent.data
-        val isJamDeepLink = (uri?.scheme == "lastwave" && (uri.host == "jam" || uri.host == "sync")) ||
-            ((uri?.scheme == "https" || uri?.scheme == "http") && (uri?.host == "jam.clashgram.org" || uri?.host == "jam.clashprojects.qd.je"))
-        if (isJamDeepLink) {
-            val code = uri?.getQueryParameter("code")
-            runCatching { appRouteNavigator.get().navigateTo(Screen.Jam.createRoute(code)) }
             return
         }
         val isDownloadsTarget = intent.action == com.lastwave.app.data.download.TrackDownloadManager.ACTION_VIEW_DOWNLOADS ||

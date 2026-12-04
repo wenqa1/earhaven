@@ -16,15 +16,18 @@ import android.provider.OpenableColumns
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -50,12 +53,13 @@ internal class VideoAudioImporter @Inject constructor(
 ) {
     suspend fun savedConversion(uri: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
         cleanupStaleVideoAudioStagingFiles(context.cacheDir)
-        library.findConvertedVideoAudio(uri)
+        if (!library.hasVideoAudioRevisions(uri)) return@withContext null
+        library.findConvertedVideoAudio(uri, readSourceDigest(uri))
     }
 
     suspend fun inspect(uri: Uri): VideoAudioSource = withContext(Dispatchers.IO) {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
-        val trackDuration = withExtractor(uri) { extractor ->
+        val trackDuration = withExtractor({ it.setDataSource(context, uri, null) }) { extractor ->
             val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
             val video = formats.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
                 ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
@@ -102,16 +106,44 @@ internal class VideoAudioImporter @Inject constructor(
         onProgress: (Int) -> Unit,
         onSaving: suspend () -> Unit,
     ): GeneratedTrack = withContext(Dispatchers.IO) {
-        library.findConvertedVideoAudio(source.uri)?.let { return@withContext it }
-        val staging = File.createTempFile("video-audio-", ".part", context.cacheDir)
+        val snapshot = File.createTempFile("video-audio-source-", ".part", context.cacheDir)
         try {
-            val artwork = cover?.let(::encodeCover)
-            decodeToMp3(source, artwork, staging, onProgress)
-            currentCoroutineContext().ensureActive()
-            onSaving()
-            library.storeConvertedVideoAudio(source.uri, staging, source.title)
+            val sourceDigest = readSourceDigest(source.uri, snapshot)
+            library.findConvertedVideoAudio(source.uri, sourceDigest)?.let { return@withContext it }
+            val staging = File.createTempFile("video-audio-", ".part", context.cacheDir)
+            try {
+                val artwork = cover?.let(::encodeCover)
+                decodeToMp3(snapshot, source, artwork, staging, onProgress)
+                currentCoroutineContext().ensureActive()
+                onSaving()
+                library.storeConvertedVideoAudio(source.uri, sourceDigest, staging, source.title)
+            } finally {
+                staging.delete()
+            }
         } finally {
-            staging.delete()
+            snapshot.delete()
+        }
+    }
+
+    private suspend fun readSourceDigest(uri: Uri, snapshot: File? = null): ByteArray {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+        val coroutine = currentCoroutineContext()
+        return runInterruptible {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Video document unavailable")
+            input.use { source ->
+                snapshot?.outputStream().use { output ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        coroutine.ensureActive()
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                        output?.write(buffer, 0, count)
+                    }
+                    digest.digest()
+                }
+            }
         }
     }
 
@@ -124,13 +156,14 @@ internal class VideoAudioImporter @Inject constructor(
     }
 
     private suspend fun decodeToMp3(
+        snapshot: File,
         source: VideoAudioSource,
         artwork: ByteArray?,
         staging: File,
         onProgress: (Int) -> Unit,
     ) {
         val coroutine = currentCoroutineContext()
-        withExtractor(source.uri) { extractor ->
+        withExtractor({ extractor -> snapshot.inputStream().use { extractor.setDataSource(it.fd) } }) { extractor ->
             val selection = audioTrackSelection(extractor)
             val trackIndex = selection.index
             val format = extractor.getTrackFormat(trackIndex)
@@ -252,10 +285,10 @@ internal class VideoAudioImporter @Inject constructor(
         } ?: throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
     }
 
-    private inline fun <T> withExtractor(uri: Uri, block: (MediaExtractor) -> T): T {
+    private inline fun <T> withExtractor(open: (MediaExtractor) -> Unit, block: (MediaExtractor) -> T): T {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(context, uri, null)
+            open(extractor)
             return block(extractor)
         } finally {
             extractor.release()
@@ -288,7 +321,7 @@ internal class VideoAudioImporter @Inject constructor(
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
         return name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
-            .ifBlank { context.getString(R.string.video_audio_default_title) }
+            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
     }
 
     private fun MediaFormat.durationUs(): Long? =

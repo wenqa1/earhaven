@@ -32,13 +32,10 @@ import com.lastwave.app.playback.haptics.MusicHapticsIntensity
 import com.lastwave.app.playback.haptics.MusicHapticsMode
 import com.lastwave.app.ui.player.QualityGlyphs
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.FolderOpen
-import com.lastwave.app.ui.jam.LastWaveJamSheet
-import com.lastwave.app.ui.jam.LastWaveJamViewModel
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -396,12 +393,9 @@ fun SettingsScreen(
     onOpenExternalImport: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onOpenSpotifyTokenImport: () -> Unit = {},
-    onOpenJam: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
-    jamViewModel: LastWaveJamViewModel = hiltViewModel(),
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
-    val jamUiState by jamViewModel.uiState.collectAsStateWithLifecycle()
     val avatarUrl by viewModel.avatarUrl.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val misc by viewModel.misc.collectAsStateWithLifecycle()
@@ -473,7 +467,6 @@ fun SettingsScreen(
     var showRecommendationSourceDialog by remember { mutableStateOf(false) }
     var showCookieLoginDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
-    var showJamSheet by remember { mutableStateOf(false) }
     var activeToggleDetail by remember { mutableStateOf<ToggleDetailInfo?>(null) }
     val currentLanguage = remember(misc.appLanguageTag) { AppLanguage.fromTag(misc.appLanguageTag) }
 
@@ -659,27 +652,6 @@ fun SettingsScreen(
             ) {
                 when (tab) {
                     null -> {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel(stringResource(R.string.earhaven_settings_social))
-                                SettingsGroup(rowCount = 1) { _, position ->
-                                    SettingsActionCard(
-                                        icon = Icons.Filled.Group,
-                                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        title = stringResource(R.string.settings_jam_title),
-                                        subtitle = if (jamUiState.isConnected) {
-                                            stringResource(R.string.earhaven_settings_jam_connected, jamUiState.roomCode, jamUiState.participants.size)
-                                        } else {
-                                            stringResource(R.string.settings_jam_sub)
-                                        },
-                                        onClick = onOpenJam,
-                                        position = position,
-                                    )
-                                }
-                            }
-                        }
-
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.earhaven_settings_services))
@@ -2191,7 +2163,11 @@ fun SettingsScreen(
                                             iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             title = stringResource(R.string.settings_language_title),
-                                            subtitle = currentLanguage.nativeDisplayName(),
+                                            subtitle = if (currentLanguage == AppLanguage.SYSTEM) {
+                                                stringResource(R.string.settings_language_system)
+                                            } else {
+                                                currentLanguage.nativeDisplayName()
+                                            },
                                             onClick = { showLanguageDialog = true },
                                             position = position,
                                             isHighlighted = highlightedSettingId == "about.language",
@@ -2484,18 +2460,25 @@ fun SettingsScreen(
         )
     }
 
-    // -- Restore confirm --
-    if (state.showRestoreConfirm) {        val isPlaylistMirror = state.pendingRestoreKind == PendingRestoreKind.PLAYLIST_MIRROR
+    if (state.restoringBackup) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text(stringResource(R.string.earhaven_backup_restoring)) },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) },
+            confirmButton = {},
+        )
+    } else if (state.showRestoreConfirm) {
+        val isPlaylistMirror = state.pendingRestoreKind == PendingRestoreKind.PLAYLIST_MIRROR
         AlertDialog(
             onDismissRequest = viewModel::dismissRestoreConfirm,
-            title = { Text(if (isPlaylistMirror) "Sync playlist JSON?" else "Restore backup?") },
+            title = { Text(stringResource(if (isPlaylistMirror) R.string.earhaven_backup_confirm_sync else R.string.settings_restore)) },
             text = {
                 Text(
-                    if (isPlaylistMirror) {
-                        "This will merge ${state.pendingRestorePlaylistCount ?: 0} playlist(s) from the local JSON file and reconnect automatic syncing."
-                    } else {
-                        "This will replace your current data with ${state.pendingRestorePlaylistCount ?: 0} playlist(s) and all settings from the backup file."
-                    },
+                    stringResource(
+                        if (isPlaylistMirror) R.string.earhaven_backup_sync_details else R.string.earhaven_backup_restore_details,
+                        state.pendingRestorePlaylistCount ?: 0,
+                    ),
                 )
             },
             confirmButton = { TextButton(onClick = { viewModel.confirmRestore(onBack) }) { Text(if (isPlaylistMirror) stringResource(R.string.common_sync) else stringResource(R.string.common_restore)) } },
@@ -2592,7 +2575,11 @@ fun SettingsScreen(
                                     }
                                     Spacer(Modifier.width(14.dp))
                                     Text(
-                                        language.nativeDisplayName(),
+                                        if (language == AppLanguage.SYSTEM) {
+                                            stringResource(R.string.settings_language_system)
+                                        } else {
+                                            language.nativeDisplayName()
+                                        },
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) MaterialTheme.colorScheme.onSurface
@@ -2698,13 +2685,6 @@ fun SettingsScreen(
                 showAutoEq = false
                 showEqSheet = true
             },
-        )
-    }
-
-    if (showJamSheet) {
-        LastWaveJamSheet(
-            viewModel = jamViewModel,
-            onDismiss = { showJamSheet = false },
         )
     }
 

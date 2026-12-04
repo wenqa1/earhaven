@@ -1,7 +1,9 @@
 package com.lastwave.app.ui.stats
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.generate.TasteProfileProvider
 import com.lastwave.app.data.local.SessionPreferences
 import com.lastwave.app.data.local.db.DownloadedTrackDao
@@ -48,18 +50,15 @@ class ListeningStatsViewModel @Inject constructor(
     }
 
     fun setTimeRange(range: StatsTimeRange) {
-        _uiState.update { it.copy(selectedRange = range) }
-        recalculate()
+        recalculate { it.copy(selectedRange = range) }
     }
 
     fun setTimelineMetric(metric: TimelineMetric) {
-        _uiState.update { it.copy(selectedTimelineMetric = metric) }
-        recalculate()
+        recalculate { it.copy(selectedTimelineMetric = metric) }
     }
 
     fun setCategory(category: CategoryFilter) {
-        _uiState.update { it.copy(selectedCategory = category) }
-        recalculate()
+        recalculate { it.copy(selectedCategory = category) }
     }
 
     fun refresh() {
@@ -115,8 +114,8 @@ class ListeningStatsViewModel @Inject constructor(
         }
     }
 
-    private fun recalculate() {
-        val state = _uiState.value
+    private fun recalculate(select: (ListeningStatsUiState) -> ListeningStatsUiState = { it }) = _uiState.update { current ->
+        val state = select(current)
         val cutoff = getCutoffMillis(state.selectedRange)
 
         // 1. Filter tracks within the selected time window
@@ -164,10 +163,8 @@ class ListeningStatsViewModel @Inject constructor(
             if (it.totalPlayTimeMs > 0L) it.totalPlayTimeMs else it.playCount * 210_000L
         }
         val totalPlays = tracks.sumOf { it.playCount.coerceAtLeast(1) }
-        val totalListeningLabel = formatHoursMins(totalListeningMs)
-
         // 2. Timeline Bars & Peak Segment
-        val (bars, peakName, peakDuration) = computeTimelineBars(tracks, state.selectedRange, state.selectedTimelineMetric)
+        val (bars, peakSegment) = computeTimelineBars(tracks, state.selectedRange, state.selectedTimelineMetric)
 
         // 3. Category Items (Song / Album / Artist / Genre)
         val categoryItems = computeCategoryItems(tracks, state.selectedCategory)
@@ -186,19 +183,18 @@ class ListeningStatsViewModel @Inject constructor(
         val activityHeatmap = computeActivityHeatmap(rawStatsList.ifEmpty { tracks })
 
         // Sleep-tracker-inspired: Consistency Score & Listening Stages
-        val streak = records?.longestStreakDays ?: 1
-        val avgSessionMins = ((habits?.avgSessionLabel?.filter { it.isDigit() }?.toIntOrNull() ?: 18)).coerceIn(5, 120)
+        val streak = records.longestStreakDays
+        val avgSessionMins = habits.avgSessionMinutes.coerceIn(5L, 120L).toInt()
         val score = (60 + (streak * 4).coerceAtMost(20) + (avgSessionMins / 3).coerceAtMost(20)).coerceIn(65, 99)
         val rating = when {
-            score >= 90 -> "Peak Flow"
-            score >= 80 -> "Optimal Rhythm"
-            score >= 70 -> "Steady Cadence"
-            else -> "Light Rhythm"
+            score >= 90 -> R.string.stats_rating_peak
+            score >= 80 -> R.string.stats_rating_optimal
+            score >= 70 -> R.string.stats_rating_steady
+            else -> R.string.stats_rating_light
         }
         val consistency = ConsistencyScoreData(
             score = score,
             rating = rating,
-            subtitle = if (streak > 2) "$streak-day listening streak active" else "Consistent daily listening sessions",
             avgSessionMinutes = avgSessionMins,
             activeDaysThisWeek = (streak.coerceAtMost(7)).coerceAtLeast(3),
             streakDays = streak,
@@ -214,22 +210,16 @@ class ListeningStatsViewModel @Inject constructor(
 
         val stages = ListeningStagesData(
             deepFocus = ListeningStage(
-                name = "Deep Focus",
                 percent = deepPercent,
-                durationLabel = formatHoursMins((totalListeningMs * deepPercent) / 100),
-                description = "Extended listening sessions and favorite repeats",
+                durationMs = (totalListeningMs * deepPercent) / 100,
             ),
             flowState = ListeningStage(
-                name = "Flow State",
                 percent = flowPercent,
-                durationLabel = formatHoursMins((totalListeningMs * flowPercent) / 100),
-                description = "Balanced background listening & daily rotation",
+                durationMs = (totalListeningMs * flowPercent) / 100,
             ),
             discovery = ListeningStage(
-                name = "Discovery",
                 percent = discoveryPercent,
-                durationLabel = formatHoursMins((totalListeningMs * discoveryPercent) / 100),
-                description = "Exploring new tracks & genre adventures",
+                durationMs = (totalListeningMs * discoveryPercent) / 100,
             ),
         )
 
@@ -245,68 +235,70 @@ class ListeningStatsViewModel @Inject constructor(
                 val trackMs = if (entity.totalPlayTimeMs > 0L) entity.totalPlayTimeMs else entity.playCount * 210_000L
                 RankedTrackItem(
                     rank = idx + 1,
-                    title = entity.title.ifBlank { "Unknown Title" },
-                    artist = entity.artist.ifBlank { "Unknown Artist" },
+                    title = entity.title,
+                    artist = entity.artist,
                     artworkUrl = entity.artworkUrl,
                     playCount = entity.playCount.coerceAtLeast(1),
-                    durationLabel = formatHoursMins(trackMs),
+                    durationMs = trackMs,
                     progress = (trackMs.toFloat() / maxTrackMs).coerceIn(0.05f, 1f),
                 )
             }
 
-        _uiState.update {
-            it.copy(
-                totalListeningLabel = totalListeningLabel,
-                totalPlays = totalPlays,
-                timelineBars = bars,
-                peakSegmentName = peakName,
-                peakSegmentDuration = peakDuration,
-                categoryItems = categoryItems,
-                habits = habits,
-                concentration = concentration,
-                tracksInRange = tracksInRange,
-                records = records,
-                weeklyRhythm = weeklyRhythm,
-                monthComparison = monthComparison,
-                hourlyRhythm = hourlyRhythm,
-                activityHeatmap = activityHeatmap,
-                consistency = consistency,
-                stages = stages,
-            )
-        }
+        state.copy(
+            totalListeningMs = totalListeningMs,
+            totalPlays = totalPlays,
+            timelineBars = bars,
+            peakSegment = peakSegment,
+            categoryItems = categoryItems,
+            habits = habits,
+            concentration = concentration,
+            tracksInRange = tracksInRange,
+            records = records,
+            weeklyRhythm = weeklyRhythm,
+            monthComparison = monthComparison,
+            hourlyRhythm = hourlyRhythm,
+            activityHeatmap = activityHeatmap,
+            consistency = consistency,
+            stages = stages,
+        )
     }
 
     private fun computeTimelineBars(
         tracks: List<SongPlayStatsEntity>,
         range: StatsTimeRange,
         metric: TimelineMetric,
-    ): Triple<List<TimelineBar>, String, String> {
+    ): Pair<List<TimelineBar>, TimelineBar?> {
         if (tracks.isEmpty()) {
-            val emptyYear = Calendar.getInstance().get(Calendar.YEAR).toString()
-            return Triple(listOf(TimelineBar(emptyYear, 1f, "0m", isPeak = true)), emptyYear, "0m")
+            val now = Calendar.getInstance()
+            val period = now.get(when (range) {
+                StatsTimeRange.WEEK -> Calendar.DAY_OF_WEEK
+                StatsTimeRange.MONTH_TO_DATE -> Calendar.DAY_OF_MONTH
+                StatsTimeRange.YEAR_TO_DATE -> Calendar.MONTH
+                StatsTimeRange.ALL_TIME -> Calendar.YEAR
+            })
+            val emptyBar = TimelineBar(period, 1f, 0L, 0, 0, isPeak = true)
+            return listOf(emptyBar) to emptyBar
         }
 
         // Group tracks by label based on range
-        data class Bucket(val label: String, var totalMs: Long = 0L, var plays: Int = 0, var sessions: Int = 0)
-        val buckets = LinkedHashMap<String, Bucket>()
+        data class Bucket(val period: Int, var totalMs: Long = 0L, var plays: Int = 0, var sessions: Int = 0)
+        val buckets = LinkedHashMap<Int, Bucket>()
 
         when (range) {
             StatsTimeRange.WEEK -> {
-                val dayNameFmt = SimpleDateFormat("EEE", Locale.getDefault())
                 val tempCal = Calendar.getInstance()
                 tempCal.set(Calendar.DAY_OF_WEEK, tempCal.firstDayOfWeek)
-                val daysOfWeek = mutableListOf<String>()
-                for (i in 0..6) {
-                    daysOfWeek.add(dayNameFmt.format(tempCal.time))
+                repeat(7) {
+                    val day = tempCal.get(Calendar.DAY_OF_WEEK)
+                    buckets[day] = Bucket(day)
                     tempCal.add(Calendar.DAY_OF_WEEK, 1)
                 }
-                daysOfWeek.forEach { d -> buckets[d] = Bucket(d) }
                 val cal = Calendar.getInstance()
                 tracks.forEach { t ->
                     val time = if (t.lastPlayedAtMillis > 0L) t.lastPlayedAtMillis else System.currentTimeMillis()
                     cal.timeInMillis = time
-                    val label = dayNameFmt.format(cal.time)
-                    val b = buckets.getOrPut(label) { Bucket(label) }
+                    val day = cal.get(Calendar.DAY_OF_WEEK)
+                    val b = buckets.getOrPut(day) { Bucket(day) }
                     val ms = if (t.totalPlayTimeMs > 0L) t.totalPlayTimeMs else t.playCount * 210_000L
                     b.totalMs += ms
                     b.plays += t.playCount.coerceAtLeast(1)
@@ -316,14 +308,14 @@ class ListeningStatsViewModel @Inject constructor(
             StatsTimeRange.ALL_TIME -> {
                 val currentYear = Calendar.getInstance().get(Calendar.YEAR)
                 val years = listOf(currentYear - 2, currentYear - 1, currentYear)
-                years.forEach { y -> buckets[y.toString()] = Bucket(y.toString()) }
+                years.forEach { year -> buckets[year] = Bucket(year) }
 
                 val cal = Calendar.getInstance()
                 tracks.forEach { t ->
                     val time = if (t.lastPlayedAtMillis > 0L) t.lastPlayedAtMillis else System.currentTimeMillis()
                     cal.timeInMillis = time
-                    val y = cal.get(Calendar.YEAR).toString()
-                    val b = buckets.getOrPut(y) { Bucket(y) }
+                    val year = cal.get(Calendar.YEAR)
+                    val b = buckets.getOrPut(year) { Bucket(year) }
                     val ms = if (t.totalPlayTimeMs > 0L) t.totalPlayTimeMs else t.playCount * 210_000L
                     b.totalMs += ms
                     b.plays += t.playCount.coerceAtLeast(1)
@@ -331,19 +323,16 @@ class ListeningStatsViewModel @Inject constructor(
                 }
             }
             StatsTimeRange.YEAR_TO_DATE -> {
-                val monthFmt = SimpleDateFormat("MMM", Locale.getDefault())
                 val cal = Calendar.getInstance()
                 val currentMonth = cal.get(Calendar.MONTH)
-                for (m in 0..currentMonth) {
-                    cal.set(Calendar.MONTH, m)
-                    val label = monthFmt.format(cal.time)
-                    buckets[label] = Bucket(label)
+                for (month in 0..currentMonth) {
+                    buckets[month] = Bucket(month)
                 }
                 tracks.forEach { t ->
                     val time = if (t.lastPlayedAtMillis > 0L) t.lastPlayedAtMillis else System.currentTimeMillis()
                     cal.timeInMillis = time
-                    val label = monthFmt.format(cal.time)
-                    val b = buckets.getOrPut(label) { Bucket(label) }
+                    val month = cal.get(Calendar.MONTH)
+                    val b = buckets.getOrPut(month) { Bucket(month) }
                     val ms = if (t.totalPlayTimeMs > 0L) t.totalPlayTimeMs else t.playCount * 210_000L
                     b.totalMs += ms
                     b.plays += t.playCount.coerceAtLeast(1)
@@ -351,20 +340,17 @@ class ListeningStatsViewModel @Inject constructor(
                 }
             }
             StatsTimeRange.MONTH_TO_DATE -> {
-                val dayFmt = SimpleDateFormat("dd", Locale.getDefault())
                 val cal = Calendar.getInstance()
                 val currentDay = cal.get(Calendar.DAY_OF_MONTH)
                 val step = if (currentDay > 14) 2 else 1
-                for (d in 1..currentDay step step) {
-                    cal.set(Calendar.DAY_OF_MONTH, d)
-                    val label = dayFmt.format(cal.time)
-                    buckets[label] = Bucket(label)
+                for (day in 1..currentDay step step) {
+                    buckets[day] = Bucket(day)
                 }
                 tracks.forEach { t ->
                     val time = if (t.lastPlayedAtMillis > 0L) t.lastPlayedAtMillis else System.currentTimeMillis()
                     cal.timeInMillis = time
-                    val label = dayFmt.format(cal.time)
-                    val b = buckets.getOrPut(label) { Bucket(label) }
+                    val day = cal.get(Calendar.DAY_OF_MONTH)
+                    val b = buckets.getOrPut(day) { Bucket(day) }
                     val ms = if (t.totalPlayTimeMs > 0L) t.totalPlayTimeMs else t.playCount * 210_000L
                     b.totalMs += ms
                     b.plays += t.playCount.coerceAtLeast(1)
@@ -396,22 +382,17 @@ class ListeningStatsViewModel @Inject constructor(
                 TimelineMetric.PLAY_COUNT -> b.plays.toFloat()
                 TimelineMetric.AVG_SESSION -> if (b.sessions > 0) (b.totalMs / (b.sessions * 60_000f)) else 0f
             }
-            val valueLabel = when (metric) {
-                TimelineMetric.LISTENING_TIME -> formatHoursMins(b.totalMs)
-                TimelineMetric.PLAY_COUNT -> "${b.plays} plays"
-                TimelineMetric.AVG_SESSION -> "${numVal.roundToInt()}m"
-            }
             TimelineBar(
-                label = b.label,
+                period = b.period,
                 value = (numVal / maxVal).coerceIn(0.05f, 1f),
-                valueLabel = valueLabel,
+                listeningMs = b.totalMs,
+                playCount = b.plays,
+                averageSessionMinutes = if (b.sessions > 0) (b.totalMs / (b.sessions * 60_000f)).roundToInt() else 0,
                 isPeak = (b == peakBucket && numVal > 0f),
             )
         }
 
-        val peakName = peakBucket?.label ?: "2026"
-        val peakDuration = formatHoursMins(peakBucket?.totalMs ?: 0L)
-        return Triple(bars, peakName, peakDuration)
+        return bars to bars.getOrNull(bucketList.indexOf(peakBucket))
     }
 
     private fun computeCategoryItems(
@@ -426,34 +407,16 @@ class ListeningStatsViewModel @Inject constructor(
                     val ms = if (t.totalPlayTimeMs > 0L) t.totalPlayTimeMs else t.playCount * 210_000L
                     RankedCategoryItem(
                         rank = idx + 1,
-                        title = t.title.ifBlank { "Unknown Title" },
-                        subtitle = "${t.playCount.coerceAtLeast(1)} plays \u2022 ${t.artist.ifBlank { "Unknown Artist" }}",
-                        durationLabel = formatHoursMins(ms),
+                        title = t.title,
+                        playCount = t.playCount.coerceAtLeast(1).toLong(),
+                        durationMs = ms,
                         progress = (ms.toFloat() / maxMs).coerceIn(0.05f, 1f),
                         artworkUrl = t.artworkUrl,
+                        artist = t.artist,
                     )
                 }
             }
-            CategoryFilter.ARTIST -> {
-                val grouped = tracks.groupBy { it.artist.trim().ifBlank { "Unknown Artist" } }
-                val artistList = grouped.map { (artist, list) ->
-                    val totalMs = list.sumOf { if (it.totalPlayTimeMs > 0L) it.totalPlayTimeMs else it.playCount * 210_000L }
-                    val totalPlays = list.sumOf { it.playCount.coerceAtLeast(1) }
-                    val distinctTracks = list.size
-                    Triple(artist, totalMs, "$totalPlays plays \u2022 $distinctTracks tracks")
-                }.sortedByDescending { it.second }.take(10)
-
-                val maxMs = artistList.firstOrNull()?.second?.coerceAtLeast(1L) ?: 1L
-                artistList.mapIndexed { idx, (artist, ms, sub) ->
-                    RankedCategoryItem(
-                        rank = idx + 1,
-                        title = artist,
-                        subtitle = sub,
-                        durationLabel = formatHoursMins(ms),
-                        progress = (ms.toFloat() / maxMs).coerceIn(0.05f, 1f),
-                    )
-                }
-            }
+            CategoryFilter.ARTIST -> rankedArtistGroups(tracks, R.string.stats_unknown_artist)
             CategoryFilter.ALBUM -> {
                 val localAlbums = localStatsCache?.topAlbums.orEmpty()
                 if (localAlbums.isNotEmpty()) {
@@ -463,48 +426,64 @@ class ListeningStatsViewModel @Inject constructor(
                         RankedCategoryItem(
                             rank = idx + 1,
                             title = alb.name,
-                            subtitle = "${alb.playCount} plays \u2022 ${alb.artist}",
-                            durationLabel = formatHoursMins(durationMs),
+                            playCount = alb.playCount,
+                            durationMs = durationMs,
                             progress = (alb.playCount.toFloat() / maxPlays).coerceIn(0.05f, 1f),
                             artworkUrl = alb.artworkUrl,
+                            artist = alb.artist,
+                            titleFallback = R.string.stats_unknown_album,
                         )
                     }
                 } else {
                     // Fallback to grouping tracks by artist as album proxy
-                    val grouped = tracks.groupBy { it.artist.trim().ifBlank { "Single / Album" } }
-                    val list = grouped.map { (name, list) ->
-                        val ms = list.sumOf { if (it.totalPlayTimeMs > 0L) it.totalPlayTimeMs else it.playCount * 210_000L }
-                        Triple(name, ms, "${list.sumOf { it.playCount.coerceAtLeast(1) }} plays \u2022 ${list.size} tracks")
-                    }.sortedByDescending { it.second }.take(10)
-                    val maxMs = list.firstOrNull()?.second?.coerceAtLeast(1L) ?: 1L
-                    list.mapIndexed { idx, (title, ms, sub) ->
-                        RankedCategoryItem(
-                            rank = idx + 1,
-                            title = title,
-                            subtitle = sub,
-                            durationLabel = formatHoursMins(ms),
-                            progress = (ms.toFloat() / maxMs).coerceIn(0.05f, 1f),
-                        )
-                    }
+                    rankedArtistGroups(tracks, R.string.stats_single_album)
                 }
             }
             CategoryFilter.GENRE -> {
-                val tags = tasteTags
-                val genres = if (tags.isNotEmpty()) tags else listOf("Pop", "Electronic", "Rock", "Hip-Hop", "Indie", "R&B")
+                val fallbackGenres = listOf(
+                    R.string.stats_genre_pop,
+                    R.string.stats_genre_electronic,
+                    R.string.stats_genre_rock,
+                    R.string.stats_genre_hip_hop,
+                    R.string.stats_genre_indie,
+                    R.string.stats_genre_rnb,
+                )
+                val genreCount = tasteTags.size.takeIf { it > 0 } ?: fallbackGenres.size
                 val totalMs = tracks.sumOf { if (it.totalPlayTimeMs > 0L) it.totalPlayTimeMs else it.playCount * 210_000L }
-                genres.take(8).mapIndexed { idx, genre ->
-                    val weight = (genres.size - idx).toFloat() / (genres.size * (genres.size + 1) / 2f)
-                    val genreMs = (totalMs * weight).toLong().coerceAtLeast(60_000L)
-                    val plays = (tracks.size * weight).roundToInt().coerceAtLeast(1)
+                (0 until minOf(8, genreCount)).map { index ->
+                    val weight = (genreCount - index).toFloat() / (genreCount * (genreCount + 1) / 2f)
                     RankedCategoryItem(
-                        rank = idx + 1,
-                        title = genre.replaceFirstChar { it.uppercase() },
-                        subtitle = "$plays plays",
-                        durationLabel = formatHoursMins(genreMs),
-                        progress = ((genres.size - idx).toFloat() / genres.size).coerceIn(0.15f, 1f),
+                        rank = index + 1,
+                        title = tasteTags.getOrNull(index).orEmpty(),
+                        playCount = (tracks.size * weight).roundToInt().coerceAtLeast(1).toLong(),
+                        durationMs = (totalMs * weight).toLong().coerceAtLeast(60_000L),
+                        progress = ((genreCount - index).toFloat() / genreCount).coerceIn(0.15f, 1f),
+                        titleFallback = if (tasteTags.isEmpty()) fallbackGenres[index] else R.string.menu_genre_unknown,
                     )
                 }
             }
+        }
+    }
+
+    private fun rankedArtistGroups(
+        tracks: List<SongPlayStatsEntity>,
+        @StringRes fallbackTitle: Int,
+    ): List<RankedCategoryItem> {
+        val groups = tracks.groupBy { it.artist.trim() }.map { (artist, songs) ->
+            val durationMs = songs.sumOf { if (it.totalPlayTimeMs > 0L) it.totalPlayTimeMs else it.playCount * 210_000L }
+            Triple(artist, durationMs, songs)
+        }.sortedByDescending { it.second }.take(10)
+        val maxMs = groups.firstOrNull()?.second?.coerceAtLeast(1L) ?: 1L
+        return groups.mapIndexed { index, (artist, durationMs, songs) ->
+            RankedCategoryItem(
+                rank = index + 1,
+                title = artist,
+                playCount = songs.sumOf { it.playCount.coerceAtLeast(1).toLong() },
+                durationMs = durationMs,
+                progress = (durationMs.toFloat() / maxMs).coerceIn(0.05f, 1f),
+                trackCount = songs.size,
+                titleFallback = fallbackTitle,
+            )
         }
     }
 
@@ -516,11 +495,13 @@ class ListeningStatsViewModel @Inject constructor(
         if (tracks.isEmpty()) {
             return ListeningHabitsData(
                 totalSessions = 0,
-                avgSessionLabel = "0m",
-                longestSessionLabel = "0m",
-                sessionsPerDay = "0.0",
-                mostActiveDay = "Sunday, 0m",
-                peakTimelineSlot = "2026, 0m",
+                avgSessionMinutes = 0L,
+                longestSessionMs = 0L,
+                sessionsPerDay = 0f,
+                mostActiveWeekday = null,
+                mostActiveDayMs = 0L,
+                peakTimelineYear = null,
+                peakTimelineMs = 0L,
             )
         }
 
@@ -551,30 +532,31 @@ class ListeningStatsViewModel @Inject constructor(
         longestSessionMs = maxOf(longestSessionMs, (totalListeningMs / sessionsCount.coerceAtLeast(1)) * 2)
 
         val avgSessionMs = totalListeningMs / sessionsCount.coerceAtLeast(1)
-        val avgSessionLabel = "${(avgSessionMs / 60_000L).coerceAtLeast(1L)}m"
-        val longestSessionLabel = formatHoursMins(longestSessionMs)
+        val avgSessionMinutes = (avgSessionMs / 60_000L).coerceAtLeast(1L)
 
         // Active days
-        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
         val daysCount = sortedByTime.map { dayFmt.format(Date(it.lastPlayedAtMillis)) }.distinct().size.coerceAtLeast(1)
-        val sessionsPerDay = String.format(Locale.US, "%.1f", (sessionsCount.toFloat() / daysCount).coerceIn(0.1f, 24f))
+        val sessionsPerDay = (sessionsCount.toFloat() / daysCount).coerceIn(0.1f, 24f)
 
         // Most active day of week
-        val dowFmt = SimpleDateFormat("EEEE", Locale.getDefault())
-        val dowMap = sortedByTime.groupBy { dowFmt.format(Date(it.lastPlayedAtMillis)) }
-        val topDow = dowMap.maxByOrNull { it.value.size }?.key ?: "Sunday"
+        val cal = Calendar.getInstance()
+        val dowMap = sortedByTime.groupBy {
+            cal.timeInMillis = it.lastPlayedAtMillis
+            cal.get(Calendar.DAY_OF_WEEK)
+        }
+        val topDow = dowMap.maxByOrNull { it.value.size }?.key
         val topDowMs = (totalListeningMs * 0.35f).toLong().coerceAtLeast(60_000L)
-        val mostActiveDay = "$topDow, ${formatHoursMins(topDowMs)}"
-
-        val peakSlot = "${Calendar.getInstance().get(Calendar.YEAR)}, ${formatHoursMins(totalListeningMs)}"
 
         return ListeningHabitsData(
             totalSessions = sessionsCount,
-            avgSessionLabel = avgSessionLabel,
-            longestSessionLabel = longestSessionLabel,
+            avgSessionMinutes = avgSessionMinutes,
+            longestSessionMs = longestSessionMs,
             sessionsPerDay = sessionsPerDay,
-            mostActiveDay = mostActiveDay,
-            peakTimelineSlot = peakSlot,
+            mostActiveWeekday = topDow,
+            mostActiveDayMs = topDowMs,
+            peakTimelineYear = Calendar.getInstance().get(Calendar.YEAR),
+            peakTimelineMs = totalListeningMs,
         )
     }
 
@@ -586,14 +568,14 @@ class ListeningStatsViewModel @Inject constructor(
         if (tracks.isEmpty()) {
             return TrackConcentrationData(
                 top3SharePercent = 0,
-                avgPlaysPerTrack = "0.0",
+                avgPlaysPerTrack = 0f,
                 uniqueTracksCount = 0,
                 top1Percent = 0,
-                top1DurationLabel = "0m",
+                top1DurationMs = 0L,
                 top2To3Percent = 0,
-                top2To3DurationLabel = "0m",
+                top2To3DurationMs = 0L,
                 othersPercent = 0,
-                othersDurationLabel = "0m",
+                othersDurationMs = 0L,
             )
         }
 
@@ -613,18 +595,18 @@ class ListeningStatsViewModel @Inject constructor(
         val othersMs = (totalMs - top1Ms - top2To3Ms).coerceAtLeast(0L)
 
         val uniqueCount = sorted.size
-        val avgPlays = String.format(Locale.US, "%.1f", totalPlays.toFloat() / uniqueCount.coerceAtLeast(1))
+        val avgPlays = totalPlays.toFloat() / uniqueCount.coerceAtLeast(1)
 
         return TrackConcentrationData(
             top3SharePercent = top3Share,
             avgPlaysPerTrack = avgPlays,
             uniqueTracksCount = uniqueCount,
             top1Percent = top1Pct,
-            top1DurationLabel = formatHoursMins(top1Ms),
+            top1DurationMs = top1Ms,
             top2To3Percent = top2To3Pct,
-            top2To3DurationLabel = formatHoursMins(top2To3Ms),
+            top2To3DurationMs = top2To3Ms,
             othersPercent = othersPct,
-            othersDurationLabel = formatHoursMins(othersMs),
+            othersDurationMs = othersMs,
         )
     }
 
@@ -632,18 +614,17 @@ class ListeningStatsViewModel @Inject constructor(
         if (tracks.isEmpty()) {
             return PersonalRecordsData(
                 bestDayPlays = 0,
-                bestDayDurationLabel = "0m",
-                bestDayDate = "None",
+                bestDayDurationMs = 0L,
+                bestDayDateMs = null,
                 bestWeekPlays = 0,
-                bestWeekDurationLabel = "0m",
+                bestWeekDurationMs = 0L,
                 bestMonthPlays = 0,
-                bestMonthDurationLabel = "0m",
+                bestMonthDurationMs = 0L,
                 longestStreakDays = 0,
             )
         }
         val cal = Calendar.getInstance()
         val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val displayDayFmt = SimpleDateFormat("d MMM", Locale.getDefault())
         val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
 
         val dayStats = mutableMapOf<String, Long>()
@@ -672,19 +653,14 @@ class ListeningStatsViewModel @Inject constructor(
 
         val bestDayEntry = dayStats.maxByOrNull { it.value }
         val bestDayKey = bestDayEntry?.key
-        val bestDayDate = bestDayKey?.let {
-            runCatching { displayDayFmt.format(dayFmt.parse(it)!!) }.getOrNull()
-        } ?: "Today"
+        val bestDayDate = bestDayKey?.let { runCatching { dayFmt.parse(it)?.time }.getOrNull() }
         val bestDayPlays = bestDayKey?.let { dayPlays[it] } ?: 0
-        val bestDayDuration = formatHoursMins(bestDayEntry?.value ?: 0L)
 
         val bestWeekEntry = weekStats.maxByOrNull { it.value }
         val bestWeekPlays = bestWeekEntry?.key?.let { weekPlays[it] } ?: 0
-        val bestWeekDuration = formatHoursMins(bestWeekEntry?.value ?: 0L)
 
         val bestMonthEntry = monthStats.maxByOrNull { it.value }
         val bestMonthPlays = bestMonthEntry?.key?.let { monthPlays[it] } ?: 0
-        val bestMonthDuration = formatHoursMins(bestMonthEntry?.value ?: 0L)
 
         // Calculate streak of consecutive active days
         val sortedDays = dayStats.keys.mapNotNull {
@@ -712,19 +688,19 @@ class ListeningStatsViewModel @Inject constructor(
 
         return PersonalRecordsData(
             bestDayPlays = bestDayPlays,
-            bestDayDurationLabel = bestDayDuration,
-            bestDayDate = bestDayDate,
+            bestDayDurationMs = bestDayEntry?.value ?: 0L,
+            bestDayDateMs = bestDayDate,
             bestWeekPlays = bestWeekPlays,
-            bestWeekDurationLabel = bestWeekDuration,
+            bestWeekDurationMs = bestWeekEntry?.value ?: 0L,
             bestMonthPlays = bestMonthPlays,
-            bestMonthDurationLabel = bestMonthDuration,
+            bestMonthDurationMs = bestMonthEntry?.value ?: 0L,
             longestStreakDays = maxOf(longestStreak, 1),
         )
     }
 
     private fun computeWeeklyRhythm(tracks: List<SongPlayStatsEntity>): WeeklyRhythmData {
         if (tracks.isEmpty()) {
-            return WeeklyRhythmData(weekdayAvgLabel = "0m", weekendAvgLabel = "0m")
+            return WeeklyRhythmData(weekdayAvgMs = 0L, weekendAvgMs = 0L)
         }
         val cal = Calendar.getInstance()
         var weekdayMs = 0L
@@ -749,8 +725,8 @@ class ListeningStatsViewModel @Inject constructor(
         val weekendAvg = if (weekendCount > 0) weekendMs / maxOf(1, weekendCount / 2) else 0L
 
         return WeeklyRhythmData(
-            weekdayAvgLabel = formatHoursMins(weekdayAvg),
-            weekendAvgLabel = formatHoursMins(weekendAvg),
+            weekdayAvgMs = weekdayAvg,
+            weekendAvgMs = weekendAvg,
         )
     }
 
@@ -789,8 +765,8 @@ class ListeningStatsViewModel @Inject constructor(
         }
 
         return MonthComparisonData(
-            thisMonthLabel = formatHoursMins(thisMonthMs),
-            lastMonthLabel = formatHoursMins(lastMonthMs),
+            thisMonthMs = thisMonthMs,
+            lastMonthMs = lastMonthMs,
             progress = progress,
         )
     }
@@ -808,10 +784,8 @@ class ListeningStatsViewModel @Inject constructor(
         return (0..23).map { h ->
             val c = hourCounts[h]
             val frac = if (maxVal > 0) (c.toFloat() / maxVal).coerceIn(0.08f, 1f) else 0.08f
-            val label = String.format(Locale.US, "%02d", h)
             HourlyRhythmBar(
                 hour = h,
-                label = label,
                 count = c,
                 fraction = frac,
                 isPeak = (c == maxVal && c > 0),
@@ -857,11 +831,11 @@ class ListeningStatsViewModel @Inject constructor(
             }
             result.add(
                 HeatmapDay(
-                    dateString = key,
+                    dateMs = cur.timeInMillis,
                     dayOfWeek = dow,
                     weekIndex = weekIdx,
                     intensity = intensity,
-                    durationLabel = formatHoursMins(ms),
+                    durationMs = ms,
                 )
             )
             cur.add(Calendar.DAY_OF_YEAR, 1)
@@ -869,10 +843,4 @@ class ListeningStatsViewModel @Inject constructor(
         return result
     }
 
-    private fun formatHoursMins(ms: Long): String {
-        val totalMins = (ms / 60_000L).coerceAtLeast(0L)
-        val hours = totalMins / 60
-        val mins = totalMins % 60
-        return if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-    }
 }

@@ -76,16 +76,17 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, viewModel: VideoAudioImp
         uri?.let(viewModel::export)
     }
     val pickVideo = { videoPicker.launch(arrayOf("video/*")) }
+    val canGoBack = !state.step.busy || state.step == ImportStep.READING
     val back = {
         if (state.step == ImportStep.CONVERTING) viewModel.cancel()
-        else if (!state.step.busy) onBack()
+        else if (canGoBack) onBack()
     }
     PredictiveBackScreen(onBack = back) {
         Scaffold(topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.video_audio_title)) },
                 navigationIcon = {
-                    IconButton(onClick = back, enabled = !state.step.busy || state.step == ImportStep.CONVERTING) {
+                    IconButton(onClick = back, enabled = canGoBack || state.step == ImportStep.CONVERTING) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.storage_back))
                     }
                 },
@@ -121,7 +122,8 @@ internal fun VideoAudioImportScreen(onBack: () -> Unit, viewModel: VideoAudioImp
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text(result.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(stringResource(R.string.video_audio_saved), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val resultLabel = if (video == null) R.string.video_audio_reused else R.string.video_audio_saved
+                                        Text(stringResource(resultLabel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }

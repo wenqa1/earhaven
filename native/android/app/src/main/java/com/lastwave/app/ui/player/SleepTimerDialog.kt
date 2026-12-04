@@ -194,8 +194,7 @@ internal fun BoxScope.SleepTimerPanel(
                                 TimerOptions(
                                     state = state,
                                     onQueueEnd = {
-                                        player.setSleepTimerAtQueueEnd()
-                                        closePanel()
+                                        if (player.setSleepTimerAtQueueEnd()) closePanel()
                                     },
                                     onCustom = { showCustom = true },
                                     onSetMinutes = setMinutes,
@@ -319,7 +318,7 @@ private fun TimerOptions(
     val colors = MaterialTheme.colorScheme
     val foreground = LocalContentColor.current
     val selected = state.sleepTimerAtQueueEnd
-    val enabled = state.canSetSleepTimerAtQueueEnd
+    val enabled = state.canSetSleepTimerAtQueueEnd && state.queue.isNotEmpty()
     val queueColor = if (selected) colors.onPrimaryContainer else foreground
     val queueInteraction = remember { MutableInteractionSource() }
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.UriPermission
 import android.content.pm.PackageManager
+import android.content.res.AssetFileDescriptor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.PlaylistRepository
@@ -51,6 +53,7 @@ class LocalMusicLibraryScanTest {
     private val offline = mockk<LocalOfflineRepository>(relaxed = true)
     private var playlist = SavedPlaylist(1L, "Local songs", "", "local", emptyList(), 0L)
     private val files = mutableMapOf<String, List<Pair<String, String>>>()
+    private val sizes = mutableMapOf<String, Long?>()
 
     @Before
     fun setUp() {
@@ -74,7 +77,9 @@ class LocalMusicLibraryScanTest {
                 DocumentsContract.Document.COLUMN_MIME_TYPE,
                 DocumentsContract.Document.COLUMN_SIZE,
             )).apply {
-                children.forEach { (id, name) -> addRow(arrayOf<Any>(id, name, "audio/mpeg", 1234L)) }
+                children.forEach { (id, name) ->
+                    addRow(arrayOf<Any?>(id, name, "audio/mpeg", sizes.getOrDefault(id, 1234L)))
+                }
             }
         }
         coEvery { repository.ensureLocalSongs() } answers { playlist }
@@ -335,6 +340,63 @@ class LocalMusicLibraryScanTest {
         awaitScan(library)
 
         assertThat(playlist.tracks).containsExactly(song)
+    }
+
+    @Test
+    fun safScanSkipsNewAndPreviouslyIndexedEmptyFilesButKeepsUnknownSize() = runBlocking<Unit> {
+        val fresh = "primary:Music/New empty.mp3"
+        val stale = "primary:Music/Previously indexed.mp3"
+        val unknown = "primary:Music/Unknown duration.mp3"
+        val staleTrack = track(music, stale)
+        val unknownUri = DocumentsContract.buildDocumentUriUsingTree(music, unknown)
+        files["primary:Music"] = listOf(fresh, stale, unknown).map { it to it.substringAfterLast('/') }
+        sizes[fresh] = 0L
+        sizes[stale] = null
+        sizes[unknown] = null
+        playlist = playlist.copy(tracks = listOf(staleTrack))
+
+        val emptyDescriptor = mockk<AssetFileDescriptor> {
+            every { length } returns 0L
+            every { close() } just Runs
+        }
+        every { resolver.openAssetFileDescriptor(Uri.parse(staleTrack.url), "r") } returns emptyDescriptor
+        every { resolver.openAssetFileDescriptor(unknownUri, "r") } throws SecurityException("No descriptor")
+        val library = LocalMusicLibrary(context, repository, offline)
+
+        library.addFolderAndImport(music)
+        val report = awaitScan(library)
+
+        assertThat(report.added).isEqualTo(1)
+        assertThat(report.failed).isEqualTo(2)
+        assertThat(report.removed).isEqualTo(1)
+        assertThat(playlist.tracks.single().url).isEqualTo(unknownUri.toString())
+        assertThat(playlist.tracks.single().durationMs).isNull()
+    }
+
+    @Test
+    fun mediaStoreScanSkipsEmptyFilesWithoutRelyingOnDuration() = runBlocking<Unit> {
+        every { context.checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_GRANTED
+        every { resolver.query(match { it.authority == "media" }, any(), any(), any(), any()) } answers {
+            MatrixCursor(secondArg<Array<String>>()).apply {
+                newRow().add(MediaStore.Audio.Media._ID, 1L)
+                    .add(MediaStore.Audio.Media.DISPLAY_NAME, "Empty.mp3")
+                    .add(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    .add(MediaStore.Audio.Media.SIZE, 0L)
+                newRow().add(MediaStore.Audio.Media._ID, 2L)
+                    .add(MediaStore.Audio.Media.DISPLAY_NAME, "Unknown duration.mp3")
+                    .add(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    .add(MediaStore.Audio.Media.SIZE, 420L)
+            }
+        }
+        val library = LocalMusicLibrary(context, repository, offline)
+
+        library.setAutoScanEnabled(true)
+        val report = awaitScan(library)
+
+        assertThat(report.added).isEqualTo(1)
+        assertThat(report.failed).isEqualTo(1)
+        assertThat(playlist.tracks.single().name).isEqualTo("Unknown duration")
+        assertThat(playlist.tracks.single().durationMs).isNull()
     }
 
     private fun track(tree: Uri, documentId: String) = GeneratedTrack(
