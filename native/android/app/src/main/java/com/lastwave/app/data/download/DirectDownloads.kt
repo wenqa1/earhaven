@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import com.lastwave.app.R
 import com.lastwave.app.data.videoimport.selectVideoAudioTrack
 import com.lastwave.app.util.AppLocaleManager
@@ -96,24 +97,17 @@ class DirectDownloadInspector @Inject constructor(@ApplicationContext private va
     }
 
     private fun hasConvertibleAudio(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
         return try {
-            val extractor = MediaExtractor()
-            try {
-                extractor.setDataSource(context, uri, null)
-                val selection = selectVideoAudioTrack(extractor)
-                val format = extractor.getTrackFormat(selection.index)
-                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT) && format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) !in 1..2) {
-                    return false
-                }
-                extractor.selectTrack(selection.index)
-                extractor.sampleTime >= 0 && extractor.sampleSize > 0
-            } finally {
-                extractor.release()
-            }
+            extractor.setDataSource(context, uri, null)
+            selectVideoAudioTrack(extractor)
+            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             false
+        } finally {
+            extractor.release()
         }
     }
 }
@@ -148,6 +142,7 @@ private data class StoredDirectDownload(
     val cancelled: Boolean = false,
     val imported: Boolean = false,
     val pendingAttempt: String? = null,
+    val pendingSinceMs: Long = 0,
 )
 
 @Singleton
@@ -190,11 +185,13 @@ class DirectDownloadRepository @Inject constructor(
 
     internal suspend fun cancel(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = entries()
+            val current = awaitRegistration(id)
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
-            if (!readTask(entry).active) return@withLock
+            if (!readTask(entry).active && entry.pendingAttempt == null) return@withLock
             removeSystemDownload(entry.downloadId)
-            save(current.map { if (it.id == id) it.copy(cancelled = true) else it })
+            save(current.map {
+                if (it.id == id) it.copy(cancelled = true, pendingAttempt = null, pendingSinceMs = 0) else it
+            })
         }
     }
 
@@ -223,7 +220,7 @@ class DirectDownloadRepository @Inject constructor(
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val downloadIds = entries().map { it.downloadId }.filter { it != NO_DOWNLOAD_ID }
+            val downloadIds = awaitRegistration().map { it.downloadId }.filter { it != NO_DOWNLOAD_ID }
             if (downloadIds.isNotEmpty()) manager.remove(*downloadIds.toLongArray())
             save(emptyList())
             inspected.clear()
@@ -232,7 +229,7 @@ class DirectDownloadRepository @Inject constructor(
 
     internal suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = entries()
+            val current = awaitRegistration(id)
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
             removeSystemDownload(entry.downloadId)
             save(current.filterNot { it.id == id })
@@ -256,12 +253,26 @@ class DirectDownloadRepository @Inject constructor(
         }
         val recovered = stored.map { entry ->
             val attempt = entry.pendingAttempt ?: return@map entry
-            val downloadId = found[attempt]
-            if (downloadId == null) entry.copy(pendingAttempt = null) else attachDownload(entry, downloadId)
+            // The provider may still be handling an enqueue from the previous process.
+            val downloadId = found[attempt] ?: return@map entry
+            attachDownload(entry, downloadId)
         }
-        save(recovered)
+        if (recovered != stored) save(recovered)
         return recovered
     }
+
+    private suspend fun awaitRegistration(id: String? = null): List<StoredDirectDownload> {
+        var current = entries()
+        while (current.any { (id == null || it.id == id) && it.awaitingRegistration() }) {
+            delay(REGISTRATION_POLL_MS)
+            current = entries()
+        }
+        return current
+    }
+
+    private fun StoredDirectDownload.awaitingRegistration(): Boolean =
+        pendingAttempt != null && pendingSinceMs > 0 &&
+            SystemClock.elapsedRealtime() - pendingSinceMs in 0 until REGISTRATION_GRACE_MS
 
     private fun save(entries: List<StoredDirectDownload>) {
         if (!preferences.edit().putString("tasks", json.encodeToString(entries)).commit()) {
@@ -271,10 +282,10 @@ class DirectDownloadRepository @Inject constructor(
 
     private fun startDownload(entries: List<StoredDirectDownload>, entry: StoredDirectDownload, input: DirectDownloadInput) {
         val attempt = UUID.randomUUID().toString().replace("-", "").takeLast(16)
-        val pending = entry.copy(pendingAttempt = attempt)
+        val pending = entry.copy(pendingAttempt = attempt, pendingSinceMs = SystemClock.elapsedRealtime())
         save(entries.map { if (it.id == entry.id) pending else it })
         val downloadId = enqueueRequest(input, attempt)
-        if (downloadId == NO_DOWNLOAD_ID) throw IOException("Could not start download")
+        if (downloadId == NO_DOWNLOAD_ID) throw IOException("Could not confirm download registration")
         val updated = attachDownload(pending, downloadId)
         save(entries.map { if (it.id == entry.id) updated else it })
     }
@@ -282,7 +293,8 @@ class DirectDownloadRepository @Inject constructor(
     private fun attachDownload(entry: StoredDirectDownload, downloadId: Long): StoredDirectDownload {
         // Keep the old ID in the journal until the old attempt has been removed.
         if (entry.downloadId != downloadId) removeSystemDownload(entry.downloadId)
-        return entry.copy(downloadId = downloadId, cancelled = false, imported = false, pendingAttempt = null)
+        return entry.copy(downloadId = downloadId, cancelled = false, imported = false,
+            pendingAttempt = null, pendingSinceMs = 0)
     }
 
     private fun removeSystemDownload(downloadId: Long) {
@@ -310,6 +322,7 @@ class DirectDownloadRepository @Inject constructor(
         val task = DirectDownloadTask(entry.id, entry.filename, entry.url.toHttpUrlOrNull()?.host.orEmpty(),
             DirectDownloadStatus.FAILED, error = R.string.direct_download_missing, imported = entry.imported,
             importKey = "${entry.id}-${entry.downloadId}")
+        if (entry.awaitingRegistration()) return task.copy(status = DirectDownloadStatus.QUEUED, error = null)
         if (entry.cancelled) return task.copy(status = DirectDownloadStatus.CANCELLED, error = null)
         if (entry.downloadId == NO_DOWNLOAD_ID) return task
         val cursor = manager.query(DownloadManager.Query().setFilterById(entry.downloadId)) ?: return task
@@ -360,5 +373,7 @@ class DirectDownloadRepository @Inject constructor(
     private companion object {
         const val NO_DOWNLOAD_ID = -1L
         const val ATTEMPT_SEPARATOR = "\n#"
+        const val REGISTRATION_GRACE_MS = 5_000L
+        const val REGISTRATION_POLL_MS = 250L
     }
 }

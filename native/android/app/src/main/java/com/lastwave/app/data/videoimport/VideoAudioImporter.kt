@@ -164,7 +164,6 @@ internal class VideoAudioImporter @Inject constructor(
             val selection = selectVideoAudioTrack(extractor)
             val trackIndex = selection.index
             val format = extractor.getTrackFormat(trackIndex)
-            extractor.selectTrack(trackIndex)
             val codec = try {
                 MediaCodec.createByCodecName(selection.decoderName)
             } catch (_: IOException) {
