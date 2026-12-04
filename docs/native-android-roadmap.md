@@ -97,8 +97,9 @@
 - 页面沿用现有圆角、短反馈与玻璃页头，表单、任务和操作随列表滚动。调研按 Stars 筛选，并核对维护、许可证、截图及下载页源码：LastWave Native 约 3,604 Stars、GPLv3；Metrolist 约 15,736 Stars、GPLv3；AndroidLiquidGlass 约 4,952 Stars、Apache-2.0。参考 [LastWave 下载页](https://github.com/Clash-Projects/LastWave-Native/blob/447792b68f015eda1e0fea0dddd3831855224d2a/app/src/main/java/com/lastwave/app/ui/settings/DownloadsScreen.kt)与 [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt)的任务层级和取消重试，玻璃效果复用已引入的 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)。未新增依赖。
 - 根许可证从旧 Apache-2.0 统一为与 Android 一致的 GPL-3.0-only；保留旧版本的 Apache 全文及历史授权说明，不改第三方原有许可和作者署名。更新根 README、Android 介绍、贡献与 PR 指南、文档索引和 iOS 说明，21 份旧 Flutter 方案与任务文档补历史提示，正文保留。新增直链页[实际截图](assets/readme/android-direct-download.webp)。
 - `:app:assembleDebug`、`:app:testDebugUnitTest` 与 `:app:lintDebug` 完成。全量应用 JVM 单测 1,355 项，零失败、零跳过，含本轮 26 项回归；维护脚本 54 项通过。Lint 错误级诊断 1,103 条、安全类零，与上一轮基线逐条比对无新增错误指纹；完整 Lint 清零仍未完成。通用与 Kotlin 评审发现的重试缓存、保存回调和后台轮询问题均已修正并覆盖测试。
-- Android 36 隔离模拟器已实测公开合成 MP3 的 HTTPS 下载、音频入库及播放；视频下载后进入封面选择，转出 45,038 字节 MP3 并入库。视频另存为 101,674 字节文件，SHA-256 与源下载一致。404 失败后重试创建新系统任务、离线取消移除系统任务、断网排队后按 Home 并恢复网络均已通过，后台完成时应用页面未打开。中文手机 1×、2× 字号的表单与任务操作已验收；英文与宽屏结果另行记录，尚未列为通过。服务器字节范围断点、应用进程被终止后的系统下载续传、Android 10 与真实手机和平板仍待验。
+- Android 36 隔离模拟器已实测公开合成 MP3 的 HTTPS 下载、音频入库及播放；视频下载后进入封面选择，转出 45,038 字节 MP3 并入库。视频另存为 101,674 字节文件，SHA-256 与源下载一致。404 失败后重试创建新系统任务、离线取消移除系统任务、断网排队后按 Home 并恢复网络均已通过，后台完成时应用页面未打开。中文手机 1×、2× 字号的表单与任务操作已验收。英文截图已显示对应资源；长页名缩短为 `Downloads` 后，最终包英文冷启动检查未能到达首页，仍待复验。平板尺寸下出现界面读取与截图超时，不计通过。服务器字节范围断点、应用进程被终止后的系统下载续传、Android 10 与真实手机和平板仍待验。
 - SDK、JDK、Gradle 缓存、临时文件和 APK 均在 E 盘工作区；私有链接任务、下载文件与托管音频排除在系统云备份及设备迁移之外。仅提交源码、公开文档和合成素材截图，不提交个人媒体、NAS 凭据、令牌、签名或本机配置。本轮未改 iOS，iOS 与真实 NAS 不计入验收通过范围。
+- 测试结束移除合成下载、导出文件与临时剪贴板辅助应用；隔离用户的 60 个原始资料条目已恢复，逐一核对 48 个文件的 SHA-256、所有者及权限，并恢复跟随系统语言、原始尺寸、字号和网络状态。改动提交到 [PR #30](https://github.com/wenqa1/earhaven/pull/30)，保留备份规则变动的维护者确认门禁，不自动合并。
 
 ## 后续工作
 
@@ -117,4 +118,5 @@
 
 本地播放分支已有文件导入、AVPlayer 和资料库的实现草稿。先在 macOS 与 Xcode 上验收文件导入、播放暂停、拖动进度、锁屏控制和重启续播，再推进睡眠定时、分类、WebDAV 与视频转换。iOS 16.2 兼容性和真机验收单独记录。
 
-每轮完成一个闭环，执行单测、Lint、Debug 构建和可用设备验证，把实测结果写回本文。SDK、缓存、模拟器和测试产物都使用 E 盘工作区。代码通过草稿 PR 和现有门禁提交，合并由维护者确认。
+每轮完成一个闭环，执行单测、Lint、Debug 构建和可用设备验证，把实测结果写回本文。SDK、缓存、模拟器和测试产物都使用 E 盘工作区。代码通过独立 PR 和现有门禁提交，合并由维护者确认。
+
