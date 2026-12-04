@@ -233,7 +233,9 @@ private fun DirectDownloadCard(
                             FilledTonalButton(onClick = onPlay, enabled = !busy) { Text(stringResource(R.string.direct_download_play)) }
                             if (!task.imported) TextButton(onClick = onImport, enabled = !busy) { Text(stringResource(R.string.direct_download_import)) }
                         } else {
-                            FilledTonalButton(onClick = onConvert, enabled = !busy) { Text(stringResource(R.string.direct_download_convert)) }
+                            if (task.media?.canConvertToMp3 == true) {
+                                FilledTonalButton(onClick = onConvert, enabled = !busy) { Text(stringResource(R.string.direct_download_convert)) }
+                            }
                             TextButton(onClick = onOpen, enabled = !busy) { Text(stringResource(R.string.direct_download_open)) }
                         }
                         TextButton(onClick = onSave, enabled = !busy) { Text(stringResource(R.string.direct_download_save)) }

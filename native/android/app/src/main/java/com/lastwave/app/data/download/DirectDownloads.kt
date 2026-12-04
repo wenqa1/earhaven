@@ -8,10 +8,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import com.lastwave.app.R
+import com.lastwave.app.data.videoimport.selectVideoAudioTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.IOException
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,7 +35,12 @@ internal enum class DirectDownloadStatus { QUEUED, RUNNING, WAITING, COMPLETE, F
 
 internal enum class DirectMediaKind { AUDIO, VIDEO }
 
-internal data class DirectDownloadMedia(val kind: DirectMediaKind, val mime: String, val extension: String)
+internal data class DirectDownloadMedia(
+    val kind: DirectMediaKind,
+    val mime: String,
+    val extension: String,
+    val canConvertToMp3: Boolean = false,
+)
 
 internal data class DirectDownloadTask(
     val id: String,
@@ -82,10 +88,32 @@ class DirectDownloadInspector @Inject constructor(@ApplicationContext private va
             // Container MIME matters: AAC in ADTS and AAC in MP4 must not get the same extension.
             val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                 ?.lowercase(java.util.Locale.ROOT) ?: "application/octet-stream"
-            return DirectDownloadMedia(kind, mime, directDownloadExtension(mime, kind))
+            return DirectDownloadMedia(kind, mime, directDownloadExtension(mime, kind), video >= 0 && hasConvertibleAudio(uri))
         } finally {
             extractor.release()
             retriever.release()
+        }
+    }
+
+    private fun hasConvertibleAudio(uri: Uri): Boolean {
+        return try {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, uri, null)
+                val selection = selectVideoAudioTrack(extractor)
+                val format = extractor.getTrackFormat(selection.index)
+                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT) && format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) !in 1..2) {
+                    return false
+                }
+                extractor.selectTrack(selection.index)
+                extractor.sampleTime >= 0 && extractor.sampleSize > 0
+            } finally {
+                extractor.release()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 }
@@ -119,6 +147,7 @@ private data class StoredDirectDownload(
     val filename: String,
     val cancelled: Boolean = false,
     val imported: Boolean = false,
+    val pendingAttempt: String? = null,
 )
 
 @Singleton
@@ -153,13 +182,8 @@ class DirectDownloadRepository @Inject constructor(
             val existing = current.firstOrNull { it.url == input.url && readTask(it).active }
             if (existing != null) return@withLock existing.id
             val id = UUID.randomUUID().toString()
-            val entry = StoredDirectDownload(id, enqueueRequest(input), input.url, input.filename)
-            try {
-                save(current + entry)
-            } catch (error: Exception) {
-                manager.remove(entry.downloadId)
-                throw error
-            }
+            val entry = StoredDirectDownload(id, NO_DOWNLOAD_ID, input.url, input.filename)
+            startDownload(current + entry, entry, input)
             id
         }
     }
@@ -169,9 +193,8 @@ class DirectDownloadRepository @Inject constructor(
             val current = entries()
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
             if (!readTask(entry).active) return@withLock
+            removeSystemDownload(entry.downloadId)
             save(current.map { if (it.id == id) it.copy(cancelled = true) else it })
-            manager.remove(entry.downloadId)
-            inspected.remove(entry.downloadId)
         }
     }
 
@@ -181,15 +204,7 @@ class DirectDownloadRepository @Inject constructor(
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
             val status = readTask(entry).status
             if (status != DirectDownloadStatus.FAILED && status != DirectDownloadStatus.CANCELLED) return@withLock
-            val downloadId = enqueueRequest(DirectDownloadInput.parse(entry.url, entry.filename))
-            try {
-                save(current.map { if (it.id == id) it.copy(downloadId = downloadId, cancelled = false, imported = false) else it })
-            } catch (error: Exception) {
-                manager.remove(downloadId)
-                throw error
-            }
-            manager.remove(entry.downloadId)
-            inspected.remove(entry.downloadId)
+            startDownload(current, entry, DirectDownloadInput.parse(entry.url, entry.filename))
         }
     }
 
@@ -208,8 +223,8 @@ class DirectDownloadRepository @Inject constructor(
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = entries()
-            if (current.isNotEmpty()) manager.remove(*current.map { it.downloadId }.toLongArray())
+            val downloadIds = entries().map { it.downloadId }.filter { it != NO_DOWNLOAD_ID }
+            if (downloadIds.isNotEmpty()) manager.remove(*downloadIds.toLongArray())
             save(emptyList())
             inspected.clear()
         }
@@ -219,13 +234,34 @@ class DirectDownloadRepository @Inject constructor(
         mutex.withLock {
             val current = entries()
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
-            manager.remove(entry.downloadId)
-            inspected.remove(entry.downloadId)
+            removeSystemDownload(entry.downloadId)
             save(current.filterNot { it.id == id })
         }
     }
 
-    private fun entries(): List<StoredDirectDownload> = json.decodeFromString(preferences.getString("tasks", "[]") ?: "[]")
+    private fun entries(): List<StoredDirectDownload> {
+        val stored = json.decodeFromString<List<StoredDirectDownload>>(preferences.getString("tasks", "[]") ?: "[]")
+        val pending = stored.mapNotNull { it.pendingAttempt }.toSet()
+        if (pending.isEmpty()) return stored
+
+        val found = mutableMapOf<String, Long>()
+        val cursor = manager.query(DownloadManager.Query()) ?: throw IOException("Download history unavailable")
+        cursor.use {
+            val description = it.getColumnIndexOrThrow(DownloadManager.COLUMN_DESCRIPTION)
+            val id = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+            while (it.moveToNext()) {
+                val attempt = it.getString(description)?.substringAfterLast(ATTEMPT_SEPARATOR, "") ?: continue
+                if (attempt in pending) found[attempt] = it.getLong(id)
+            }
+        }
+        val recovered = stored.map { entry ->
+            val attempt = entry.pendingAttempt ?: return@map entry
+            val downloadId = found[attempt]
+            if (downloadId == null) entry.copy(pendingAttempt = null) else attachDownload(entry, downloadId)
+        }
+        save(recovered)
+        return recovered
+    }
 
     private fun save(entries: List<StoredDirectDownload>) {
         if (!preferences.edit().putString("tasks", json.encodeToString(entries)).commit()) {
@@ -233,15 +269,40 @@ class DirectDownloadRepository @Inject constructor(
         }
     }
 
-    private fun enqueueRequest(input: DirectDownloadInput): Long {
+    private fun startDownload(entries: List<StoredDirectDownload>, entry: StoredDirectDownload, input: DirectDownloadInput) {
+        val attempt = UUID.randomUUID().toString().replace("-", "").takeLast(16)
+        val pending = entry.copy(pendingAttempt = attempt)
+        save(entries.map { if (it.id == entry.id) pending else it })
+        val downloadId = enqueueRequest(input, attempt)
+        if (downloadId == NO_DOWNLOAD_ID) throw IOException("Could not start download")
+        val updated = attachDownload(pending, downloadId)
+        save(entries.map { if (it.id == entry.id) updated else it })
+    }
+
+    private fun attachDownload(entry: StoredDirectDownload, downloadId: Long): StoredDirectDownload {
+        // Keep the old ID in the journal until the old attempt has been removed.
+        if (entry.downloadId != downloadId) removeSystemDownload(entry.downloadId)
+        return entry.copy(downloadId = downloadId, cancelled = false, imported = false, pendingAttempt = null)
+    }
+
+    private fun removeSystemDownload(downloadId: Long) {
+        if (downloadId == NO_DOWNLOAD_ID) return
+        manager.remove(downloadId)
+        inspected.remove(downloadId)
+    }
+
+    private fun enqueueRequest(input: DirectDownloadInput, attempt: String): Long {
         val directory = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: throw IOException("Download storage unavailable"), "direct-downloads")
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Download storage unavailable")
+        val description = AppLocaleManager.wrap(context).getString(R.string.direct_download_notification)
+        // The local file URI can be absent while queued, and redirects can change the source URI.
+        // DownloadManager exposes the original description from the moment it accepts the request.
         val request = DownloadManager.Request(Uri.parse(input.url))
             .setTitle(input.filename)
-            .setDescription(AppLocaleManager.wrap(context).getString(R.string.direct_download_notification))
+            .setDescription("$description$ATTEMPT_SEPARATOR$attempt")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "direct-downloads/${UUID.randomUUID()}.media")
+            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "direct-downloads/$attempt.media")
         return manager.enqueue(request)
     }
 
@@ -250,6 +311,7 @@ class DirectDownloadRepository @Inject constructor(
             DirectDownloadStatus.FAILED, error = R.string.direct_download_missing, imported = entry.imported,
             importKey = "${entry.id}-${entry.downloadId}")
         if (entry.cancelled) return task.copy(status = DirectDownloadStatus.CANCELLED, error = null)
+        if (entry.downloadId == NO_DOWNLOAD_ID) return task
         val cursor = manager.query(DownloadManager.Query().setFilterById(entry.downloadId)) ?: return task
         return cursor.use {
             if (!it.moveToFirst()) return@use task
@@ -293,5 +355,10 @@ class DirectDownloadRepository @Inject constructor(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val NO_DOWNLOAD_ID = -1L
+        const val ATTEMPT_SEPARATOR = "\n#"
     }
 }

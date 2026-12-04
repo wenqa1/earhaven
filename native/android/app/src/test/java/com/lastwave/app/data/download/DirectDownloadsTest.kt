@@ -21,6 +21,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +38,8 @@ class DirectDownloadsTest {
     private var total = 1024L
     private var nextId = 10L
     private var visible = true
+    private val descriptions = linkedMapOf<Long, String>()
+    private var interruptRegistration = false
     private lateinit var repository: DirectDownloadRepository
 
     @Before
@@ -55,14 +58,25 @@ class DirectDownloadsTest {
         every { context.resources } returns app.resources
         every { context.getString(R.string.direct_download_notification) } returns "Downloading media for EarHaven"
         every { context.createConfigurationContext(any()) } returns context
-        every { manager.enqueue(any()) } answers { nextId++ }
+        every { manager.enqueue(any()) } answers {
+            val id = nextId++
+            descriptions[id] = Shadows.shadowOf(firstArg<DownloadManager.Request>()).description.toString()
+            if (interruptRegistration) throw RegistrationInterrupted()
+            id
+        }
         every { manager.query(any()) } answers {
+            val ids = Shadows.shadowOf(firstArg<DownloadManager.Query>()).ids
             MatrixCursor(arrayOf(DownloadManager.COLUMN_STATUS, DownloadManager.COLUMN_REASON,
-                DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR, DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).apply {
-                if (visible) addRow(arrayOf<Any>(status, reason, bytes, total))
+                DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR, DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                DownloadManager.COLUMN_ID, DownloadManager.COLUMN_DESCRIPTION)).apply {
+                if (visible) descriptions.forEach { (id, description) ->
+                    if (ids == null || id in ids) addRow(arrayOf<Any>(status, reason, bytes, total, id, description))
+                }
             }
         }
-        every { manager.remove(*anyLongVararg()) } returns 1
+        every { manager.remove(*anyLongVararg()) } answers {
+            firstArg<LongArray>().count { descriptions.remove(it) != null }
+        }
         every { manager.getUriForDownloadedFile(any()) } answers { Uri.parse("content://downloads/${firstArg<Long>()}") }
         every { resolver.openFileDescriptor(any(), "r") } answers {
             ParcelFileDescriptor.open(media, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -96,6 +110,67 @@ class DirectDownloadsTest {
         assertThat(restored.bytes).isEqualTo(128L)
         assertThat(restored.totalBytes).isEqualTo(1024L)
         verify(exactly = 1) { manager.enqueue(any()) }
+    }
+
+    @Test
+    fun acceptedDownloadIsRecoveredAndCanBeCancelledAfterInterruptedRegistration() = runBlocking<Unit> {
+        descriptions[8L] = "Download from another feature"
+        interruptRegistration = true
+        val failure = runCatching { repository.enqueue("https://example.test/pending.mp3", "Pending") }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(RegistrationInterrupted::class.java)
+
+        val restored = DirectDownloadRepository(context, inspector)
+        val task = restored.tasks().single()
+        assertThat(task.status).isEqualTo(DirectDownloadStatus.RUNNING)
+        restored.cancel(task.id)
+        assertThat(restored.tasks().single().status).isEqualTo(DirectDownloadStatus.CANCELLED)
+        assertThat(descriptions.keys).containsExactly(8L)
+        verify(exactly = 1) { manager.enqueue(any()) }
+    }
+
+    @Test
+    fun interruptedRetryRecoversReplacementAndRemovesPreviousSystemTask() = runBlocking<Unit> {
+        val id = repository.enqueue("https://example.test/retry.mp3", "Retry")
+        status = DownloadManager.STATUS_FAILED
+        interruptRegistration = true
+        assertThat(runCatching { repository.retry(id) }.exceptionOrNull()).isInstanceOf(RegistrationInterrupted::class.java)
+        assertThat(descriptions.keys).containsExactly(10L, 11L)
+
+        status = DownloadManager.STATUS_SUCCESSFUL
+        val restored = DirectDownloadRepository(context, inspector)
+        val (task, uri) = restored.completed(id)
+        assertThat(task.importKey).isEqualTo("$id-11")
+        assertThat(uri.toString()).isEqualTo("content://downloads/11")
+        assertThat(descriptions.keys).containsExactly(11L)
+    }
+
+    @Test
+    fun clearingDataRemovesAcceptedDownloadEvenBeforeItIsRecoveredOnThePage() = runBlocking<Unit> {
+        interruptRegistration = true
+        assertThat(runCatching { repository.enqueue("https://example.test/clear.mp3", "Clear") }.exceptionOrNull())
+            .isInstanceOf(RegistrationInterrupted::class.java)
+
+        val restored = DirectDownloadRepository(context, inspector)
+        restored.clearAll()
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(descriptions).isEmpty()
+    }
+
+    @Test
+    fun unacceptedRequestRemainsInTheListAndCanBeRetried() = runBlocking<Unit> {
+        every { manager.enqueue(any()) } returns -1L
+        assertThat(runCatching { repository.enqueue("https://example.test/unavailable.mp3", "Retry later") }.exceptionOrNull())
+            .isInstanceOf(IOException::class.java)
+        val restored = DirectDownloadRepository(context, inspector)
+        val failed = restored.tasks().single()
+        assertThat(failed.status).isEqualTo(DirectDownloadStatus.FAILED)
+        every { manager.enqueue(any()) } answers {
+            val id = nextId++
+            descriptions[id] = Shadows.shadowOf(firstArg<DownloadManager.Request>()).description.toString()
+            id
+        }
+        restored.retry(failed.id)
+        assertThat(restored.tasks().single().status).isEqualTo(DirectDownloadStatus.RUNNING)
     }
 
     @Test
@@ -188,4 +263,6 @@ class DirectDownloadsTest {
         assertThat(directDownloadExtension("video/webm", DirectMediaKind.VIDEO)).isEqualTo("webm")
         assertThat(directDownloadExtension("application/octet-stream", DirectMediaKind.AUDIO)).isEqualTo("media")
     }
+
+    private class RegistrationInterrupted : Error()
 }

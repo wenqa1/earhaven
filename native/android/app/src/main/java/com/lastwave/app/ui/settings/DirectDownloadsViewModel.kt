@@ -120,7 +120,10 @@ internal class DirectDownloadsViewModel @Inject constructor(
 
     fun convert(id: String) = action(id) {
         val (task, uri) = repository.completed(id)
-        if (task.media?.kind != DirectMediaKind.VIDEO) throw IOException("Not video")
+        if (task.media?.canConvertToMp3 != true) {
+            feedback(R.string.video_audio_unsupported)
+            return@action
+        }
         eventChannel.send(DirectDownloadEvent.Convert(uri))
     }
 

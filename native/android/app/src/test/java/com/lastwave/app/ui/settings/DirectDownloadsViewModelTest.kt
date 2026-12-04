@@ -120,12 +120,28 @@ class DirectDownloadsViewModelTest {
 
     @Test
     fun videoConversionReceivesTheRealDownloadedContentUri() = runTest(dispatcher) {
-        val video = task.copy(media = DirectDownloadMedia(DirectMediaKind.VIDEO, "video/mp4", "mp4"))
+        val video = task.copy(media = DirectDownloadMedia(DirectMediaKind.VIDEO, "video/mp4", "mp4", canConvertToMp3 = true))
         coEvery { repository.completed(task.id) } returns (video to source)
         val event = async { viewModel.events.first() }
 
         viewModel.convert(task.id)
 
         assertThat(event.await()).isEqualTo(DirectDownloadEvent.Convert(source))
+    }
+
+    @Test
+    fun silentVideoCanOpenAndSaveButDoesNotLaunchConversion() = runTest(dispatcher) {
+        val silentVideo = task.copy(media = DirectDownloadMedia(DirectMediaKind.VIDEO, "video/mp4", "mp4"))
+        tasks.value = listOf(silentVideo)
+        coEvery { repository.completed(task.id) } returns (silentVideo to source)
+
+        viewModel.convert(task.id)
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_unsupported)
+        val firstEvent = async { viewModel.events.first() }
+        viewModel.open(task.id)
+        assertThat(firstEvent.await()).isEqualTo(DirectDownloadEvent.Open(source, "video/mp4"))
+        val saveEvent = async { viewModel.events.first() }
+        viewModel.prepareSave(task.id)
+        assertThat(saveEvent.await()).isEqualTo(DirectDownloadEvent.Save(task.id, "Song.mp4"))
     }
 }
