@@ -130,6 +130,7 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Add
@@ -209,7 +210,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -255,9 +255,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -390,6 +388,8 @@ internal fun FullPlayer(
     onToggleYouTubeLike: () -> Unit = {},
     onDragStatusChange: (Boolean) -> Unit = {},
     isOpen: Boolean = true,
+    showSleepTimerPanel: Boolean,
+    onDismissSleepTimer: () -> Unit,
     lyricsProviderStatuses: Map<com.lastwave.app.data.local.LyricsProvider, LyricsSyncType> = emptyMap(),
     onProbeLyricsProviders: (() -> Unit)? = null,
     onSelectLyricsProvider: ((com.lastwave.app.data.local.LyricsProvider) -> Unit)? = null,
@@ -401,6 +401,7 @@ internal fun FullPlayer(
     val windowActive = rememberPlayerWindowActive()
     val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm) { if (!privateTrack) onDoubleTapLike() }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
+    val openSleepTimer = LocalOpenSleepTimer.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val isTablet = isTabletOrWideScreen()
@@ -720,7 +721,7 @@ internal fun FullPlayer(
             }
             // Lyrics too: its list claims vertical drags first, so swiping down
             // anywhere else (art pane, empty state, controls) closes the player.
-            .playerVerticalSwipe(enabled = currentTab != FullPlayerTab.QUEUE),
+            .playerVerticalSwipe(enabled = currentTab != FullPlayerTab.QUEUE && !showSleepTimerPanel),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val bgWidth = constraints.maxWidth.toFloat()
@@ -1098,6 +1099,9 @@ internal fun FullPlayer(
             Column(
                 Modifier
                     .fillMaxSize()
+                    .hideBehindSleepTimerPanel(showSleepTimerPanel)
+                    // The shared backdrop captures artwork. Soften the controls drawn above it as well.
+                    .then(if (showSleepTimerPanel && fullGlass) Modifier.blur(12.dp) else Modifier)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1123,7 +1127,7 @@ internal fun FullPlayer(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .padding(horizontal = if (isTabletLandscape) 32.dp else 20.dp)
                                 .playerVerticalSwipe(enabled = currentTab == FullPlayerTab.QUEUE),
                         ) {
@@ -1187,6 +1191,8 @@ internal fun FullPlayer(
                                     color = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.95f),
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.9.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     if (currentTab == FullPlayerTab.LYRICS) {
@@ -1249,6 +1255,38 @@ internal fun FullPlayer(
                                         Icon(
                                             imageVector = if (isQueueLockedState) Icons.Filled.Lock else Icons.Filled.LockOpen,
                                             contentDescription = stringResource(if (isQueueLockedState) com.lastwave.app.R.string.earhaven_queue_unlock else com.lastwave.app.R.string.earhaven_queue_lock),
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                                if (currentTab == FullPlayerTab.NOW_PLAYING) {
+                                    val timerActive = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null
+                                    val timerStateLabel = stringResource(
+                                        when {
+                                            state.sleepTimerAtQueueEnd -> com.lastwave.app.R.string.earhaven_timer_queue_active
+                                            timerActive -> com.lastwave.app.R.string.earhaven_timer_countdown_active
+                                            else -> com.lastwave.app.R.string.earhaven_timer_inactive
+                                        },
+                                    )
+                                    LiquidGlassSurface(
+                                        onClick = hapticClick(action = openSleepTimer),
+                                        shape = CircleShape,
+                                        color = if (timerActive) MaterialTheme.colorScheme.secondaryContainer
+                                        else liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
+                                        contentColor = if (timerActive) MaterialTheme.colorScheme.onSecondaryContainer
+                                        else if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
+                                        glassModifier = Modifier.liquidGlassChrome(
+                                            CircleShape,
+                                            LocalLiquidGlass.current,
+                                            LiquidGlassPreset.FloatingControls,
+                                        ),
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .semantics { stateDescription = timerStateLabel },
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Bedtime,
+                                            contentDescription = stringResource(com.lastwave.app.R.string.menu_sleep_timer),
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -2069,8 +2107,14 @@ internal fun FullPlayer(
                     }
                 }
             }
+            SleepTimerPanel(
+                player = player,
+                visible = showSleepTimerPanel,
+                onDismiss = onDismissSleepTimer,
+            )
         }
     }
+
     if (showTrackMenu && !privateTrack) {
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.title, track.artist, ""),

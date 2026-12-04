@@ -446,7 +446,7 @@ internal fun QueuePanel(
                         color = Color.White.copy(alpha = 0.70f),
                     )
                 }
-                if (state.isEndlessQueue) {
+                if (state.isEndlessQueue && !state.sleepTimerAtQueueEnd) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
 import com.lastwave.app.R
 import com.lastwave.app.ui.settings.startActivitySafely
 import com.lastwave.app.util.EarHavenLinks
@@ -61,7 +60,6 @@ import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -150,6 +148,7 @@ import com.lastwave.app.ui.player.LocalChromeCollapse
 import com.lastwave.app.ui.player.collapsedNavPill
 import com.lastwave.app.ui.player.collapsingNavBar
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
+import com.lastwave.app.ui.player.LocalOpenSleepTimer
 import com.lastwave.app.ui.playlist.PlaylistScreen
 import androidx.compose.foundation.shape.CornerBasedShape
 import com.kyant.backdrop.drawBackdrop
@@ -295,9 +294,7 @@ fun MainShell(
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     var showAccountMenu by remember { mutableStateOf(false) }
     var showJamSheet by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var showCustomTimerDialog by remember { mutableStateOf(false) }
-    var customDurationText by remember { mutableStateOf("") }
+    val openSleepTimer = LocalOpenSleepTimer.current
     val ytConnection by mainShellViewModel.ytConnection.collectAsStateWithLifecycle()
     val settings by mainShellViewModel.settings.collectAsStateWithLifecycle(initialValue = null)
     var promptDismissedThisSession by rememberSaveable { mutableStateOf(false) }
@@ -800,7 +797,7 @@ fun MainShell(
                 Surface(
                     onClick = {
                         showAccountMenu = false
-                        showSleepTimerDialog = true
+                        openSleepTimer()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.BOTTOM),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -841,83 +838,6 @@ fun MainShell(
         )
     }
 
-    if (showSleepTimerDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showSleepTimerDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Sleep timer",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = {
-                                showSleepTimerDialog = false
-                                showCustomTimerDialog = true
-                            },
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Custom timer")
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    listOf(0, 15, 30, 45, 60).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                musicPlayer.setSleepTimerMinutes(minutes)
-                                showSleepTimerDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                if (minutes == 0) "Turn timer off" else "$minutes minutes",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showCustomTimerDialog) {
-        AlertDialog(
-            onDismissRequest = { showCustomTimerDialog = false },
-            title = { Text(stringResource(R.string.earhaven_custom_timer)) },
-            text = {
-                OutlinedTextField(
-                    value = customDurationText,
-                    onValueChange = { customDurationText = it.filter(Char::isDigit).take(4) },
-                    label = { Text(stringResource(R.string.earhaven_timer_minutes)) },
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = customDurationText.toIntOrNull()?.let { it > 0 } == true,
-                    onClick = {
-                        val mins = customDurationText.toIntOrNull() ?: 0
-                        if (mins > 0) musicPlayer.setSleepTimerMinutes(mins)
-                        showCustomTimerDialog = false
-                    },
-                ) { Text(stringResource(R.string.earhaven_timer_set)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomTimerDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
 }
 
 

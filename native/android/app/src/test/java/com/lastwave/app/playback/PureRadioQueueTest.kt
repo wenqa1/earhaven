@@ -1,8 +1,7 @@
 package com.lastwave.app.playback
 
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
@@ -10,7 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PureRadioQueueTest {
@@ -202,35 +200,38 @@ class PureRadioQueueTest {
     @Test
     fun concurrentExtend_triggersOnlyOneExecutionViaMutex() = runTest {
         val mutex = Mutex()
-        val executionCounter = AtomicInteger(0)
+        val firstAcquired = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        var executions = 0
 
-        // Simulate two concurrent extension triggers (e.g. rapid playback events)
-        val job1 = launch(Dispatchers.Default) {
-            if (mutex.tryLock()) {
-                try {
-                    delay(50)
-                    executionCounter.incrementAndGet()
-                } finally {
-                    mutex.unlock()
-                }
+        val first = launch {
+            val acquired = mutex.tryLock()
+            firstAcquired.complete(Unit)
+            if (!acquired) return@launch
+            try {
+                executions++
+                releaseFirst.await()
+            } finally {
+                mutex.unlock()
             }
         }
-
-        val job2 = launch(Dispatchers.Default) {
-            if (mutex.tryLock()) {
-                try {
-                    delay(50)
-                    executionCounter.incrementAndGet()
-                } finally {
-                    mutex.unlock()
+        firstAcquired.await()
+        try {
+            val second = launch {
+                if (mutex.tryLock()) {
+                    try {
+                        executions++
+                    } finally {
+                        mutex.unlock()
+                    }
                 }
             }
+            second.join()
+        } finally {
+            releaseFirst.complete(Unit)
         }
+        first.join()
 
-        job1.join()
-        job2.join()
-
-        // Exactly one extension must have executed
-        assertEquals(1, executionCounter.get())
+        assertEquals(1, executions)
     }
 }

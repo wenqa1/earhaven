@@ -12,7 +12,20 @@
     <string name="earhaven_quick_stats_sub" translatable="false">查看常听的艺人、曲目和收听回顾</string>
     <string name="earhaven_quick_cast" translatable="false">投屏</string>
     <string name="earhaven_quick_cast_sub" translatable="false">在电视或音箱上播放</string>
-    <string name="earhaven_quick_timer_sub" translatable="false">到时自动停止播放</string>
+    <string name="earhaven_quick_timer_sub" translatable="false">按时间或在队列播完时停止</string>
+    <string name="earhaven_timer_queue_end" translatable="false">播完队列后停止</string>
+    <string name="earhaven_timer_queue_active" translatable="false">已设为播完队列后停止</string>
+    <string name="earhaven_timer_queue_detail" translatable="false">定时期间暂时关闭循环和自动补歌</string>
+    <string name="earhaven_timer_queue_unavailable" translatable="false">在此设备正常播放时可用。投屏和独占 USB 播放暂不支持。</string>
+    <string name="earhaven_timer_inactive" translatable="false">定时未开启</string>
+    <string name="earhaven_timer_countdown_active" translatable="false">倒计时已开启</string>
+    <string name="earhaven_timer_remaining" translatable="false">剩余 %1$s</string>
+    <string name="earhaven_timer_cancel" translatable="false">取消定时</string>
+    <string name="earhaven_timer_change" translatable="false">切换倒计时</string>
+    <string name="earhaven_timer_open" translatable="false">打开睡眠定时器</string>
+    <string name="earhaven_timer_queue_badge" translatable="false">队列</string>
+    <string name="earhaven_timer_custom" translatable="false">自定义</string>
+    <string name="earhaven_timer_custom_range" translatable="false">输入 1 到 180 分钟</string>
     <string name="earhaven_custom_timer" translatable="false">自定义睡眠定时</string>
     <string name="earhaven_timer_minutes" translatable="false">时长（分钟）</string>
     <string name="earhaven_timer_set" translatable="false">开始定时</string>
