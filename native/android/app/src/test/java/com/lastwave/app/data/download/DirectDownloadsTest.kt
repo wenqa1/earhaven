@@ -2,8 +2,10 @@ package com.lastwave.app.data.download
 
 import android.app.Application
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -11,9 +13,12 @@ import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.R
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -40,9 +45,11 @@ class DirectDownloadsTest {
     private var total = 1024L
     private var nextId = 10L
     private var visible = true
+    private val hiddenDownloads = mutableSetOf<Long>()
     private val descriptions = linkedMapOf<Long, String>()
     private var interruptRegistration = false
     private var loseRegistrationReply = false
+    private var afterDownloadQuery: (() -> Unit)? = null
     private lateinit var repository: DirectDownloadRepository
 
     @Before
@@ -73,8 +80,14 @@ class DirectDownloadsTest {
                 DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR, DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
                 DownloadManager.COLUMN_ID, DownloadManager.COLUMN_DESCRIPTION)).apply {
                 if (visible) descriptions.forEach { (id, description) ->
-                    if (ids == null || id in ids) addRow(arrayOf<Any>(status, reason, bytes, total, id, description))
+                    if (id !in hiddenDownloads && (ids == null || id in ids)) {
+                        addRow(arrayOf<Any>(status, reason, bytes, total, id, description))
+                    }
                 }
+            }.also {
+                val afterQuery = afterDownloadQuery
+                afterDownloadQuery = null
+                afterQuery?.invoke()
             }
         }
         every { manager.remove(*anyLongVararg()) } answers {
@@ -150,6 +163,80 @@ class DirectDownloadsTest {
         restored.clearAll()
         assertThat(descriptions).isEmpty()
         verify(exactly = 1) { manager.enqueue(any()) }
+    }
+
+    @Test
+    fun cancellingAfterRegistrationTimeoutRemovesTheLateTaskAndKeepsItCancelled() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        repository.cancel(task.id)
+        assertThat(repository.tasks().single().status).isEqualTo(DirectDownloadStatus.CANCELLED)
+
+        val restored = DirectDownloadRepository(context, inspector)
+        assertThat(restored.tasks().single().status).isEqualTo(DirectDownloadStatus.CANCELLED)
+        hiddenDownloads.clear()
+        val cancelled = restored.tasks().single()
+        assertThat(cancelled.id).isEqualTo(task.id)
+        assertThat(cancelled.status).isEqualTo(DirectDownloadStatus.CANCELLED)
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun removingAfterRegistrationTimeoutCleansUpTheLateTaskAfterRestart() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        repository.remove(task.id)
+
+        val restored = DirectDownloadRepository(context, inspector)
+        assertThat(restored.tasks()).isEmpty()
+        hiddenDownloads.clear()
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun clearingAfterRegistrationTimeoutDropsHistoryAndCleansUpTheLateTaskAfterRestart() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        repository.clearAll()
+        val prefs = context.getSharedPreferences("direct_downloads", Context.MODE_PRIVATE)
+        assertThat(prefs.all.values.filterIsInstance<String>().none { LATE_DOWNLOAD_URL in it }).isTrue()
+
+        val restored = DirectDownloadRepository(context, inspector)
+        assertThat(restored.tasks()).isEmpty()
+        hiddenDownloads.clear()
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun retryingAfterRegistrationTimeoutCleansUpTheLateTaskAndKeepsTheReplacement() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        repository.retry(task.id)
+
+        val restored = DirectDownloadRepository(context, inspector)
+        val replacement = restored.tasks().single()
+        assertThat(replacement.id).isEqualTo(task.id)
+        assertThat(replacement.status).isEqualTo(DirectDownloadStatus.RUNNING)
+        assertThat(replacement.importKey).isEqualTo("${task.id}-11")
+        hiddenDownloads.clear()
+        assertThat(restored.tasks()).containsExactly(replacement)
+        assertThat(descriptions.keys).containsExactly(8L, 11L)
+        verify(exactly = 2) { manager.enqueue(any()) }
+    }
+
+    @Test
+    fun completionDuringClearStillRemovesTheLateTaskInTheBackground() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        val receiver = slot<BroadcastReceiver>()
+        every { context.registerReceiver(capture(receiver), any(), any(), null, any()) } returns null
+        coroutineScope {
+            repository.startCleanup(this)
+            coroutineContext.job.children.toList().forEach { it.join() }
+            afterDownloadQuery = {
+                hiddenDownloads.clear()
+                receiver.captured.onReceive(context, Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+            }
+            repository.clearAll()
+        }
+        assertThat(descriptions.keys).containsExactly(8L)
     }
 
     @Test
@@ -289,5 +376,25 @@ class DirectDownloadsTest {
         assertThat(directDownloadExtension("application/octet-stream", DirectMediaKind.AUDIO)).isEqualTo("media")
     }
 
+    private suspend fun enqueueWithLateRegistration(): DirectDownloadTask {
+        descriptions[8L] = "Download from another feature"
+        hiddenDownloads += nextId
+        loseRegistrationReply = true
+        try {
+            assertThat(runCatching { repository.enqueue(LATE_DOWNLOAD_URL, "Delayed") }.exceptionOrNull())
+                .isInstanceOf(IOException::class.java)
+        } finally {
+            loseRegistrationReply = false
+        }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        return repository.tasks().single().also {
+            assertThat(it.status).isEqualTo(DirectDownloadStatus.FAILED)
+        }
+    }
+
     private class RegistrationInterrupted : Error()
+
+    private companion object {
+        const val LATE_DOWNLOAD_URL = "https://example.test/still-registering.mp3"
+    }
 }
