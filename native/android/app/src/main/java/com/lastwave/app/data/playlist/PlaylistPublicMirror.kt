@@ -111,12 +111,16 @@ class PlaylistPublicMirror @Inject constructor(
         null
     }
 
-    /** User-initiated only (Export backup): also copies the library to Download/LastWave. */
-    suspend fun exportToDownloads(): Result<Unit> = mutex.withLock {
-        writeLocked(dao.getAll(), toDownloads = true)
-    }
+    internal suspend fun snapshotForExport(): String = encodeMirror(dao.getAll())
 
-    private suspend fun writeLocked(entities: List<SavedPlaylistEntity>, toDownloads: Boolean = false): Result<Unit> {
+    /** User-initiated only (Export backup): also copies the library to Downloads. */
+    internal suspend fun exportToDownloads(content: String): Result<Unit> =
+        fileExportHelper.writePublicPlaylistMirrorToDownloads(content)
+
+    private suspend fun writeLocked(entities: List<SavedPlaylistEntity>): Result<Unit> =
+        fileExportHelper.writePublicPlaylistMirror(encodeMirror(entities))
+
+    private fun encodeMirror(entities: List<SavedPlaylistEntity>): String {
         val mirror = PlaylistMirrorFile(
             updatedAtMillis = System.currentTimeMillis(),
             playlists = entities.map { entity ->
@@ -135,9 +139,7 @@ class PlaylistPublicMirror @Inject constructor(
                 )
             },
         )
-        val content = json.encodeToString(mirror)
-        return if (toDownloads) fileExportHelper.writePublicPlaylistMirrorToDownloads(content)
-        else fileExportHelper.writePublicPlaylistMirror(content)
+        return json.encodeToString(mirror)
     }
 
     private fun PlaylistMirrorEntry.toEntity() = SavedPlaylistEntity(

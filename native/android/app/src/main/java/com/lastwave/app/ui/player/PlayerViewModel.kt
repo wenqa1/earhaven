@@ -338,6 +338,8 @@ import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
 import kotlin.time.Duration.Companion.seconds
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.FileNotFoundException
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -345,6 +347,7 @@ import kotlin.math.roundToInt
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     val player: MusicPlayer,
     private val playlistRepository: PlaylistRepository,
     private val lyricsRepository: LyricsRepository,
@@ -833,6 +836,7 @@ class PlayerViewModel @Inject constructor(
                 val generatedTrack = track.toGeneratedTrack()
                 var remoteChanged = false
                 var anyAdded = false
+                var unavailable = false
                 playlistIds.forEach { playlistId ->
                     val allowDuplicate = playlistId in duplicatePlaylistIds
                     try {
@@ -848,6 +852,10 @@ class PlayerViewModel @Inject constructor(
                             )
                             anyAdded = res != null || anyAdded
                         }
+                    } catch (_: FileNotFoundException) {
+                        unavailable = true
+                    } catch (error: CancellationException) {
+                        throw error
                     } catch (e: Exception) {
                         android.util.Log.w("PlayerViewModel", "Failed adding track to playlist $playlistId", e)
                     }
@@ -856,7 +864,13 @@ class PlayerViewModel @Inject constructor(
                     ytMusicLibraryManager.refresh()
                     refreshCustomPlaylists()
                 }
-                _toastMessage.emit(if (anyAdded) "Added to playlist" else "Couldn't add to playlist")
+                _toastMessage.emit(when {
+                    anyAdded -> "Added to playlist"
+                    unavailable -> context.getString(com.lastwave.app.R.string.local_unavailable_track)
+                    else -> "Couldn't add to playlist"
+                })
+            } catch (error: CancellationException) {
+                throw error
             } catch (e: Exception) {
                 android.util.Log.e("PlayerViewModel", "Error adding track to playlists", e)
                 _toastMessage.emit("Couldn't add to playlist")
@@ -893,7 +907,7 @@ class PlayerViewModel @Inject constructor(
                 val playlist = playlistRepository.createCustom(title)
                 playlistRepository.addTrack(playlist.id, track.toGeneratedTrack())
                 _toastMessage.emit("Added to playlist")
-            }
+            }.onFailure { reportUnavailableTrack(it) }
         }
     }
 
@@ -909,7 +923,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
                 _toastMessage.emit(if (added) "Added to offline playlist" else "Already in offline playlist")
-            }
+            }.onFailure { reportUnavailableTrack(it) }
         }
     }
 
@@ -921,7 +935,14 @@ class PlayerViewModel @Inject constructor(
             runCatching {
                 localOfflineRepository.createPlaylist(clean, listOf(url))
                 _toastMessage.emit("Added to offline playlist")
-            }
+            }.onFailure { reportUnavailableTrack(it) }
+        }
+    }
+
+    private suspend fun reportUnavailableTrack(error: Throwable) {
+        if (error is CancellationException) throw error
+        if (error is FileNotFoundException) {
+            _toastMessage.emit(context.getString(com.lastwave.app.R.string.local_unavailable_track))
         }
     }
 

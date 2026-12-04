@@ -49,9 +49,10 @@
 - 从「资料库 → 本地歌曲 → 视频转 MP3」调用系统文件选择器。静听在设备上解码视频音轨，生成带标题和封面的 MP3，并加入本地歌曲。支持自动推荐帧、点击候选帧、拖动到指定时间和相册选图。成品可立即播放，也可通过系统保存窗口导出。再次选择已转换的视频可打开原成品。
 - 选帧页沿用 LastWave 的封面主区和圆角风格。参考 OuterTune 截图的封面优先层级与其 `FolderScreen` 的条目组织。新页沿用现有迷你播放条和队列，转换和保存状态在页面顶部显示。复核了 LastWave Native、OuterTune 和 Metrolist 的公开 GPL-3.0 许可与维护状态。本轮落地参考见 [LastWave 本地资料库源码](https://github.com/Clash-Projects/LastWave-Native/blob/main/app/src/main/java/com/lastwave/app/ui/playlist/LocalMusicHub.kt)、[OuterTune 手机截图](https://github.com/OuterTune/OuterTune/blob/lite/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) 和 [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/lite/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt)。
 - 编码使用设备解码器与 Jump3r，支持设备可解码的单声道或双声道音轨。应用内成品随资料库保留，并排除出系统云备份与设备迁移。处理取消或失败时清理临时文件，扫描目录时保留仍存在的成品。第三方许可证和对应源码见 [Android 第三方声明](../native/android/THIRD-PARTY-NOTICES.md)。
-- Windows 本机完成 Debug 构建、全量 JVM 单测和 Lint。1,291 项单测通过，0 失败和跳过。Lint 报告有 1,502 条错误级诊断，均来自原有代码，安全类为 0。维护脚本 54 项测试和工作流语法检查通过。
+- Windows 本机通过 `:app:assembleDebug`、`:app:testDebugUnitTest` 和 `:app:lintDebug`。1,300 项 JVM 单测全部通过，0 失败、0 错误、0 跳过。Lint 报告仍有 1,502 条既有错误级诊断，安全类和本轮修改文件中的错误级诊断均为 0。54 项维护脚本测试和工作流语法检查通过。
 - 在 Android 36 隔离用户使用合成视频验收三种封面来源、加入本地歌曲和导出。校验三份 MP3 的音频可解码，封面写入文件，导出与资料库内成品的 SHA-256 一致。通过成品入口播放，并从播放器验证暂停、拖进度、上滑队列和返回。2 倍字号下验证了手机与平板尺寸的转换入口、系统选视频和返回。另实测无音轨提示、取消清理和复用已有成品。
-- 从本地歌曲移除曲目后，删除没有歌单继续引用的应用内 MP3。新增回归覆盖无引用、其他歌单引用和普通源音频。Android 36 模拟器复现旧包残留，安装修复包后验证应用内文件被删除，并核对源视频与导出 MP3 的 SHA-256。见 [PR #27](https://github.com/wenqa1/earhaven/pull/27)。
+- [PR #27](https://github.com/wenqa1/earhaven/pull/27) 已合入 `main`，从本地歌曲移除转换曲目时会清理无引用的应用内 MP3。后续补丁保留普通歌单仍引用的文件。收藏或本地歌单仍引用时，保留文件和本地歌曲条目并显示提示。Android 36 模拟器实测无引用删除、收藏保留、本地歌单保留，核对了原视频与导出 MP3 的 SHA-256，并在最终 Debug APK 上复测本地歌单保留。普通歌单的保留行为由 JVM 回归覆盖。
+- 博主封面先在私有缓存完成读取和校验，再写入离线库。读取慢时仍可查询曲目引用，写入失败时旧封面仍可使用。歌单导出等待启动恢复后读取快照，系统目录写入期间仍可清理转换曲目。新增回归复现并验证了上述并发场景。
 - Android 真机、iOS 16.2 和真实飞牛 NAS 留待对应设备验收。
 
 ## 后续工作
@@ -59,7 +60,7 @@
 | 顺序 | 功能 | 验收 |
 | --- | --- | --- |
 | 1 | 飞牛 WebDAV 真机验收 | 已完成本机模拟服务闭环。待使用 HTTPS 飞牛服务在真机验证连接、播放、拖动和目录权限。 |
-| 2 | 视频转 MP3 与封面 | Android 36 模拟器通过三种封面选择、播放和导出。PR #27 待维护者复核备份规则，红米 K60 和小米平板 8 Pro 待验。 |
+| 2 | 视频转 MP3 与封面 | 功能及基础清理已合入 `main`。引用保护与备份并发补丁已通过本机验收，红米 K60 和小米平板 8 Pro 待验。 |
 | 3 | 睡前播放增强（下一项开发） | 在原版播放页和定时面板增加播完列表、淡出及可拖动浮标，验收锁屏行为。 |
 | 4 | 英语与多语言切换 | 将简体中文固定发行资源纳入翻译，补查上游的次级页面，并通过现有语言选择入口验证切换与回退。 |
 
