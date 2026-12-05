@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="webdav_title">WebDAV 音频</string>
+    <string name="webdav_header_title">WebDAV</string>
     <string name="webdav_settings_description">连接飞牛 NAS 或其他 WebDAV 服务</string>
-    <string name="webdav_connect_description">添加一个 WebDAV 目录，就可以浏览文件夹并播放里面的音频。</string>
+    <string name="webdav_connect_description">连接 WebDAV 目录后，资料库会自动添加歌单，可以播放目录里的音频。</string>
     <string name="webdav_connect">添加连接</string>
     <string name="webdav_edit">连接设置</string>
     <string name="webdav_remove">移除连接</string>
     <string name="webdav_remove_description">移除静听中保存的连接和密码。服务器上的文件会保留。</string>
-    <string name="webdav_root">共享目录</string>
+    <string name="webdav_playlist_title">WebDAV 歌单</string>
+    <string name="webdav_playlist_description">来自 WebDAV 目录的音频</string>
+    <string name="webdav_playlist_actions">歌单选项</string>
+    <string name="webdav_rename_playlist">修改歌单名称</string>
+    <string name="webdav_playlist_name">歌单名称</string>
+    <string name="webdav_refresh">刷新目录</string>
     <string name="webdav_retry">重试</string>
     <string name="webdav_empty">这个文件夹里没有子目录或支持的音频。</string>
     <string name="webdav_address">WebDAV 目录地址</string>
