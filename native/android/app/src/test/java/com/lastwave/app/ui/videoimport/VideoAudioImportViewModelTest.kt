@@ -11,14 +11,19 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.data.videoimport.VideoAudioImporter
 import com.lastwave.app.data.videoimport.VideoAudioPhase
+import com.lastwave.app.data.videoimport.VideoAudioSnapshot
 import com.lastwave.app.data.videoimport.VideoAudioSource
 import com.lastwave.app.data.videoimport.VideoAudioTask
 import com.lastwave.app.data.videoimport.VideoCoverFrame
+import com.lastwave.app.data.webdav.WebDavException
+import com.lastwave.app.data.webdav.WebDavProblem
+import com.lastwave.app.data.webdav.WebDavRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +48,7 @@ class VideoAudioImportViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val importer = mockk<VideoAudioImporter>()
     private val conversion = mockk<VideoAudioConversion>()
+    private val webDav = mockk<WebDavRepository>()
     private val source = Uri.parse("content://example.test/video/draft")
     private val destination = Uri.parse("content://example.test/destination/draft-mp3")
     private val backgroundTrack = GeneratedTrack("Background", "", url = "/test/background.mp3")
@@ -280,6 +286,65 @@ class VideoAudioImportViewModelTest {
         coVerify(exactly = 0) { importer.export(any(), any()) }
     }
 
+    @Test
+    fun remoteVideoCanRetryDownloadAndDoesNotDownloadAgainAfterSubmittingItsSnapshot() = runTest(dispatcher) {
+        val remote = Uri.parse("earhaven-webdav://connection/dav/test.mp4")
+        val file = File.createTempFile("remote-video", ".part")
+        try {
+            val snapshot = VideoAudioSnapshot(file, ByteArray(32))
+            val finishDownload = CompletableDeferred<VideoAudioSnapshot>()
+            coEvery { webDav.downloadVideo(remote, any()) } throws WebDavException(WebDavProblem.VIDEO_DOWNLOAD)
+            coEvery { importer.savedConversion(remote, snapshot.digest) } returns null
+            val video = VideoAudioSource(remote, "Test", 600L, emptyList(), null, snapshot)
+            coEvery { importer.inspect(remote, snapshot) } returns video
+            every { conversion.start(video, null) } answers {
+                tasks.value = VideoAudioTask("remote-task", "Test", 600L, VideoAudioPhase.PREPARING)
+                "remote-task"
+            }
+
+            viewModel.loadInitialVideoOnce(remote)
+            assertThat(viewModel.state.value.error).isEqualTo(R.string.webdav_video_download_failed)
+            coEvery { webDav.downloadVideo(remote, any()) } coAnswers {
+                arg<(Int) -> Unit>(1).invoke(32)
+                finishDownload.await()
+            }
+            viewModel.loadVideo(remote)
+            assertThat(viewModel.state.value.step).isEqualTo(ImportStep.DOWNLOADING)
+            assertThat(viewModel.state.value.downloadProgress).isEqualTo(32)
+            finishDownload.complete(snapshot)
+            assertThat(viewModel.state.value.video).isEqualTo(video)
+            viewModel.convert()
+            assertThat(file.exists()).isTrue()
+
+            tasks.value = completed.copy(id = "remote-task", result = draftTrack)
+            recreateViewModel()
+            viewModel.loadInitialVideoOnce(remote)
+            assertThat(viewModel.state.value.result).isEqualTo(draftTrack)
+            coVerify(exactly = 2) { webDav.downloadVideo(remote, any()) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun newWebDavSelectionStaysAvailableAfterAnEarlierConversionCompletes() = runTest(dispatcher) {
+        val remote = Uri.parse("earhaven-webdav://connection/dav/next.mp4")
+        val previous = VideoAudioTask("previous", "Previous", 600L, VideoAudioPhase.CONVERTING)
+        tasks.value = previous
+        viewModel.loadInitialVideoOnce(remote)
+        assertThat(viewModel.state.value.taskTitle).isEqualTo("Previous")
+        coVerify(exactly = 0) { webDav.downloadVideo(any(), any()) }
+
+        tasks.value = previous.copy(phase = VideoAudioPhase.COMPLETE, result = backgroundTrack)
+        assertThat(viewModel.state.value.step).isEqualTo(ImportStep.EMPTY)
+        assertThat(viewModel.state.value.result).isNull()
+
+        coEvery { webDav.downloadVideo(remote, any()) } throws WebDavException(WebDavProblem.AUTH)
+        viewModel.loadVideo(remote)
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.webdav_auth_error)
+        coVerify(exactly = 1) { webDav.downloadVideo(remote, any()) }
+    }
+
     private fun recreateViewModel() {
         viewModel.viewModelScope.cancel()
         savedState = SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) })
@@ -287,5 +352,5 @@ class VideoAudioImportViewModelTest {
     }
 
     private fun createViewModel(state: SavedStateHandle) =
-        VideoAudioImportViewModel(RuntimeEnvironment.getApplication(), importer, mockk(), conversion, state)
+        VideoAudioImportViewModel(RuntimeEnvironment.getApplication(), importer, mockk(), conversion, state, webDav)
 }

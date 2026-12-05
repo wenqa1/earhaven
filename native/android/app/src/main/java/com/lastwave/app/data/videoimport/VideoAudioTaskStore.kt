@@ -54,6 +54,10 @@ internal class VideoAudioTaskStore(private val directory: File) {
         replace(task, Json.encodeToString(value).encodeToByteArray())
     }
 
+    fun adoptSnapshot(preview: File) {
+        Files.move(preview.toPath(), snapshot.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
     fun markDiscarded() {
         replace(discarded, byteArrayOf())
     }

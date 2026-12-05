@@ -1,6 +1,7 @@
 package com.lastwave.app.data.webdav
 
 import android.app.Application
+import android.net.Uri
 import android.util.AtomicFile
 import android.util.Log
 import com.google.common.truth.Truth.assertThat
@@ -240,6 +241,28 @@ class WebDavRepositoryTest {
         assertThat((result.exceptionOrNull() as? WebDavException)?.problem).isEqualTo(WebDavProblem.STORAGE)
         assertThat(keyStore.containsAlias(KEY_ALIAS)).isTrue()
         assertThat(readWithLegacyCodec()).isEqualTo(connection)
+    }
+
+    @Test
+    fun removingConnectionKeepsTheCompletedPreviewForConversionButResetClearsIt() = runBlocking<Unit> {
+        installKey()
+        writeConnectionFixture()
+        val client = WebDavClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                .body("synthetic video".toResponseBody()).build()
+        }.build())
+        val repository = newRepository(client)
+        val reference = Uri.parse("earhaven-webdav://${connection.id}/dav/clip.mp4")
+        val preview = repository.downloadVideo(reference) {}
+
+        repository.clear()
+        assertThat(preview.file.isFile).isTrue()
+        assertThat(repository.savedConnection()).isNull()
+        val stale = runCatching { repository.downloadVideo(reference) {} }
+        assertThat((stale.exceptionOrNull() as? WebDavException)?.problem).isEqualTo(WebDavProblem.VIDEO_DOWNLOAD)
+
+        repository.clearAllSavedData()
+        assertThat(preview.file.exists()).isFalse()
     }
 
     @Test

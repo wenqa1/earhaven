@@ -980,6 +980,7 @@ class SettingsViewModel @Inject constructor(
                 musicPlayer.stopAndClear(clearSession = true)
             }
             videoAudioConversion.get().clearSavedData {
+                webDavRepository.clearAllSavedData()
                 downloadManager.clearAllDownloads()
                 directDownloads.clearAll()
                 discoverRepository.clearRecommendationExclusions()
@@ -987,7 +988,6 @@ class SettingsViewModel @Inject constructor(
                 val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)
                 localMusicLibrary.clearSavedData(downloadFolder)
             }
-            webDavRepository.clear()
             runCatching { ytAuthManager.signOut() }
             // Screen-exit authentication can still be saving; reset must win that race.
             scrobblerActionJobs.values.toList().forEach { it.join() }

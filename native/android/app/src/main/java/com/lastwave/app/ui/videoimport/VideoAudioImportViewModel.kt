@@ -11,28 +11,35 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.data.videoimport.VideoAudioImporter
 import com.lastwave.app.data.videoimport.VideoAudioPhase
+import com.lastwave.app.data.videoimport.VideoAudioSnapshot
 import com.lastwave.app.data.videoimport.VideoAudioSource
 import com.lastwave.app.data.videoimport.VideoAudioTask
 import com.lastwave.app.data.videoimport.VideoCoverFrame
 import com.lastwave.app.data.videoimport.videoAudioMessage
+import com.lastwave.app.data.webdav.WEBDAV_SCHEME
+import com.lastwave.app.data.webdav.WebDavException
+import com.lastwave.app.data.webdav.WebDavRepository
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
+import com.lastwave.app.ui.webdav.messageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileNotFoundException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal enum class ImportStep {
-    EMPTY, READING, READY, LOADING_COVER, PREPARING, CONVERTING, CANCELLING, SAVING, INTERRUPTED, CLEANUP_FAILED,
+    EMPTY, DOWNLOADING, READING, READY, LOADING_COVER, PREPARING, CONVERTING, CANCELLING, SAVING, INTERRUPTED, CLEANUP_FAILED,
     COMPLETE, CHOOSING_EXPORT_DESTINATION, EXPORTING;
 
     val busy: Boolean get() = this != EMPTY && this != READY && this != COMPLETE
@@ -48,6 +55,7 @@ internal data class VideoAudioImportState(
     val video: VideoAudioSource? = null,
     val cover: CoverSelection? = null,
     val progress: Int = 0,
+    val downloadProgress: Int? = null,
     val result: GeneratedTrack? = null,
     val message: Int? = null,
     val error: Int? = null,
@@ -63,6 +71,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
     private val player: MusicPlayer,
     private val conversion: VideoAudioConversion,
     private val savedState: SavedStateHandle,
+    private val webDav: WebDavRepository,
 ) : ViewModel() {
     private val draft = MutableStateFlow(VideoAudioImportState(step = ImportStep.READING))
     private val ignoredTaskId = MutableStateFlow<String?>(null)
@@ -74,6 +83,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
     val state = combine(draft, conversion.task, ignoredTaskId, openedTask, exportState, ::present)
         .stateIn(viewModelScope, SharingStarted.Eagerly, exportState.value ?: draft.value)
     private var initialVideoConsumed = false
+    private var preview: VideoAudioSnapshot? = null
     private val ready = viewModelScope.launch {
         try {
             conversion.refreshCompletedTask()
@@ -85,7 +95,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
     fun loadInitialVideoOnce(uri: Uri) {
         if (initialVideoConsumed) return
         initialVideoConsumed = true
-        loadVideo(uri, restoreAfterExport = restoredExport)
+        loadVideo(uri, restoreAfterExport = restoredExport, initial = true)
     }
 
     fun showBackgroundTask() {
@@ -117,26 +127,47 @@ internal class VideoAudioImportViewModel @Inject constructor(
 
     fun loadVideo(uri: Uri) = loadVideo(uri, restoreAfterExport = false)
 
-    private fun loadVideo(uri: Uri, restoreAfterExport: Boolean) {
+    private fun loadVideo(uri: Uri, restoreAfterExport: Boolean, initial: Boolean = false) {
         viewModelScope.launch {
             ready.join()
             if (restoreAfterExport) {
                 exportState.first { it?.step?.exporting != true }
                 if (draft.value.result != null) return@launch
             }
+            val remote = uri.scheme == WEBDAV_SCHEME
+            val currentTask = conversion.task.value
+            val currentTaskId = currentTask?.id
+            if (initial && remote && currentTaskId != null && savedState.get<String>(REMOTE_TASK_ID) == currentTaskId) {
+                return@launch
+            }
+            if (initial && remote && currentTask?.phase?.unfinished == true) {
+                ignoredTaskId.value = currentTask.id
+                return@launch
+            }
             if (currentState().step.busy) return@launch
-            ignoredTaskId.value = conversion.task.value?.id
+            ignoredTaskId.value = currentTaskId
             // A fresh notification may arrive while the restored navigation argument is waiting.
             if (!restoreAfterExport) openedTask.value = null
-            draft.value = VideoAudioImportState(step = ImportStep.READING)
+            releasePreview()
+            draft.value = VideoAudioImportState(step = if (remote) ImportStep.DOWNLOADING else ImportStep.READING)
             try {
-                val existing = importer.savedConversion(uri)
+                val snapshot = if (remote) {
+                    webDav.downloadVideo(uri) { percent ->
+                        draft.update { it.copy(downloadProgress = percent) }
+                    }.also {
+                        preview = it
+                        draft.value = VideoAudioImportState(step = ImportStep.READING)
+                    }
+                } else null
+                val existing = if (snapshot == null) importer.savedConversion(uri)
+                    else importer.savedConversion(uri, snapshot.digest)
                 if (existing != null) {
+                    releasePreview()
                     draft.value = VideoAudioImportState(
                         step = ImportStep.COMPLETE, result = existing, message = R.string.video_audio_already_converted,
                     )
                 } else {
-                    val video = importer.inspect(uri)
+                    val video = importer.inspect(uri, snapshot)
                     draft.value = VideoAudioImportState(
                         step = ImportStep.READY,
                         video = video,
@@ -144,11 +175,27 @@ internal class VideoAudioImportViewModel @Inject constructor(
                     )
                 }
             } catch (error: CancellationException) {
-                throw error
+                releasePreview()
+                if (!currentCoroutineContext().isActive) throw error
+                draft.value = VideoAudioImportState()
             } catch (error: Exception) {
-                draft.value = VideoAudioImportState(error = error.videoAudioMessage(R.string.video_audio_read_failed))
+                releasePreview()
+                draft.value = VideoAudioImportState(
+                    error = (error as? WebDavException)?.problem?.messageRes()
+                        ?: error.videoAudioMessage(if (remote) R.string.webdav_video_read_failed else R.string.video_audio_read_failed),
+                )
             }
         }
+    }
+
+    private fun releasePreview() {
+        preview?.file?.delete()
+        preview = null
+    }
+
+    override fun onCleared() {
+        releasePreview()
+        super.onCleared()
     }
 
     fun selectSuggestedCover() {
@@ -194,7 +241,13 @@ internal class VideoAudioImportViewModel @Inject constructor(
         val before = currentState()
         val source = before.video ?: return
         if (before.step != ImportStep.READY) return
-        conversion.start(source, before.cover?.bitmap)
+        val taskId = conversion.start(source, before.cover?.bitmap) ?: return
+        if (source.snapshot != null) {
+            // The conversion owns the file now, including while its service starts.
+            preview = null
+            savedState[REMOTE_TASK_ID] = taskId
+            draft.value = VideoAudioImportState()
+        }
     }
 
     fun cancel() {
@@ -310,5 +363,6 @@ internal class VideoAudioImportViewModel @Inject constructor(
 
 private const val EXPORT_PATH = "pendingVideoAudioExportPath"
 private const val EXPORT_NAME = "pendingVideoAudioExportName"
+private const val REMOTE_TASK_ID = "submittedWebDavVideoTaskId"
 
 private fun VideoCoverFrame.asSelection(automatic: Boolean = false) = CoverSelection(bitmap, timeMs, automatic)
