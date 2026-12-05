@@ -307,6 +307,7 @@ import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
+import com.lastwave.app.R
 import com.lastwave.app.ui.common.GroupGap
 import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.groupPositionFor
@@ -509,7 +510,7 @@ internal fun FullPlayerLandscape(
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Filled.FormatQuote,
-                                contentDescription = "Show lyrics",
+                                contentDescription = stringResource(R.string.player_show_lyrics_cd),
                                 modifier = Modifier.size(26.dp),
                             )
                         }
@@ -808,7 +809,7 @@ internal fun LandscapeArtworkPane(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Filled.FastRewind,
-                                    contentDescription = "Seek rewind",
+                                    contentDescription = stringResource(R.string.player_seek_back_cd),
                                     tint = Color.White,
                                     modifier = Modifier.size(28.dp),
                                 )
@@ -853,7 +854,7 @@ internal fun LandscapeArtworkPane(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Filled.FastForward,
-                                    contentDescription = "Seek forward",
+                                    contentDescription = stringResource(R.string.player_seek_fwd_cd),
                                     tint = Color.White,
                                     modifier = Modifier.size(28.dp),
                                 )

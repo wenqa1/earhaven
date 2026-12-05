@@ -3,37 +3,45 @@ package com.lastwave.app.ui.videoimport
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
-import com.lastwave.app.data.videoimport.VideoAudioException
+import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.data.videoimport.VideoAudioImporter
-import com.lastwave.app.data.videoimport.VideoAudioProblem
+import com.lastwave.app.data.videoimport.VideoAudioPhase
 import com.lastwave.app.data.videoimport.VideoAudioSource
+import com.lastwave.app.data.videoimport.VideoAudioTask
 import com.lastwave.app.data.videoimport.VideoCoverFrame
+import com.lastwave.app.data.videoimport.videoAudioMessage
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.FileNotFoundException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal enum class ImportStep {
-    EMPTY, READING, READY, LOADING_COVER, CONVERTING, CANCELLING, SAVING, COMPLETE, EXPORTING;
+    EMPTY, READING, READY, LOADING_COVER, PREPARING, CONVERTING, CANCELLING, SAVING, INTERRUPTED, CLEANUP_FAILED,
+    COMPLETE, CHOOSING_EXPORT_DESTINATION, EXPORTING;
 
     val busy: Boolean get() = this != EMPTY && this != READY && this != COMPLETE
+    val exporting: Boolean get() = this == CHOOSING_EXPORT_DESTINATION || this == EXPORTING
 }
 
 internal data class CoverSelection(val bitmap: Bitmap, val timeMs: Long? = null, val automatic: Boolean = false)
+
+internal class VideoAudioExportFeedback(val trackName: String?, val message: Int)
 
 internal data class VideoAudioImportState(
     val step: ImportStep = ImportStep.EMPTY,
@@ -43,6 +51,9 @@ internal data class VideoAudioImportState(
     val result: GeneratedTrack? = null,
     val message: Int? = null,
     val error: Int? = null,
+    val taskTitle: String? = null,
+    val taskDurationMs: Long = 0L,
+    val exportFeedback: VideoAudioExportFeedback? = null,
 )
 
 @HiltViewModel
@@ -50,31 +61,83 @@ internal class VideoAudioImportViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val importer: VideoAudioImporter,
     private val player: MusicPlayer,
+    private val conversion: VideoAudioConversion,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(VideoAudioImportState())
-    val state = _state.asStateFlow()
-    private var conversion: Job? = null
+    private val draft = MutableStateFlow(VideoAudioImportState(step = ImportStep.READING))
+    private val ignoredTaskId = MutableStateFlow<String?>(null)
+    private val openedTask = MutableStateFlow<VideoAudioTask?>(null)
+    private val exportState = MutableStateFlow(
+        savedState.get<String>(EXPORT_PATH)?.let { VideoAudioImportState(step = ImportStep.CHOOSING_EXPORT_DESTINATION) },
+    )
+    private val restoredExport = exportState.value != null
+    val state = combine(draft, conversion.task, ignoredTaskId, openedTask, exportState, ::present)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, exportState.value ?: draft.value)
     private var initialVideoConsumed = false
-
-    fun loadInitialVideoOnce(uri: Uri) {
-        if (initialVideoConsumed || _state.value.step != ImportStep.EMPTY) return
-        initialVideoConsumed = true
-        loadVideo(uri)
+    private val ready = viewModelScope.launch {
+        try {
+            conversion.refreshCompletedTask()
+        } finally {
+            draft.value = VideoAudioImportState()
+        }
     }
 
-    fun loadVideo(uri: Uri) {
-        if (_state.value.step.busy) return
-        _state.value = VideoAudioImportState(step = ImportStep.READING)
+    fun loadInitialVideoOnce(uri: Uri) {
+        if (initialVideoConsumed) return
+        initialVideoConsumed = true
+        loadVideo(uri, restoreAfterExport = restoredExport)
+    }
+
+    fun showBackgroundTask() {
+        val current = conversion.task.value
+        if (current != null) {
+            openedTask.value = current
+        } else {
+            viewModelScope.launch {
+                ready.join()
+                openedTask.value = conversion.task.value
+            }
+        }
+    }
+
+    fun returnToDraft(): Boolean {
+        val opened = openedTask.value ?: return false
+        val current = conversion.task.value
+        val task = current?.takeIf { it.id == opened.id } ?: opened
+        val currentDraft = draft.value
+        if (task.phase.unfinished || currentState().step.busy ||
+            (currentDraft.step == ImportStep.EMPTY && currentDraft.error == null)
+        ) {
+            return false
+        }
+        ignoredTaskId.value = current?.id
+        openedTask.value = null
+        return true
+    }
+
+    fun loadVideo(uri: Uri) = loadVideo(uri, restoreAfterExport = false)
+
+    private fun loadVideo(uri: Uri, restoreAfterExport: Boolean) {
         viewModelScope.launch {
+            ready.join()
+            if (restoreAfterExport) {
+                exportState.first { it?.step?.exporting != true }
+                if (draft.value.result != null) return@launch
+            }
+            if (currentState().step.busy) return@launch
+            ignoredTaskId.value = conversion.task.value?.id
+            // A fresh notification may arrive while the restored navigation argument is waiting.
+            if (!restoreAfterExport) openedTask.value = null
+            draft.value = VideoAudioImportState(step = ImportStep.READING)
             try {
                 val existing = importer.savedConversion(uri)
                 if (existing != null) {
-                    _state.value = VideoAudioImportState(
+                    draft.value = VideoAudioImportState(
                         step = ImportStep.COMPLETE, result = existing, message = R.string.video_audio_already_converted,
                     )
                 } else {
                     val video = importer.inspect(uri)
-                    _state.value = VideoAudioImportState(
+                    draft.value = VideoAudioImportState(
                         step = ImportStep.READY,
                         video = video,
                         cover = video.suggestedFrame?.asSelection(automatic = true),
@@ -83,32 +146,35 @@ internal class VideoAudioImportViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.value = VideoAudioImportState(error = error.messageRes(R.string.video_audio_read_failed))
+                draft.value = VideoAudioImportState(error = error.videoAudioMessage(R.string.video_audio_read_failed))
             }
         }
     }
 
     fun selectSuggestedCover() {
-        val frame = _state.value.video?.suggestedFrame ?: return
+        val frame = draft.value.video?.suggestedFrame ?: return
         updateCover(frame.asSelection(automatic = true))
     }
 
     fun selectFrame(frame: VideoCoverFrame) = updateCover(frame.asSelection())
 
     fun loadFrame(timeMs: Long) {
-        val video = _state.value.video ?: return
+        val video = draft.value.video ?: return
         loadCover { importer.frameAt(video, timeMs)?.asSelection() }
     }
 
     fun loadPhoto(uri: Uri) = loadCover { CoverSelection(importer.readPhoto(uri)) }
 
     private fun updateCover(cover: CoverSelection) {
-        _state.update { if (it.step == ImportStep.READY) it.copy(cover = cover, error = null) else it }
+        if (currentState().step != ImportStep.READY) return
+        ignoredTaskId.value = conversion.task.value?.id
+        draft.update { it.copy(cover = cover, error = null, message = null) }
     }
 
     private fun loadCover(load: suspend () -> CoverSelection?) {
-        if (_state.value.step != ImportStep.READY) return
-        _state.update { it.copy(step = ImportStep.LOADING_COVER, error = null) }
+        if (currentState().step != ImportStep.READY) return
+        ignoredTaskId.value = conversion.task.value?.id
+        draft.update { it.copy(step = ImportStep.LOADING_COVER, error = null, message = null) }
         viewModelScope.launch {
             val cover = try {
                 load()
@@ -117,7 +183,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
             } catch (_: Exception) {
                 null
             }
-            _state.update {
+            draft.update {
                 it.copy(step = ImportStep.READY, cover = cover ?: it.cover,
                     error = if (cover == null) R.string.video_audio_cover_failed else null)
             }
@@ -125,62 +191,124 @@ internal class VideoAudioImportViewModel @Inject constructor(
     }
 
     fun convert() {
-        val before = _state.value
+        val before = currentState()
         val source = before.video ?: return
         if (before.step != ImportStep.READY) return
-        _state.value = before.copy(step = ImportStep.CONVERTING, progress = 0, error = null, message = null)
-        conversion = viewModelScope.launch {
-            try {
-                val result = importer.convert(
-                    source = source,
-                    cover = before.cover?.bitmap,
-                    onProgress = { percent -> _state.update { it.copy(progress = percent) } },
-                    onSaving = { withContext(Dispatchers.Main.immediate) { _state.update { it.copy(step = ImportStep.SAVING) } } },
-                )
-                _state.update { it.copy(step = ImportStep.COMPLETE, result = result) }
-            } catch (error: CancellationException) {
-                _state.update { it.copy(step = ImportStep.READY, message = R.string.video_audio_cancelled) }
-                throw error
-            } catch (error: Exception) {
-                _state.update { it.copy(step = ImportStep.READY, error = error.messageRes(R.string.video_audio_convert_failed)) }
-            }
-        }
+        conversion.start(source, before.cover?.bitmap)
     }
 
     fun cancel() {
-        if (_state.value.step != ImportStep.CONVERTING) return
-        _state.update { it.copy(step = ImportStep.CANCELLING) }
-        conversion?.cancel()
+        conversion.task.value?.let { conversion.cancel(it.id) }
+    }
+
+    fun retryCleanup() {
+        conversion.task.value?.let { conversion.retryCleanup(it.id) }
+    }
+
+    fun resumeConversion() {
+        conversion.task.value?.let { conversion.resume(it.id) }
     }
 
     fun play() {
-        val track = _state.value.result ?: return
+        val track = currentState().result ?: return
         player.playQueue(listOf(track.toPlayableTrack()), 0, AppLocaleManager.wrap(context).getString(R.string.earhaven_local_songs),
             enableRadioContinuation = false)
     }
 
-    fun export(uri: Uri) {
-        val track = _state.value.result ?: return
-        if (_state.value.step != ImportStep.COMPLETE) return
-        _state.update { it.copy(step = ImportStep.EXPORTING, message = null, error = null) }
+    fun prepareExport(track: GeneratedTrack): Boolean {
+        val current = currentState()
+        if (current.step != ImportStep.COMPLETE || current.result?.url != track.url) return false
+        savedState[EXPORT_PATH] = track.url
+        savedState[EXPORT_NAME] = track.name
+        exportState.value = current.copy(
+            step = ImportStep.CHOOSING_EXPORT_DESTINATION, message = null, error = null, exportFeedback = null,
+        )
+        return true
+    }
+
+    fun export(uri: Uri?, pickerFailed: Boolean = false) {
+        val selection = exportState.value?.takeIf { it.step == ImportStep.CHOOSING_EXPORT_DESTINATION } ?: return
+        val path = savedState.remove<String>(EXPORT_PATH) ?: return
+        val name = savedState.remove<String>(EXPORT_NAME)
+        if (uri != null) exportState.value = selection.copy(step = ImportStep.EXPORTING)
         viewModelScope.launch {
-            try {
-                importer.export(track, uri)
-                _state.update { it.copy(step = ImportStep.COMPLETE, message = R.string.video_audio_exported) }
+            val feedback = try {
+                val track = selection.result ?: restoreExportResult(path)
+                when {
+                    uri != null -> {
+                        importer.export(track ?: throw FileNotFoundException(), uri)
+                        VideoAudioExportFeedback(name ?: track.name, R.string.video_audio_exported)
+                    }
+                    pickerFailed -> VideoAudioExportFeedback(name, R.string.video_audio_export_failed)
+                    else -> null
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                _state.update { it.copy(step = ImportStep.COMPLETE, error = R.string.video_audio_export_failed) }
+                if (uri != null || pickerFailed) VideoAudioExportFeedback(name, R.string.video_audio_export_failed) else null
             }
+            exportState.value = feedback?.let { VideoAudioImportState(exportFeedback = it) }
         }
+    }
+
+    private suspend fun restoreExportResult(path: String): GeneratedTrack? {
+        ready.join()
+        val track = importer.savedResult(path) ?: return null
+        ignoredTaskId.value = conversion.task.value?.takeUnless { it.phase.unfinished }?.id
+        draft.value = VideoAudioImportState(step = ImportStep.COMPLETE, result = track)
+        return track
+    }
+
+    fun dismissExportFeedback(feedback: VideoAudioExportFeedback) {
+        exportState.update { if (it?.exportFeedback === feedback) null else it }
+    }
+
+    private fun currentState(): VideoAudioImportState =
+        present(draft.value, conversion.task.value, ignoredTaskId.value, openedTask.value, exportState.value)
+
+    private fun present(
+        base: VideoAudioImportState,
+        current: VideoAudioTask?,
+        ignored: String?,
+        opened: VideoAudioTask?,
+        export: VideoAudioImportState?,
+    ): VideoAudioImportState {
+        if (export?.step?.exporting == true) return export
+        val shown = when {
+            base.step.busy && current?.phase?.unfinished != true -> base
+            opened != null && current != null && current.id == opened.id -> presentTask(VideoAudioImportState(), current)
+            opened != null && current != null && !opened.phase.unfinished && !current.phase.unfinished ->
+                presentTask(VideoAudioImportState(), opened)
+            current == null || (current.id == ignored && !current.phase.unfinished) -> base
+            else -> presentTask(base, current)
+        }
+        return shown.copy(exportFeedback = export?.exportFeedback)
+    }
+
+    private fun presentTask(base: VideoAudioImportState, task: VideoAudioTask): VideoAudioImportState {
+        val step = when (task.phase) {
+            VideoAudioPhase.PREPARING -> ImportStep.PREPARING
+            VideoAudioPhase.CONVERTING -> ImportStep.CONVERTING
+            VideoAudioPhase.CANCELLING -> ImportStep.CANCELLING
+            VideoAudioPhase.SAVING -> ImportStep.SAVING
+            VideoAudioPhase.INTERRUPTED -> ImportStep.INTERRUPTED
+            VideoAudioPhase.CLEANUP_FAILED -> ImportStep.CLEANUP_FAILED
+            VideoAudioPhase.COMPLETE -> ImportStep.COMPLETE
+            VideoAudioPhase.CANCELLED, VideoAudioPhase.FAILED -> base.step
+        }
+        return base.copy(
+            step = step,
+            taskTitle = task.title.ifEmpty { null },
+            taskDurationMs = task.durationMs,
+            progress = task.progress,
+            result = task.result,
+            message = R.string.video_audio_cancelled.takeIf { task.phase == VideoAudioPhase.CANCELLED },
+            error = task.error,
+        )
     }
 }
 
-private fun VideoCoverFrame.asSelection(automatic: Boolean = false) = CoverSelection(bitmap, timeMs, automatic)
+private const val EXPORT_PATH = "pendingVideoAudioExportPath"
+private const val EXPORT_NAME = "pendingVideoAudioExportName"
 
-private fun Exception.messageRes(fallback: Int): Int = when ((this as? VideoAudioException)?.problem) {
-    VideoAudioProblem.NOT_VIDEO -> R.string.video_audio_no_video
-    VideoAudioProblem.NO_AUDIO -> R.string.video_audio_no_audio
-    VideoAudioProblem.UNSUPPORTED_AUDIO -> R.string.video_audio_unsupported
-    null -> fallback
-}
+private fun VideoCoverFrame.asSelection(automatic: Boolean = false) = CoverSelection(bitmap, timeMs, automatic)

@@ -209,6 +209,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.data.local.nativeDisplayName
@@ -281,13 +282,21 @@ internal fun getTargetSectionIndex(settingId: String?): Int {
             else -> 0
         }
         SettingsTab.YOUTUBE -> if (entry.section == "Liked Songs") 1 else 0
-        SettingsTab.SPOTIFY -> 0
+        SettingsTab.SPOTIFY -> when (entry.section) {
+            "Recommendations" -> 1
+            "Session Token" -> 2
+            else -> 0
+        }
         SettingsTab.LIBRARY -> when (entry.section) {
             "Content" -> 1
             "Imports", "Imports & Addons", "Modules & Addons" -> 2
             else -> 0
         }
-        SettingsTab.DATA_BACKUP -> if (entry.section == "Data Management") 1 else 0
+        SettingsTab.DATA_BACKUP -> when (entry.section) {
+            "Backup & Restore" -> 1
+            "Data Management" -> 2
+            else -> 0
+        }
         SettingsTab.ABOUT -> if (entry.section == "About & Community") 1 else 0
         else -> 0
     }
@@ -468,7 +477,7 @@ internal fun SettingsSearchResultsList(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${results.size} setting${if (results.size == 1) "" else "s"} found",
+                        text = pluralStringResource(R.plurals.settings_search_results, results.size, results.size),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -526,7 +535,11 @@ internal fun SearchResultCard(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
             ) {
                 Text(
-                    text = "${stringResource(result.entry.parentTab.titleRes)} › ${result.entry.section}",
+                    text = stringResource(
+                        R.string.settings_search_path,
+                        stringResource(result.entry.parentTab.titleRes),
+                        result.entry.section,
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
@@ -550,16 +563,12 @@ internal fun SearchResultCard(
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = annotatedSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.width(8.dp))

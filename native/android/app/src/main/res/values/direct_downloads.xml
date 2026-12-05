@@ -22,6 +22,7 @@
     <string name="direct_download_play">Play</string>
     <string name="direct_download_open">Open video</string>
     <string name="direct_download_convert">Convert to MP3</string>
+    <string name="video_audio_finish_current">Finish or cancel the current conversion before starting another.</string>
     <string name="direct_download_save">Save a copy</string>
     <string name="direct_download_saved">Copy saved</string>
     <string name="direct_download_delete">Delete download</string>

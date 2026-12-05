@@ -89,6 +89,7 @@ class SettingsClearAllDataTest {
     private val appLocaleManager = mockk<com.lastwave.app.util.AppLocaleManager>(relaxed = true)
     private val playlistImportManager = mockk<com.lastwave.app.data.playlist.PlaylistImportManager>(relaxed = true)
     private val innerTube = mockk<com.lastwave.app.data.music.InnerTubeMusicApi>(relaxed = true)
+    private val videoAudioConversion = mockk<com.lastwave.app.data.videoimport.VideoAudioConversion>()
     private val appUpdateManager = mockk<com.lastwave.app.data.update.AppUpdateManager>(relaxed = true)
     private val spotifyPreferences = mockk<com.lastwave.app.data.spotify.SpotifyPreferences>(relaxed = true)
     private val autoMixPreferences = mockk<com.lastwave.app.playback.automix.api.AutoMixPreferences>(relaxed = true)
@@ -127,6 +128,10 @@ class SettingsClearAllDataTest {
         every { musicPlayer.state } returns playerState
         every { musicPlayer.stopAndClear(clearSession = true) } answers { order += "player" }
         coEvery { downloadManager.clearAllDownloads() } coAnswers { order += "downloads" }
+        coEvery { videoAudioConversion.clearSavedData(any()) } coAnswers {
+            val clear = firstArg<suspend () -> Unit>()
+            clear()
+        }
         coEvery { discoverRepository.clearRecommendationExclusions() } coAnswers { order += "exclusions" }
         coEvery { podcastProgressStore.clear() } coAnswers { order += "podcast-progress" }
         coEvery { localMusicLibrary.clearSavedData(null) } coAnswers { order += "local-library" }
@@ -164,6 +169,7 @@ class SettingsClearAllDataTest {
             appLocaleManager = appLocaleManager,
             playlistImportManager = playlistImportManager,
             innerTube = innerTube,
+            videoAudioConversion = dagger.Lazy { videoAudioConversion },
             appUpdateManager = appUpdateManager,
             spotifyPreferences = spotifyPreferences,
             autoMixPreferences = autoMixPreferences,

@@ -123,6 +123,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -315,10 +316,11 @@ fun FeedScreen(
             else -> context.getString(R.string.feed_greeting_night)
         }
     }
-    val formattedDate = remember {
-        try {
-            java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
-        } catch (_: Exception) { "" }
+    val locale = LocalConfiguration.current.locales[0]
+    val today = java.time.LocalDate.now()
+    val formattedDate = remember(locale, today) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMMEEEEd")
+        today.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
     LaunchedEffect(state.error, hasFeedContent) {
         val error = state.error ?: return@LaunchedEffect
@@ -973,14 +975,16 @@ fun FeedScreen(
                                 }
                                 sectionKey == "discover_new_music" -> {
                                     feedSectionItem(key = "discover_new_music", contentType = "discover_new_music") {
+                                        val discoverTitle = stringResource(R.string.feed_discover)
+                                        val discoverBadge = stringResource(R.string.earhaven_feed_discover_badge)
                                         HomeContainerSection(
                                             shape = getContainerShape("discover_new_music"),
                                         ) {
                                             FeedSectionHeader(
-                                                title = stringResource(R.string.feed_discover),
+                                                title = discoverTitle,
                                                 subtitle = stringResource(R.string.feed_discover_sub),
                                                 onActionClick = onOpenDiscover,
-                                                onLongClick = { sectionMenuTarget = "discover_new_music" to "Discover New Music" },
+                                                onLongClick = { sectionMenuTarget = "discover_new_music" to discoverTitle },
                                             )
                                             if (discoveryTracks.isEmpty()) {
                                                 Box(
@@ -999,7 +1003,7 @@ fun FeedScreen(
                                                             subtitle = ArtistHelper.primaryArtist(track.artist),
                                                             artworkUrl = track.artworkUrl,
                                                             fallbackIcon = Icons.Filled.Explore,
-                                                            badgeText = "DISCOVER",
+                                                            badgeText = discoverBadge,
                                                             onClick = {
                                                                 val queue = discoveryTracks.map { it.toPlayableTrack() }
                                                                 musicPlayer.playDiscoverQueue(queue, index)
@@ -1009,7 +1013,7 @@ fun FeedScreen(
                                                                     title = track.name,
                                                                     artist = track.artist,
                                                                     artworkUrl = track.artworkUrl,
-                                                                    sourceLabel = "Discover",
+                                                                    sourceLabel = discoverTitle,
                                                                     videoId = track.youtubeVideoIdOrNull(),
                                                                     onPlay = {
                                                                         val queue = discoveryTracks.map { it.toPlayableTrack() }
@@ -1147,14 +1151,16 @@ fun FeedScreen(
                                 }
                                 sectionKey == "fresh_finds" -> {
                                     feedSectionItem(key = "fresh_finds", contentType = "fresh_finds") {
+                                        val freshTitle = stringResource(R.string.feed_fresh)
+                                        val homeTitle = stringResource(R.string.nav_feed)
                                         HomeContainerSection(
                                             shape = getContainerShape("fresh_finds"),
                                         ) {
                                             FeedSectionHeader(
-                                                title = stringResource(R.string.feed_fresh),
+                                                title = freshTitle,
                                                 subtitle = stringResource(R.string.feed_fresh_sub),
-                                                onShuffleClick = { viewModel.shuffleTracksQueue(state.feedData.freshFinds, "Fresh Finds") },
-                                                onLongClick = { sectionMenuTarget = "fresh_finds" to "Fresh Finds" },
+                                                onShuffleClick = { viewModel.shuffleTracksQueue(state.feedData.freshFinds, freshTitle) },
+                                                onLongClick = { sectionMenuTarget = "fresh_finds" to freshTitle },
                                             )
                                             FeedMediaRow(
                                                 content = {
@@ -1164,7 +1170,7 @@ fun FeedScreen(
                                                             subtitle = ArtistHelper.primaryArtist(track.artist),
                                                             artworkUrl = track.artworkUrl,
                                                             fallbackIcon = Icons.Filled.Whatshot,
-                                                            badgeText = "NEW",
+                                                            badgeText = stringResource(R.string.earhaven_feed_new_badge),
                                                             onLongClick = {
                                                                 miniTrayTrack = TrackMiniTrayData(
                                                                     title = track.title,
@@ -1172,12 +1178,12 @@ fun FeedScreen(
                                                                     album = track.album,
                                                                     artworkUrl = track.artworkUrl,
                                                                     videoId = track.videoId.takeIf(String::isNotBlank),
-                                                                    sourceLabel = "Home",
-                                                                    onPlay = { viewModel.playTrack(track, "Fresh Finds") },
+                                                                    sourceLabel = homeTitle,
+                                                                    onPlay = { viewModel.playTrack(track, freshTitle) },
                                                                 )
                                                             },
-                                                            onClick = { viewModel.playTrack(track, "Fresh Finds") },
-                                                            onPlayClick = { viewModel.playTrack(track, "Fresh Finds") },
+                                                            onClick = { viewModel.playTrack(track, freshTitle) },
+                                                            onPlayClick = { viewModel.playTrack(track, freshTitle) },
                                                         )
                                                     }
                                                 },
@@ -1420,14 +1426,15 @@ fun FeedScreen(
                                 sectionKey == "new_releases" -> {
                                     feedSectionItem(key = "new_releases", contentType = "new_releases") {
                                         val sectionReleases = currentNewReleases
+                                        val releasesTitle = stringResource(R.string.feed_releases)
                                         HomeContainerSection(
                                             shape = getContainerShape("new_releases"),
                                         ) {
                                             FeedSectionHeader(
-                                                title = stringResource(R.string.feed_releases),
+                                                title = releasesTitle,
                                                 subtitle = stringResource(R.string.feed_releases_sub),
                                                 onActionClick = onOpenNewReleases,
-                                                onLongClick = { sectionMenuTarget = "new_releases" to "New Releases" },
+                                                onLongClick = { sectionMenuTarget = "new_releases" to releasesTitle },
                                             )
                                             FeedMediaRow(
                                                 content = {
@@ -1441,7 +1448,7 @@ fun FeedScreen(
                                                             subtitle = summary.author?.let(ArtistHelper::primaryArtist) ?: "Album",
                                                             artworkUrl = summary.artworkUrl,
                                                             fallbackIcon = Icons.Filled.NewReleases,
-                                                            badgeText = "NEW",
+                                                            badgeText = stringResource(R.string.earhaven_feed_new_badge),
                                                             onClick = {
                                                                 artistAlbumNavigator.openAlbum(
                                                                     title = summary.title,

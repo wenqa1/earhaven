@@ -359,6 +359,8 @@ internal fun AudioControlsSheet(
     showAutoEq: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
+    val musicHapticsTitle = stringResource(R.string.earhaven_audio_haptics)
+    val hapticsBatterySaver = stringResource(R.string.earhaven_audio_haptics_battery)
     var isLocked by remember { mutableStateOf(true) }
     var currentSpeed by remember(state.speed) { mutableFloatStateOf(state.speed) }
     var currentPitch by remember(state.pitch) { mutableFloatStateOf(state.pitch) }
@@ -491,84 +493,74 @@ internal fun AudioControlsSheet(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.earhaven_audio_speed_pitch),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(if (isLocked) R.string.earhaven_audio_linked_sub else R.string.earhaven_audio_independent_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.earhaven_audio_speed_pitch),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(if (isLocked) R.string.earhaven_audio_linked_sub else R.string.earhaven_audio_independent_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FilterChip(
-                                selected = isLocked,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    isLocked = !isLocked
-                                    if (isLocked) {
-                                        currentPitch = currentSpeed
-                                        player.setPlaybackParameters(currentSpeed, currentSpeed)
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        stringResource(if (isLocked) R.string.earhaven_audio_linked else R.string.earhaven_audio_independent),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                },
-                                border = null,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                        currentSpeed = 1.0f
-                                        currentPitch = 1.0f
-                                        player.setPlaybackParameters(1.0f, 1.0f)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.RestartAlt,
-                                    contentDescription = stringResource(R.string.earhaven_audio_reset),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = isLocked,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isLocked = !isLocked
+                                if (isLocked) {
+                                    currentPitch = currentSpeed
+                                    player.setPlaybackParameters(currentSpeed, currentSpeed)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    stringResource(if (isLocked) R.string.earhaven_audio_linked else R.string.earhaven_audio_independent),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
-                            }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            },
+                            border = null,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                currentSpeed = 1.0f
+                                currentPitch = 1.0f
+                                player.setPlaybackParameters(1.0f, 1.0f)
+                            },
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RestartAlt,
+                                contentDescription = stringResource(R.string.earhaven_audio_reset),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 
@@ -581,6 +573,7 @@ internal fun AudioControlsSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.earhaven_audio_speed),
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -628,6 +621,7 @@ internal fun AudioControlsSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.earhaven_audio_pitch),
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -786,14 +780,17 @@ internal fun AudioControlsSheet(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "Music Haptics",
+                                    text = musicHapticsTitle,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = if (isUsbActive && hapticsConfig.enabled) "Paused (USB DAC Exclusive active)"
-                                    else if (hapticsConfig.enabled) "${hapticsConfig.mode.label} \u2022 ${hapticsConfig.intensity.label}"
-                                    else "Physical rhythm synchronization via haptic motor",
+                                    text = if (isUsbActive) stringResource(R.string.earhaven_audio_haptics_usb)
+                                    else stringResource(
+                                        R.string.earhaven_audio_haptics_summary,
+                                        stringResource(hapticsConfig.mode.labelRes),
+                                        stringResource(hapticsConfig.intensity.labelRes),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isUsbActive && hapticsConfig.enabled) MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -812,7 +809,7 @@ internal fun AudioControlsSheet(
                             thumbContent = if (hapticsConfig.enabled) {
                                 { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
                             } else null,
-                            modifier = Modifier.semantics { contentDescription = "Music Haptics" },
+                            modifier = Modifier.semantics { contentDescription = musicHapticsTitle },
                         )
                     }
 
@@ -831,7 +828,7 @@ internal fun AudioControlsSheet(
                                 ) {
                                     Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = "Haptics suspended while Bit-Perfect USB DAC bypass is active",
+                                        text = stringResource(R.string.earhaven_audio_haptics_usb_details),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -840,7 +837,7 @@ internal fun AudioControlsSheet(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Focus mode",
+                                text = stringResource(R.string.earhaven_audio_haptics_focus),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -887,21 +884,19 @@ internal fun AudioControlsSheet(
                                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 Text(
-                                                    text = when (mode) {
-                                                        MusicHapticsMode.WHOLE_SONG -> "Whole song"
-                                                        MusicHapticsMode.BASS_AND_BEATS -> "Bass & Beats"
-                                                        MusicHapticsMode.VOCALS_ONLY -> "Vocals only"
-                                                    },
+                                                    text = stringResource(mode.labelRes),
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                                 )
                                                 if (isSelected) {
                                                     Text(
-                                                        text = when (mode) {
-                                                            MusicHapticsMode.WHOLE_SONG -> "Full-range taps and rhythmic textures"
-                                                            MusicHapticsMode.BASS_AND_BEATS -> "Deep bass & drum hits · 40–130 Hz"
-                                                            MusicHapticsMode.VOCALS_ONLY -> "Lead vocal phrasing · 300–3,200 Hz"
-                                                        },
+                                                        text = stringResource(
+                                                            when (mode) {
+                                                                MusicHapticsMode.WHOLE_SONG -> R.string.earhaven_audio_haptics_whole_sub
+                                                                MusicHapticsMode.BASS_AND_BEATS -> R.string.earhaven_audio_haptics_bass_sub
+                                                                MusicHapticsMode.VOCALS_ONLY -> R.string.earhaven_audio_haptics_vocals_sub
+                                                            },
+                                                        ),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
@@ -916,7 +911,7 @@ internal fun AudioControlsSheet(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Intensity",
+                                text = stringResource(R.string.earhaven_audio_haptics_intensity),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -958,7 +953,7 @@ internal fun AudioControlsSheet(
                                                 Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                             }
                                             Text(
-                                                text = intensity.label,
+                                                text = stringResource(intensity.labelRes),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
@@ -967,11 +962,13 @@ internal fun AudioControlsSheet(
                                 }
                             }
                             Text(
-                                text = when (hapticsConfig.intensity) {
-                                    MusicHapticsIntensity.LIGHT -> "Subtle pulses for relaxed listening."
-                                    MusicHapticsIntensity.MEDIUM -> "Balanced pulses for everyday listening."
-                                    MusicHapticsIntensity.STRONG -> "Full-strength pulses for bass drops."
-                                },
+                                text = stringResource(
+                                    when (hapticsConfig.intensity) {
+                                        MusicHapticsIntensity.LIGHT -> R.string.earhaven_audio_haptics_light_sub
+                                        MusicHapticsIntensity.MEDIUM -> R.string.earhaven_audio_haptics_medium_sub
+                                        MusicHapticsIntensity.STRONG -> R.string.earhaven_audio_haptics_strong_sub
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -996,20 +993,22 @@ internal fun AudioControlsSheet(
                                     modifier = Modifier.padding(start = 12.dp).size(24.dp),
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Engine routing", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.earhaven_audio_haptics_engine), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = when (hapticsConfig.engineMode) {
-                                            MusicHapticsEngineMode.AUTO -> if (isHardwareAvailable) "Native for whole song; DSP for filters" else "Precision DSP active"
-                                            MusicHapticsEngineMode.DSP_PRECISION -> "Precision DSP active"
-                                            MusicHapticsEngineMode.HARDWARE_NATIVE -> if (isHardwareAvailable) "Android native haptics" else "Hardware unavailable · using DSP"
-                                        },
+                                        text = stringResource(
+                                            when (hapticsConfig.engineMode) {
+                                                MusicHapticsEngineMode.AUTO -> if (isHardwareAvailable) R.string.earhaven_audio_haptics_auto_sub else R.string.earhaven_audio_haptics_dsp_sub
+                                                MusicHapticsEngineMode.DSP_PRECISION -> R.string.earhaven_audio_haptics_dsp_sub
+                                                MusicHapticsEngineMode.HARDWARE_NATIVE -> if (isHardwareAvailable) R.string.earhaven_audio_haptics_hardware_sub else R.string.earhaven_audio_haptics_hardware_unavailable
+                                            },
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        hapticsConfig.engineMode.displayLabel(),
+                                        stringResource(hapticsConfig.engineMode.labelRes),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -1019,7 +1018,7 @@ internal fun AudioControlsSheet(
                             DropdownMenu(expanded = engineMenuExpanded, onDismissRequest = { engineMenuExpanded = false }) {
                                 MusicHapticsEngineMode.entries.forEach { engine ->
                                     DropdownMenuItem(
-                                        text = { Text(engine.displayLabel()) },
+                                        text = { Text(stringResource(engine.labelRes)) },
                                         enabled = engine != MusicHapticsEngineMode.HARDWARE_NATIVE || isHardwareAvailable,
                                         trailingIcon = if (engine == hapticsConfig.engineMode) {
                                             { Icon(Icons.Filled.Check, contentDescription = null) }
@@ -1046,12 +1045,12 @@ internal fun AudioControlsSheet(
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "Pause on battery saver",
+                                    hapticsBatterySaver,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    "Suspend haptics to save power",
+                                    stringResource(R.string.earhaven_audio_haptics_battery_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1064,7 +1063,7 @@ internal fun AudioControlsSheet(
                                 thumbContent = if (hapticsConfig.pauseOnBatterySaver) {
                                     { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
                                 } else null,
-                                modifier = Modifier.semantics { contentDescription = "Pause on battery saver" },
+                                modifier = Modifier.semantics { contentDescription = hapticsBatterySaver },
                             )
                         }
                     }
@@ -1075,8 +1074,23 @@ internal fun AudioControlsSheet(
     }
 }
 
-private fun MusicHapticsEngineMode.displayLabel(): String = when (this) {
-    MusicHapticsEngineMode.AUTO -> "Auto"
-    MusicHapticsEngineMode.DSP_PRECISION -> "DSP"
-    MusicHapticsEngineMode.HARDWARE_NATIVE -> "Hardware"
-}
+private val MusicHapticsMode.labelRes: Int
+    get() = when (this) {
+        MusicHapticsMode.WHOLE_SONG -> R.string.earhaven_audio_haptics_whole
+        MusicHapticsMode.BASS_AND_BEATS -> R.string.earhaven_audio_haptics_bass
+        MusicHapticsMode.VOCALS_ONLY -> R.string.earhaven_audio_haptics_vocals
+    }
+
+private val MusicHapticsIntensity.labelRes: Int
+    get() = when (this) {
+        MusicHapticsIntensity.LIGHT -> R.string.earhaven_audio_haptics_light
+        MusicHapticsIntensity.MEDIUM -> R.string.earhaven_audio_haptics_medium
+        MusicHapticsIntensity.STRONG -> R.string.earhaven_audio_haptics_strong
+    }
+
+private val MusicHapticsEngineMode.labelRes: Int
+    get() = when (this) {
+        MusicHapticsEngineMode.AUTO -> R.string.earhaven_audio_haptics_auto
+        MusicHapticsEngineMode.DSP_PRECISION -> R.string.earhaven_audio_haptics_dsp
+        MusicHapticsEngineMode.HARDWARE_NATIVE -> R.string.earhaven_audio_haptics_hardware
+    }

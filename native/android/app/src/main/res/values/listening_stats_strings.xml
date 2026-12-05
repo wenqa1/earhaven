@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="stats_overview_title">Statistics</string>
+    <string name="stats_guest">Guest</string>
+    <string name="stats_loading_history">Loading your listening history</string>
+    <string name="stats_connect_last_fm">Connect Last.fm in Settings to sync global scrobbles</string>
+    <string name="stats_last_fm_offline">Last.fm unreachable — showing local plays · Tap to retry</string>
+    <string name="stats_scrobbles_total">Scrobbles</string>
+    <string name="stats_artists_total">Artists</string>
+    <string name="stats_list">List</string>
+    <string name="stats_sort_recent">Recent</string>
+    <string name="stats_sort_most_played">Most Played</string>
+    <string name="stats_sort_last_seven_days">Last 7 Days</string>
+    <string name="stats_sort_last_thirty_days">Last 30 Days</string>
+    <string name="stats_sort_top_artists">Top Artists</string>
+    <string name="stats_sort_top_albums">Top Albums</string>
+    <string name="stats_genres">Genres</string>
+    <string name="stats_now_playing">Now Playing</string>
+    <string name="stats_now_playing_banner">NOW PLAYING</string>
+    <string name="stats_timer_minutes_seconds">%1$dm %2$ds</string>
+    <string name="stats_timer_hours_minutes_seconds">%1$dh %2$dm %3$ds</string>
+    <string name="stats_timer_days_hours_minutes">%1$dd %2$dh %3$dm</string>
+    <string name="stats_compact_play_count">%1$.1fk plays</string>
+
     <string name="stats_title">Listening Stats</string>
     <string name="stats_all_time">All Time</string>
     <string name="stats_week">Week</string>

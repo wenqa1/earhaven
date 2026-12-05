@@ -136,6 +136,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import com.lastwave.app.ui.shell.FloatingNavDefaults
+import com.lastwave.app.ui.stats.statsArtistLabel
 import coil.compose.SubcomposeAsyncImage
 import com.lastwave.app.data.repository.HomeAlbum
 import com.lastwave.app.data.repository.HomeArtistItem
@@ -227,7 +228,7 @@ internal fun TrackRow(
                 if (displayArtist.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        displayArtist,
+                        statsArtistLabel(displayArtist),
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTextColor,
                         maxLines = 1,
@@ -286,7 +287,7 @@ internal fun TrackRow(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "Now Playing",
+                            stringResource(R.string.stats_now_playing),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -359,7 +360,7 @@ internal fun HomeNowPlayingBanner(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "NOW PLAYING",
+                            stringResource(R.string.stats_now_playing_banner),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -407,7 +408,7 @@ internal fun HomeNowPlayingBanner(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = track.artist,
+                        text = statsArtistLabel(track.artist),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         maxLines = 1,
@@ -488,7 +489,7 @@ internal fun AlbumRow(
                 if (displayArtist.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        displayArtist,
+                        statsArtistLabel(displayArtist),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -530,7 +531,7 @@ internal fun ArtistRow(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    artist.name,
+                    statsArtistLabel(artist.name),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

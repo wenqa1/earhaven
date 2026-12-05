@@ -45,6 +45,8 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal class VideoAudioLibraryException(cause: Exception) : IOException(cause)
+
 /**
  * Local music indexer combining:
  * - Multi-folder Storage Access Framework trees
@@ -417,9 +419,28 @@ class LocalMusicLibrary @Inject constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (clearingSavedData) return@withLock null
-                findSavedManagedAudio(videoAudioFile(source, sourceDigest))
+                findSavedVideoAudio(videoAudioFile(source, sourceDigest))
             }
         }
+
+    internal suspend fun findConvertedVideoAudioByPath(path: String): GeneratedTrack? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val audio = File(path)
+            if (clearingSavedData || audio.parentFile != videoAudioDir || audio.extension != "mp3") return@withLock null
+            findSavedManagedAudio(audio)
+        }
+    }
+
+    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? =
+        accessVideoAudioLibrary { findSavedManagedAudio(audio) }
+
+    private inline fun <T> accessVideoAudioLibrary(operation: () -> T): T = try {
+        operation()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        throw VideoAudioLibraryException(error)
+    }
 
     private suspend fun findSavedManagedAudio(audio: File): GeneratedTrack? {
         if (!audio.isFile || audio.length() == 0L) return null
@@ -441,7 +462,7 @@ class LocalMusicLibrary @Inject constructor(
         mutex.withLock {
             if (clearingSavedData) throw IOException("Local library reset in progress")
             val output = videoAudioFile(source, sourceDigest)
-            findSavedManagedAudio(output)?.let { return@withLock it }
+            findSavedVideoAudio(output)?.let { return@withLock it }
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {
@@ -456,11 +477,12 @@ class LocalMusicLibrary @Inject constructor(
                 )
                 try {
                     val converted = readTrack(DiscoveredEntry(output.absolutePath, "$title.mp3", prefillTitle = title))
-                    val saved = playlistRepository.mergeLocalSongs(
-                        updates = mapOf(converted.url to converted),
-                        additions = listOf(converted),
-                    )
-                    if (saved == null) throw IOException("Could not add converted MP3 to the library")
+                    accessVideoAudioLibrary {
+                        playlistRepository.mergeLocalSongs(
+                            updates = mapOf(converted.url to converted),
+                            additions = listOf(converted),
+                        ) ?: throw IOException("Could not add converted MP3 to the library")
+                    }
                     converted
                 } catch (error: Exception) {
                     output.delete()

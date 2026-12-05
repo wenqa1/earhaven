@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Clear
@@ -62,10 +63,8 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -97,6 +96,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +114,8 @@ import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.GroupPosition
+import com.lastwave.app.ui.common.HeaderActionIcon
+import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.groupPositionFor
 import com.lastwave.app.ui.common.groupShape
@@ -312,172 +318,152 @@ fun DownloadsScreen(
                 title = headerTitle,
                 subtitle = headerSubtitle,
                 onBack = headerBack,
+                titleMaxLines = if (currentSubView is DownloadSubView.Root) 2 else 1,
                 actions = {
-                    if (activeDownloads.isNotEmpty()) {
-                        FilledTonalButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                viewModel.cancelAllDownloads()
-                            },
-                            colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(com.lastwave.app.R.string.dl_cancel_all, activeDownloads.size), style = MaterialTheme.typography.labelSmall)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Box {
-                        IconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                showOptionsMenu = true
-                            },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(com.lastwave.app.R.string.dl_options_cd))
-                        }
-                        DropdownMenu(
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false },
-                        ) {
-                            if (activeDownloads.isNotEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(com.lastwave.app.R.string.dl_cancel_all_confirm, activeDownloads.size), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        viewModel.cancelAllDownloads()
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(stringResource(com.lastwave.app.R.string.dl_lyrics_row))
-                                        Switch(
-                                            checked = downloadLyrics,
-                                            onCheckedChange = { viewModel.setDownloadLyrics(it) },
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Filled.FormatQuote, contentDescription = null) },
-                                onClick = { viewModel.setDownloadLyrics(!downloadLyrics) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(com.lastwave.app.R.string.dl_open_manager)) },
-                                leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    viewModel.openInFileManager(context)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(stringResource(com.lastwave.app.R.string.dl_folder))
-                                        Text(
-                                            "Music/$downloadFolder",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showFolderDialog = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(stringResource(com.lastwave.app.R.string.dl_location))
-                                        Text(
-                                            customLocationLabel
-                                                ?: if (customLocationStale) {
-                                                    stringResource(com.lastwave.app.R.string.dl_location_unavailable_short)
-                                                } else {
-                                                    stringResource(
-                                                        com.lastwave.app.R.string.dl_location_default,
-                                                        downloadFolder,
-                                                    )
-                                                },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (customLocationStale) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showLocationDialog = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(stringResource(com.lastwave.app.R.string.dl_org))
-                                        Text(
-                                            if (downloadStructure == com.lastwave.app.data.local.DownloadFolderStructure.FLAT) {
-                                                stringResource(
-                                                    com.lastwave.app.R.string.dl_menu_flat,
-                                                    downloadFolder,
-                                                )
-                                            } else {
-                                                stringResource(
-                                                    com.lastwave.app.R.string.dl_menu_structured,
-                                                    stringResource(downloadStructure.shortLabelRes),
-                                                    downloadFolder,
-                                                )
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showOrganizationDialog = true
-                                },
-                            )
-                            if (tracks.isNotEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(com.lastwave.app.R.string.dl_clear_history_only)) },
-                                    leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        showClearHistoryConfirm = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(com.lastwave.app.R.string.dl_delete_all_files), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        showClearAllConfirm = true
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    HeaderActionIcon(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.dl_options_cd),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            showOptionsMenu = true
+                        },
+                    )
                 },
             )
+
+            if (showOptionsMenu) {
+                LiquidGlassBottomSheet(onDismissRequest = { showOptionsMenu = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 20.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dl_options_cd),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        if (activeDownloads.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dl_cancel_all_confirm, activeDownloads.size), color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    viewModel.cancelAllDownloads()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.dl_lyrics_row)) },
+                            modifier = Modifier.semantics {
+                                role = Role.Switch
+                                toggleableState = ToggleableState(downloadLyrics)
+                            },
+                            leadingIcon = { Icon(Icons.Filled.FormatQuote, contentDescription = null) },
+                            trailingIcon = {
+                                Switch(
+                                    checked = downloadLyrics,
+                                    onCheckedChange = null,
+                                )
+                            },
+                            onClick = { viewModel.setDownloadLyrics(!downloadLyrics) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.dl_open_manager)) },
+                            leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                viewModel.openInFileManager(context)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.dl_folder))
+                                    Text(
+                                        "Music/$downloadFolder",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                showFolderDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.dl_location))
+                                    Text(
+                                        customLocationLabel
+                                            ?: if (customLocationStale) {
+                                                stringResource(R.string.dl_location_unavailable_short)
+                                            } else {
+                                                stringResource(R.string.dl_location_default, downloadFolder)
+                                            },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (customLocationStale) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                showLocationDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.dl_org))
+                                    Text(
+                                        if (downloadStructure == com.lastwave.app.data.local.DownloadFolderStructure.FLAT) {
+                                            stringResource(R.string.dl_menu_flat, downloadFolder)
+                                        } else {
+                                            stringResource(
+                                                R.string.dl_menu_structured,
+                                                stringResource(downloadStructure.shortLabelRes),
+                                                downloadFolder,
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                showOrganizationDialog = true
+                            },
+                        )
+                        if (tracks.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dl_clear_history_only)) },
+                                leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showClearHistoryConfirm = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dl_delete_all_files), color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showClearAllConfirm = true
+                                },
+                            )
+                        }
+                    }
+                }
+            }
 
             // Offline Mode Banner
             if (!isOnline) {
@@ -510,13 +496,26 @@ fun DownloadsScreen(
             }
 
             if (currentSubView is DownloadSubView.Root) {
-                FilledTonalButton(
+                Surface(
                     onClick = onOpenDirectDownloads,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 ) {
-                    Icon(Icons.Filled.Download, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.direct_download_entry))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null)
+                        Text(
+                            text = stringResource(R.string.direct_download_entry),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
 

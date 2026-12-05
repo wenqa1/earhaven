@@ -8,24 +8,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -34,11 +34,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,17 +43,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.R
-import com.lastwave.app.ui.common.adaptiveContentWidth
+import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
+import com.lastwave.app.ui.common.HeaderActionIcon
+import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.shell.FloatingNavDefaults
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListeningStatsScreen(
     onBack: () -> Unit,
@@ -65,115 +64,110 @@ fun ListeningStatsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val format = rememberListeningStatsFormat()
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.fillMaxWidth().statusBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .adaptiveContentWidth(maxWidth = 860.dp)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.pd_back_cd),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+    GlassHeaderLayout(
+        modifier = Modifier.fillMaxSize(),
+        header = { modifier, backdrop ->
+            ExpressiveHeader(
+                title = stringResource(R.string.stats_title),
+                modifier = modifier,
+                backdrop = backdrop,
+                onBack = onBack,
+                titleMaxLines = 2,
+                bottomContent = {
+                    if (!uiState.isLoading) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(StatsTimeRange.entries) { range ->
+                                StatsFilterChip(
+                                    label = stringResource(range.label),
+                                    selected = uiState.selectedRange == range,
+                                    onClick = { viewModel.setTimeRange(range) },
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.stats_title),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = viewModel::refresh, enabled = !uiState.isRefreshing) {
-                        if (uiState.isRefreshing) {
+                },
+                actions = {
+                    if (uiState.isRefreshing) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.ytimp_refresh),
-                                tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
+                    } else {
+                        HeaderActionIcon(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.ytimp_refresh),
+                            onClick = viewModel::refresh,
+                        )
                     }
-                }
-            }
+                },
+            )
         },
-    ) { paddingValues ->
+    ) { topInset ->
         if (uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues),
+                    .padding(top = topInset),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
-            return@Scaffold
+            return@GlassHeaderLayout
         }
 
+        val stackedSummary = LocalDensity.current.fontScale >= 1.5f
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .adaptiveContentWidth(maxWidth = 860.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                .safeHorizontalContentPadding()
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .widthIn(max = 860.dp)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 8.dp,
+                top = topInset + 12.dp,
                 bottom = FloatingNavDefaults.contentBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ── TIME RANGE CHIPS ──
             item {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(StatsTimeRange.entries) { range ->
-                        StatsFilterChip(
-                            label = stringResource(range.label),
-                            selected = (uiState.selectedRange == range),
-                            onClick = { viewModel.setTimeRange(range) },
+                val colors = MaterialTheme.colorScheme
+                val listening = stringResource(R.string.stats_listening_time)
+                val duration = format.duration(uiState.totalListeningMs)
+                val plays = stringResource(R.string.stats_plays_total)
+                val count = format.number(uiState.totalPlays)
+                if (stackedSummary) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SummaryStatCard(
+                            listening, duration, Modifier.fillMaxWidth(),
+                            colors.primaryContainer, colors.onPrimaryContainer,
+                        )
+                        SummaryStatCard(
+                            plays, count, Modifier.fillMaxWidth(),
+                            colors.secondaryContainer, colors.onSecondaryContainer,
                         )
                     }
-                }
-            }
-
-            // ── TOP SUMMARY CARDS (Listening & Plays) ──
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SummaryStatCard(
-                        label = stringResource(R.string.stats_listening_time),
-                        value = format.duration(uiState.totalListeningMs),
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    )
-                    SummaryStatCard(
-                        label = stringResource(R.string.stats_plays_total),
-                        value = format.number(uiState.totalPlays),
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SummaryStatCard(
+                            listening, duration, Modifier.weight(1f).fillMaxHeight(),
+                            colors.primaryContainer, colors.onPrimaryContainer,
+                        )
+                        SummaryStatCard(
+                            plays, count, Modifier.weight(1f).fillMaxHeight(),
+                            colors.secondaryContainer, colors.onSecondaryContainer,
+                        )
+                    }
                 }
             }
 

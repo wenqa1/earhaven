@@ -86,7 +86,7 @@ data class HomeUiState(
 @Immutable
 sealed interface HomeRow {
     @Immutable
-    data class DateHeader(val label: String) : HomeRow
+    data class DateHeader(val dayKey: String, val timestampMillis: Long, val isYesterday: Boolean) : HomeRow
     @Immutable
     data class Track(val track: HomeTrack, val badge: String?) : HomeRow
     @Immutable
@@ -104,10 +104,15 @@ fun HomeUiState.visibleRows(): List<HomeRow> {
             nowPlaying?.let { rows += HomeRow.Track(it, badge = null) }
 
             val dayGroups = dated.groupBy { dateKeyOf(it.timestampMillis ?: 0L) }
-            dayGroups.forEach { (_, tracksInDay) ->
-                val firstTrackInDay = tracksInDay.firstOrNull()
-                if (firstTrackInDay != null && firstTrackInDay.timestampMillis != null) {
-                    dateLabelOf(firstTrackInDay.timestampMillis)?.let { rows += HomeRow.DateHeader(it) }
+            val today = Calendar.getInstance()
+            val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+            dayGroups.forEach { (dayKey, tracksInDay) ->
+                val timestamp = tracksInDay.firstOrNull()?.timestampMillis
+                if (timestamp != null) {
+                    val day = Calendar.getInstance().apply { timeInMillis = timestamp }
+                    if (!isSameDay(day, today)) {
+                        rows += HomeRow.DateHeader(dayKey, timestamp, isSameDay(day, yesterday))
+                    }
                 }
                 val seenKeysInDay = mutableSetOf<String>()
                 val countMap = tracksInDay.groupingBy { it.key }.eachCount()
@@ -178,20 +183,6 @@ private fun playCountBadge(count: Int): String? {
 private fun dateKeyOf(millis: Long): String {
     val cal = Calendar.getInstance().apply { timeInMillis = millis }
     return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
-}
-
-private fun dateLabelOf(millis: Long): String? {
-    val target = Calendar.getInstance().apply { timeInMillis = millis }
-    val today = Calendar.getInstance()
-    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    return when {
-        isSameDay(target, today) -> null
-        isSameDay(target, yesterday) -> "Yesterday"
-        else -> {
-            val months = arrayOf("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")
-            "${target.get(Calendar.DAY_OF_MONTH)} ${months[target.get(Calendar.MONTH)]} ${target.get(Calendar.YEAR)}"
-        }
-    }
 }
 
 private fun isSameDay(a: Calendar, b: Calendar): Boolean =

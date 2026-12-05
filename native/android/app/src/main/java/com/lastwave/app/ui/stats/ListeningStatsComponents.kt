@@ -83,10 +83,10 @@ fun StatsFilterChip(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(38.dp).semantics { this.selected = selected },
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected },
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -368,7 +368,7 @@ fun RankedCategoryRow(
     val format = rememberListeningStatsFormat()
     val plays = format.plays(item.playCount)
     val subtitleDetail = when {
-        item.artist != null -> item.artist.ifBlank { stringResource(R.string.stats_unknown_artist) }
+        item.artist != null -> statsArtistLabel(item.artist)
         item.trackCount != null -> pluralStringResource(R.plurals.stats_tracks, item.trackCount, format.number(item.trackCount))
         else -> null
     }
@@ -404,7 +404,11 @@ fun RankedCategoryRow(
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title.ifBlank { stringResource(item.titleFallback) },
+                        text = if (item.titleFallback == R.string.stats_unknown_artist) {
+                            statsArtistLabel(item.title)
+                        } else {
+                            item.title.ifBlank { stringResource(item.titleFallback) }
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -457,7 +461,7 @@ fun RankedTrackCard(
     modifier: Modifier = Modifier,
 ) {
     val format = rememberListeningStatsFormat()
-    val artist = track.artist.ifBlank { stringResource(R.string.stats_unknown_artist) }
+    val artist = statsArtistLabel(track.artist)
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
