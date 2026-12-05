@@ -60,7 +60,9 @@
 - 下载一次计算 SHA-256，转码服务直接接管已有文件。选帧、自动封面、相册封面、后台通知和导出共用现有转码页面。MP3 加入本地歌曲。同一连接路径及同一内容复用已有成品，源文件内容变化会生成新成品。已接管的快照可用于进程中断后的重新转换。移除连接时停止未完成的下载，已提交的快照继续交给转换服务。
 - 浏览、鉴权与下载使用同一 HTTPS 连接和根目录边界。视频暂存、任务和成品分别由原有预览与资料库流程清理。正式版沿用 HTTPS 要求。
 - 按 Stars 筛选 Android 播放器后，核对了 OuterTune 与 Metrolist 的 GPL-3.0、LastWave Native 的 GPL-3.0、AndroidLiquidGlass 的 Apache-2.0 和仓库活动。参考 OuterTune 按行组织真实媒体、Metrolist 用单独操作取消下载、AndroidLiquidGlass 的背景采样与配色层次。界面沿用静听现有玻璃页头、圆角选帧和播放控件。 [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [OuterTune 播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
-- 集成基线包含 PR #31 和 #33。前置变更通过现有 PR 流程审阅。真实 HTTPS 飞牛、红米 K60、小米平板 8 Pro 和 iOS 16.2 待对应环境验收。
+- 集成版通过 Debug 构建和签名校验、1,410 项 JVM 单测、Lint、54 项维护脚本测试、工作流语法检查和完整变更的凭据扫描。Lint 的 1,103 条旧诊断没有新增错误，安全类为零。回归覆盖混合目录入队、鉴权与路径校验、取消与半文件删除、移除连接与清空数据、快照恢复和重复导入。
+- Android 36 模拟器通过了鉴权浏览、取消下载并删除半文件、模拟断流后重试、自选帧封面、MP3 入库播放、同内容复用和同路径更新。检查了「播放全部」、播放暂停、进度拖动、队列选曲和返回。将模拟器切到桌面并熄屏后，150 秒合成视频完成转换，成品中确认有 MP3 音轨和内嵌封面。中文手机与英文平板宽度的两倍字号检查覆盖了目录、选帧和成品操作。
+- [PR #34](https://github.com/wenqa1/earhaven/pull/34) 集成了 PR #31 和 #33。待两项前置改动合入后，以 `main` 重新核对合并差异和 CI。真实 HTTPS 飞牛、红米 K60、小米平板 8 Pro 和 iOS 16.2 待对应环境验收。
 
 ## 2026-12-03 · Android 视频转 MP3 与封面
 
