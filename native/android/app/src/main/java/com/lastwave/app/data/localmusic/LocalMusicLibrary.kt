@@ -45,6 +45,8 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal class VideoAudioLookupException(cause: Exception) : IOException(cause)
+
 /**
  * Local music indexer combining:
  * - Multi-folder Storage Access Framework trees
@@ -417,7 +419,7 @@ class LocalMusicLibrary @Inject constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (clearingSavedData) return@withLock null
-                findSavedManagedAudio(videoAudioFile(source, sourceDigest))
+                findSavedVideoAudio(videoAudioFile(source, sourceDigest))
             }
         }
 
@@ -427,6 +429,14 @@ class LocalMusicLibrary @Inject constructor(
             if (clearingSavedData || audio.parentFile != videoAudioDir || audio.extension != "mp3") return@withLock null
             findSavedManagedAudio(audio)
         }
+    }
+
+    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? = try {
+        findSavedManagedAudio(audio)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        throw VideoAudioLookupException(error)
     }
 
     private suspend fun findSavedManagedAudio(audio: File): GeneratedTrack? {
@@ -449,7 +459,7 @@ class LocalMusicLibrary @Inject constructor(
         mutex.withLock {
             if (clearingSavedData) throw IOException("Local library reset in progress")
             val output = videoAudioFile(source, sourceDigest)
-            findSavedManagedAudio(output)?.let { return@withLock it }
+            findSavedVideoAudio(output)?.let { return@withLock it }
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 if (!videoAudioDir.mkdirs() && !videoAudioDir.isDirectory) {

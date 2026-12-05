@@ -140,7 +140,7 @@ internal class VideoAudioConversionService : Service() {
                 else strings.getString(R.string.video_audio_converting)
             VideoAudioPhase.CANCELLING -> strings.getString(R.string.video_audio_cancelling)
             VideoAudioPhase.SAVING -> strings.getString(R.string.video_audio_saving)
-            VideoAudioPhase.INTERRUPTED -> strings.getString(R.string.video_audio_interrupted)
+            VideoAudioPhase.INTERRUPTED -> strings.getString(task?.error ?: R.string.video_audio_interrupted)
             VideoAudioPhase.CLEANUP_FAILED -> strings.getString(R.string.video_audio_cleanup_failed)
             VideoAudioPhase.COMPLETE -> strings.getString(R.string.video_audio_saved)
             VideoAudioPhase.CANCELLED -> strings.getString(R.string.video_audio_cancelled)

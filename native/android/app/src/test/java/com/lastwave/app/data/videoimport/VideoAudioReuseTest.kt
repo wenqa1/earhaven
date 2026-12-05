@@ -3,6 +3,7 @@ package com.lastwave.app.data.videoimport
 import android.content.ContentResolver
 import android.content.Context
 import android.content.res.AssetFileDescriptor
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -11,6 +12,7 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.localmusic.LocalMusicNaming
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.localmusic.VideoAudioLookupException
 import com.lastwave.app.data.localmusic.videoAudioDirectory
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
@@ -141,6 +143,31 @@ class VideoAudioReuseTest {
         assertThat(File(converted.url).readText()).isEqualTo("MP3 written during retry")
         assertThat(importer.savedConversion(uri)).isEqualTo(converted)
         assertThat(converted.url).isEqualTo(previous.url)
+    }
+
+    @Test
+    fun failedLibraryReadsAbortBeforeDecodingOrReplacingExistingAudio() = runBlocking<Unit> {
+        val existing = save("Indexed MP3")
+        val digest = MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+        val staging = File(temp.root, "audio.part")
+        coEvery { repository.getLocalSongs() } throws SQLiteException("Synthetic library lookup failure")
+
+        val beforeDecode = runCatching {
+            importer.convert(uri, "Video", 120L, File(temp.root, "unused-snapshot"), digest, null, staging,
+                onProgress = {}, onSaving = { error("Cannot save after lookup failure") })
+        }.exceptionOrNull()
+        assertThat(beforeDecode).isInstanceOf(VideoAudioLookupException::class.java)
+        assertThat(beforeDecode?.cause).isInstanceOf(SQLiteException::class.java)
+
+        staging.writeText("New MP3")
+        val beforeReplacing = runCatching {
+            library.storeConvertedVideoAudio(uri, digest, staging, "Video")
+        }.exceptionOrNull()
+        assertThat(beforeReplacing).isInstanceOf(VideoAudioLookupException::class.java)
+        assertThat(beforeReplacing?.cause).isInstanceOf(SQLiteException::class.java)
+        assertThat(staging.readText()).isEqualTo("New MP3")
+        assertThat(File(existing.url).readText()).isEqualTo("Indexed MP3")
+        assertThat(playlist.tracks).containsExactly(existing)
     }
 
     @Test

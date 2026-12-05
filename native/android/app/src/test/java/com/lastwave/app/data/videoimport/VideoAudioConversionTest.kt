@@ -12,6 +12,7 @@ import android.util.Base64
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.localmusic.VideoAudioLookupException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -306,31 +307,52 @@ class VideoAudioConversionTest {
     }
 
     @Test
-    fun restartCleanupRetryAllowsSnapshotResumeWhenLibraryLookupFails() = runTest {
+    fun repeatedLibraryLookupFailuresKeepSavedInputForResume() = runTest {
+        val stored = checkNotNull(store.load()).copy(releaseReadPermission = true)
+        store.save(stored)
         check(store.staging.delete())
         check(store.staging.mkdir())
         val blockedPart = File(store.staging, "blocked")
         blockedPart.writeText("Unfinished MP3")
-        coEvery { importer.savedConversion(uri, any()) } throws SQLiteException("Synthetic library lookup failure")
-        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
-            assertThat(arg<File>(3).readText()).isEqualTo("Original source bytes")
-            assertThat(arg<ByteArray>(4)).isEqualTo(digest)
-            track
-        }
+        val lookupFailure = VideoAudioLookupException(SQLiteException("Synthetic library lookup failure"))
+        coEvery { importer.savedConversion(uri, any()) } throws lookupFailure
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws lookupFailure
 
         val conversion = reopen()
         assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
         check(blockedPart.delete())
-        checkNotNull(conversion.retryCleanup("task")).join()
+        checkNotNull(conversion.retryCleanup(stored.id)).join()
         assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
+        assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_lookup_failed)
         assertThat(store.staging.exists()).isFalse()
 
-        conversion.resume("task")
-        checkNotNull(conversion.run("task", this)).join()
+        repeat(2) {
+            conversion.resume(stored.id)
+            checkNotNull(conversion.run(stored.id, this)).join()
+
+            assertThat(conversion.task.value?.id).isEqualTo(stored.id)
+            assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
+            assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_lookup_failed)
+            assertThat(store.load()).isEqualTo(stored)
+            assertThat(store.snapshot.readText()).isEqualTo("Original source bytes")
+        }
+        verify(exactly = 0) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            assertThat(arg<File>(3).readText()).isEqualTo("Original source bytes")
+            assertThat(arg<ByteArray>(4)).isEqualTo(digest)
+            assertThat(arg<ByteArray>(5)).isEqualTo(artwork)
+            track
+        }
+        conversion.resume(stored.id)
+        checkNotNull(conversion.run(stored.id, this)).join()
 
         assertThat(conversion.task.value?.result).isEqualTo(track)
+        assertThat(store.load()?.resultPath).isEqualTo(track.url)
+        assertThat(store.snapshot.exists()).isFalse()
         coVerify(exactly = 1) { importer.savedConversion(uri, any()) }
         coVerify(exactly = 0) { importer.snapshot(any(), any()) }
+        verify(exactly = 1) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
     @Test

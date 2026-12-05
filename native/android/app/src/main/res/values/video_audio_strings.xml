@@ -21,6 +21,7 @@
     <string name="video_audio_cancelling">Cleaning up conversion files…</string>
     <string name="video_audio_cancelled">Conversion cancelled</string>
     <string name="video_audio_interrupted">Conversion was interrupted. Restart to finish saving the MP3.</string>
+    <string name="video_audio_library_lookup_failed">Could not check the music library. Try converting again.</string>
     <string name="video_audio_resume">Restart conversion</string>
     <string name="video_audio_retry_cleanup">Retry cleanup</string>
     <string name="video_audio_background_start_failed">Could not start background conversion. Keep this screen open and try again.</string>
