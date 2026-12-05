@@ -25,6 +25,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
@@ -80,21 +81,41 @@ class WebDavRepositoryTest {
     }
 
     @Test
-    fun readingAPreviewMigratesItsNameAndRepairsTheLegacyConnection() = runBlocking<Unit> {
+    fun reupgradingKeepsThePreviewRenameAndRetriesFailedMigration() = runBlocking<Unit> {
         installKey()
-        writeConnectionFixture(previewName = JsonPrimitive("Preview archive"))
+        writeConnectionFixture()
+        newRepository().renamePlaylist(connection.id, "Before rollback")
+        val previousPlaylist = playlistFile.readBytes()
+        writeConnectionFixture(previewName = JsonPrimitive("Renamed in preview"))
         val previewConnection = connectionFile.readBytes()
         val blockedWrite = blockWrite(playlistFile)
+        val renamed = WebDavPlaylist(connection.id, "Renamed in preview")
+        val repository = newRepository()
 
-        assertThat(newRepository().savedConnection()?.playlist)
-            .isEqualTo(WebDavPlaylist(connection.id, "Preview archive"))
+        assertThat(repository.browse()?.playlist).isEqualTo(renamed)
+        assertThat(repository.savedConnection()?.playlist).isEqualTo(renamed)
         assertThat(connectionFile.readBytes().contentEquals(previewConnection)).isTrue()
+        assertThat(playlistFile.readBytes().contentEquals(previousPlaylist)).isTrue()
         assertThat(File(blockedWrite, "fixture").delete()).isTrue()
         assertThat(blockedWrite.delete()).isTrue()
 
-        assertThat(newRepository().savedConnection()?.playlist?.name).isEqualTo("Preview archive")
+        assertThat(repository.savedConnection()?.playlist).isEqualTo(renamed)
         assertThat(readWithLegacyCodec()).isEqualTo(connection)
-        assertThat(newRepository().savedConnection()?.playlist?.name).isEqualTo("Preview archive")
+        assertThat(newRepository().savedConnection()?.playlist).isEqualTo(renamed)
+    }
+
+    @Test
+    fun reconnectingMigratesTheNameWrittenByThePreviewOverAnOlderName() = runBlocking<Unit> {
+        installKey()
+        writeConnectionFixture()
+        newRepository().renamePlaylist(connection.id, "Before rollback")
+        writeConnectionFixture(previewName = JsonPrimitive("Renamed in preview"))
+
+        val reconnected = newRepository().connect(connection.address, connection.username, "")
+
+        assertThat(reconnected.playlist).isEqualTo(WebDavPlaylist(connection.id, "Renamed in preview"))
+        assertThat(readWithLegacyCodec()).isEqualTo(connection)
+        assertThat(newRepository().savedConnection()?.playlist).isEqualTo(reconnected.playlist)
     }
 
     @Test
@@ -134,6 +155,21 @@ class WebDavRepositoryTest {
     }
 
     @Test
+    fun invalidPreviewValuesKeepTheValidNameForTheSameConnection() = runBlocking<Unit> {
+        installKey()
+        writeConnectionFixture()
+        val original = newRepository().renamePlaylist(connection.id, "Saved archive")
+        val previousPlaylist = playlistFile.readBytes()
+
+        for (invalidName in listOf(JsonNull, JsonObject(emptyMap()), JsonPrimitive(42), JsonPrimitive(" "))) {
+            writeConnectionFixture(previewName = invalidName)
+            assertThat(newRepository().savedConnection()?.playlist).isEqualTo(original)
+            assertThat(readWithLegacyCodec()).isEqualTo(connection)
+            assertThat(playlistFile.readBytes().contentEquals(previousPlaylist)).isTrue()
+        }
+    }
+
+    @Test
     fun connectionReplacementByTheLegacyAppDoesNotReusePrivateNames() = runBlocking<Unit> {
         installKey()
         writeConnectionFixture()
@@ -142,6 +178,10 @@ class WebDavRepositoryTest {
 
         writeConnectionFixture(replacement)
         assertThat(newRepository().savedConnection()?.playlist).isEqualTo(WebDavPlaylist(replacement.id, null))
+
+        writeConnectionFixture(replacement, previewName = JsonNull)
+        assertThat(newRepository().savedConnection()?.playlist).isEqualTo(WebDavPlaylist(replacement.id, null))
+        assertThat(readWithLegacyCodec()).isEqualTo(replacement)
 
         assertThat(connectionFile.delete()).isTrue()
         keyStore.deleteEntry(KEY_ALIAS)
