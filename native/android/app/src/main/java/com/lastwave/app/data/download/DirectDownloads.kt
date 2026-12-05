@@ -168,7 +168,7 @@ class DirectDownloadRepository @Inject constructor(
         cleanupScope = applicationScope
         fun reconcile() {
             applicationScope.launch(Dispatchers.IO) {
-                reconcileRemovals { if (pendingRemovals().isNotEmpty()) entries() }
+                reconcileRemovals()
             }
         }
         // DownloadManager sends this from the download provider's UID. Require its
@@ -182,9 +182,9 @@ class DirectDownloadRepository @Inject constructor(
         reconcile()
     }
 
-    private suspend fun reconcileRemovals(action: () -> Unit) {
+    private suspend fun reconcileRemovals() {
         try {
-            mutex.withLock { action() }
+            mutex.withLock { if (pendingRemovals().isNotEmpty()) entries() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -261,25 +261,16 @@ class DirectDownloadRepository @Inject constructor(
             save(emptyList(), removals + registeredRemovalMarkers(current.map { it.downloadId }).keys)
             inspected.clear()
             entries(allowUnavailableHistory = true)
-            scheduleRegisteredRemovalRetry()
+            scheduleRemovalRetry()
         }
     }
 
-    private fun scheduleRegisteredRemovalRetry() {
+    private fun scheduleRemovalRetry() {
         val scope = cleanupScope ?: return
-        val registered = registeredRemovalIds(pendingRemovals())
-        if (registered.isEmpty()) return
-        scope.launch {
-            delay(REGISTERED_REMOVAL_RETRY_DELAY_MS)
-            withContext(Dispatchers.IO) {
-                reconcileRemovals {
-                    val removals = pendingRemovals()
-                    val stillPending = registered.filterKeys { it in removals }
-                    if (stillPending.isNotEmpty()) {
-                        removeRegisteredDownloads(storedEntries(), removals, stillPending)
-                    }
-                }
-            }
+        if (pendingRemovals().isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            delay(REMOVAL_RETRY_DELAY_MS)
+            reconcileRemovals()
         }
     }
 
@@ -489,6 +480,6 @@ class DirectDownloadRepository @Inject constructor(
         const val ATTEMPT_SEPARATOR = "\n#"
         const val REMOVAL_ID_PREFIX = "id:"
         const val REGISTRATION_GRACE_MS = 5_000L
-        const val REGISTERED_REMOVAL_RETRY_DELAY_MS = 1_000L
+        const val REMOVAL_RETRY_DELAY_MS = 1_000L
     }
 }

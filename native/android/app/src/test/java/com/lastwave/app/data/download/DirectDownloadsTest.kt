@@ -17,6 +17,7 @@ import io.mockk.slot
 import io.mockk.verify
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -361,13 +362,17 @@ class DirectDownloadsTest {
         coroutineScope {
             repository.startCleanup(this)
             coroutineContext.job.children.toList().forEach { it.join() }
+            lateinit var broadcastCleanup: Job
             afterDownloadQuery = {
                 hiddenDownloads.clear()
+                val activeJobs = coroutineContext.job.children.toSet()
                 receiver.captured.onReceive(context, Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+                broadcastCleanup = coroutineContext.job.children.single { it !in activeJobs }
             }
             repository.clearAll()
+            broadcastCleanup.join()
+            assertThat(descriptions.keys).containsExactly(8L)
         }
-        assertThat(descriptions.keys).containsExactly(8L)
     }
 
     @Test
@@ -394,7 +399,7 @@ class DirectDownloadsTest {
     }
 
     @Test
-    fun clearAllRetriesOnlyRegisteredRemovalsWithoutBroadcastOrPageVisit() = runBlocking<Unit> {
+    fun clearAllRetriesBothRemovalKindsWithoutBroadcastOrPageVisit() = runBlocking<Unit> {
         enqueueWithLateRegistration()
         repository.enqueue("https://example.test/registered.mp3", "Registered")
         status = DownloadManager.STATUS_SUCCESSFUL
@@ -410,10 +415,27 @@ class DirectDownloadsTest {
             repository.clearAll()
         }
 
-        assertThat(repository.hasPendingRemovals()).isTrue()
-        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        assertThat(repository.hasPendingRemovals()).isFalse()
+        assertThat(descriptions.keys).containsExactly(8L)
         verify(exactly = 2) { manager.remove(11L) }
-        verify(exactly = 0) { manager.remove(10L) }
+        verify(exactly = 1) { manager.remove(10L) }
+    }
+
+    @Test
+    fun clearAllRetriesPendingRegistrationWithoutBroadcastOrPageVisit() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        every { context.registerReceiver(any(), any(), any(), null, any()) } returns null
+
+        coroutineScope {
+            repository.startCleanup(this)
+            coroutineContext.job.children.toList().forEach { it.join() }
+            afterDownloadQuery = { hiddenDownloads.clear() }
+            repository.clearAll()
+        }
+
+        assertThat(repository.hasPendingRemovals()).isFalse()
+        assertThat(descriptions.keys).containsExactly(8L)
+        verify(exactly = 1) { manager.remove(10L) }
     }
 
     @Test
