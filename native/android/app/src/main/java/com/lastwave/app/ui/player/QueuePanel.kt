@@ -368,11 +368,12 @@ internal data class QueueRemovalUndo(
     val track: PlayableTrack,
     val index: Int,
     val remainingQueue: List<PlayableTrack>,
-    val playbackGeneration: Long,
+    val queueGeneration: Long,
     val isCasting: Boolean,
 ) {
-    fun canRestore(queue: List<PlayableTrack>, generation: Long, casting: Boolean): Boolean =
-        queue.isNotEmpty() && queue == remainingQueue && generation == playbackGeneration && casting == isCasting
+    fun canRestore(state: MusicPlayerState): Boolean =
+        state.queue.isNotEmpty() && state.queue == remainingQueue &&
+            state.queueGeneration == queueGeneration && state.isCasting == isCasting
 }
 
 private data class PendingQueueMove(val move: QueueDragMove, val playbackGeneration: Long)
@@ -532,15 +533,17 @@ internal fun QueuePanel(
 
     var recentlyRemoved by remember { mutableStateOf<QueueRemovalUndo?>(null) }
     var undoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var restoringUndo by remember { mutableStateOf(false) }
     fun clearUndo() {
         recentlyRemoved = null
         undoJob?.cancel()
         undoJob = null
+        restoringUndo = false
     }
 
-    val shownUndo = recentlyRemoved?.takeIf { it.canRestore(state.queue, playbackGeneration, state.isCasting) }
+    val shownUndo = recentlyRemoved?.takeIf { it.canRestore(state) }
     val observedRemoval = recentlyRemoved
-    LaunchedEffect(state.queue, playbackGeneration, state.isCasting) {
+    LaunchedEffect(state.queue, state.queueGeneration, state.isCasting) {
         if (observedRemoval != null && recentlyRemoved === observedRemoval && shownUndo == null) {
             clearUndo()
         }
@@ -572,8 +575,8 @@ internal fun QueuePanel(
                 track = track,
                 index = index,
                 remainingQueue = expectedQueue.toMutableList().apply { removeAt(index) },
-                playbackGeneration = player.playRequestGeneration.get(),
-                isCasting = player.isCasting,
+                queueGeneration = state.queueGeneration,
+                isCasting = state.isCasting,
             )
             undoJob = scope.launch {
                 delay(undoTimeoutMillis)
@@ -1022,20 +1025,21 @@ internal fun QueuePanel(
                     )
                     TextButton(
                         onClick = {
-                            player.onMain {
-                                if (recentlyRemoved !== removed) return@onMain
-                                val canRestore = removed.canRestore(
-                                    player.state.value.queue,
-                                    player.playRequestGeneration.get(),
-                                    player.isCasting,
-                                )
-                                clearUndo()
-                                if (canRestore) {
-                                    player.insertQueueItem(removed.index, removed.track)
-                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            if (recentlyRemoved === removed && !restoringUndo) {
+                                undoJob?.cancel()
+                                restoringUndo = true
+                                undoJob = scope.launch {
+                                    try {
+                                        if (player.restoreQueueItem(removed.index, removed.track, removed::canRestore)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        }
+                                    } finally {
+                                        if (recentlyRemoved === removed) clearUndo()
+                                    }
                                 }
                             }
                         },
+                        enabled = !restoringUndo,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.inversePrimary
                         ),

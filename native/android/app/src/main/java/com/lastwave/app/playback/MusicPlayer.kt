@@ -2884,11 +2884,13 @@ class MusicPlayer @Inject constructor(
             onMain {
                 cancelPendingPlaybackResolution()
                 ensureForegroundService()
-                _state.value = _state.value.copy(current = selectedTrack, queue = tracks,
+                val live = _state.value
+                _state.value = live.copy(current = selectedTrack, queue = tracks,
                     currentIndex = selectedIndex, positionMs = startPositionMs,
                     durationMs = selectedTrack.durationMs ?: findKnownDuration(selectedTrack) ?: 0L,
                     sourceLabel = sourceLabel, isEndlessQueue = endlessDiscover,
-                    shuffleEnabled = startShuffled, error = null)
+                    shuffleEnabled = startShuffled, error = null,
+                    queueGeneration = if (replaceQueue) live.queueGeneration + 1 else live.queueGeneration)
                 durationOwnerMediaId = selectedTrack.mediaIdKey()
                 castPlayback?.load(_state.value)
             }
@@ -2940,7 +2942,7 @@ class MusicPlayer @Inject constructor(
                 durationMs = selectedTrack.durationMs ?: findKnownDuration(selectedTrack) ?: 0L,
                 shuffleEnabled = shuffleEnabled,
                 repeatMode = live.repeatMode,
-            ).withSubsystemStateFrom(live) }
+            ).withSubsystemStateFrom(live, replacesQueue = replaceQueue) }
             durationOwnerMediaId = selectedTrack.mediaIdKey()
             persistPlaybackSession()
         }
@@ -4260,7 +4262,7 @@ class MusicPlayer @Inject constructor(
         player.shuffleModeEnabled = false
         preparedStreams.clear()
         if (clearSession) {
-            _state.update { live -> MusicPlayerState().withSubsystemStateFrom(live) }
+            _state.update { live -> MusicPlayerState().withSubsystemStateFrom(live, replacesQueue = true) }
             clearPersistedPlaybackSession()
             applicationScope.launch(Dispatchers.IO) { WidgetUpdater.clear(appContext) }
         } else {
@@ -4327,10 +4329,24 @@ class MusicPlayer @Inject constructor(
         refresh(player)
         return true
     }
-    fun insertQueueItem(index: Int, track: PlayableTrack) = onMain {
+    internal suspend fun restoreQueueItem(
+        index: Int,
+        track: PlayableTrack,
+        canRestore: (MusicPlayerState) -> Boolean,
+    ): Boolean = withContext(Dispatchers.Main.immediate) {
+        // A pending selection still addresses the timeline by index.
+        // Let it finish and recheck the queue before inserting an item.
+        while (canRestore(_state.value)) {
+            val selection = playRequest?.takeUnless { it.isCompleted }
+                ?: unavailableSkipJob?.takeUnless { it.isCompleted }
+                ?: playbackRecoveryJob?.takeUnless { it.isCompleted }
+                ?: break
+            selection.join()
+        }
+        val snapshot = _state.value
+        if (!canRestore(snapshot)) return@withContext false
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
-            val snapshot = _state.value
             val queue = snapshot.queue.toMutableList()
             val safeIndex = index.coerceIn(0, queue.size)
             queue.add(safeIndex, enriched)
@@ -4338,12 +4354,14 @@ class MusicPlayer @Inject constructor(
                 .coerceIn(queue.indices)
             _state.value = snapshot.copy(queue = queue, currentIndex = currentIndex, current = queue[currentIndex])
             persistPlaybackSession()
-            return@onMain
+            return@withContext true
         }
+        if (player.mediaItemCount != snapshot.queue.size) return@withContext false
         val safeIndex = index.coerceIn(0, player.mediaItemCount)
         player.addMediaItem(safeIndex, enriched.toMediaItem())
         refresh(player)
         persistPlaybackSession()
+        true
     }
     fun clearQueueKeepCurrent() = onMain {
         cancelCrossfade()

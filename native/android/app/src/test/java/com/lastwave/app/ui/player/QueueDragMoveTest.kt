@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.withSubsystemStateFrom
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,15 +65,20 @@ class QueueDragMoveTest {
     }
 
     @Test
-    fun removalUndoRequiresTheSameRemainingQueueAndPlaybackRequest() {
+    fun removalUndoSurvivesTrackChangeButExpiresAfterQueueReplacement() {
         val remaining = listOf(trackA, trackC)
-        val undo = QueueRemovalUndo(trackB, 1, remaining, playbackGeneration = 8L, isCasting = false)
+        val undo = QueueRemovalUndo(trackB, 1, remaining, queueGeneration = 8L, isCasting = false)
+        val playing = MusicPlayerState(current = trackA, queue = remaining, currentIndex = 0, queueGeneration = 8L)
+        val afterTrackChange = MusicPlayerState(current = trackC, queue = remaining, currentIndex = 1)
+            .withSubsystemStateFrom(playing)
+        val afterReplacement = afterTrackChange.withSubsystemStateFrom(playing, replacesQueue = true)
 
-        assertTrue(undo.canRestore(remaining, generation = 8L, casting = false))
-        assertFalse(undo.canRestore(emptyList(), generation = 8L, casting = false))
-        assertFalse(undo.canRestore(listOf(trackA), generation = 8L, casting = false))
-        assertFalse(undo.canRestore(listOf(trackC, trackA), generation = 8L, casting = false))
-        assertFalse(undo.canRestore(remaining, generation = 9L, casting = false))
-        assertFalse(undo.canRestore(remaining, generation = 8L, casting = true))
+        assertTrue(undo.canRestore(playing))
+        assertTrue(undo.canRestore(afterTrackChange))
+        assertFalse(undo.canRestore(afterReplacement))
+        assertFalse(undo.canRestore(playing.copy(queue = emptyList())))
+        assertFalse(undo.canRestore(playing.copy(queue = listOf(trackA))))
+        assertFalse(undo.canRestore(playing.copy(queue = listOf(trackC, trackA))))
+        assertFalse(undo.canRestore(playing.copy(isCasting = true)))
     }
 }
