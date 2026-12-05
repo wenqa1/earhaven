@@ -15,6 +15,8 @@ import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.generate.LocalAudioFormats
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,6 +24,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import java.io.File
 import java.io.FileNotFoundException
@@ -38,56 +44,150 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
-private class SavedWebDav(val id: String, val address: String, val username: String, val password: String) {
+private class SavedWebDav(
+    val id: String,
+    val address: String,
+    val username: String,
+    val password: String,
+) {
     val root get() = webDavRoot(address, BuildConfig.DEBUG)
     val authorization get() = webDavAuthorization(username, password)
 }
 
-internal data class WebDavFolder(val connectionId: String, val url: HttpUrl, val entries: List<WebDavEntry>) {
-    fun playbackUrl(entry: WebDavEntry): String = "$WEBDAV_SCHEME://$connectionId${entry.url.encodedPath}"
+private class LoadedWebDav(val connection: SavedWebDav, val previewPlaylist: WebDavPlaylist?)
+
+@Serializable
+internal data class WebDavPlaylist(val connectionId: String, val name: String?)
+internal data class WebDavConnectionInfo(val address: String, val username: String, val playlist: WebDavPlaylist)
+
+internal data class WebDavFolder(val playlist: WebDavPlaylist, val url: HttpUrl, val entries: List<WebDavEntry>) {
+    fun playbackUrl(entry: WebDavEntry): String = "$WEBDAV_SCHEME://${playlist.connectionId}${entry.url.encodedPath}"
 }
 
 @Singleton
-class WebDavRepository @Inject constructor(@ApplicationContext context: Context) {
-    private val store = AtomicFile(File(context.noBackupFilesDir, "webdav_connection"))
-    private val client = WebDavClient()
-    private val connectionChanges = Mutex()
+class WebDavRepository internal constructor(
+    directory: File,
+    private val keyStore: () -> KeyStore,
+    private val client: WebDavClient = WebDavClient(),
+) {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        context.noBackupFilesDir,
+        { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } },
+    )
 
-    internal suspend fun savedAddress(): Pair<String, String>? = withContext(Dispatchers.IO) {
-        load()?.let { it.address to it.username }
+    private val store = AtomicFile(File(directory, "webdav_connection"))
+    private val playlistStore = AtomicFile(File(directory, "webdav_playlist"))
+    private val connectionChanges = Mutex()
+    private val savedPlaylist = MutableStateFlow<WebDavPlaylist?>(null)
+    internal val playlist = savedPlaylist.onStart {
+        connectionChanges.withLock {
+            savedPlaylist.value = try {
+                savedConnection()?.playlist
+            } catch (_: WebDavException) {
+                // The WebDAV screen handles storage errors and lets the user remove the connection.
+                null
+            }
+        }
     }
+
+    internal suspend fun savedConnection(): WebDavConnectionInfo? = withContext(Dispatchers.IO) { loadConnectionInfo() }
 
     internal suspend fun connect(address: String, user: String, password: String): WebDavFolder = connectionChanges.withLock {
         val root = webDavRoot(address, BuildConfig.DEBUG)
         val username = user.trim()
         val previous = withContext(Dispatchers.IO) { load() }
-        val matching = previous?.takeIf { it.root == root && it.username == username }
+        val matching = previous?.takeIf { it.connection.root == root && it.connection.username == username }
         val current = SavedWebDav(
-            matching?.id ?: UUID.randomUUID().toString(), root.toString(), username,
-            password.ifEmpty { matching?.password.orEmpty() },
+            matching?.connection?.id ?: UUID.randomUUID().toString(), root.toString(), username,
+            password.ifEmpty { matching?.connection?.password.orEmpty() },
         )
         val entries = client.list(root, root, current.authorization)
-        withContext(Dispatchers.IO) { save(current) }
-        WebDavFolder(current.id, root, entries)
+        val playlist = withContext(Dispatchers.IO) { saveConnection(current, matching) }
+        WebDavFolder(playlist, root, entries)
+    }
+
+    internal suspend fun renamePlaylist(connectionId: String, name: String): WebDavPlaylist = connectionChanges.withLock {
+        withContext(Dispatchers.IO) {
+            synchronized(this@WebDavRepository) {
+                val saved = load()?.takeIf { it.connection.id == connectionId }
+                    ?: throw WebDavException(WebDavProblem.STORAGE)
+                if (saved.previewPlaylist != null) migratePreviewConnection(saved)
+                val updated = WebDavPlaylist(connectionId, name.trim())
+                writeEncrypted(playlistStore, Json.encodeToString(updated))
+                savedPlaylist.value = updated
+                updated
+            }
+        }
     }
 
     internal suspend fun browse(folder: HttpUrl? = null): WebDavFolder? {
-        val saved = withContext(Dispatchers.IO) { load() } ?: return null
+        val (saved, playlist) = withContext(Dispatchers.IO) {
+            synchronized(this@WebDavRepository) {
+                load()?.let { it.connection to playlistFor(it) }
+            }
+        } ?: return null
         val root = saved.root
         val target = folder ?: root
-        return WebDavFolder(saved.id, target, client.list(root, target, saved.authorization))
+        return WebDavFolder(playlist, target, client.list(root, target, saved.authorization))
     }
 
     internal suspend fun clear() = connectionChanges.withLock {
         withContext(Dispatchers.IO) {
             synchronized(this@WebDavRepository) {
                 storageOperation {
-                    store.delete()
+                    deleteFile(playlistStore)
+                    deleteFile(store)
                     keyStore().deleteEntry(KEY_ALIAS)
-                    if (store.baseFile.exists()) throw WebDavException(WebDavProblem.STORAGE)
                 }
             }
+            savedPlaylist.value = null
         }
+    }
+
+    @Synchronized
+    private fun loadConnectionInfo(): WebDavConnectionInfo? {
+        val saved = load() ?: return null
+        val connection = saved.connection
+        val playlist = if (saved.previewPlaylist == null) playlistFor(saved) else {
+            try {
+                migratePreviewConnection(saved)
+            } catch (_: WebDavException) {
+                playlistFor(saved)
+            }
+        }
+        return WebDavConnectionInfo(connection.address, connection.username, playlist)
+    }
+
+    private fun migratePreviewConnection(saved: LoadedWebDav): WebDavPlaylist {
+        val playlist = playlistFor(saved, preservePreviewName = true)
+        writeConnection(saved.connection)
+        return playlist
+    }
+
+    @Synchronized
+    private fun saveConnection(connection: SavedWebDav, matching: LoadedWebDav?): WebDavPlaylist {
+        val playlist = matching?.let { playlistFor(it, preservePreviewName = true) }
+            ?: WebDavPlaylist(connection.id, null)
+        writeConnection(connection)
+        if (matching == null) playlistStore.delete()
+        savedPlaylist.value = playlist
+        return playlist
+    }
+
+    private fun playlistFor(saved: LoadedWebDav, preservePreviewName: Boolean = false): WebDavPlaylist {
+        val connectionId = saved.connection.id
+        val stored = try {
+            storageOperation {
+                readEncrypted(playlistStore)?.let { Json.decodeFromString<WebDavPlaylist>(it) }
+                    ?.takeIf { it.connectionId == connectionId }
+            }
+        } catch (_: WebDavException) {
+            null
+        }
+        if (stored != null) return stored
+        val preview = saved.previewPlaylist ?: return WebDavPlaylist(connectionId, null)
+        if (preservePreviewName && preview.name != null) writeEncrypted(playlistStore, Json.encodeToString(preview))
+        return preview
     }
 
     @OptIn(UnstableApi::class)
@@ -96,7 +196,7 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
         object : ResolvingDataSource.Resolver {
             override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                 val reference = dataSpec.uri
-                val saved = load() ?: throw WebDavException(WebDavProblem.PLAYBACK)
+                val saved = load()?.connection ?: throw WebDavException(WebDavProblem.PLAYBACK)
                 val target = resolveWebDavMedia(saved.root, saved.id, reference)
                 val headers = saved.authorization?.let { mapOf("Authorization" to it) }.orEmpty()
                 return dataSpec.buildUpon().setUri(target.toString()).setHttpRequestHeaders(headers).build()
@@ -107,22 +207,45 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
     )
 
     @Synchronized
-    private fun load(): SavedWebDav? = storageOperation {
+    private fun load(): LoadedWebDav? = storageOperation {
+        val contents = readEncrypted(store) ?: return@storageOperation null
+        val fields = Json.parseToJsonElement(contents).jsonObject
+        val previewName = fields[PREVIEW_PLAYLIST_NAME]
+        val connection = Json.decodeFromJsonElement<SavedWebDav>(
+            if (previewName == null) fields else JsonObject(fields - PREVIEW_PLAYLIST_NAME),
+        )
+        val previewPlaylist = previewName?.let {
+            val name = (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
+            WebDavPlaylist(connection.id, name)
+        }
+        LoadedWebDav(connection, previewPlaylist)
+    }
+
+    private fun writeConnection(connection: SavedWebDav) = writeEncrypted(store, Json.encodeToString(connection))
+
+    private fun deleteFile(file: AtomicFile) {
+        file.delete()
+        val baseFile = file.baseFile
+        if (baseFile.exists() || File("${baseFile.path}.new").exists() || File("${baseFile.path}.bak").exists()) {
+            throw WebDavException(WebDavProblem.STORAGE)
+        }
+    }
+
+    private fun readEncrypted(file: AtomicFile): String? {
         val encrypted = try {
-            store.openRead().use { it.readBytes() }
+            file.openRead().use { it.readBytes() }
         } catch (e: FileNotFoundException) {
-            if (store.baseFile.exists()) throw e
-            return@storageOperation null
+            if (file.baseFile.exists()) throw e
+            return null
         }
         if (encrypted.size < IV_BYTES + TAG_BYTES) throw WebDavException(WebDavProblem.STORAGE)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: throw WebDavException(WebDavProblem.STORAGE)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * Byte.SIZE_BITS, encrypted.copyOfRange(0, IV_BYTES)))
-        Json.decodeFromString<SavedWebDav>(cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES).decodeToString())
+        return cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES).decodeToString()
     }
 
-    @Synchronized
-    private fun save(saved: SavedWebDav) = storageOperation {
+    private fun writeEncrypted(file: AtomicFile, contents: String) = storageOperation {
         val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey
             ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
                 init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -135,20 +258,18 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == IV_BYTES)
-        val encrypted = cipher.iv + cipher.doFinal(Json.encodeToString(saved).encodeToByteArray())
-        val stream = store.startWrite()
+        val encrypted = cipher.iv + cipher.doFinal(contents.encodeToByteArray())
+        val stream = file.startWrite()
         try {
             stream.write(encrypted)
             stream.fd.sync()
         } catch (e: IOException) {
-            store.failWrite(stream)
+            file.failWrite(stream)
             throw e
         }
-        store.finishWrite(stream)
-        if (!store.readFully().contentEquals(encrypted)) throw WebDavException(WebDavProblem.STORAGE)
+        file.finishWrite(stream)
+        if (!file.readFully().contentEquals(encrypted)) throw WebDavException(WebDavProblem.STORAGE)
     }
-
-    private fun keyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private inline fun <T> storageOperation(block: () -> T): T = try {
         block()
@@ -164,6 +285,7 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
 
     private companion object {
         const val KEY_ALIAS = "earhaven.webdav.connection"
+        const val PREVIEW_PLAYLIST_NAME = "playlistName"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BYTES = 16

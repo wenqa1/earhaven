@@ -194,6 +194,7 @@ fun PlaylistScreen(
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val webDavPlaylist by viewModel.webDavPlaylist.collectAsStateWithLifecycle(initialValue = null)
     val context = LocalContext.current
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
@@ -238,7 +239,9 @@ fun PlaylistScreen(
                 subtitle = if (selectedPlaylists.isNotEmpty()) {
                     stringResource(R.string.pl_select_more_hint)
                 } else {
-                    val totalPlaylistsCount = state.playlists.size + (if (state.isSpotifySyncEnabled) state.spotifyPlaylists.size else 0)
+                    val spotifyCount = if (state.isSpotifySyncEnabled) state.spotifyPlaylists.size else 0
+                    val webDavCount = if (webDavPlaylist != null) 1 else 0
+                    val totalPlaylistsCount = state.playlists.size + spotifyCount + webDavCount
                     // A playlist whose remote count is still unknown adds 0 rather than hiding the whole total.
                     val totalTracks = state.playlists.sumOf { it.remoteTrackCount ?: it.tracks.size } +
                         (if (state.isSpotifySyncEnabled) state.spotifyPlaylists.sumOf { it.trackCount ?: 0 } else 0)
@@ -466,7 +469,14 @@ fun PlaylistScreen(
                 (downloadTitle.contains(searchQuery.trim(), ignoreCase = true) || "downloads".contains(searchQuery.trim(), ignoreCase = true))) &&
                 (selectedFilter == PlaylistFilter.ALL || selectedFilter == PlaylistFilter.IMPORTED)
 
-            val showWebDav = selectedFilter == PlaylistFilter.ALL && searchQuery.isBlank()
+            val webDavTitle = webDavPlaylist?.name ?: stringResource(
+                if (webDavPlaylist == null) R.string.webdav_title else R.string.webdav_playlist_title,
+            )
+            val search = searchQuery.trim()
+            val matchesWebDav = webDavTitle.contains(search, ignoreCase = true) || "WebDAV".contains(search, ignoreCase = true)
+            val showWebDav = selectedFilter == PlaylistFilter.ALL &&
+                (search.isBlank() || (webDavPlaylist != null && matchesWebDav))
+            val showSavedWebDav = showWebDav && webDavPlaylist != null
             val hasHeroRow = localSongsPlaylist != null || showDownloadsCard
             val heroCardCount = (if (localSongsPlaylist != null) 1 else 0) + (if (showDownloadsCard) 1 else 0)
             val totalPlaylistCount = effectiveSpotify.size + filteredPlaylists.size
@@ -478,7 +488,7 @@ fun PlaylistScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             ) {
                 when {
-                    state.isLoading && state.playlists.isEmpty() && !state.isGenerating -> LoadingState()
+                    state.isLoading && state.playlists.isEmpty() && !showSavedWebDav && !state.isGenerating -> LoadingState()
                     !hasHeroRow && !showWebDav && filteredPlaylists.isEmpty() && !state.isGenerating &&
                         effectiveSpotify.isEmpty() -> EmptyState()
                     else -> LazyColumn(
@@ -543,8 +553,10 @@ fun PlaylistScreen(
                                     icon = Icons.Filled.CloudSync,
                                     iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                     iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.webdav_title),
-                                    subtitle = stringResource(R.string.webdav_settings_description),
+                                    title = webDavTitle,
+                                    subtitle = stringResource(
+                                        if (webDavPlaylist == null) R.string.webdav_settings_description else R.string.webdav_playlist_description,
+                                    ),
                                     onClick = onOpenWebDav,
                                 )
                             }

@@ -114,7 +114,7 @@ class WebDavClientTest {
         stored.writeBytes(ByteArray(5))
         try {
             val error = assertThrows(WebDavException::class.java) {
-                runBlocking { WebDavRepository(context).savedAddress() }
+                runBlocking { WebDavRepository(context).savedConnection() }
             }
             assertThat(error.problem).isEqualTo(WebDavProblem.STORAGE)
         } finally {

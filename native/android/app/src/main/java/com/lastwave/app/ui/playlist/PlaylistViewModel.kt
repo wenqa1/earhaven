@@ -14,6 +14,7 @@ import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.isYouTubeOnly
 import com.lastwave.app.data.repository.AuthRepository
+import com.lastwave.app.data.webdav.WebDavRepository
 import com.lastwave.app.util.FileExportHelper
 import com.lastwave.app.util.PlaylistExportFormat
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,10 +99,12 @@ class PlaylistViewModel @Inject constructor(
     private val spotifyPlaylistImporter: SpotifyPlaylistImporter,
     private val spotifyPreferences: SpotifyPreferences,
     private val settingsPreferences: SettingsPreferences,
+    webDavRepository: WebDavRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlaylistUiState())
     val uiState: StateFlow<PlaylistUiState> = _uiState.asStateFlow()
+    internal val webDavPlaylist = webDavRepository.playlist
 
     /** Songs saved for offline, for Library's Downloads card. */
     val downloadedCount: StateFlow<Int> = trackDownloadManager.downloadedTrackDao.getAll()

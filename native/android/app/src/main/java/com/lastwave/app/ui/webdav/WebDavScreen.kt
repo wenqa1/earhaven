@@ -3,9 +3,9 @@ package com.lastwave.app.ui.webdav
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,13 +16,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,10 +32,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,39 +52,99 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.R
 import com.lastwave.app.data.webdav.WebDavProblem
+import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.PredictiveBackScreen
+import com.lastwave.app.ui.common.safeDrawingBottomPadding
+import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmRemoval by remember { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
+    val playlist = state.playlist
+    val playlistTitle = playlist?.name ?: stringResource(R.string.webdav_playlist_title)
+    val directoryName = state.breadcrumbs.lastOrNull()?.name ?: playlistTitle.takeIf { playlist != null }
+    val headerTitle = stringResource(R.string.webdav_header_title)
     val back = {
         if (state.breadcrumbs.isEmpty()) onBack() else viewModel.goUp()
     }
-    PredictiveBackScreen(onBack = back, enabled = !state.editing && !confirmRemoval) {
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.webdav_title)) },
-                navigationIcon = {
-                    IconButton(onClick = back, enabled = !state.busy || state.breadcrumbs.isEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.storage_back))
+    PredictiveBackScreen(onBack = back, enabled = !state.editing && !state.renaming && !confirmRemoval) {
+        GlassHeaderLayout(
+            modifier = Modifier.fillMaxSize(),
+            header = { modifier, backdrop ->
+                ExpressiveHeader(
+                    title = headerTitle,
+                    onBack = back,
+                    modifier = modifier,
+                    backdrop = backdrop,
+                    titleStyle = MaterialTheme.typography.titleLarge,
+                ) {
+                    if (playlist != null) {
+                        IconButton(onClick = viewModel::refresh, enabled = !state.busy) {
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.webdav_refresh))
+                        }
                     }
-                },
-            )
-        }) { inset ->
-            Column(Modifier.fillMaxSize().padding(inset), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (playlist != null && state.breadcrumbs.isEmpty()) {
+                        IconButton(onClick = { showActions = true }, enabled = !state.busy) {
+                            Icon(Icons.Filled.MoreVert, stringResource(R.string.webdav_playlist_actions))
+                        }
+                        DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.webdav_rename_playlist)) },
+                                onClick = {
+                                    showActions = false
+                                    viewModel.editPlaylistName()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.webdav_edit)) },
+                                onClick = {
+                                    showActions = false
+                                    viewModel.edit()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.webdav_remove)) },
+                                onClick = {
+                                    showActions = false
+                                    confirmRemoval = true
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { topInset ->
+            Box(
+                Modifier.fillMaxSize().safeHorizontalContentPadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 LazyColumn(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = LocalMiniPlayerScrollClearance.current + 20.dp),
+                    contentPadding = PaddingValues(
+                        top = topInset,
+                        bottom = LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding() + 20.dp,
+                    ),
                 ) {
                     item {
                         AnimatedVisibility(state.busy) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                     }
-                    if (state.address.isBlank() && state.folder == null && !state.busy) {
+                    if (directoryName != null) {
+                        item {
+                            Text(
+                                directoryName,
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .semantics { heading() },
+                            )
+                        }
+                    }
+                    if (playlist == null && !state.busy) {
                         item {
                             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(Icons.Filled.CloudSync, null, tint = MaterialTheme.colorScheme.primary)
@@ -95,28 +157,21 @@ internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltV
                                 }
                             }
                         }
-                    } else if (state.address.isNotBlank()) {
+                    }
+                    val folder = state.folder
+                    if (folder?.entries?.any { !it.isFolder } == true) {
                         item {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text(
-                                    state.breadcrumbs.lastOrNull()?.name ?: stringResource(R.string.webdav_root),
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                                if (state.breadcrumbs.isEmpty()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        FilledTonalButton(onClick = viewModel::edit, enabled = !state.busy) {
-                                            Text(stringResource(R.string.webdav_edit))
-                                        }
-                                        TextButton(onClick = { confirmRemoval = true }, enabled = !state.busy) {
-                                            Text(stringResource(R.string.webdav_remove))
-                                        }
-                                    }
-                                }
+                            FilledTonalButton(
+                                onClick = viewModel::playAll,
+                                enabled = !state.busy,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                Text(stringResource(R.string.feed_play_all))
                             }
                         }
                     }
                     val problem = state.problem
-                    if (problem != null && !state.editing) {
+                    if (problem != null && !state.editing && !state.renaming) {
                         item {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 Text(stringResource(problem.messageRes()), color = MaterialTheme.colorScheme.error)
@@ -148,6 +203,39 @@ internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltV
 
     if (state.editing) {
         WebDavConnectionDialog(state, viewModel::cancelEdit, viewModel::connect)
+    }
+    if (state.renaming && playlist != null) {
+        var name by remember(playlist.connectionId) { mutableStateOf(playlistTitle) }
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) viewModel.cancelPlaylistRename() },
+            title = { Text(stringResource(R.string.webdav_rename_playlist)) },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(120) },
+                        label = { Text(stringResource(R.string.webdav_playlist_name)) },
+                        singleLine = true,
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    state.problem?.let { Text(stringResource(it.messageRes()), color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.renamePlaylist(name) }, enabled = !state.busy && name.isNotBlank()) {
+                    Text(stringResource(R.string.common_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::cancelPlaylistRename, enabled = !state.busy) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
     if (confirmRemoval) {
         AlertDialog(
