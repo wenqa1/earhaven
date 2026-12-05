@@ -201,6 +201,10 @@ internal class VideoAudioImportViewModel @Inject constructor(
         conversion.task.value?.let { conversion.cancel(it.id) }
     }
 
+    fun retryCleanup() {
+        conversion.task.value?.let { conversion.retryCleanup(it.id) }
+    }
+
     fun resumeConversion() {
         conversion.task.value?.let { conversion.resume(it.id) }
     }

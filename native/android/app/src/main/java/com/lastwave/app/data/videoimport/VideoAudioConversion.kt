@@ -38,7 +38,7 @@ internal enum class VideoAudioPhase {
 
     val running: Boolean get() = this == PREPARING || this == CONVERTING || this == CANCELLING || this == SAVING
     val unfinished: Boolean get() = running || this == INTERRUPTED || this == CLEANUP_FAILED
-    val canCancel: Boolean get() = this == PREPARING || this == CONVERTING || this == INTERRUPTED || this == CLEANUP_FAILED
+    val canCancel: Boolean get() = this == PREPARING || this == CONVERTING || this == INTERRUPTED
 }
 
 internal data class VideoAudioTask(
@@ -63,41 +63,43 @@ class VideoAudioConversion @Inject internal constructor(
     private var request: Pair<Uri, Bitmap?>? = null
     private var saved: SavedVideoAudioTask? = null
     private var worker: Job? = null
-    private var discard: Job? = null
+    private var cleanupJob: Job? = null
     private var clearing = false
-    private val restored = scope.async {
+    private var restoreCleanupPending = false
+    private val restored = scope.async { restoreSavedTask() }
+
+    private suspend fun restoreSavedTask() {
         try {
-            val (stored, cleanupFailed) = withContext(Dispatchers.IO) {
-                val stored = store.load()
-                try {
-                    if (store.isDiscarded()) {
-                        stored?.let(::releaseSource)
-                        store.clear()
-                        null to false
-                    } else {
-                        store.removeInterruptedParts(keepSnapshot = stored?.snapshotDigest != null)
-                        stored to false
-                    }
-                } catch (_: IOException) {
-                    stored to true
-                }
+            val (stored, discarded) = withContext(Dispatchers.IO) {
+                store.load() to store.isDiscarded()
             }
             saved = stored
-            _task.value = if (cleanupFailed) {
-                VideoAudioTask(
-                    id = stored?.id ?: UUID.randomUUID().toString(),
+            try {
+                if (discarded) {
+                    clearStored()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        store.removeInterruptedParts(keepSnapshot = stored?.snapshotDigest != null)
+                    }
+                }
+            } catch (_: IOException) {
+                restoreCleanupPending = !discarded
+                _task.value = VideoAudioTask(
+                    id = stored?.id ?: _task.value?.id ?: UUID.randomUUID().toString(),
                     title = stored?.title.orEmpty(),
                     durationMs = stored?.durationMs ?: 0L,
                     phase = VideoAudioPhase.CLEANUP_FAILED,
                     error = R.string.video_audio_cleanup_failed,
                 )
-            } else {
-                stored?.let { restore(it) }
+                return
             }
+            restoreCleanupPending = false
+            _task.value = saved?.let { restore(it) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            saved?.let { _task.value = it.asTask(VideoAudioPhase.FAILED, error = R.string.video_audio_convert_failed) }
+            restoreCleanupPending = false
+            _task.value = saved?.asTask(VideoAudioPhase.FAILED, error = R.string.video_audio_convert_failed)
         }
     }
 
@@ -117,8 +119,17 @@ class VideoAudioConversion @Inject internal constructor(
         }
         val result = when {
             stored.resultPath != null -> importer.savedResult(stored.resultPath)
-            stored.snapshotDigest != null && stored.source != null ->
-                importer.savedConversion(Uri.parse(stored.source), decode(stored.snapshotDigest))
+            stored.snapshotDigest != null && stored.source != null -> {
+                val uri = Uri.parse(stored.source)
+                val digest = decode(stored.snapshotDigest)
+                try {
+                    importer.savedConversion(uri, digest)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            }
             else -> null
         }
         if (result != null) {
@@ -146,7 +157,7 @@ class VideoAudioConversion @Inject internal constructor(
     }
 
     internal fun start(source: VideoAudioSource, cover: Bitmap?) {
-        if (!restored.isCompleted || clearing || worker != null || discard != null ||
+        if (!restored.isCompleted || clearing || worker != null || cleanupJob != null ||
             _task.value?.phase?.unfinished == true
         ) return
         val task = VideoAudioTask(UUID.randomUUID().toString(), source.title, source.durationMs, VideoAudioPhase.PREPARING)
@@ -156,7 +167,7 @@ class VideoAudioConversion @Inject internal constructor(
 
     internal fun resume(id: String) {
         val task = _task.value ?: return
-        if (clearing || worker != null || discard != null || task.id != id || task.phase != VideoAudioPhase.INTERRUPTED) return
+        if (clearing || worker != null || cleanupJob != null || task.id != id || task.phase != VideoAudioPhase.INTERRUPTED) return
         startService(task.copy(phase = VideoAudioPhase.PREPARING, progress = 0, error = null))
     }
 
@@ -314,25 +325,43 @@ class VideoAudioConversion @Inject internal constructor(
 
     internal fun cancel(id: String): Job? {
         val task = _task.value ?: return null
-        if (task.id != id || !task.phase.canCancel || clearing || discard != null) return null
-        _task.value = task.copy(phase = VideoAudioPhase.CANCELLING, error = null)
+        if (task.id != id || !task.phase.canCancel) return null
+        return startCleanup(task, restoreAfterCleanup = false)
+    }
+
+    internal fun retryCleanup(id: String): Job? {
+        val task = _task.value ?: return null
+        if (task.id != id || task.phase != VideoAudioPhase.CLEANUP_FAILED) return null
+        return startCleanup(task, restoreAfterCleanup = restoreCleanupPending)
+    }
+
+    private fun startCleanup(task: VideoAudioTask, restoreAfterCleanup: Boolean): Job? {
+        if (clearing || cleanupJob != null) return null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                discardStored()
-                _task.value = task.copy(phase = VideoAudioPhase.CANCELLED, error = null)
+                if (restoreAfterCleanup) {
+                    restoreSavedTask()
+                    if (_task.value?.phase != VideoAudioPhase.CLEANUP_FAILED) {
+                        VideoAudioConversionService.dismissNotification(context)
+                    }
+                } else {
+                    discardStored()
+                    _task.value = task.copy(phase = VideoAudioPhase.CANCELLED, error = null)
+                }
             } catch (_: IOException) {
                 _task.value = task.copy(phase = VideoAudioPhase.CLEANUP_FAILED, error = R.string.video_audio_cleanup_failed)
             } finally {
-                discard = null
+                cleanupJob = null
             }
         }
-        discard = job
+        cleanupJob = job
+        _task.value = task.copy(phase = VideoAudioPhase.CANCELLING, error = null)
         job.start()
         return job
     }
 
     internal suspend fun awaitDiscard() {
-        discard?.join()
+        cleanupJob?.join()
     }
 
     internal suspend fun clearSavedData(clearLibrary: suspend () -> Unit) = withContext(Dispatchers.Main.immediate) {
@@ -341,7 +370,7 @@ class VideoAudioConversion @Inject internal constructor(
         clearing = true
         try {
             withContext(NonCancellable) {
-                discard?.join()
+                cleanupJob?.join()
                 val task = _task.value
                 _task.value = task?.copy(phase = VideoAudioPhase.CANCELLING)
                 try {
@@ -361,10 +390,13 @@ class VideoAudioConversion @Inject internal constructor(
     }
 
     private suspend fun discardStored() {
+        restoreCleanupPending = false
         try {
-            val hasTask = request != null || worker != null || saved != null
+            val hasUnfinishedTask = request != null || worker != null || saved?.source != null
             withContext(Dispatchers.IO) {
-                if (!store.isDiscarded() && (hasTask || store.load() != null)) store.markDiscarded()
+                if (!store.isDiscarded() && (hasUnfinishedTask || store.load()?.source != null)) {
+                    store.markDiscarded()
+                }
             }
         } finally {
             request = null

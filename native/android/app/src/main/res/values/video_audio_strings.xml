@@ -18,7 +18,7 @@
     <string name="video_audio_converting">Converting to MP3…</string>
     <string name="video_audio_progress">Converting to MP3 · %1$d%%</string>
     <string name="video_audio_saving">Saving to Local songs…</string>
-    <string name="video_audio_cancelling">Cancelling conversion…</string>
+    <string name="video_audio_cancelling">Cleaning up conversion files…</string>
     <string name="video_audio_cancelled">Conversion cancelled</string>
     <string name="video_audio_interrupted">Conversion was interrupted. Restart to finish saving the MP3.</string>
     <string name="video_audio_resume">Restart conversion</string>

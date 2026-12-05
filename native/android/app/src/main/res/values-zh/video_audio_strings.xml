@@ -18,7 +18,7 @@
     <string name="video_audio_converting">正在转换 MP3</string>
     <string name="video_audio_progress">正在转换 MP3 · %1$d%%</string>
     <string name="video_audio_saving">正在保存到本地歌曲</string>
-    <string name="video_audio_cancelling">正在取消转换</string>
+    <string name="video_audio_cancelling">正在清理转换临时文件</string>
     <string name="video_audio_cancelled">已取消转换</string>
     <string name="video_audio_interrupted">转换已中断。重新转换后即可保存 MP3。</string>
     <string name="video_audio_resume">重新转换</string>

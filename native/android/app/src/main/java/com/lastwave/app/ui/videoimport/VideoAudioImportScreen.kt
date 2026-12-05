@@ -163,7 +163,9 @@ internal fun VideoAudioImportScreen(
                                     if (duration != null && duration > 0) {
                                         Text(formatDuration(duration), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    ConversionProgress(state, viewModel::cancel, viewModel::resumeConversion)
+                                    ConversionProgress(
+                                        state, viewModel::cancel, viewModel::resumeConversion, viewModel::retryCleanup,
+                                    )
                                 }
                             }
                         }
@@ -326,6 +328,7 @@ private fun ConversionProgress(
     state: VideoAudioImportState,
     onCancel: () -> Unit,
     onResume: () -> Unit,
+    onRetryCleanup: () -> Unit,
 ) {
     when (state.step) {
         ImportStep.PREPARING -> {
@@ -335,7 +338,7 @@ private fun ConversionProgress(
         ImportStep.SAVING -> Progress(R.string.video_audio_saving)
         ImportStep.CANCELLING -> Progress(R.string.video_audio_cancelling)
         ImportStep.CLEANUP_FAILED -> {
-            Button(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onRetryCleanup, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.video_audio_retry_cleanup))
             }
         }
