@@ -585,6 +585,18 @@ fun PlayerHost(
             }
         }
     }
+    LaunchedEffect(viewModel, queueUndoResources, queueUndoHaptics) {
+        viewModel.queueUndoResult.collect { restored ->
+            if (restored) {
+                queueUndoHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            } else {
+                snackbarHostState.showSnackbar(
+                    message = queueUndoResources.getString(com.lastwave.app.R.string.earhaven_queue_undo_failed),
+                    duration = androidx.compose.material3.SnackbarDuration.Short,
+                )
+            }
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.toastMessage.collect { msg ->
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -867,10 +879,13 @@ internal fun ExpandedPlayer(
         currentTrack.toGeneratedTrack().isLikedIn(likedTrackKeys)
     val youTubeLiked by viewModel.youTubeLiked.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.liveLyricsOffsetMs.collectAsStateWithLifecycle()
+    val restoringQueueRemoval by viewModel.restoringQueueRemoval.collectAsStateWithLifecycle()
     FullPlayer(
         state = state,
         progressState = viewModel.progressState,
         player = viewModel.player,
+        restoringQueueRemoval = restoringQueueRemoval,
+        onUndoQueueRemoval = viewModel::undoQueueRemoval,
         lyricsState = lyricsState,
         lyricsProviderStatuses = lyricsProviderStatuses,
         onProbeLyricsProviders = viewModel::probeLyricsProviders,

@@ -293,6 +293,8 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.QueueRemovalUndo
+import com.lastwave.app.playback.queueRemovalUndo
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
@@ -364,18 +366,6 @@ internal fun queueDragMove(
     return QueueDragMove(reorderedQueue, reorderedKeys, movedCurrentIndex)
 }
 
-internal data class QueueRemovalUndo(
-    val track: PlayableTrack,
-    val index: Int,
-    val remainingQueue: List<PlayableTrack>,
-    val queueGeneration: Long,
-    val isCasting: Boolean,
-) {
-    fun canRestore(state: MusicPlayerState): Boolean =
-        state.queue.isNotEmpty() && state.queue == remainingQueue &&
-            state.queueGeneration == queueGeneration && state.isCasting == isCasting
-}
-
 private data class PendingQueueMove(val move: QueueDragMove, val playbackGeneration: Long)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -383,6 +373,8 @@ private data class PendingQueueMove(val move: QueueDragMove, val playbackGenerat
 internal fun QueuePanel(
     state: MusicPlayerState,
     player: MusicPlayer,
+    restoringRemoval: QueueRemovalUndo?,
+    onUndoRemoval: (QueueRemovalUndo) -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -443,7 +435,9 @@ internal fun QueuePanel(
         ?: defaultQueueKeys
     // Duplicate occurrences can take each other's keys when the list changes.
     // Reset gestures tied to the old list to keep them from removing a neighbor.
-    val queueRevision = remember(state.queue, queueKeys, state.currentIndex, playbackGeneration, isQueueLocked) { Any() }
+    val queueRevision = remember(
+        state.queue, state.queueEntryIds, queueKeys, state.currentIndex, playbackGeneration, isQueueLocked,
+    ) { Any() }
     val currentQueue by rememberUpdatedState(state.queue)
     val currentIndex by rememberUpdatedState(state.currentIndex)
     val currentPlaybackGeneration by rememberUpdatedState(playbackGeneration)
@@ -533,18 +527,16 @@ internal fun QueuePanel(
 
     var recentlyRemoved by remember { mutableStateOf<QueueRemovalUndo?>(null) }
     var undoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var restoringUndo by remember { mutableStateOf(false) }
     fun clearUndo() {
         recentlyRemoved = null
         undoJob?.cancel()
         undoJob = null
-        restoringUndo = false
     }
 
-    val shownUndo = recentlyRemoved?.takeIf { it.canRestore(state) }
+    val shownUndo = (recentlyRemoved ?: restoringRemoval)?.takeIf { it.canRestore(state) }
     val observedRemoval = recentlyRemoved
-    LaunchedEffect(state.queue, state.queueGeneration, state.isCasting) {
-        if (observedRemoval != null && recentlyRemoved === observedRemoval && shownUndo == null) {
+    LaunchedEffect(state.queueEntryIds, state.queueGeneration, state.isCasting) {
+        if (observedRemoval != null && recentlyRemoved === observedRemoval && !observedRemoval.canRestore(state)) {
             clearUndo()
         }
     }
@@ -563,21 +555,18 @@ internal fun QueuePanel(
             player.playRequestGeneration.get() != playbackGeneration
         ) return false
         val track = expectedQueue.getOrNull(index) ?: return false
-        var queueEmptied = false
-        val removed = player.removeQueueItemOnMain(index, expectedTrack = track) { undo ->
-            queueEmptied = true
+        val undo = state.queueRemovalUndo(index)
+        val removed = player.removeQueueItemOnMain(
+            index = index,
+            expectedTrack = track,
+            expectedEntryId = state.queueEntryIds.getOrNull(index),
+        ) { restoreLastTrack ->
             clearUndo()
-            showLastQueueRemovalUndo(track.title, undo)
+            showLastQueueRemovalUndo(track.title, restoreLastTrack)
         }
-        if (removed && !queueEmptied) {
+        if (removed && undo != null) {
             clearUndo()
-            recentlyRemoved = QueueRemovalUndo(
-                track = track,
-                index = index,
-                remainingQueue = expectedQueue.toMutableList().apply { removeAt(index) },
-                queueGeneration = state.queueGeneration,
-                isCasting = state.isCasting,
-            )
+            recentlyRemoved = undo
             undoJob = scope.launch {
                 delay(undoTimeoutMillis)
                 recentlyRemoved = null
@@ -1025,28 +1014,22 @@ internal fun QueuePanel(
                     )
                     TextButton(
                         onClick = {
-                            if (recentlyRemoved === removed && !restoringUndo) {
-                                undoJob?.cancel()
-                                restoringUndo = true
-                                undoJob = scope.launch {
-                                    try {
-                                        if (player.restoreQueueItem(removed.index, removed.track, removed::canRestore)) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        }
-                                    } finally {
-                                        if (recentlyRemoved === removed) clearUndo()
-                                    }
-                                }
+                            if (recentlyRemoved === removed && restoringRemoval == null) {
+                                clearUndo()
+                                onUndoRemoval(removed)
                             }
                         },
-                        enabled = !restoringUndo,
+                        enabled = restoringRemoval == null,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.inversePrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.earhaven_queue_undo),
+                            text = stringResource(
+                                if (restoringRemoval === removed) R.string.earhaven_queue_restoring
+                                else R.string.earhaven_queue_undo,
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )

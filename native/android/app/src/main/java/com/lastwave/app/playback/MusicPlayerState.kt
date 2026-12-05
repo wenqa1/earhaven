@@ -231,6 +231,8 @@ data class MusicPlayerState(
     val isCasting: Boolean = false,
     /** Changes when the playing queue is replaced or discarded. */
     internal val queueGeneration: Long = 0L,
+    /** In-memory identity of each queue occurrence, in timeline order. */
+    internal val queueEntryIds: List<Long> = emptyList(),
 )
 
 

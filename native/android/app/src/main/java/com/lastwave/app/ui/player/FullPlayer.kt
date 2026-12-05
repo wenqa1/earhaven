@@ -295,6 +295,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
@@ -352,6 +353,8 @@ internal fun FullPlayer(
     state: MusicPlayerState,
     progressState: StateFlow<PlaybackProgressState>,
     player: MusicPlayer,
+    restoringQueueRemoval: QueueRemovalUndo?,
+    onUndoQueueRemoval: (QueueRemovalUndo) -> Unit,
     lyricsState: LyricsUiState,
     lyricsStyle: LyricsStyle = LyricsStyle.DEFAULT,
     onSetLyricsStyle: ((LyricsStyle) -> Unit)? = null,
@@ -1379,8 +1382,10 @@ internal fun FullPlayer(
                                 onBack = { onTabChange(FullPlayerTab.NOW_PLAYING) },
                             ) {
                                 QueuePanel(
-                                    state,
-                                    player,
+                                    state = state,
+                                    player = player,
+                                    restoringRemoval = restoringQueueRemoval,
+                                    onUndoRemoval = onUndoQueueRemoval,
                                     bottomPadding = tabBottomInset,
                                     modifier = Modifier
                                         .fillMaxSize()

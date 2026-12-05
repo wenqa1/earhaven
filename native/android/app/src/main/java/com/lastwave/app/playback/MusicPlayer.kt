@@ -1175,7 +1175,7 @@ class MusicPlayer @Inject constructor(
             val currentIndex = player.currentMediaItemIndex
             resetRenderWatchdog()
             val currentTrack = mediaItem.toPlayableTrack()
-            val currentQueue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toPlayableTrack() }
+            val currentQueue = (0 until targetPlayer.mediaItemCount).map(targetPlayer::getMediaItemAt)
             // The stream we staged for this exact mediaId, if any. Taken
             // before the reset so the badge survives it.
             val stagedQuality = consumePendingQuality(mediaItem.mediaId)
@@ -1197,7 +1197,9 @@ class MusicPlayer @Inject constructor(
                     positionMs = targetPos,
                     bufferedPositionMs = targetPlayer.bufferedPosition.coerceAtLeast(0L),
                     durationMs = effectiveDuration(targetPlayer.duration, targetPlayer, it.durationMs),
-                    queue = if (currentQueue.isNotEmpty()) currentQueue else it.queue,
+                    queue = if (currentQueue.isNotEmpty()) currentQueue.map(MediaItem::toPlayableTrack) else it.queue,
+                    queueEntryIds = if (currentQueue.isNotEmpty()) currentQueue.mapNotNull(MediaItem::queueEntryId)
+                        else it.queueEntryIds,
                     isBuffering = true,
                     error = null,
                     speed = userPlaybackSpeed,
@@ -2108,8 +2110,11 @@ class MusicPlayer @Inject constructor(
                 pendingRestoredSession = null
                 if (restoredSession != null && restoredSession.queue.isNotEmpty()) {
                     val restoredIndex = restoredSession.currentIndex.coerceIn(restoredSession.queue.indices)
+                    val entryIds = _state.value.queueEntryIds
                     restoredPlayer.setMediaItems(
-                        restoredSession.queue.map(PlayableTrack::toMediaItem),
+                        restoredSession.queue.mapIndexed { index, track ->
+                            track.toMediaItem(queueEntryId = entryIds.getOrElse(index) { newQueueEntryId() })
+                        },
                         restoredIndex,
                         restoredSession.positionMs.coerceAtLeast(0),
                     )
@@ -2339,7 +2344,9 @@ class MusicPlayer @Inject constructor(
                                 com.lastwave.app.playback.automix.engine.DualDeckTransportCoordinator.Tick(
                                     primary = player,
                                     // A quality hot-swap is playing this same song on the standby.
-                                    standby = currentStandby().takeUnless { hotSwapActive },
+                                    standby = currentStandby()?.takeIf {
+                                        !hotSwapActive && crossfadeStandbyArmed && it.matchesQueueEntries(player)
+                                    },
                                     current = _state.value.current,
                                     currentItem = player.currentMediaItem,
                                     next = nextTrk,
@@ -2876,6 +2883,10 @@ class MusicPlayer @Inject constructor(
         if (playWhenReady && zeroVolumePlaybackObserver.shouldBlockPlayAction()) return
         if (playWhenReady) zeroVolumePlaybackObserver.onManualAction()
         val selectedTrack = tracks[selectedIndex].withYoutubeArtwork()
+        val previousQueue = _state.value
+        val queueEntryIds = previousQueue.queueEntryIds.takeIf {
+            !replaceQueue && tracks == previousQueue.queue && it.size == tracks.size
+        } ?: List(tracks.size) { newQueueEntryId() }
         PlaybackStartupLog.begin(
             trackId = selectedTrack.internalTrackId?.takeIf { it.isNotBlank() } ?: selectedTrack.videoId.orEmpty(),
             youtubeVideoId = selectedTrack.videoId,
@@ -2885,7 +2896,7 @@ class MusicPlayer @Inject constructor(
                 cancelPendingPlaybackResolution()
                 ensureForegroundService()
                 val live = _state.value
-                _state.value = live.copy(current = selectedTrack, queue = tracks,
+                _state.value = live.copy(current = selectedTrack, queue = tracks, queueEntryIds = queueEntryIds,
                     currentIndex = selectedIndex, positionMs = startPositionMs,
                     durationMs = selectedTrack.durationMs ?: findKnownDuration(selectedTrack) ?: 0L,
                     sourceLabel = sourceLabel, isEndlessQueue = endlessDiscover,
@@ -2928,6 +2939,7 @@ class MusicPlayer @Inject constructor(
             _state.update { live -> MusicPlayerState(
                 current = selectedTrack,
                 queue = tracks,
+                queueEntryIds = queueEntryIds,
                 currentIndex = selectedIndex,
                 sourceLabel = sourceLabel,
                 isEndlessQueue = endlessDiscover || radioQueueActive,
@@ -2982,7 +2994,7 @@ class MusicPlayer @Inject constructor(
                     learnQueueVideoId(selectedIndex, selectedTrack, learnedVideoId, resolved?.rematchedFromVideoId)
                     val mediaItems = tracks.mapIndexed { index, track ->
                         val itemTrack = if (index == selectedIndex) playbackTrack else track
-                        itemTrack.toMediaItem(if (index == selectedIndex) resolved else null)
+                        itemTrack.toMediaItem(if (index == selectedIndex) resolved else null, queueEntryIds[index])
                     }
                     val targetStartCue = startPositionMs.coerceAtLeast(0L)
                     resetPlayhead(targetStartCue, selectedTrack.mediaIdKey())
@@ -3058,7 +3070,7 @@ class MusicPlayer @Inject constructor(
                             publishResolvedQuality(ytFallback, expectedMediaId = selectedTrack.mediaIdKey())
                             cacheCurrentTrackStream(ytFallback)
                             val mediaItems = tracks.mapIndexed { index, track ->
-                                track.toMediaItem(if (index == selectedIndex) ytFallback else null)
+                                track.toMediaItem(if (index == selectedIndex) ytFallback else null, queueEntryIds[index])
                             }
                             player.setMediaItems(mediaItems, selectedIndex, startPositionMs.coerceAtLeast(0L))
                             if (isShuffle) {
@@ -3169,9 +3181,10 @@ class MusicPlayer @Inject constructor(
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
             _state.update { snapshot ->
-                val queue = snapshot.queue.toMutableList()
-                queue.add((snapshot.currentIndex + 1).coerceIn(0, queue.size), enriched)
-                snapshot.copy(queue = queue)
+                val index = (snapshot.currentIndex + 1).coerceIn(0, snapshot.queue.size)
+                val queue = snapshot.queue.toMutableList().apply { add(index, enriched) }
+                val entryIds = snapshot.queueEntryIds.toMutableList().apply { add(index, newQueueEntryId()) }
+                snapshot.copy(queue = queue, queueEntryIds = entryIds)
             }
             persistPlaybackSession()
             return@onMain
@@ -3201,7 +3214,7 @@ class MusicPlayer @Inject constructor(
     fun addToQueue(track: PlayableTrack) = onMain {
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
-            _state.update { it.copy(queue = it.queue + enriched) }
+            _state.update { it.copy(queue = it.queue + enriched, queueEntryIds = it.queueEntryIds + newQueueEntryId()) }
             persistPlaybackSession()
         } else {
             val wasEnded = player.playbackState == Player.STATE_ENDED
@@ -3239,7 +3252,8 @@ class MusicPlayer @Inject constructor(
         if (fresh.isEmpty()) return@onMain
 
         if (isCasting) {
-            _state.update { it.copy(queue = it.queue + fresh) }
+            val additions = List(fresh.size) { newQueueEntryId() }
+            _state.update { it.copy(queue = it.queue + fresh, queueEntryIds = it.queueEntryIds + additions) }
             persistPlaybackSession()
         } else {
             val wasEmpty = player.mediaItemCount == 0
@@ -4203,7 +4217,10 @@ class MusicPlayer @Inject constructor(
     }
     fun clearUpcoming() = onMain {
         if (isCasting) {
-            _state.update { it.copy(queue = it.queue.take(it.currentIndex + 1), isEndlessQueue = false) }
+            _state.update {
+                val size = it.currentIndex + 1
+                it.copy(queue = it.queue.take(size), queueEntryIds = it.queueEntryIds.take(size), isEndlessQueue = false)
+            }
             persistPlaybackSession()
             return@onMain
         }
@@ -4281,12 +4298,17 @@ class MusicPlayer @Inject constructor(
     internal fun removeQueueItemOnMain(
         index: Int,
         expectedTrack: PlayableTrack? = null,
+        expectedEntryId: Long? = null,
         onQueueEmptied: ((() -> Boolean) -> Unit)? = null,
     ): Boolean {
         val snapshot = _state.value
         val casting = isCasting
         val count = if (casting) snapshot.queue.size else player.mediaItemCount
         val track = snapshot.queue.getOrNull(index)
+        if (expectedEntryId != null && (snapshot.queueEntryIds.getOrNull(index) != expectedEntryId ||
+                (!casting && count > 0 &&
+                    (index !in 0 until count || player.getMediaItemAt(index).queueEntryId != expectedEntryId)))
+        ) return false
         if (expectedTrack != null) {
             val expectedId = expectedTrack.mediaIdKey()
             if (track?.mediaIdKey() != expectedId) return false
@@ -4305,9 +4327,10 @@ class MusicPlayer @Inject constructor(
         if (index !in 0 until count) return false
         if (casting) {
             val queue = snapshot.queue.toMutableList().apply { removeAt(index) }
+            val entryIds = snapshot.queueEntryIds.toMutableList().apply { removeAt(index) }
             val currentIndex = (snapshot.currentIndex - if (index < snapshot.currentIndex) 1 else 0)
                 .coerceIn(queue.indices)
-            _state.value = snapshot.copy(queue = queue, currentIndex = currentIndex, current = queue[currentIndex])
+            _state.value = snapshot.copy(queue = queue, queueEntryIds = entryIds, currentIndex = currentIndex, current = queue[currentIndex])
             if (index == snapshot.currentIndex) seekToQueueItem(currentIndex)
             persistPlaybackSession()
         } else {
@@ -4329,37 +4352,33 @@ class MusicPlayer @Inject constructor(
         refresh(player)
         return true
     }
-    internal suspend fun restoreQueueItem(
-        index: Int,
-        track: PlayableTrack,
-        canRestore: (MusicPlayerState) -> Boolean,
-    ): Boolean = withContext(Dispatchers.Main.immediate) {
-        // A pending selection still addresses the timeline by index.
-        // Let it finish and recheck the queue before inserting an item.
-        while (canRestore(_state.value)) {
-            val selection = playRequest?.takeUnless { it.isCompleted }
+    internal suspend fun restoreQueueItem(undo: QueueRemovalUndo): Boolean = withContext(Dispatchers.Main.immediate) {
+        val ready = undo.awaitQueue(_state) {
+            playRequest?.takeUnless { it.isCompleted }
                 ?: unavailableSkipJob?.takeUnless { it.isCompleted }
                 ?: playbackRecoveryJob?.takeUnless { it.isCompleted }
-                ?: break
-            selection.join()
         }
         val snapshot = _state.value
-        if (!canRestore(snapshot)) return@withContext false
-        val enriched = track.withYoutubeArtwork()
+        if (!ready || !undo.canRestore(snapshot) || isCasting != undo.isCasting) return@withContext false
+
+        val index = undo.index
+        val enriched = undo.track.withYoutubeArtwork()
         if (isCasting) {
-            val queue = snapshot.queue.toMutableList()
-            val safeIndex = index.coerceIn(0, queue.size)
-            queue.add(safeIndex, enriched)
-            val currentIndex = (snapshot.currentIndex + if (safeIndex <= snapshot.currentIndex) 1 else 0)
+            val queue = snapshot.queue.toMutableList().apply { add(index, enriched) }
+            val entryIds = snapshot.queueEntryIds.toMutableList().apply { add(index, undo.entryId) }
+            val currentIndex = (snapshot.currentIndex + if (index <= snapshot.currentIndex) 1 else 0)
                 .coerceIn(queue.indices)
-            _state.value = snapshot.copy(queue = queue, currentIndex = currentIndex, current = queue[currentIndex])
-            persistPlaybackSession()
-            return@withContext true
+            _state.value = snapshot.copy(queue = queue, queueEntryIds = entryIds, currentIndex = currentIndex, current = queue[currentIndex])
+        } else {
+            val live = player
+            if (live.mediaItemCount != snapshot.queue.size || snapshot.queueEntryIds.indices.any {
+                    live.getMediaItemAt(it).queueEntryId != snapshot.queueEntryIds[it]
+                }
+            ) return@withContext false
+            cancelCrossfade()
+            live.addMediaItem(index, enriched.toMediaItem(queueEntryId = undo.entryId))
+            refresh(player)
         }
-        if (player.mediaItemCount != snapshot.queue.size) return@withContext false
-        val safeIndex = index.coerceIn(0, player.mediaItemCount)
-        player.addMediaItem(safeIndex, enriched.toMediaItem())
-        refresh(player)
         persistPlaybackSession()
         true
     }
@@ -4368,7 +4387,11 @@ class MusicPlayer @Inject constructor(
         if (isCasting) {
             val snapshot = _state.value
             val currentTrack = snapshot.current ?: return@onMain
-            _state.value = snapshot.copy(queue = listOf(currentTrack), currentIndex = 0, current = currentTrack)
+            _state.value = snapshot.copy(
+                queue = listOf(currentTrack),
+                queueEntryIds = listOfNotNull(snapshot.queueEntryIds.getOrNull(snapshot.currentIndex)),
+                currentIndex = 0,
+            )
             persistPlaybackSession()
             return@onMain
         }
@@ -4385,7 +4408,11 @@ class MusicPlayer @Inject constructor(
         val snapshot = _state.value
         val currentTrack = snapshot.current
         if (currentTrack != null) {
-            _state.value = snapshot.copy(queue = listOf(currentTrack), currentIndex = 0, current = currentTrack)
+            _state.value = snapshot.copy(
+                queue = listOf(currentTrack),
+                queueEntryIds = listOfNotNull(player.getMediaItemAt(0).queueEntryId),
+                currentIndex = 0,
+            )
             persistPlaybackSession()
         }
     }
@@ -4395,17 +4422,19 @@ class MusicPlayer @Inject constructor(
             val snapshot = _state.value
             if (fromIndex !in snapshot.queue.indices || toIndex !in snapshot.queue.indices) return@onMain
             val queue = snapshot.queue.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            val entryIds = snapshot.queueEntryIds.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
             val currentIndex = when (snapshot.currentIndex) {
                 fromIndex -> toIndex
                 in minOf(fromIndex, toIndex)..maxOf(fromIndex, toIndex) ->
                     if (fromIndex < toIndex) snapshot.currentIndex - 1 else snapshot.currentIndex + 1
                 else -> snapshot.currentIndex
             }.coerceIn(queue.indices)
-            _state.value = snapshot.copy(queue = queue, currentIndex = currentIndex, current = queue[currentIndex])
+            _state.value = snapshot.copy(queue = queue, queueEntryIds = entryIds, currentIndex = currentIndex, current = queue[currentIndex])
             persistPlaybackSession()
             return@onMain
         }
         if (fromIndex in 0 until player.mediaItemCount && toIndex in 0 until player.mediaItemCount) {
+            cancelCrossfade()
             player.moveMediaItem(fromIndex, toIndex)
         }
     }
@@ -8005,8 +8034,12 @@ class MusicPlayer @Inject constructor(
                         return@withContext
                     }
 
+                    val entryId = currentItem.queueEntryId ?: return@withContext
+                    fun canSwap() = generation == playRequestGeneration.get() &&
+                        player.isCurrentQueueEntry(currentIndex, entryId) && candidateAllowed(swapCandidate)
+
                     suspend fun overlap() = overlapSwapToStandby(track, swapCandidate, currentIndex, generation, alignedLagMs) {
-                        candidateAllowed(swapCandidate)
+                        canSwap()
                     }
                     var outcome = overlap()
                     // A line-up can miss (late seek, a standby that stalls). The
@@ -8035,10 +8068,7 @@ class MusicPlayer @Inject constructor(
                     }
                     trace.markAlignmentEnd(0, 0L)
                     trace.markFadeStart()
-                    if (generation != playRequestGeneration.get()) return@withContext
-                    if (player.currentMediaItemIndex != currentIndex || !candidateAllowed(swapCandidate) ||
-                        isStreamSwapLocked(allowLateSwap = aboveLimit)
-                    ) return@withContext
+                    if (!canSwap() || isStreamSwapLocked(allowLateSwap = aboveLimit)) return@withContext
 
                     val playWhenReady = player.playWhenReady
                     val updatedMediaItem = track.toMediaItem(swapCandidate)
@@ -8060,8 +8090,9 @@ class MusicPlayer @Inject constructor(
                         player.volume = prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS
                         delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
                     }
-                    if (generation != playRequestGeneration.get() || player.currentMediaItemIndex != currentIndex) {
-                        player.volume = prevVolume
+                    if (!canSwap()) {
+                        if (player === swappedPlayer) player.volume = prevVolume
+                        swappingMediaId = null
                         switchOutcome = "aborted"
                         return@withContext
                     }
@@ -8399,7 +8430,8 @@ class MusicPlayer @Inject constructor(
             return OverlapSwap.Unavailable
         }
         val liveMediaId = live.currentMediaItem?.mediaId ?: return OverlapSwap.Unavailable
-        val candidateItem = track.toMediaItem(candidate)
+        if (!canCommit() || index !in 0 until live.mediaItemCount) return OverlapSwap.Unavailable
+        val candidateItem = track.toMediaItem(candidate).withQueueEntryIdFrom(live.getMediaItemAt(index))
         val queue = (0 until live.mediaItemCount).map { i ->
             if (i == index) candidateItem else live.getMediaItemAt(i)
         }
@@ -8529,11 +8561,7 @@ class MusicPlayer @Inject constructor(
                 android.util.Log.w("MusicPlayer", "[STREAM UPGRADE] Could not align standby (drift ${driftMs}ms)")
                 return OverlapSwap.Failed("drift-${driftMs}ms")
             }
-            val sameQueue = standby.mediaItemCount == live.mediaItemCount &&
-                (0 until live.mediaItemCount).all { i ->
-                    i == index || standby.getMediaItemAt(i).mediaId == live.getMediaItemAt(i).mediaId
-                }
-            if (!sameQueue) return OverlapSwap.Failed("queue-changed")
+            if (!standby.matchesQueueEntries(live)) return OverlapSwap.Failed("queue-changed")
             if (!stillValid()) return OverlapSwap.Failed("live-changed")
 
             val timeline = live.currentTimeline
@@ -9205,7 +9233,8 @@ class MusicPlayer @Inject constructor(
             (player.currentMediaItemIndex != previous.currentIndex ||
                 !isCurrentMediaMatch(player, previous.current))
         ) return
-        val queue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toPlayableTrack() }
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        val queue = items.map(MediaItem::toPlayableTrack)
         val current = player.currentMediaItem?.toPlayableTrack()
         if (queue.isEmpty() && current == null && previous.current != null) {
             // ExoPlayer briefly reports an empty timeline while a selected
@@ -9252,6 +9281,7 @@ class MusicPlayer @Inject constructor(
         val next = MusicPlayerState(
             current = current,
             queue = queue,
+            queueEntryIds = items.mapNotNull(MediaItem::queueEntryId),
             currentIndex = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: -1,
             sourceLabel = previous.sourceLabel,
             isEndlessQueue = discoverQueueActive || radioQueueActive,
@@ -9497,7 +9527,10 @@ internal fun PlayableTrack.withYoutubeArtwork(): PlayableTrack =
         copy(artworkUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
     } else this
 
-internal fun PlayableTrack.toMediaItem(resolved: MusicPlayer.ResolvedStream? = null): MediaItem {
+internal fun PlayableTrack.toMediaItem(
+    resolved: MusicPlayer.ResolvedStream? = null,
+    queueEntryId: Long = newQueueEntryId(),
+): MediaItem {
     val playbackUri = if (resolved != null) {
         Uri.parse(resolved.url)
     } else if (playbackUrl?.isNotBlank() == true) {
@@ -9521,6 +9554,7 @@ internal fun PlayableTrack.toMediaItem(resolved: MusicPlayer.ResolvedStream? = n
     return MediaItem.Builder()
         .setMediaId(mediaIdKey)
         .setUri(playbackUri)
+        .setTag(queueEntryId)
         .apply {
             (resolved?.mimeType ?: playbackMimeType)?.takeIf(String::isNotBlank)?.let(::setMimeType)
             resolved?.let {
