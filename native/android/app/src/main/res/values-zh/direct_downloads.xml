@@ -36,6 +36,7 @@
     <string name="direct_download_not_found">找不到这个文件，请检查链接。</string>
     <string name="direct_download_transfer_failed">下载失败，请检查网络和链接后重试。</string>
     <string name="direct_download_action_failed">操作未完成，请检查存储空间后重试。</string>
+    <string name="direct_download_cleanup_pending">系统下载仍待清理，应用会继续尝试。</string>
     <string name="direct_download_load_failed">暂时无法读取下载任务，请点重试。</string>
     <string name="direct_download_open_failed">没有可打开这个视频的应用，可以另存文件或转为 MP3。</string>
     <string name="direct_download_working">正在处理…</string>
