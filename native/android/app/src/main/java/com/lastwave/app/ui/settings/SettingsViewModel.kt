@@ -969,7 +969,7 @@ class SettingsViewModel @Inject constructor(
         if (it.readingRestoreBackup || it.restoringBackup || it.backupExport != null) it else it.copy(showClearAllConfirm = true)
     }
     fun dismissClearAllConfirm() = _uiState.update { it.copy(showClearAllConfirm = false) }
-    fun confirmClearAllData(onComplete: () -> Unit) {
+    fun confirmClearAllData(onComplete: (Int?) -> Unit) {
         if (_uiState.value.restoringBackup) return
         launchSettingsAction("clear saved data") {
             // MusicPlayer.stopAndClear posts through Dispatchers.Main.immediate.
@@ -992,11 +992,12 @@ class SettingsViewModel @Inject constructor(
             // Screen-exit authentication can still be saving; reset must win that race.
             scrobblerActionJobs.values.toList().forEach { it.join() }
             ExtraService.entries.forEach { extraScrobblerPreferences.clear(it) }
+            val downloadsPending = directDownloads.hasPendingRemovals()
             // Session last: clearing it navigates to login and can cancel this
             // scope, which used to interrupt the reset halfway through.
             sessionPreferences.clearAll()
             _uiState.update { it.copy(showClearAllConfirm = false) }
-            onComplete()
+            onComplete(if (downloadsPending) R.string.direct_download_cleanup_pending else null)
         }
     }
 

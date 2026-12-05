@@ -52,6 +52,7 @@ import androidx.compose.ui.text.withStyle
 import com.lastwave.app.ui.common.HeaderActionIcon
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -2399,7 +2400,14 @@ fun SettingsScreen(
             onDismissRequest = viewModel::dismissClearAllConfirm,
             title = { Text(stringResource(R.string.dialog_clear_all_title)) },
             text = { Text(stringResource(R.string.dialog_clear_all_text)) },
-            confirmButton = { TextButton(onClick = { viewModel.confirmClearAllData(onLoggedOut) }) { Text(stringResource(R.string.dialog_clear_all_confirm)) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.confirmClearAllData { message ->
+                        if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        onLoggedOut()
+                    }
+                }) { Text(stringResource(R.string.dialog_clear_all_confirm)) }
+            },
             dismissButton = { TextButton(onClick = viewModel::dismissClearAllConfirm) { Text(stringResource(R.string.common_cancel)) } },
         )
     }

@@ -1,13 +1,17 @@
 package com.lastwave.app.data.download
 
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.lastwave.app.R
 import com.lastwave.app.data.videoimport.selectVideoAudioTrack
 import com.lastwave.app.util.AppLocaleManager
@@ -18,12 +22,14 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -156,6 +162,35 @@ class DirectDownloadRepository @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mutex = Mutex()
     private val inspected = mutableMapOf<Long, DirectDownloadMedia?>()
+    @Volatile private var cleanupScope: CoroutineScope? = null
+
+    internal fun startCleanup(applicationScope: CoroutineScope) {
+        cleanupScope = applicationScope
+        fun reconcile() {
+            applicationScope.launch(Dispatchers.IO) {
+                reconcileRemovals()
+            }
+        }
+        // DownloadManager sends this from the download provider's UID. Require its
+        // sender permission and reconcile our own records, independent of the broadcast ID.
+        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == DownloadManager.ACTION_DOWNLOAD_COMPLETE) reconcile()
+            }
+        }, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            "android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS", null, ContextCompat.RECEIVER_EXPORTED)
+        reconcile()
+    }
+
+    private suspend fun reconcileRemovals() {
+        try {
+            mutex.withLock { if (pendingRemovals().isNotEmpty()) entries() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the removal records so the next query can try again.
+        }
+    }
 
     internal fun observeTasks() = flow {
         while (currentCoroutineContext().isActive) {
@@ -174,24 +209,25 @@ class DirectDownloadRepository @Inject constructor(
         val input = DirectDownloadInput.parse(rawUrl, rawName)
         mutex.withLock {
             val current = entries()
-            val existing = current.firstOrNull { it.url == input.url && readTask(it).active }
-            if (existing != null) return@withLock existing.id
-            val id = UUID.randomUUID().toString()
-            val entry = StoredDirectDownload(id, NO_DOWNLOAD_ID, input.url, input.filename)
-            startDownload(current + entry, entry, input)
-            id
+            val matching = current.filter { it.url == input.url }
+            matching.firstOrNull { readTask(it).active }?.let { return@withLock it.id }
+            val pending = matching.lastOrNull { it.pendingAttempt != null }
+            val entry = pending?.copy(filename = input.filename)
+                ?: StoredDirectDownload(UUID.randomUUID().toString(), NO_DOWNLOAD_ID, input.url, input.filename)
+            startDownload(if (pending == null) current + entry else current, entry, input)
+            entry.id
         }
     }
 
     internal suspend fun cancel(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = awaitRegistration(id)
+            val current = entries()
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
-            if (!readTask(entry).active && entry.pendingAttempt == null) return@withLock
-            removeSystemDownload(entry.downloadId)
-            save(current.map {
-                if (it.id == id) it.copy(cancelled = true, pendingAttempt = null, pendingSinceMs = 0) else it
-            })
+            if (entry.pendingAttempt == null && !readTask(entry).active) return@withLock
+            saveAndRemoveDownloads(current.map {
+                if (it.id == id) it.copy(cancelled = true, downloadId = NO_DOWNLOAD_ID,
+                    pendingAttempt = null, pendingSinceMs = 0) else it
+            }, pendingRemovals() + listOfNotNull(entry.pendingAttempt), listOf(entry.downloadId))
         }
     }
 
@@ -220,27 +256,69 @@ class DirectDownloadRepository @Inject constructor(
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val downloadIds = awaitRegistration().map { it.downloadId }.filter { it != NO_DOWNLOAD_ID }
-            if (downloadIds.isNotEmpty()) manager.remove(*downloadIds.toLongArray())
-            save(emptyList())
+            val current = storedEntries()
+            val removals = pendingRemovals() + current.mapNotNull { it.pendingAttempt }
+            save(emptyList(), removals + registeredRemovalMarkers(current.map { it.downloadId }).keys)
             inspected.clear()
+            entries(allowUnavailableHistory = true)
+            scheduleRemovalRetry()
         }
+    }
+
+    private fun scheduleRemovalRetry() {
+        val scope = cleanupScope ?: return
+        if (pendingRemovals().isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            delay(REMOVAL_RETRY_DELAY_MS)
+            reconcileRemovals()
+        }
+    }
+
+    internal suspend fun hasPendingRemovals(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock { pendingRemovals().isNotEmpty() }
     }
 
     internal suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val current = awaitRegistration(id)
+            val current = entries()
             val entry = current.firstOrNull { it.id == id } ?: return@withLock
-            removeSystemDownload(entry.downloadId)
-            save(current.filterNot { it.id == id })
+            saveAndRemoveDownloads(current.filterNot { it.id == id },
+                pendingRemovals() + listOfNotNull(entry.pendingAttempt), listOf(entry.downloadId))
         }
     }
 
-    private fun entries(): List<StoredDirectDownload> {
-        val stored = json.decodeFromString<List<StoredDirectDownload>>(preferences.getString("tasks", "[]") ?: "[]")
-        val pending = stored.mapNotNull { it.pendingAttempt }.toSet()
+    private fun entries(allowUnavailableHistory: Boolean = false): List<StoredDirectDownload> {
+        val stored = storedEntries()
+        val removals = pendingRemovals()
+        val pendingAttempts = removals.filterNot { it.startsWith(REMOVAL_ID_PREFIX) }
+        val remainingRemovals = removeRegisteredDownloads(stored, removals, registeredRemovalIds(removals))
+        val pending = pendingAttempts.toSet() + stored.mapNotNull { it.pendingAttempt }
         if (pending.isEmpty()) return stored
 
+        val found = try {
+            findPendingDownloads(pending)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!allowUnavailableHistory) throw error
+            return stored
+        }
+        val foundRemovals = pendingAttempts.filter { it in found }
+        val downloadIdsToRemove = foundRemovals.mapTo(mutableSetOf()) { found.getValue(it) }
+        val recovered = stored.map { entry ->
+            val attempt = entry.pendingAttempt ?: return@map entry
+            // The provider may still be handling an enqueue from the previous process.
+            val downloadId = found[attempt] ?: return@map entry
+            if (entry.downloadId != downloadId) downloadIdsToRemove += entry.downloadId
+            attachDownload(entry, downloadId)
+        }
+        if (recovered != stored || foundRemovals.isNotEmpty()) {
+            saveAndRemoveDownloads(recovered, remainingRemovals - foundRemovals, downloadIdsToRemove)
+        }
+        return recovered
+    }
+
+    private fun findPendingDownloads(pending: Set<String>): Map<String, Long> {
         val found = mutableMapOf<String, Long>()
         val cursor = manager.query(DownloadManager.Query()) ?: throw IOException("Download history unavailable")
         cursor.use {
@@ -251,71 +329,98 @@ class DirectDownloadRepository @Inject constructor(
                 if (attempt in pending) found[attempt] = it.getLong(id)
             }
         }
-        val recovered = stored.map { entry ->
-            val attempt = entry.pendingAttempt ?: return@map entry
-            // The provider may still be handling an enqueue from the previous process.
-            val downloadId = found[attempt] ?: return@map entry
-            attachDownload(entry, downloadId)
-        }
-        if (recovered != stored) save(recovered)
-        return recovered
-    }
-
-    private suspend fun awaitRegistration(id: String? = null): List<StoredDirectDownload> {
-        var current = entries()
-        while (current.any { (id == null || it.id == id) && it.awaitingRegistration() }) {
-            delay(REGISTRATION_POLL_MS)
-            current = entries()
-        }
-        return current
+        return found
     }
 
     private fun StoredDirectDownload.awaitingRegistration(): Boolean =
         pendingAttempt != null && pendingSinceMs > 0 &&
             SystemClock.elapsedRealtime() - pendingSinceMs in 0 until REGISTRATION_GRACE_MS
 
-    private fun save(entries: List<StoredDirectDownload>) {
-        if (!preferences.edit().putString("tasks", json.encodeToString(entries)).commit()) {
-            throw IOException("Could not save download tasks")
-        }
+    private fun storedEntries(): List<StoredDirectDownload> =
+        json.decodeFromString(preferences.getString("tasks", "[]") ?: "[]")
+
+    private fun pendingRemovals(): Set<String> = preferences.getStringSet("pending_removals", null).orEmpty()
+
+    private fun save(entries: List<StoredDirectDownload>, removals: Set<String> = pendingRemovals()) {
+        // Save the visible list and removal markers together. A marker stores no URL or title.
+        val editor = preferences.edit().putString("tasks", json.encodeToString(entries))
+        if (removals.isEmpty()) editor.remove("pending_removals")
+        else editor.putStringSet("pending_removals", removals)
+        if (!editor.commit()) throw IOException("Could not save download tasks")
+    }
+
+    private fun saveAndRemoveDownloads(
+        entries: List<StoredDirectDownload>,
+        removals: Set<String>,
+        downloadIds: Collection<Long>,
+    ) {
+        val registered = registeredRemovalMarkers(downloadIds)
+        val pending = removals + registered.keys
+        save(entries, pending)
+        removeRegisteredDownloads(entries, pending, registered)
+    }
+
+    private fun registeredRemovalMarkers(downloadIds: Collection<Long>) =
+        downloadIds.filterNot { it == NO_DOWNLOAD_ID }.associateBy { "$REMOVAL_ID_PREFIX$it" }
+
+    private fun registeredRemovalIds(removals: Set<String>): Map<String, Long> =
+        removals.mapNotNull { marker ->
+            if (!marker.startsWith(REMOVAL_ID_PREFIX)) return@mapNotNull null
+            marker.removePrefix(REMOVAL_ID_PREFIX).toLongOrNull()?.let { marker to it }
+        }.toMap()
+
+    private fun removeRegisteredDownloads(
+        entries: List<StoredDirectDownload>,
+        removals: Set<String>,
+        registered: Map<String, Long>,
+    ): Set<String> {
+        val resolved = registered.filterValues(::removeSystemDownload).keys
+        if (resolved.isEmpty()) return removals
+        val remaining = removals - resolved
+        save(entries, remaining)
+        return remaining
     }
 
     private fun startDownload(entries: List<StoredDirectDownload>, entry: StoredDirectDownload, input: DirectDownloadInput) {
         val attempt = UUID.randomUUID().toString().replace("-", "").takeLast(16)
+        val request = buildRequest(input, attempt)
         val pending = entry.copy(pendingAttempt = attempt, pendingSinceMs = SystemClock.elapsedRealtime())
-        save(entries.map { if (it.id == entry.id) pending else it })
-        val downloadId = enqueueRequest(input, attempt)
+        save(entries.map { if (it.id == entry.id) pending else it }, pendingRemovals() + listOfNotNull(entry.pendingAttempt))
+        val downloadId = manager.enqueue(request)
         if (downloadId == NO_DOWNLOAD_ID) throw IOException("Could not confirm download registration")
         val updated = attachDownload(pending, downloadId)
-        save(entries.map { if (it.id == entry.id) updated else it })
+        saveAndRemoveDownloads(entries.map { if (it.id == entry.id) updated else it }, pendingRemovals(),
+            listOf(entry.downloadId).filterNot { it == downloadId })
     }
 
-    private fun attachDownload(entry: StoredDirectDownload, downloadId: Long): StoredDirectDownload {
-        // Keep the old ID in the journal until the old attempt has been removed.
-        if (entry.downloadId != downloadId) removeSystemDownload(entry.downloadId)
-        return entry.copy(downloadId = downloadId, cancelled = false, imported = false,
+    private fun attachDownload(entry: StoredDirectDownload, downloadId: Long): StoredDirectDownload =
+        entry.copy(downloadId = downloadId, cancelled = false, imported = false,
             pendingAttempt = null, pendingSinceMs = 0)
-    }
 
-    private fun removeSystemDownload(downloadId: Long) {
-        if (downloadId == NO_DOWNLOAD_ID) return
-        manager.remove(downloadId)
+    private fun removeSystemDownload(downloadId: Long): Boolean {
         inspected.remove(downloadId)
+        return try {
+            manager.remove(downloadId) > 0 ||
+                manager.query(DownloadManager.Query().setFilterById(downloadId))?.use { it.count == 0 } == true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 
-    private fun enqueueRequest(input: DirectDownloadInput, attempt: String): Long {
+    private fun buildRequest(input: DirectDownloadInput, attempt: String): DownloadManager.Request {
         val directory = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: throw IOException("Download storage unavailable"), "direct-downloads")
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Download storage unavailable")
         val description = AppLocaleManager.wrap(context).getString(R.string.direct_download_notification)
         // The local file URI can be absent while queued, and redirects can change the source URI.
         // DownloadManager exposes the original description from the moment it accepts the request.
-        val request = DownloadManager.Request(Uri.parse(input.url))
+        return DownloadManager.Request(Uri.parse(input.url))
             .setTitle(input.filename)
             .setDescription("$description$ATTEMPT_SEPARATOR$attempt")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "direct-downloads/$attempt.media")
-        return manager.enqueue(request)
     }
 
     private fun readTask(entry: StoredDirectDownload): DirectDownloadTask {
@@ -373,7 +478,8 @@ class DirectDownloadRepository @Inject constructor(
     private companion object {
         const val NO_DOWNLOAD_ID = -1L
         const val ATTEMPT_SEPARATOR = "\n#"
+        const val REMOVAL_ID_PREFIX = "id:"
         const val REGISTRATION_GRACE_MS = 5_000L
-        const val REGISTRATION_POLL_MS = 250L
+        const val REMOVAL_RETRY_DELAY_MS = 1_000L
     }
 }

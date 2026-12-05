@@ -3,6 +3,8 @@ package com.lastwave.app.ui.settings
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.R
+import com.lastwave.app.data.download.DirectDownloadRepository
 import com.lastwave.app.data.download.TrackDownloadManager
 import com.lastwave.app.data.local.EqualizerSettings
 import com.lastwave.app.data.local.MiscSettings
@@ -69,6 +71,7 @@ class SettingsClearAllDataTest {
     private val playlistRepository = mockk<com.lastwave.app.data.playlist.PlaylistRepository>(relaxed = true)
     private val musicPlayer = mockk<MusicPlayer>(relaxed = true)
     private val downloadManager = mockk<TrackDownloadManager>(relaxed = true)
+    private val directDownloads = mockk<DirectDownloadRepository>(relaxed = true)
     private val fileExportHelper = mockk<com.lastwave.app.util.FileExportHelper>(relaxed = true)
     private val scrobblerPreferences = mockk<com.lastwave.app.data.local.ScrobblerPreferences>(relaxed = true)
     private val extraScrobblerPreferences = mockk<com.lastwave.app.data.scrobbler.ExtraScrobblerPreferences>(relaxed = true)
@@ -148,7 +151,7 @@ class SettingsClearAllDataTest {
             localMusicLibrary = localMusicLibrary,
             musicPlayer = musicPlayer,
             downloadManager = downloadManager,
-            directDownloads = mockk(relaxed = true),
+            directDownloads = directDownloads,
             fileExportHelper = fileExportHelper,
             scrobblerPreferences = scrobblerPreferences,
             extraScrobblerPreferences = extraScrobblerPreferences,
@@ -226,7 +229,10 @@ class SettingsClearAllDataTest {
             order.clear()
             playerState.value = state
             var completed = 0
-            viewModel.confirmClearAllData { completed++ }
+            viewModel.confirmClearAllData { message ->
+                assertThat(message).isNull()
+                completed++
+            }
             assertThat(order).containsExactly(
                 "player",
                 "downloads",
@@ -284,6 +290,36 @@ class SettingsClearAllDataTest {
         ).inOrder()
         assertThat(completed).isEqualTo(1)
         coVerify(exactly = 1) { sessionPreferences.clearAll() }
+        assertThat(viewModel.uiState.value.showClearAllConfirm).isFalse()
+    }
+
+    @Test
+    fun confirmClearAllData_reportsPendingSystemDownloadsAfterClearingTheSession() {
+        coEvery { directDownloads.clearAll() } coAnswers { order += "direct-downloads" }
+        coEvery { directDownloads.hasPendingRemovals() } coAnswers {
+            order += "check-direct-downloads"
+            true
+        }
+        val messages = mutableListOf<Int?>()
+
+        viewModel.requestClearAllData()
+        viewModel.confirmClearAllData { message ->
+            messages.add(message)
+            order += "complete"
+        }
+
+        assertThat(order).containsExactly(
+            "player",
+            "downloads",
+            "direct-downloads",
+            "exclusions",
+            "podcast-progress",
+            "local-library",
+            "check-direct-downloads",
+            "session",
+            "complete",
+        ).inOrder()
+        assertThat(messages).containsExactly(R.string.direct_download_cleanup_pending)
         assertThat(viewModel.uiState.value.showClearAllConfirm).isFalse()
     }
 
