@@ -453,7 +453,12 @@ fun LastWaveNavHost(
         }
 
         composable(Screen.WebDav.route) { backStackEntry ->
-            com.lastwave.app.ui.webdav.WebDavScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+            com.lastwave.app.ui.webdav.WebDavScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
+                onConvertVideo = { reference ->
+                    navController.navigate(Screen.VideoAudioImport.createRoute(reference)) { launchSingleTop = true }
+                },
+            )
         }
 
         composable(Screen.VideoAudioImport.route, arguments = listOf(

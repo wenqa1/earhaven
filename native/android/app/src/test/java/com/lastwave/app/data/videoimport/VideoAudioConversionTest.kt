@@ -113,6 +113,51 @@ class VideoAudioConversionTest {
     }
 
     @Test
+    fun adoptsDownloadedVideoAndRestartsWithoutWebDavOrDocumentAccess() = runTest {
+        store.clear()
+        val remote = Uri.parse("earhaven-webdav://connection/dav/synthetic.mp4")
+        val preview = temp.newFile("remote.part").apply { writeText("Downloaded video") }
+        val encoding = CompletableDeferred<Unit>()
+        coEvery { importer.savedConversion(remote, digest) } returns null
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            assertThat(arg<Uri>(0)).isEqualTo(remote)
+            assertThat(arg<File>(3).readText()).isEqualTo("Downloaded video")
+            assertThat(arg<ByteArray>(4)).isEqualTo(digest)
+            encoding.complete(Unit)
+            awaitCancellation()
+        }
+        val conversion = VideoAudioConversion(context, importer)
+        conversion.refreshCompletedTask()
+        val id = checkNotNull(conversion.start(
+            VideoAudioSource(remote, "Synthetic", 120L, emptyList(), null, VideoAudioSnapshot(preview, digest)), null,
+        ))
+        val worker = checkNotNull(conversion.run(id, this))
+        encoding.await()
+        assertThat(preview.exists()).isFalse()
+        assertThat(store.load()?.snapshotDigest).isEqualTo(Base64.encodeToString(digest, Base64.NO_WRAP))
+        worker.cancel()
+        worker.join()
+
+        assertThat(store.snapshot.isFile).isTrue()
+        assertThat(store.load()?.source).isEqualTo(remote.toString())
+        val restored = reopen()
+        assertThat(restored.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            assertThat(arg<Uri>(0)).isEqualTo(remote)
+            assertThat(arg<File>(3).readText()).isEqualTo("Downloaded video")
+            track
+        }
+        restored.resume(id)
+        checkNotNull(restored.run(id, this)).join()
+
+        assertThat(restored.task.value?.result).isEqualTo(track)
+        assertThat(store.snapshot.exists()).isFalse()
+        coVerify(exactly = 0) { importer.snapshot(any(), any()) }
+        verify(exactly = 0) { resolver.takePersistableUriPermission(any(), any()) }
+        verify(exactly = 0) { resolver.releasePersistableUriPermission(any(), any()) }
+    }
+
+    @Test
     fun staleNotificationCannotCancelCurrentTaskAndCancellationRemovesParts() = runTest {
         val encoding = CompletableDeferred<Unit>()
         coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {

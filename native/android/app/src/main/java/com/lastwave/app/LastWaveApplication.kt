@@ -43,6 +43,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
     @Inject lateinit var ytMusicHistorySyncManager: dagger.Lazy<com.lastwave.app.data.ytmusic.YtMusicHistorySyncManager>
     @Inject lateinit var likedSongsManager: dagger.Lazy<com.lastwave.app.data.playlist.LikedSongsManager>
     @Inject lateinit var trackDownloadManager: dagger.Lazy<com.lastwave.app.data.download.TrackDownloadManager>
+    @Inject lateinit var webDavRepository: dagger.Lazy<com.lastwave.app.data.webdav.WebDavRepository>
     @Inject lateinit var discordPresenceManager: dagger.Lazy<com.lastwave.app.presence.DiscordPresenceManager>
     @Inject lateinit var appLocaleManager: dagger.Lazy<com.lastwave.app.util.AppLocaleManager>
     @Inject lateinit var settingsPreferences: SettingsPreferences
@@ -84,6 +85,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         // the saved icon's alias is enabled. No-op when already correct.
         applicationScope.launch(Dispatchers.IO) {
             runCatching { themeRepository.get().reconcileAppIcon() }
+            runCatching { webDavRepository.get().cleanInterruptedVideoPreviews() }
         }
         applicationScope.launch(Dispatchers.IO) {
             // NewPipe is optional fallback infrastructure. A broken extractor

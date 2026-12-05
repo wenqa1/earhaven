@@ -58,6 +58,7 @@ import coil.compose.AsyncImage
 import com.lastwave.app.R
 import com.lastwave.app.data.videoimport.VideoAudioSource
 import com.lastwave.app.data.videoimport.VideoCoverFrame
+import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.PredictiveBackScreen
@@ -102,6 +103,7 @@ internal fun VideoAudioImportScreen(
         viewModel.export(uri)
     }
     val pickVideo = { videoPicker.launch(arrayOf("video/*")) }
+    val webDavVideo = initialUri?.takeIf { it.scheme == WEBDAV_SCHEME }
     val canGoBack = !state.step.exporting
     val back = { if (canGoBack && !viewModel.returnToDraft()) onBack() }
     PredictiveBackScreen(onBack = back) {
@@ -203,8 +205,10 @@ internal fun VideoAudioImportScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(), enabled = !state.step.busy,
                             ) { Text(stringResource(R.string.video_audio_export)) }
-                            TextButton(onClick = pickVideo, enabled = !state.step.busy) {
-                                Text(stringResource(R.string.video_audio_select_another))
+                            TextButton(onClick = if (webDavVideo == null) pickVideo else back, enabled = !state.step.busy) {
+                                Text(stringResource(
+                                    if (webDavVideo == null) R.string.video_audio_select_another else R.string.webdav_back_to_folder,
+                                ))
                             }
                             if (state.step == ImportStep.EXPORTING) Progress(R.string.video_audio_exporting)
                         }
@@ -220,14 +224,35 @@ internal fun VideoAudioImportScreen(
                                     verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     Icon(Icons.Filled.VideoFile, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text(
-                                        stringResource(R.string.video_audio_intro),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                    if (state.step == ImportStep.READING) Progress(R.string.video_audio_reading)
-                                    else Button(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
-                                        Text(stringResource(R.string.video_audio_select))
+                                    when {
+                                        state.step == ImportStep.DOWNLOADING -> {
+                                            val percent = state.downloadProgress
+                                            if (percent == null) Progress(R.string.webdav_video_downloading)
+                                            else {
+                                                Text(stringResource(R.string.webdav_video_download_progress, percent))
+                                                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                                            }
+                                            TextButton(onClick = back) { Text(stringResource(R.string.common_cancel)) }
+                                        }
+                                        state.step == ImportStep.READING -> Progress(R.string.video_audio_reading)
+                                        webDavVideo != null -> Button(
+                                            onClick = { viewModel.loadVideo(webDavVideo) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(stringResource(
+                                                if (state.error == null) R.string.webdav_video_download else R.string.webdav_video_retry,
+                                            ))
+                                        }
+                                        else -> {
+                                            Text(
+                                                stringResource(R.string.video_audio_intro),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                            )
+                                            Button(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
+                                                Text(stringResource(R.string.video_audio_select))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -245,8 +270,10 @@ internal fun VideoAudioImportScreen(
                             Button(onClick = viewModel::convert, enabled = !state.step.busy, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.video_audio_convert))
                             }
-                            TextButton(onClick = pickVideo, enabled = !state.step.busy) {
-                                Text(stringResource(R.string.video_audio_select_another))
+                            TextButton(onClick = if (webDavVideo == null) pickVideo else back, enabled = !state.step.busy) {
+                                Text(stringResource(
+                                    if (webDavVideo == null) R.string.video_audio_select_another else R.string.webdav_back_to_folder,
+                                ))
                             }
                         }
                     }
