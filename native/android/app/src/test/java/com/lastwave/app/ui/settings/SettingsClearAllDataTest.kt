@@ -69,7 +69,6 @@ class SettingsClearAllDataTest {
     private val playlistRepository = mockk<com.lastwave.app.data.playlist.PlaylistRepository>(relaxed = true)
     private val musicPlayer = mockk<MusicPlayer>(relaxed = true)
     private val downloadManager = mockk<TrackDownloadManager>(relaxed = true)
-    private val videoAudioConversion = mockk<com.lastwave.app.data.videoimport.VideoAudioConversion>()
     private val fileExportHelper = mockk<com.lastwave.app.util.FileExportHelper>(relaxed = true)
     private val scrobblerPreferences = mockk<com.lastwave.app.data.local.ScrobblerPreferences>(relaxed = true)
     private val extraScrobblerPreferences = mockk<com.lastwave.app.data.scrobbler.ExtraScrobblerPreferences>(relaxed = true)
@@ -87,6 +86,7 @@ class SettingsClearAllDataTest {
     private val appLocaleManager = mockk<com.lastwave.app.util.AppLocaleManager>(relaxed = true)
     private val playlistImportManager = mockk<com.lastwave.app.data.playlist.PlaylistImportManager>(relaxed = true)
     private val innerTube = mockk<com.lastwave.app.data.music.InnerTubeMusicApi>(relaxed = true)
+    private val videoAudioConversion = mockk<com.lastwave.app.data.videoimport.VideoAudioConversion>()
     private val appUpdateManager = mockk<com.lastwave.app.data.update.AppUpdateManager>(relaxed = true)
     private val spotifyPreferences = mockk<com.lastwave.app.data.spotify.SpotifyPreferences>(relaxed = true)
     private val autoMixPreferences = mockk<com.lastwave.app.playback.automix.api.AutoMixPreferences>(relaxed = true)
@@ -149,7 +149,6 @@ class SettingsClearAllDataTest {
             musicPlayer = musicPlayer,
             downloadManager = downloadManager,
             directDownloads = mockk(relaxed = true),
-            videoAudioConversion = dagger.Lazy { videoAudioConversion },
             fileExportHelper = fileExportHelper,
             scrobblerPreferences = scrobblerPreferences,
             extraScrobblerPreferences = extraScrobblerPreferences,
@@ -167,6 +166,7 @@ class SettingsClearAllDataTest {
             appLocaleManager = appLocaleManager,
             playlistImportManager = playlistImportManager,
             innerTube = innerTube,
+            videoAudioConversion = dagger.Lazy { videoAudioConversion },
             appUpdateManager = appUpdateManager,
             spotifyPreferences = spotifyPreferences,
             autoMixPreferences = autoMixPreferences,

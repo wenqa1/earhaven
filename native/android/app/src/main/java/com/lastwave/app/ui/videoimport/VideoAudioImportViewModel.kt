@@ -104,7 +104,10 @@ internal class VideoAudioImportViewModel @Inject constructor(
         val opened = openedTask.value ?: return false
         val current = conversion.task.value
         val task = current?.takeIf { it.id == opened.id } ?: opened
-        if (task.phase.unfinished || exportState.value?.step?.exporting == true || draft.value.step == ImportStep.EMPTY) {
+        val currentDraft = draft.value
+        if (task.phase.unfinished || currentState().step.busy ||
+            (currentDraft.step == ImportStep.EMPTY && currentDraft.error == null)
+        ) {
             return false
         }
         ignoredTaskId.value = current?.id
@@ -120,9 +123,8 @@ internal class VideoAudioImportViewModel @Inject constructor(
             if (restoreAfterExport) {
                 exportState.first { it?.step?.exporting != true }
                 if (draft.value.result != null) return@launch
-            } else if (currentState().step.busy) {
-                return@launch
             }
+            if (currentState().step.busy) return@launch
             ignoredTaskId.value = conversion.task.value?.id
             // A fresh notification may arrive while the restored navigation argument is waiting.
             if (!restoreAfterExport) openedTask.value = null
@@ -269,8 +271,10 @@ internal class VideoAudioImportViewModel @Inject constructor(
     ): VideoAudioImportState {
         if (export?.step?.exporting == true) return export
         val shown = when {
+            base.step.busy && current?.phase?.unfinished != true -> base
             opened != null && current != null && current.id == opened.id -> presentTask(VideoAudioImportState(), current)
-            opened != null && current != null && !opened.phase.unfinished -> presentTask(VideoAudioImportState(), opened)
+            opened != null && current != null && !opened.phase.unfinished && !current.phase.unfinished ->
+                presentTask(VideoAudioImportState(), opened)
             current == null || (current.id == ignored && !current.phase.unfinished) -> base
             else -> presentTask(base, current)
         }
@@ -290,7 +294,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
         }
         return base.copy(
             step = step,
-            taskTitle = task.title,
+            taskTitle = task.title.ifEmpty { null },
             taskDurationMs = task.durationMs,
             progress = task.progress,
             result = task.result,

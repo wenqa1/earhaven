@@ -67,19 +67,32 @@ class VideoAudioConversion @Inject internal constructor(
     private var clearing = false
     private val restored = scope.async {
         try {
-            saved = withContext(Dispatchers.IO) {
+            val (stored, cleanupFailed) = withContext(Dispatchers.IO) {
                 val stored = store.load()
-                if (store.isDiscarded()) {
-                    stored?.let(::releaseSource)
-                    store.clear()
-                    null
-                } else {
-                    store.removeInterruptedParts(keepSnapshot = stored?.snapshotDigest != null)
-                    stored
+                try {
+                    if (store.isDiscarded()) {
+                        stored?.let(::releaseSource)
+                        store.clear()
+                        null to false
+                    } else {
+                        store.removeInterruptedParts(keepSnapshot = stored?.snapshotDigest != null)
+                        stored to false
+                    }
+                } catch (_: IOException) {
+                    stored to true
                 }
             }
-            saved?.let { stored ->
-                _task.value = restore(stored)
+            saved = stored
+            _task.value = if (cleanupFailed) {
+                VideoAudioTask(
+                    id = stored?.id ?: UUID.randomUUID().toString(),
+                    title = stored?.title.orEmpty(),
+                    durationMs = stored?.durationMs ?: 0L,
+                    phase = VideoAudioPhase.CLEANUP_FAILED,
+                    error = R.string.video_audio_cleanup_failed,
+                )
+            } else {
+                stored?.let { restore(it) }
             }
         } catch (error: CancellationException) {
             throw error
@@ -349,7 +362,10 @@ class VideoAudioConversion @Inject internal constructor(
 
     private suspend fun discardStored() {
         try {
-            withContext(Dispatchers.IO) { store.markDiscarded() }
+            val hasTask = request != null || worker != null || saved != null
+            withContext(Dispatchers.IO) {
+                if (!store.isDiscarded() && (hasTask || store.load() != null)) store.markDiscarded()
+            }
         } finally {
             request = null
             worker?.cancelAndJoin()

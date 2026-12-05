@@ -98,6 +98,56 @@ class VideoAudioImportViewModelTest {
     }
 
     @Test
+    fun failedNotificationDefersWhileSelectedVideoIsBeingRead() = runTest(dispatcher) {
+        val firstVideo = VideoAudioSource(source, "First", 900L, emptyList(), null)
+        val secondSource = Uri.parse("content://example.test/video/second")
+        val secondVideo = VideoAudioSource(secondSource, "Second", 900L, emptyList(), null)
+        val finishFirstRead = CompletableDeferred<VideoAudioSource>()
+        tasks.value = completed.copy(phase = VideoAudioPhase.FAILED, result = null,
+            error = R.string.video_audio_convert_failed)
+        coEvery { importer.savedConversion(source) } returns null
+        coEvery { importer.inspect(source) } coAnswers { finishFirstRead.await() }
+        coEvery { importer.savedConversion(secondSource) } returns null
+        coEvery { importer.inspect(secondSource) } returns secondVideo
+
+        viewModel.loadVideo(source)
+        viewModel.showBackgroundTask()
+        assertThat(viewModel.state.value.step).isEqualTo(ImportStep.READING)
+        assertThat(viewModel.returnToDraft()).isFalse()
+        viewModel.loadVideo(secondSource)
+        coVerify(exactly = 0) { importer.savedConversion(secondSource) }
+
+        finishFirstRead.complete(firstVideo)
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_convert_failed)
+        assertThat(viewModel.returnToDraft()).isTrue()
+        assertThat(viewModel.state.value.video).isEqualTo(firstVideo)
+
+        viewModel.loadVideo(secondSource)
+        assertThat(viewModel.state.value.video).isEqualTo(secondVideo)
+    }
+
+    @Test
+    fun backFromDeferredNotificationRestoresVideoReadError() = runTest(dispatcher) {
+        val finishRead = CompletableDeferred<VideoAudioSource>()
+        tasks.value = completed.copy(phase = VideoAudioPhase.FAILED, result = null,
+            error = R.string.video_audio_convert_failed)
+        coEvery { importer.savedConversion(source) } returns null
+        coEvery { importer.inspect(source) } coAnswers { finishRead.await() }
+
+        viewModel.showBackgroundTask()
+        assertThat(viewModel.returnToDraft()).isFalse()
+        viewModel.loadVideo(source)
+        viewModel.showBackgroundTask()
+        assertThat(viewModel.state.value.step).isEqualTo(ImportStep.READING)
+        finishRead.completeExceptionally(IOException())
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_convert_failed)
+
+        assertThat(viewModel.returnToDraft()).isTrue()
+        assertThat(viewModel.state.value.step).isEqualTo(ImportStep.EMPTY)
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_read_failed)
+    }
+
+    @Test
     fun notificationDuringPickerAndWriteDefersUntilOriginalExportFinishes() = runTest(dispatcher) {
         coEvery { importer.savedConversion(source) } returns draftTrack
         val allowWriteToFinish = CompletableDeferred<Long>()

@@ -166,6 +166,36 @@ class VideoAudioConversionTest {
     }
 
     @Test
+    fun idleResetLeavesConversionStorageAbsent() = runTest {
+        store.clear()
+        val storage = checkNotNull(store.snapshot.parentFile)
+        check(storage.delete())
+        val conversion = VideoAudioConversion(context, importer)
+
+        conversion.clearSavedData { }
+
+        assertThat(storage.exists()).isFalse()
+    }
+
+    @Test
+    fun idleResetClearsLibraryWhenDiscardMarkerCannotBeWritten() = runTest {
+        store.clear()
+        val storage = checkNotNull(store.snapshot.parentFile)
+        check(storage.delete())
+        storage.writeText("Conversion storage is unavailable")
+        val notifications = mockk<NotificationManager>(relaxed = true)
+        every { context.getSystemService(NotificationManager::class.java) } returns notifications
+        val conversion = VideoAudioConversion(context, importer)
+        var libraryCleared = false
+
+        conversion.clearSavedData { libraryCleared = true }
+
+        assertThat(libraryCleared).isTrue()
+        assertThat(conversion.task.value).isNull()
+        verify(exactly = 1) { notifications.cancel(any<Int>()) }
+    }
+
+    @Test
     fun failedResetCanRetryCleanupWithoutResumingTheConversion() = runTest {
         val conversion = reopen()
         val blockedMarker = File(store.snapshot.parentFile, "discarded")
@@ -184,6 +214,64 @@ class VideoAudioConversionTest {
         assertThat(conversion.task.value?.error).isNull()
         assertThat(store.load()).isNull()
         assertThat(store.snapshot.exists()).isFalse()
+    }
+
+    @Test
+    fun restartCleanupFailureKeepsOriginalTaskAvailableForRetry() = runTest {
+        val stored = checkNotNull(store.load()).copy(releaseReadPermission = true)
+        store.save(stored)
+        check(store.staging.delete())
+        check(store.staging.mkdir())
+        val blockedPart = File(store.staging, "blocked")
+        blockedPart.writeText("Unfinished MP3")
+
+        val conversion = VideoAudioConversion(context, importer)
+        conversion.refreshCompletedTask()
+        val failed = conversion.task.value
+        assertThat(failed?.id).isEqualTo(stored.id)
+        assertThat(failed?.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
+        assertThat(failed?.error).isEqualTo(R.string.video_audio_cleanup_failed)
+        assertThat(conversion.hasUnfinishedTask()).isTrue()
+        conversion.resume(stored.id)
+        conversion.start(VideoAudioSource(uri, "New video", 120L, emptyList(), null), null)
+        assertThat(conversion.task.value).isEqualTo(failed)
+        assertThat(store.load()).isEqualTo(stored)
+        verify(exactly = 0) { context.startForegroundService(any()) }
+
+        checkNotNull(conversion.cancel(stored.id)).join()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
+        assertThat(store.isDiscarded()).isTrue()
+        check(blockedPart.delete())
+        check(File(store.staging.parentFile, "discarded.new").mkdir())
+        checkNotNull(conversion.cancel(stored.id)).join()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CANCELLED)
+        assertThat(store.load()).isNull()
+        assertThat(store.snapshot.exists()).isFalse()
+        assertThat(store.staging.exists()).isFalse()
+        assertThat(store.isDiscarded()).isFalse()
+        verify { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    @Test
+    fun restartWithOnlyDiscardMarkerStillOffersCleanupRetry() = runTest {
+        store.clear()
+        store.markDiscarded()
+        check(store.staging.mkdir())
+        val blockedPart = File(store.staging, "blocked")
+        blockedPart.writeText("Unfinished MP3")
+
+        val conversion = VideoAudioConversion(context, importer)
+        conversion.refreshCompletedTask()
+        val failed = checkNotNull(conversion.task.value)
+        assertThat(failed.phase).isEqualTo(VideoAudioPhase.CLEANUP_FAILED)
+        assertThat(failed.error).isEqualTo(R.string.video_audio_cleanup_failed)
+        assertThat(conversion.hasUnfinishedTask()).isTrue()
+
+        check(blockedPart.delete())
+        checkNotNull(conversion.cancel(failed.id)).join()
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.CANCELLED)
+        assertThat(store.staging.exists()).isFalse()
+        assertThat(store.isDiscarded()).isFalse()
     }
 
     @Test
