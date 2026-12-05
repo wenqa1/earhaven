@@ -15,6 +15,8 @@ import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.generate.LocalAudioFormats
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,13 +40,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
-private class SavedWebDav(val id: String, val address: String, val username: String, val password: String) {
+private class SavedWebDav(
+    val id: String,
+    val address: String,
+    val username: String,
+    val password: String,
+    val playlistName: String? = null,
+) {
     val root get() = webDavRoot(address, BuildConfig.DEBUG)
     val authorization get() = webDavAuthorization(username, password)
+    val playlist get() = WebDavPlaylist(id, playlistName)
 }
 
-internal data class WebDavFolder(val connectionId: String, val url: HttpUrl, val entries: List<WebDavEntry>) {
-    fun playbackUrl(entry: WebDavEntry): String = "$WEBDAV_SCHEME://$connectionId${entry.url.encodedPath}"
+internal data class WebDavPlaylist(val connectionId: String, val name: String?)
+internal data class WebDavConnectionInfo(val address: String, val username: String, val playlist: WebDavPlaylist)
+
+internal data class WebDavFolder(val playlist: WebDavPlaylist, val url: HttpUrl, val entries: List<WebDavEntry>) {
+    fun playbackUrl(entry: WebDavEntry): String = "$WEBDAV_SCHEME://${playlist.connectionId}${entry.url.encodedPath}"
 }
 
 @Singleton
@@ -52,9 +64,20 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
     private val store = AtomicFile(File(context.noBackupFilesDir, "webdav_connection"))
     private val client = WebDavClient()
     private val connectionChanges = Mutex()
+    private val savedPlaylist = MutableStateFlow<WebDavPlaylist?>(null)
+    internal val playlist = savedPlaylist.onStart {
+        connectionChanges.withLock {
+            savedPlaylist.value = try {
+                savedConnection()?.playlist
+            } catch (_: WebDavException) {
+                // The WebDAV screen handles storage errors and lets the user remove the connection.
+                null
+            }
+        }
+    }
 
-    internal suspend fun savedAddress(): Pair<String, String>? = withContext(Dispatchers.IO) {
-        load()?.let { it.address to it.username }
+    internal suspend fun savedConnection(): WebDavConnectionInfo? = withContext(Dispatchers.IO) {
+        load()?.let { WebDavConnectionInfo(it.address, it.username, it.playlist) }
     }
 
     internal suspend fun connect(address: String, user: String, password: String): WebDavFolder = connectionChanges.withLock {
@@ -65,17 +88,26 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
         val current = SavedWebDav(
             matching?.id ?: UUID.randomUUID().toString(), root.toString(), username,
             password.ifEmpty { matching?.password.orEmpty() },
+            matching?.playlistName,
         )
         val entries = client.list(root, root, current.authorization)
-        withContext(Dispatchers.IO) { save(current) }
-        WebDavFolder(current.id, root, entries)
+        saveConnection(current)
+        WebDavFolder(current.playlist, root, entries)
+    }
+
+    internal suspend fun renamePlaylist(connectionId: String, name: String): WebDavPlaylist = connectionChanges.withLock {
+        val saved = withContext(Dispatchers.IO) { load() }
+            ?.takeIf { it.id == connectionId } ?: throw WebDavException(WebDavProblem.STORAGE)
+        val updated = SavedWebDav(saved.id, saved.address, saved.username, saved.password, name.trim())
+        saveConnection(updated)
+        updated.playlist
     }
 
     internal suspend fun browse(folder: HttpUrl? = null): WebDavFolder? {
         val saved = withContext(Dispatchers.IO) { load() } ?: return null
         val root = saved.root
         val target = folder ?: root
-        return WebDavFolder(saved.id, target, client.list(root, target, saved.authorization))
+        return WebDavFolder(saved.playlist, target, client.list(root, target, saved.authorization))
     }
 
     internal suspend fun clear() = connectionChanges.withLock {
@@ -87,7 +119,13 @@ class WebDavRepository @Inject constructor(@ApplicationContext context: Context)
                     if (store.baseFile.exists()) throw WebDavException(WebDavProblem.STORAGE)
                 }
             }
+            savedPlaylist.value = null
         }
+    }
+
+    private suspend fun saveConnection(connection: SavedWebDav) = withContext(Dispatchers.IO) {
+        save(connection)
+        savedPlaylist.value = connection.playlist
     }
 
     @OptIn(UnstableApi::class)
