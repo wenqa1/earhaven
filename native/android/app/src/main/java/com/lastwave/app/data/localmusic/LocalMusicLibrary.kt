@@ -45,7 +45,7 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal class VideoAudioLookupException(cause: Exception) : IOException(cause)
+internal class VideoAudioLibraryException(cause: Exception) : IOException(cause)
 
 /**
  * Local music indexer combining:
@@ -431,12 +431,15 @@ class LocalMusicLibrary @Inject constructor(
         }
     }
 
-    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? = try {
-        findSavedManagedAudio(audio)
+    private suspend fun findSavedVideoAudio(audio: File): GeneratedTrack? =
+        accessVideoAudioLibrary { findSavedManagedAudio(audio) }
+
+    private inline fun <T> accessVideoAudioLibrary(operation: () -> T): T = try {
+        operation()
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        throw VideoAudioLookupException(error)
+        throw VideoAudioLibraryException(error)
     }
 
     private suspend fun findSavedManagedAudio(audio: File): GeneratedTrack? {
@@ -474,11 +477,12 @@ class LocalMusicLibrary @Inject constructor(
                 )
                 try {
                     val converted = readTrack(DiscoveredEntry(output.absolutePath, "$title.mp3", prefillTitle = title))
-                    val saved = playlistRepository.mergeLocalSongs(
-                        updates = mapOf(converted.url to converted),
-                        additions = listOf(converted),
-                    )
-                    if (saved == null) throw IOException("Could not add converted MP3 to the library")
+                    accessVideoAudioLibrary {
+                        playlistRepository.mergeLocalSongs(
+                            updates = mapOf(converted.url to converted),
+                            additions = listOf(converted),
+                        ) ?: throw IOException("Could not add converted MP3 to the library")
+                    }
                     converted
                 } catch (error: Exception) {
                     output.delete()

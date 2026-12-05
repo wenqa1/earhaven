@@ -10,7 +10,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
-import com.lastwave.app.data.localmusic.VideoAudioLookupException
+import com.lastwave.app.data.localmusic.VideoAudioLibraryException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -130,8 +130,8 @@ class VideoAudioConversion @Inject internal constructor(
                     importer.savedConversion(uri, digest)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: VideoAudioLookupException) {
-                    return stored.asTask(VideoAudioPhase.INTERRUPTED, error = R.string.video_audio_library_lookup_failed)
+                } catch (_: VideoAudioLibraryException) {
+                    return stored.asTask(VideoAudioPhase.INTERRUPTED, error = R.string.video_audio_library_unavailable)
                 } catch (_: Exception) {
                     null
                 }
@@ -227,11 +227,11 @@ class VideoAudioConversion @Inject internal constructor(
                     if (_task.value?.phase != VideoAudioPhase.CANCELLING) _task.value = state
                 }
                 throw error
-            } catch (_: VideoAudioLookupException) {
+            } catch (_: VideoAudioLibraryException) {
                 if (_task.value?.phase != VideoAudioPhase.CANCELLING) {
                     _task.value = task.copy(
                         phase = VideoAudioPhase.INTERRUPTED,
-                        error = R.string.video_audio_library_lookup_failed,
+                        error = R.string.video_audio_library_unavailable,
                     )
                 }
             } catch (error: Exception) {

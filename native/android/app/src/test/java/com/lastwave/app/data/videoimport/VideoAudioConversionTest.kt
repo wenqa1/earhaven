@@ -12,7 +12,12 @@ import android.util.Base64
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
-import com.lastwave.app.data.localmusic.VideoAudioLookupException
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.localmusic.VideoAudioLibraryException
+import com.lastwave.app.data.localmusic.videoAudioDirectory
+import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.playlist.SavedPlaylist
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -41,6 +46,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -359,7 +365,7 @@ class VideoAudioConversionTest {
         check(store.staging.mkdir())
         val blockedPart = File(store.staging, "blocked")
         blockedPart.writeText("Unfinished MP3")
-        val lookupFailure = VideoAudioLookupException(SQLiteException("Synthetic library lookup failure"))
+        val lookupFailure = VideoAudioLibraryException(SQLiteException("Synthetic library lookup failure"))
         coEvery { importer.savedConversion(uri, any()) } throws lookupFailure
         coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws lookupFailure
 
@@ -368,7 +374,7 @@ class VideoAudioConversionTest {
         check(blockedPart.delete())
         checkNotNull(conversion.retryCleanup(stored.id)).join()
         assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
-        assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_lookup_failed)
+        assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_unavailable)
         assertThat(store.staging.exists()).isFalse()
 
         repeat(2) {
@@ -377,7 +383,7 @@ class VideoAudioConversionTest {
 
             assertThat(conversion.task.value?.id).isEqualTo(stored.id)
             assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
-            assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_lookup_failed)
+            assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_unavailable)
             assertThat(store.load()).isEqualTo(stored)
             assertThat(store.snapshot.readText()).isEqualTo("Original source bytes")
         }
@@ -396,6 +402,63 @@ class VideoAudioConversionTest {
         assertThat(store.load()?.resultPath).isEqualTo(track.url)
         assertThat(store.snapshot.exists()).isFalse()
         coVerify(exactly = 1) { importer.savedConversion(uri, any()) }
+        coVerify(exactly = 0) { importer.snapshot(any(), any()) }
+        verify(exactly = 1) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    @Test
+    fun firstLibrarySaveFailureKeepsTheSnapshotAndCanBeRetried() = runTest {
+        val stored = checkNotNull(store.load()).copy(releaseReadPermission = true)
+        store.save(stored)
+        val prefs = RuntimeEnvironment.getApplication()
+            .getSharedPreferences("video_audio_save_test", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("auto_scan_enabled", false).apply()
+        val musicFiles = temp.newFolder("files")
+        every { context.getSharedPreferences("local_music", Context.MODE_PRIVATE) } returns prefs
+        every { context.filesDir } returns musicFiles
+
+        val repository = mockk<PlaylistRepository>()
+        val library = LocalMusicLibrary(context, repository, mockk<LocalOfflineRepository>())
+        var indexed = SavedPlaylist(1L, "Local songs", "", "local", emptyList(), 0L)
+        var libraryAvailable = false
+        coEvery { repository.mergeLocalSongs(any(), any(), emptySet()) } answers {
+            if (!libraryAvailable) throw SQLiteException("Synthetic first library read failure")
+            indexed = indexed.copy(tracks = secondArg())
+            indexed
+        }
+        coEvery { importer.convert(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            assertThat(arg<File>(3).readText()).isEqualTo("Original source bytes")
+            assertThat(arg<ByteArray>(4)).isEqualTo(digest)
+            assertThat(arg<ByteArray>(5)).isEqualTo(artwork)
+            val encoded = arg<File>(6).apply { writeText("Encoded MP3") }
+            arg<suspend () -> Unit>(8).invoke()
+            library.storeConvertedVideoAudio(uri, digest, encoded, stored.title)
+        }
+
+        val conversion = reopen()
+        conversion.resume(stored.id)
+        checkNotNull(conversion.run(stored.id, this)).join()
+
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.INTERRUPTED)
+        assertThat(conversion.task.value?.error).isEqualTo(R.string.video_audio_library_unavailable)
+        assertThat(store.load()).isEqualTo(stored)
+        assertThat(store.snapshot.readText()).isEqualTo("Original source bytes")
+        assertThat(videoAudioDirectory(musicFiles).listFiles()?.toList()).isEmpty()
+        assertThat(indexed.tracks).isEmpty()
+        verify(exactly = 0) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+
+        libraryAvailable = true
+        conversion.resume(stored.id)
+        checkNotNull(conversion.run(stored.id, this)).join()
+
+        val result = checkNotNull(conversion.task.value?.result)
+        assertThat(conversion.task.value?.id).isEqualTo(stored.id)
+        assertThat(conversion.task.value?.phase).isEqualTo(VideoAudioPhase.COMPLETE)
+        assertThat(File(result.url).readText()).isEqualTo("Encoded MP3")
+        assertThat(indexed.tracks).containsExactly(result)
+        assertThat(store.load()?.resultPath).isEqualTo(result.url)
+        assertThat(store.snapshot.exists()).isFalse()
+        coVerify(exactly = 2) { repository.mergeLocalSongs(any(), any(), emptySet()) }
         coVerify(exactly = 0) { importer.snapshot(any(), any()) }
         verify(exactly = 1) { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }

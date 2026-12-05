@@ -53,6 +53,7 @@
 - PR #33 复审修复改名后无法回装旧版的问题。歌单名独立加密保存，保留旧版能够读取的连接格式。已安装预览版会先保存名称再恢复连接格式。试迁移失败时仍能继续浏览和播放，改名会提示错误，存储恢复后可重试。 [ORCA 首审](https://github.com/wenqa1/earhaven/pull/33#issuecomment-7430788653)
 - 兼容补丁的 Debug 构建、签名校验、1,372 项 JVM 单测和 Lint 通过。9 项 WebDAV 仓库用例包含旧解码器、迁移失败、连接替换和原子写入。Android 36 模拟器用同一签名和合成音频覆盖安装三个 APK。复现预览版的回退失败，迁移并改名后回装旧版，仍可使用原连接播放。再装修复版仍显示自定义名称，移除连接后恢复添加页。
 - [PR #33 复审](https://github.com/wenqa1/earhaven/pull/33#issuecomment-7431689088)发现回装首版预览后再次改名，新名称会被独立名称文件里的旧值盖过。迁移现在优先保存有效的预览名称，确认写入成功后再还原旧版兼容的连接格式。`fea410a` 的相同源码通过 Debug 构建、签名校验、1,374 项 JVM 单测、Lint 及凭据扫描。
+- Android 36 模拟器回装首版预览、再次改名并升级到 `fea410a` 后保留了新名称。再次回装旧版仍能使用原连接播放，再装回修复版仍显示自定义名称。GitHub Android CI 与审核策略通过。 [PR #33](https://github.com/wenqa1/earhaven/pull/33) · [CI](https://github.com/wenqa1/earhaven/actions/runs/47481891657)
 
 ## 2026-12-05 · Android WebDAV 视频转 MP3
 
@@ -60,8 +61,10 @@
 - 下载一次计算 SHA-256，转码服务直接接管已有文件。选帧、自动封面、相册封面、后台通知和导出共用现有转码页面。MP3 加入本地歌曲。同一连接路径及同一内容复用已有成品，源文件内容变化会生成新成品。已接管的快照可用于进程中断后的重新转换。移除连接时停止未完成的下载，已提交的快照继续交给转换服务。
 - 浏览、鉴权与下载使用同一 HTTPS 连接和根目录边界。视频暂存、任务和成品分别由原有预览与资料库流程清理。正式版沿用 HTTPS 要求。
 - 按 Stars 筛选 Android 播放器后，核对了 OuterTune 与 Metrolist 的 GPL-3.0、LastWave Native 的 GPL-3.0、AndroidLiquidGlass 的 Apache-2.0 和仓库活动。参考 OuterTune 按行组织真实媒体、Metrolist 用单独操作取消下载、AndroidLiquidGlass 的背景采样与配色层次。界面沿用静听现有玻璃页头、圆角选帧和播放控件。 [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [OuterTune 播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
-- 集成版通过 Debug 构建和签名校验、1,410 项 JVM 单测、Lint、54 项维护脚本测试、工作流语法检查和完整变更的凭据扫描。Lint 的 1,103 条旧诊断没有新增错误，安全类为零。回归覆盖混合目录入队、鉴权与路径校验、取消与半文件删除、移除连接与清空数据、快照恢复和重复导入。
+- 纳入首次入库失败修复的集成版通过 Debug 构建和签名校验、1,411 项 JVM 单测、Lint、54 项维护脚本测试、工作流语法检查和凭据扫描。Lint 的 1,103 条既有错误级诊断与基线一致，安全类为零。回归覆盖混合目录入队、鉴权与路径校验、取消与半文件删除、移除连接与清空数据、快照恢复和重复导入。
 - Android 36 模拟器通过了鉴权浏览、取消下载并删除半文件、模拟断流后重试、自选帧封面、MP3 入库播放、同内容复用和同路径更新。检查了「播放全部」、播放暂停、进度拖动、队列选曲和返回。将模拟器切到桌面并熄屏后，150 秒合成视频完成转换，成品中确认有 MP3 音轨和内嵌封面。中文手机与英文平板宽度的两倍字号检查覆盖了目录、选帧和成品操作。
+- 首个集成包在 Android 36 模拟器使用 600 秒合成视频验证强停恢复。重新打开「资料库 → 本地歌曲 → 视频转 MP3」，从同一任务重试。服务端只收到一次视频下载，原视频校验值与所选帧保持一致，MP3 带内嵌封面，源快照和临时文件已清理。成品可从本地歌曲搜索、播放和暂停。
+- 纳入 #31 入库修复后，在独立 Android 36 模拟器用 150 秒合成视频复验强停恢复。应用进程退出后保留任务 ID 和源文件校验值，重开后使用同一任务转换，服务端仍只有一次视频下载。MP3 的内嵌封面与保存的选帧逐字节一致，快照和转换临时文件已清理。
 - [PR #34](https://github.com/wenqa1/earhaven/pull/34) 集成了 PR #31 和 #33。待两项前置改动合入后，以 `main` 重新核对合并差异和 CI。真实 HTTPS 飞牛、红米 K60、小米平板 8 Pro 和 iOS 16.2 待对应环境验收。
 
 ## 2026-12-03 · Android 视频转 MP3 与封面
@@ -148,6 +151,7 @@
 - 后续复审覆盖仅留下成品记录的清空场景。此时直接清理转码记录，低空间下丢弃标记不可写也能继续清空资料。启动清理失败后，重试成功会保留原始快照与任务，重新显示「重新转换」。查询已有成品临时失败也保留该入口。若此前已主动取消，重试仍按原取消请求清理。 [ORCA 复审](https://github.com/wenqa1/earhaven/pull/31#issuecomment-7430410650)
 - 新补丁通过 Debug 构建、1,389 项 JVM 单测、Lint、54 项维护脚本测试和工作流语法检查。Lint 保留 1,103 条已有错误级诊断，安全类为零。模拟存储故障和资料库查询异常的回归均通过，真机低空间和进程中断恢复待验。
 - 继续转换后，解码前或保存前查询已有成品仍失败时，保留原任务、视频快照与读取授权。页面和通知会提示资料库暂时不可用，之后可用原快照重试。连续失败恢复及两处成品查找的回归已经通过。Debug 构建、1,390 项 JVM 单测和 Lint 通过。Lint 的 1,103 条已有错误级诊断无新增，安全类为零。 [ORCA 复审](https://github.com/wenqa1/earhaven/pull/31#issuecomment-7431221618)
+- 第一次将 MP3 加入资料库时，如果歌单读写暂时失败，先移除本次生成的 MP3，再保留原任务、视频快照、所选封面和读取授权。资料库恢复后可从原任务重新转换。新增回归先复现失败，再验证同一快照顺利入库并清理临时文件。Debug 构建和签名校验、1,391 项 JVM 单测、Lint、54 项维护脚本测试和工作流语法检查通过。Lint 的 1,103 条已有错误级诊断无新增，安全类为零。数据库故障通过 JVM 注入验证，真机待验。 [ORCA 复审](https://github.com/wenqa1/earhaven/pull/31#issuecomment-7431808834)
 
 ## 后续工作
 
