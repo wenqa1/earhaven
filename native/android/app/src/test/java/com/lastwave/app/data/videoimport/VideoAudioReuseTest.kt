@@ -12,7 +12,7 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.localmusic.LocalMusicNaming
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
-import com.lastwave.app.data.localmusic.VideoAudioLookupException
+import com.lastwave.app.data.localmusic.VideoAudioLibraryException
 import com.lastwave.app.data.localmusic.videoAudioDirectory
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
@@ -156,14 +156,14 @@ class VideoAudioReuseTest {
             importer.convert(uri, "Video", 120L, File(temp.root, "unused-snapshot"), digest, null, staging,
                 onProgress = {}, onSaving = { error("Cannot save after lookup failure") })
         }.exceptionOrNull()
-        assertThat(beforeDecode).isInstanceOf(VideoAudioLookupException::class.java)
+        assertThat(beforeDecode).isInstanceOf(VideoAudioLibraryException::class.java)
         assertThat(beforeDecode?.cause).isInstanceOf(SQLiteException::class.java)
 
         staging.writeText("New MP3")
         val beforeReplacing = runCatching {
             library.storeConvertedVideoAudio(uri, digest, staging, "Video")
         }.exceptionOrNull()
-        assertThat(beforeReplacing).isInstanceOf(VideoAudioLookupException::class.java)
+        assertThat(beforeReplacing).isInstanceOf(VideoAudioLibraryException::class.java)
         assertThat(beforeReplacing?.cause).isInstanceOf(SQLiteException::class.java)
         assertThat(staging.readText()).isEqualTo("New MP3")
         assertThat(File(existing.url).readText()).isEqualTo("Indexed MP3")
@@ -178,7 +178,7 @@ class VideoAudioReuseTest {
 
         val failure = runCatching { save("failed MP3") }.exceptionOrNull()
 
-        assertThat(failure).isInstanceOf(IOException::class.java)
+        assertThat(failure).isInstanceOf(VideoAudioLibraryException::class.java)
         assertThat(playlist.tracks).containsExactly(original)
         assertThat(File(original.url).readText()).isEqualTo("first MP3")
         assertThat(videoAudioDirectory(context.filesDir).listFiles()?.toList()).containsExactly(File(original.url))
