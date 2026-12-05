@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="webdav_title">WebDAV audio</string>
+    <string name="webdav_header_title">WebDAV</string>
     <string name="webdav_settings_description">Connect to a NAS or other WebDAV server</string>
-    <string name="webdav_connect_description">Add a WebDAV folder to browse and play its audio.</string>
+    <string name="webdav_connect_description">Connect a WebDAV folder to add its audio as a playlist in your library.</string>
     <string name="webdav_connect">Add connection</string>
     <string name="webdav_edit">Connection settings</string>
     <string name="webdav_remove">Remove connection</string>
     <string name="webdav_remove_description">Remove the connection and password saved in EarHaven. Files stay on the server.</string>
-    <string name="webdav_root">Shared folder</string>
+    <string name="webdav_playlist_title">WebDAV playlist</string>
+    <string name="webdav_playlist_description">Audio from your WebDAV folder</string>
+    <string name="webdav_playlist_actions">Playlist options</string>
+    <string name="webdav_rename_playlist">Rename playlist</string>
+    <string name="webdav_playlist_name">Playlist name</string>
+    <string name="webdav_refresh">Refresh folder</string>
     <string name="webdav_retry">Try again</string>
     <string name="webdav_empty">There are no subfolders or supported audio files here.</string>
     <string name="webdav_address">WebDAV folder address</string>
