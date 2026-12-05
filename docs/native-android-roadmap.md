@@ -50,6 +50,8 @@
 - 在 GitHub 按 Stars 筛选并核对未归档状态与许可。Metrolist 约 15,755 Stars、GPL-3.0，OuterTune 约 5,473 Stars、GPL-3.0，AndroidLiquidGlass 约 4,956 Stars、Apache-2.0，LastWave Native 约 3,606 Stars、GPL-3.0。目录列表参考 OuterTune 的逐层浏览和播放操作层级。静听沿用现有播放器及玻璃页头，长名称在正文换行。 [OuterTune 目录页源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg)
 - Debug 构建和签名校验、1,363 项 JVM 单测、Lint、54 项维护脚本测试和工作流语法检查通过。Lint 保留 1,103 条已有错误级诊断，无新增错误指纹，安全类及 WebDAV 文件诊断均为零。回归覆盖返回上级时取消慢请求。
 - 最终 Debug APK 在 Android 36 隔离模拟器用合成 WAV 验证了错误密码提示、自动建歌单、改名搜索、重连、播放暂停、拖动、队列选曲与返回。刷新会显示新增和移除的曲目，返回上一级会取消慢请求，重启后可重试离线目录。中文手机在三键导航、两倍字号下仍能显示长名称，带迷你播放器时可点播列表末项。英文平板宽度在两倍字号下检查了列表和菜单。移除测试连接后恢复添加页，测试环境的语言、字号、尺寸、导航模式和端口映射已恢复。
+- PR #33 复审修复改名后无法回装旧版的问题。歌单名独立加密保存，保留旧版能够读取的连接格式。已安装预览版会先保存名称再恢复连接格式。试迁移失败时仍能继续浏览和播放，改名会提示错误，存储恢复后可重试。 [ORCA 首审](https://github.com/wenqa1/earhaven/pull/33#issuecomment-7430788653)
+- 兼容补丁的 Debug 构建、签名校验、1,372 项 JVM 单测和 Lint 通过。9 项 WebDAV 仓库用例包含旧解码器、迁移失败、连接替换和原子写入。Android 36 模拟器用同一签名和合成音频覆盖安装三个 APK。复现预览版的回退失败，迁移并改名后回装旧版，仍可使用原连接播放。再装修复版仍显示自定义名称，移除连接后恢复添加页。
 - 下一项开发是 WebDAV 视频下载到应用私有暂存，再复用 PR #31 的后台转 MP3 和选帧流程。真实飞牛 NAS、红米 K60、小米平板 8 Pro 和 iOS 16.2 仍需对应环境验收。
 
 ## 2026-12-03 · Android 视频转 MP3 与封面
