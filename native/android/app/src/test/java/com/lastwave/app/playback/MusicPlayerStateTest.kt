@@ -7,7 +7,7 @@ import org.junit.Test
 class MusicPlayerStateTest {
     @Test
     fun `a state rebuild keeps the quality switch indicator`() {
-        val switch = QualitySwitch(upgrade = true, title = "Lossless")
+        val switch = QualitySwitch(upgrade = true, tier = AudioQualityTier.LOSSLESS)
         val live = MusicPlayerState(qualitySwitch = switch)
 
         assertSame(switch, MusicPlayerState().withSubsystemStateFrom(live).qualitySwitch)

@@ -9,11 +9,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.lastwave.app.R
 
-enum class LyricsStyle(val id: String, val displayName: String) {
-    DEFAULT("default", "Default"),
-    FLOW("flow", "Flow"),
-    HALO("halo", "Halo");
+enum class LyricsStyle(val id: String, val labelRes: Int) {
+    DEFAULT("default", R.string.earhaven_lyrics_style_default),
+    FLOW("flow", R.string.earhaven_lyrics_style_flow),
+    HALO("halo", R.string.earhaven_lyrics_style_halo);
 
     companion object {
         fun fromId(id: String?): LyricsStyle =

@@ -72,7 +72,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -94,6 +93,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import com.lastwave.app.R
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -477,13 +477,13 @@ fun TrackContextMenuSheet(
     }
 
     val sheetShape = if (useLegacyTrackMenu) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ModalBottomSheet(
+    LiquidGlassBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        glassEnabled = useMenuBlur,
         dragHandle = {
             if (useLegacyTrackMenu) {
                 Surface(
@@ -498,7 +498,6 @@ fun TrackContextMenuSheet(
             }
         },
     ) {
-        EdgeToEdgeDialogWindow(blurBehind = true)
         if (useLegacyTrackMenu) {
             ClassicTrackMenuContent(
                 target = target,
@@ -637,7 +636,12 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                 overflow = TextOverflow.Ellipsis)
                             if (t.artist.isNotBlank()) {
                                 Spacer(Modifier.height(2.dp))
-                                Text(t.artist, style = MaterialTheme.typography.bodySmall,
+                                val displayArtist = if (t.artist == LocalMusicLibrary.UNKNOWN_ARTIST) {
+                                    stringResource(R.string.earhaven_unknown_artist)
+                                } else {
+                                    t.artist
+                                }
+                                Text(displayArtist, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

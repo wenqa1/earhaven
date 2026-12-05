@@ -310,6 +310,7 @@ import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
+import com.lastwave.app.R
 import com.lastwave.app.ui.common.GroupGap
 import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.groupPositionFor
@@ -2101,7 +2102,7 @@ internal fun FullPlayer(
                                 onClick = hapticClick(action = player::clearError),
                                 modifier = Modifier.size(28.dp),
                             ) {
-                                Icon(Icons.Filled.Close, "Dismiss error", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Close, stringResource(R.string.common_close), modifier = Modifier.size(18.dp))
                             }
                         }
                     }

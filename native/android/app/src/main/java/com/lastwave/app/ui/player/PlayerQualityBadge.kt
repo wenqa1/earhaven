@@ -286,7 +286,9 @@ import com.lastwave.app.playback.formatSampleRateKHz
 import com.lastwave.app.playback.withoutProgress
 import com.lastwave.app.playback.isSpatialAudioCodec
 import com.lastwave.app.playback.qualityBadgeLabel
-import com.lastwave.app.playback.qualityTitle
+import com.lastwave.app.R
+import com.lastwave.app.playback.AudioQualityTier
+import com.lastwave.app.playback.audioQualityTier
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import com.lastwave.app.playback.SignalPathReport
@@ -373,6 +375,18 @@ internal class BadgeTransitionHold {
     }
 }
 
+@Composable
+private fun AudioQualityTier.localizedTitle(): String = when (this) {
+    AudioQualityTier.ATMOS -> "Dolby Atmos"
+    AudioQualityTier.DSD -> stringResource(R.string.earhaven_player_quality_dsd)
+    AudioQualityTier.HI_RES_LOSSLESS -> stringResource(R.string.earhaven_audio_quality_hires)
+    AudioQualityTier.LOSSLESS -> stringResource(R.string.earhaven_player_quality_lossless)
+    AudioQualityTier.AAC -> "AAC"
+    AudioQualityTier.MP3 -> "MP3"
+    AudioQualityTier.OPUS -> "Opus"
+    AudioQualityTier.AUDIO -> stringResource(R.string.earhaven_player_quality_audio)
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun AppleMusicQualityBadge(
@@ -419,10 +433,13 @@ internal fun AppleMusicQualityBadge(
     val isFadeActive = !mixAvailable && shownTransition == BadgeTransition.FADE
 
     val displayTitle = when {
-        isMixActive -> "AutoMix"
-        isFadeActive -> "Crossfade"
-        switch != null -> (if (switch.upgrade) "Upgrading to " else "Switching to ") + switch.title
-        else -> qualityTitle(state.audioCodec, state.isLossless, state.samplingRateKHz, state.bitDepth)
+        isMixActive -> stringResource(R.string.settings_search_automix)
+        isFadeActive -> stringResource(R.string.settings_crossfade)
+        switch != null -> stringResource(
+            if (switch.upgrade) R.string.earhaven_player_quality_upgrading else R.string.earhaven_player_quality_switching,
+            switch.tier.localizedTitle(),
+        )
+        else -> audioQualityTier(state.audioCodec, state.isLossless, state.samplingRateKHz, state.bitDepth).localizedTitle()
     }
 
     val badgeIcon = when {

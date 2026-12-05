@@ -10,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import com.lastwave.app.R
@@ -18,15 +19,24 @@ import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -52,6 +62,15 @@ internal class VideoAudioImporter @Inject constructor(
         cleanupStaleVideoAudioStagingFiles(context.cacheDir)
         if (!library.hasVideoAudioRevisions(uri)) return@withContext null
         library.findConvertedVideoAudio(uri, readSourceDigest(uri))
+    }
+
+    suspend fun savedConversion(uri: Uri, digest: ByteArray): GeneratedTrack? =
+        library.findConvertedVideoAudio(uri, digest)
+
+    suspend fun savedResult(path: String): GeneratedTrack? = library.findConvertedVideoAudioByPath(path)
+
+    suspend fun snapshot(uri: Uri, destination: File): ByteArray = withContext(Dispatchers.IO) {
+        readSourceDigest(uri, destination)
     }
 
     suspend fun inspect(uri: Uri): VideoAudioSource = withContext(Dispatchers.IO) {
@@ -98,49 +117,75 @@ internal class VideoAudioImporter @Inject constructor(
     }
 
     suspend fun convert(
-        source: VideoAudioSource,
-        cover: Bitmap?,
+        uri: Uri,
+        title: String,
+        durationMs: Long,
+        snapshot: File,
+        sourceDigest: ByteArray,
+        artwork: ByteArray?,
+        staging: File,
         onProgress: (Int) -> Unit,
         onSaving: suspend () -> Unit,
     ): GeneratedTrack = withContext(Dispatchers.IO) {
-        val snapshot = File.createTempFile("video-audio-source-", ".part", context.cacheDir)
         try {
-            val sourceDigest = readSourceDigest(source.uri, snapshot)
-            library.findConvertedVideoAudio(source.uri, sourceDigest)?.let { return@withContext it }
-            val staging = File.createTempFile("video-audio-", ".part", context.cacheDir)
-            try {
-                val artwork = cover?.let(::encodeCover)
-                decodeToMp3(snapshot, source, artwork, staging, onProgress)
-                currentCoroutineContext().ensureActive()
-                onSaving()
-                library.storeConvertedVideoAudio(source.uri, sourceDigest, staging, source.title)
-            } finally {
-                staging.delete()
-            }
+            library.findConvertedVideoAudio(uri, sourceDigest)?.let { return@withContext it }
+            decodeToMp3(snapshot, title, durationMs, artwork, staging, onProgress)
+            currentCoroutineContext().ensureActive()
+            onSaving()
+            library.storeConvertedVideoAudio(uri, sourceDigest, staging, title)
         } finally {
-            snapshot.delete()
+            staging.delete()
         }
     }
 
-    private suspend fun readSourceDigest(uri: Uri, snapshot: File? = null): ByteArray {
+    private suspend fun readSourceDigest(uri: Uri, snapshot: File? = null): ByteArray = coroutineScope {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
-        val coroutine = currentCoroutineContext()
-        return runInterruptible {
-            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Video document unavailable")
-            input.use { source ->
-                snapshot?.outputStream().use { output ->
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        coroutine.ensureActive()
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                        output?.write(buffer, 0, count)
+        val signal = CancellationSignal()
+        val openInput = AtomicReference<Closeable>()
+        val operation = coroutineContext
+        val closeOnCancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!operation.isActive) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { openInput.getAndSet(null)?.close() }
+                        signal.cancel()
                     }
-                    digest.digest()
                 }
             }
+        }
+        try {
+            val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r", signal)
+                ?: throw FileNotFoundException("Video document unavailable")
+            openInput.set(descriptor)
+            ensureActive()
+            val source = descriptor.createInputStream()
+            if (!openInput.compareAndSet(descriptor, source)) {
+                source.close()
+                ensureActive()
+                throw IOException("Video document closed")
+            }
+            snapshot?.let(::FileOutputStream).use { output ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    ensureActive()
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                    output?.write(buffer, 0, count)
+                }
+                ensureActive()
+                output?.fd?.sync()
+                digest.digest()
+            }
+        } catch (error: Exception) {
+            ensureActive()
+            throw error
+        } finally {
+            runCatching { openInput.getAndSet(null)?.close() }
+            closeOnCancellation.cancel()
         }
     }
 
@@ -154,7 +199,8 @@ internal class VideoAudioImporter @Inject constructor(
 
     private suspend fun decodeToMp3(
         snapshot: File,
-        source: VideoAudioSource,
+        title: String,
+        durationMs: Long,
         artwork: ByteArray?,
         staging: File,
         onProgress: (Int) -> Unit,
@@ -189,14 +235,16 @@ internal class VideoAudioImporter @Inject constructor(
                     try {
                         while (!outputEnded) {
                             coroutine.ensureActive()
+                            var queuedInput = false
                             if (!inputEnded) {
-                                val index = codec.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                                val index = codec.dequeueInputBuffer(0)
                                 if (index >= 0) {
                                     inputEnded = queueAudioInput(codec, extractor, index)
+                                    queuedInput = true
                                     lastCodecActivity = SystemClock.elapsedRealtime()
                                 }
                             }
-                            val bufferIndex = codec.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+                            val bufferIndex = codec.dequeueOutputBuffer(info, if (queuedInput) 0 else CODEC_TIMEOUT_US)
                             if (bufferIndex >= 0) {
                                 try {
                                     if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
@@ -214,7 +262,7 @@ internal class VideoAudioImporter @Inject constructor(
                                         if (channels !in 1..2 || pcmEncoding != AudioFormat.ENCODING_PCM_16BIT) {
                                             throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
                                         }
-                                        val encoder = writer ?: PcmMp3Writer(rate, channels, source.title, artwork, output).also {
+                                        val encoder = writer ?: PcmMp3Writer(rate, channels, title, artwork, output).also {
                                             writer = it
                                             encodingRate = rate
                                             encodingChannels = channels
@@ -223,8 +271,8 @@ internal class VideoAudioImporter @Inject constructor(
                                             throw VideoAudioException(VideoAudioProblem.UNSUPPORTED_AUDIO)
                                         }
                                         encoder.write(pcm) { coroutine.ensureActive() }
-                                        if (source.durationMs > 0L) {
-                                            val percent = (info.presentationTimeUs / 10.0 / source.durationMs)
+                                        if (durationMs > 0L) {
+                                            val percent = (info.presentationTimeUs / 10.0 / durationMs)
                                                 .toInt().coerceIn(0, 99)
                                             if (percent > lastProgress) {
                                                 lastProgress = percent
@@ -310,7 +358,7 @@ internal class VideoAudioImporter @Inject constructor(
     private fun MediaFormat.durationUs(): Long? =
         if (containsKey(MediaFormat.KEY_DURATION)) getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null
 
-    private fun encodeCover(bitmap: Bitmap): ByteArray {
+    internal fun encodeCover(bitmap: Bitmap): ByteArray {
         val output = ByteArrayOutputStream()
         for (quality in intArrayOf(87, 70, 50)) {
             output.reset()

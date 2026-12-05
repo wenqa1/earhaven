@@ -7722,7 +7722,7 @@ class MusicPlayer @Inject constructor(
                 }
                 announced = QualitySwitch(
                     upgrade = rank(upgraded) > rank(currentStream),
-                    title = qualityTitle(upgraded.audioCodec, upgraded.isLossless, upgraded.samplingRateKHz, upgraded.bitDepth),
+                    tier = audioQualityTier(upgraded.audioCodec, upgraded.isLossless, upgraded.samplingRateKHz, upgraded.bitDepth),
                 )
                 _state.update { it.copy(qualitySwitch = announced) }
 

@@ -6,12 +6,14 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -39,19 +42,25 @@ import java.util.function.Consumer
 internal fun LiquidGlassBottomSheet(
     onDismissRequest: () -> Unit,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
+    dragHandle: @Composable () -> Unit = { BottomSheetDefaults.DragHandle() },
+    glassEnabled: Boolean = true,
     content: @Composable ColumnScope.(glass: Boolean) -> Unit,
 ) {
-    val glass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    val glass = glassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         isLiquidGlassBackdropSupported() && isWindowBlurEnabled()
     val dark = containerColor.luminance() < 0.5f
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        sheetState = sheetState,
+        shape = shape,
         containerColor = if (glass) containerColor.copy(alpha = if (dark) 0.86f else 0.82f) else containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = if (glass) Color.Black.copy(alpha = 0.18f) else BottomSheetDefaults.ScrimColor,
+        contentWindowInsets = contentWindowInsets,
         dragHandle = {
             if (glass) {
                 Box(
@@ -64,10 +73,10 @@ internal fun LiquidGlassBottomSheet(
                     ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BottomSheetDefaults.DragHandle()
+                    dragHandle()
                 }
             } else {
-                BottomSheetDefaults.DragHandle()
+                dragHandle()
             }
         },
     ) {
