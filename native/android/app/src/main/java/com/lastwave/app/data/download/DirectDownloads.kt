@@ -284,8 +284,11 @@ class DirectDownloadRepository @Inject constructor(
                 if (attempt in pending) found[attempt] = it.getLong(id)
             }
         }
-        val resolvedRemovals = removals.intersect(found.keys)
-        resolvedRemovals.forEach { removeSystemDownload(found.getValue(it)) }
+        val resolvedRemovals = removals.filter { attempt ->
+            val downloadId = found[attempt] ?: return@filter false
+            if (removeSystemDownload(downloadId)) return@filter true
+            manager.query(DownloadManager.Query().setFilterById(downloadId))?.use { it.count == 0 } == true
+        }
         val recovered = stored.map { entry ->
             val attempt = entry.pendingAttempt ?: return@map entry
             // The provider may still be handling an enqueue from the previous process.
@@ -330,10 +333,11 @@ class DirectDownloadRepository @Inject constructor(
             pendingAttempt = null, pendingSinceMs = 0)
     }
 
-    private fun removeSystemDownload(downloadId: Long) {
-        if (downloadId == NO_DOWNLOAD_ID) return
-        manager.remove(downloadId)
+    private fun removeSystemDownload(downloadId: Long): Boolean {
+        if (downloadId == NO_DOWNLOAD_ID) return true
+        val removed = manager.remove(downloadId) > 0
         inspected.remove(downloadId)
+        return removed
     }
 
     private fun buildRequest(input: DirectDownloadInput, attempt: String): DownloadManager.Request {

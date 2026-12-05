@@ -50,6 +50,7 @@ class DirectDownloadsTest {
     private var interruptRegistration = false
     private var loseRegistrationReply = false
     private var afterDownloadQuery: (() -> Unit)? = null
+    private var failFilteredCursorMove = false
     private lateinit var repository: DirectDownloadRepository
 
     @Before
@@ -76,9 +77,12 @@ class DirectDownloadsTest {
         }
         every { manager.query(any()) } answers {
             val ids = Shadows.shadowOf(firstArg<DownloadManager.Query>()).ids
-            MatrixCursor(arrayOf(DownloadManager.COLUMN_STATUS, DownloadManager.COLUMN_REASON,
+            object : MatrixCursor(arrayOf(DownloadManager.COLUMN_STATUS, DownloadManager.COLUMN_REASON,
                 DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR, DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
-                DownloadManager.COLUMN_ID, DownloadManager.COLUMN_DESCRIPTION)).apply {
+                DownloadManager.COLUMN_ID, DownloadManager.COLUMN_DESCRIPTION)) {
+                override fun onMove(oldPosition: Int, newPosition: Int): Boolean =
+                    if (ids != null && failFilteredCursorMove) false else super.onMove(oldPosition, newPosition)
+            }.apply {
                 if (visible) descriptions.forEach { (id, description) ->
                     if (id !in hiddenDownloads && (ids == null || id in ids)) {
                         addRow(arrayOf<Any>(status, reason, bytes, total, id, description))
@@ -190,6 +194,39 @@ class DirectDownloadsTest {
         hiddenDownloads.clear()
         assertThat(restored.tasks()).isEmpty()
         assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun lateTaskRemovalIsRetriedAfterUnsuccessfulDeletes() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        repository.remove(task.id)
+        hiddenDownloads.clear()
+        failFilteredCursorMove = true
+        every { manager.remove(10L) } returns -1 andThen 0 andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
+
+        assertThat(repository.tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        assertThat(DirectDownloadRepository(context, inspector).tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        assertThat(DirectDownloadRepository(context, inspector).tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+        verify(exactly = 3) { manager.remove(10L) }
+    }
+
+    @Test
+    fun lateTaskRemovalIsResolvedWhenTheSystemRowIsAlreadyGone() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        repository.remove(task.id)
+        hiddenDownloads.clear()
+        afterDownloadQuery = { descriptions.remove(10L) }
+
+        assertThat(repository.tasks()).isEmpty()
+        val prefs = context.getSharedPreferences("direct_downloads", Context.MODE_PRIVATE)
+        assertThat(prefs.getStringSet("pending_removals", emptySet())).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+        verify(exactly = 1) { manager.remove(10L) }
     }
 
     @Test
