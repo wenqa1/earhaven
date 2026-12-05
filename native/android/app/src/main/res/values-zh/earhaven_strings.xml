@@ -188,6 +188,8 @@
     <string name="earhaven_queue_scroll_current">定位当前曲目</string>
     <string name="earhaven_queue_lock">锁定队列</string>
     <string name="earhaven_queue_unlock">解锁队列</string>
+    <string name="earhaven_queue_move_up">上移</string>
+    <string name="earhaven_queue_move_down">下移</string>
     <string name="earhaven_settings_services">服务与扩展</string>
     <string name="earhaven_settings_playback">播放与界面</string>
     <string name="earhaven_settings_service_connected">已连接 %1$s</string>

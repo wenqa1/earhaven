@@ -189,6 +189,8 @@
     <string name="earhaven_queue_scroll_current">Find current track</string>
     <string name="earhaven_queue_lock">Lock queue</string>
     <string name="earhaven_queue_unlock">Unlock queue</string>
+    <string name="earhaven_queue_move_up">Move up</string>
+    <string name="earhaven_queue_move_down">Move down</string>
     <string name="earhaven_settings_services">Services &amp; extensions</string>
     <string name="earhaven_settings_playback">Playback &amp; appearance</string>
     <string name="earhaven_settings_service_connected">Connected to %1$s</string>

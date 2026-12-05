@@ -2,13 +2,14 @@
 
 package com.lastwave.app.ui.player
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.lastwave.app.data.local.SeekbarStyle
+import com.lastwave.app.data.playlist.LOCAL_SONGS_TITLE
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.combinedClickable
 import android.content.Context
 import android.content.Intent
@@ -131,7 +132,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -256,6 +256,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -635,12 +636,6 @@ internal fun FullPlayer(
         label = "playerAmbientDeep",
     )
 
-    val isThemeLight = remember(ambientColor, ambientCompanion, ambientDeep) {
-        val lumPrimary = ambientColor.luminance()
-        val lumDeep = ambientDeep.luminance()
-        val lumComp = ambientCompanion.luminance()
-        lumPrimary > 0.65f || (lumPrimary > 0.5f && lumDeep > 0.5f) || (lumPrimary > 0.55f && lumComp > 0.55f)
-    }
 
     fun Modifier.playerVerticalSwipe(enabled: Boolean): Modifier = if (!enabled) this else pointerInput(track.videoId, track.title, currentTab) {
         awaitEachGesture {
@@ -732,6 +727,8 @@ internal fun FullPlayer(
             var heroTopPx by remember { mutableFloatStateOf(0f) }
 
             val isLyricsTab = currentTab == FullPlayerTab.LYRICS
+            val showHeader = !lyricsFullscreen &&
+                (!isLyricsTab || lyricsControlsVisible || showLyricsOffsetDialog || showTrackMenu)
             val showLyricsFluid = lyricsRotatingBackgroundEnabled && rotatingBackgroundEnabled
             // Drives the Now Playing <-> Lyrics backdrop hand-over: the fluid
             // layer fades out while the full-bleed cover backdrop fades in when
@@ -1093,6 +1090,18 @@ internal fun FullPlayer(
                     }
                 }
             }
+            if (showHeader) {
+                // The fixed header needs legible text over bright artwork and moving canvases.
+                Box(
+                    Modifier.fillMaxWidth().height(150.dp).background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.62f),
+                            0.65f to Color.Black.copy(alpha = 0.57f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+                )
+            }
             // Bottom inset is applied per tab below, so the queue can run under the gesture pill.
             val showError = state.error != null && !lyricsFullscreen
             val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
@@ -1107,7 +1116,6 @@ internal fun FullPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // â”€â”€ Header: slimmer, calmer, premium â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-                val showHeader = !lyricsFullscreen && (currentTab != FullPlayerTab.LYRICS || lyricsControlsVisible || showLyricsOffsetDialog || showTrackMenu)
                 AnimatedVisibility(
                     visible = showHeader,
                     enter = fadeIn(tween(200)) + expandVertically(tween(200)),
@@ -1125,190 +1133,108 @@ internal fun FullPlayer(
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(
-                            Modifier
+                        Row(
+                            modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .padding(horizontal = if (isTabletLandscape) 32.dp else 20.dp)
+                                .padding(horizontal = if (isTabletLandscape) 32.dp else 16.dp, vertical = 3.dp)
                                 .playerVerticalSwipe(enabled = currentTab == FullPlayerTab.QUEUE),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // FullPlayer sits on a dark blurred-artwork scrim in both light and
-                            // dark mode, so foreground must use the white overlay palette â€”
-                            // never MaterialTheme onSurface (near-black in light mode).
-                            LiquidGlassSurface(
-                                onClick = hapticClick {
-                                    if (currentTab != FullPlayerTab.NOW_PLAYING) {
-                                        onTabChange(FullPlayerTab.NOW_PLAYING)
-                                    } else {
-                                        onCollapse()
-                                    }
-                                },
-                                shape = CircleShape,
-                                color = liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                contentColor = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
-                                glassModifier = Modifier.liquidGlassChrome(
-                                    CircleShape,
-                                    LocalLiquidGlass.current,
-                                    LiquidGlassPreset.FloatingControls,
-                                ),
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .size(44.dp),
-                            ) {
-                                Icon(
-                                    if (currentTab != FullPlayerTab.NOW_PLAYING) Icons.Filled.ArrowBack else Icons.Filled.ExpandMore,
-                                    stringResource(if (currentTab != FullPlayerTab.NOW_PLAYING) com.lastwave.app.R.string.earhaven_player_return else com.lastwave.app.R.string.earhaven_player_minimize),
-                                    modifier = Modifier.size(26.dp),
+                            val nowPlaying = currentTab == FullPlayerTab.NOW_PLAYING
+                            PlayerGlassActionGroup {
+                                PlayerGlassActionButton(
+                                    icon = if (nowPlaying) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.ArrowBack,
+                                    label = stringResource(if (nowPlaying) R.string.earhaven_player_minimize else R.string.earhaven_player_return),
+                                    onClick = hapticClick {
+                                        if (nowPlaying) onCollapse() else onTabChange(FullPlayerTab.NOW_PLAYING)
+                                    },
+                                    modifier = Modifier.width(48.dp),
                                 )
                             }
-                            // The Now Playing label fades after 10 s so the artwork stays clean;
-                            // a new song or tab brings it back.
-                            var headerLabelShown by remember(track.videoId, currentTab) { mutableStateOf(true) }
-                            if (currentTab == FullPlayerTab.NOW_PLAYING) {
-                                LaunchedEffect(track.videoId) {
-                                    delay(10_000L)
-                                    headerLabelShown = false
-                                }
-                            }
-                            val headerLabelAlpha by animateFloatAsState(
-                                targetValue = if (headerLabelShown) 1f else 0f,
-                                animationSpec = tween(400),
-                                label = "headerLabelAlpha",
-                            )
                             Column(
-                                Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 96.dp)
-                                    .graphicsLayer { alpha = headerLabelAlpha },
+                                modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text(
-                                    when (currentTab) {
-                                        FullPlayerTab.NOW_PLAYING -> stringResource(com.lastwave.app.R.string.earhaven_player_now_playing)
-                                        FullPlayerTab.LYRICS -> stringResource(com.lastwave.app.R.string.earhaven_player_lyrics)
-                                        FullPlayerTab.QUEUE -> stringResource(com.lastwave.app.R.string.earhaven_player_queue)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.95f),
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp,
-                                    maxLines = 1,
+                                    text = stringResource(
+                                        when (currentTab) {
+                                            FullPlayerTab.NOW_PLAYING -> R.string.earhaven_player_now_playing
+                                            FullPlayerTab.LYRICS -> R.string.earhaven_player_lyrics
+                                            FullPlayerTab.QUEUE -> R.string.earhaven_player_queue
+                                        },
+                                    ),
+                                    modifier = Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    if (currentTab == FullPlayerTab.LYRICS) {
-                                        "${track.title} • ${track.artist}"
-                                    } else {
-                                        when (val label = state.sourceLabel) {
-                                            "", "LastWave" -> stringResource(com.lastwave.app.R.string.app_name)
-                                            else -> label
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isThemeLight) Color(0xFF444448) else Color.White.copy(alpha = 0.70f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (currentTab == FullPlayerTab.LYRICS && onSetLyricsOffsetMs != null) {
-                                    LiquidGlassSurface(
-                                        onClick = hapticClick { showLyricsOffsetDialog = true },
-                                        shape = CircleShape,
-                                        color = if (lyricsOffsetMs != 0L) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                        else liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                        contentColor = if (lyricsOffsetMs != 0L) MaterialTheme.colorScheme.primary else (if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f)),
-                                        glassModifier = Modifier.liquidGlassChrome(
-                                            CircleShape,
-                                            LocalLiquidGlass.current,
-                                            LiquidGlassPreset.FloatingControls,
-                                        ),
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Timer,
-                                            contentDescription = stringResource(com.lastwave.app.R.string.player_lyrics_offset_cd),
-                                            modifier = Modifier.size(22.dp),
-                                        )
+                                val subtitle = when (currentTab) {
+                                    FullPlayerTab.NOW_PLAYING -> when (val sourceLabel = state.sourceLabel) {
+                                        "", "LastWave" -> null
+                                        LOCAL_SONGS_TITLE -> if (track.isImportedLocalFile()) {
+                                            stringResource(R.string.earhaven_local_songs)
+                                        } else sourceLabel
+                                        else -> sourceLabel
                                     }
+                                    FullPlayerTab.LYRICS -> track.title
+                                    FullPlayerTab.QUEUE -> null
                                 }
-                                if (currentTab == FullPlayerTab.QUEUE) {
-                                    LiquidGlassSurface(
-                                        onClick = hapticClick {
-                                            isQueueLockedState = !isQueueLockedState
-                                        },
-                                        shape = CircleShape,
-                                        color = if (isQueueLockedState) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                        else liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                        contentColor = if (isQueueLockedState) MaterialTheme.colorScheme.primary
-                                        else (if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f)),
-                                        glassModifier = Modifier.liquidGlassChrome(
-                                            CircleShape,
-                                            LocalLiquidGlass.current,
-                                            LiquidGlassPreset.FloatingControls,
-                                        ),
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isQueueLockedState) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                            contentDescription = stringResource(if (isQueueLockedState) com.lastwave.app.R.string.earhaven_queue_unlock else com.lastwave.app.R.string.earhaven_queue_lock),
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-                                if (currentTab == FullPlayerTab.NOW_PLAYING) {
-                                    val timerActive = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null
-                                    val timerStateLabel = stringResource(
-                                        when {
-                                            state.sleepTimerAtQueueEnd -> com.lastwave.app.R.string.earhaven_timer_queue_active
-                                            timerActive -> com.lastwave.app.R.string.earhaven_timer_countdown_active
-                                            else -> com.lastwave.app.R.string.earhaven_timer_inactive
-                                        },
+                                if (subtitle != null) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    LiquidGlassSurface(
-                                        onClick = hapticClick(action = openSleepTimer),
-                                        shape = CircleShape,
-                                        color = if (timerActive) MaterialTheme.colorScheme.secondaryContainer
-                                        else liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                        contentColor = if (timerActive) MaterialTheme.colorScheme.onSecondaryContainer
-                                        else if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
-                                        glassModifier = Modifier.liquidGlassChrome(
-                                            CircleShape,
-                                            LocalLiquidGlass.current,
-                                            LiquidGlassPreset.FloatingControls,
-                                        ),
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .semantics { stateDescription = timerStateLabel },
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Bedtime,
-                                            contentDescription = stringResource(com.lastwave.app.R.string.menu_sleep_timer),
-                                            modifier = Modifier.size(22.dp),
+                                }
+                            }
+                            val showOffset = currentTab == FullPlayerTab.LYRICS && onSetLyricsOffsetMs != null
+                            val inQueue = currentTab == FullPlayerTab.QUEUE
+                            if (nowPlaying || inQueue || showOffset || !privateTrack) {
+                                PlayerGlassActionGroup {
+                                    when {
+                                        nowPlaying -> {
+                                            val timerStateLabel = stringResource(
+                                                when {
+                                                    state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
+                                                    state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
+                                                    else -> R.string.earhaven_timer_inactive
+                                                },
+                                            )
+                                            PlayerGlassActionButton(
+                                                icon = Icons.Filled.Bedtime,
+                                                label = stringResource(R.string.menu_sleep_timer),
+                                                onClick = hapticClick(action = openSleepTimer),
+                                                active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
+                                                modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
+                                            )
+                                        }
+                                        inQueue -> PlayerGlassActionButton(
+                                            icon = if (isQueueLockedState) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                            label = stringResource(if (isQueueLockedState) R.string.earhaven_queue_unlock else R.string.earhaven_queue_lock),
+                                            onClick = hapticClick { isQueueLockedState = !isQueueLockedState },
+                                            modifier = Modifier.width(48.dp),
+                                            active = isQueueLockedState,
+                                        )
+                                        showOffset -> PlayerGlassActionButton(
+                                            icon = Icons.Filled.Timer,
+                                            label = stringResource(R.string.player_lyrics_offset_cd),
+                                            onClick = hapticClick { showLyricsOffsetDialog = true },
+                                            modifier = Modifier.width(48.dp),
+                                            active = lyricsOffsetMs != 0L,
                                         )
                                     }
-                                }
-                                if (!privateTrack) {
-                                    LiquidGlassSurface(
-                                        onClick = hapticClick { showTrackMenu = true },
-                                        shape = CircleShape,
-                                        color = liquidGlassContainerColor(if (isThemeLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)),
-                                        contentColor = if (isThemeLight) Color(0xFF222226) else Color.White.copy(alpha = 0.94f),
-                                        glassModifier = Modifier.liquidGlassChrome(
-                                            CircleShape,
-                                            LocalLiquidGlass.current,
-                                            LiquidGlassPreset.FloatingControls,
-                                        ),
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.MoreVert,
-                                            stringResource(com.lastwave.app.R.string.earhaven_track_more),
-                                            modifier = Modifier.size(22.dp),
+                                    if (!privateTrack) {
+                                        PlayerGlassActionButton(
+                                            icon = Icons.Filled.MoreVert,
+                                            label = stringResource(R.string.earhaven_track_more),
+                                            onClick = hapticClick { showTrackMenu = true },
+                                            modifier = Modifier.width(48.dp),
                                         )
                                     }
                                 }
@@ -1902,11 +1828,11 @@ internal fun FullPlayer(
                                                     fontWeight = FontWeight.ExtraBold,
                                                 ),
                                                 color = Color.White,
-                                                maxLines = 1,
+                                                maxLines = if (configuration.fontScale >= 1.3f) 2 else 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .playingMarquee(state.isPlaying && windowActive),
+                                                    .playingMarquee(state.isPlaying && windowActive && configuration.fontScale < 1.3f),
                                             )
                                             Spacer(Modifier.height(4.dp))
                                             val splitArtists = remember(track.artist) {
@@ -2053,12 +1979,12 @@ internal fun FullPlayer(
                                     )
                                     Spacer(Modifier.height(12.dp))
                                     MainControls(state, player, isTranslucent = LocalLiquidGlass.current || showFullBleed)
-                                    Spacer(Modifier.height(30.dp))
+                                    Spacer(Modifier.height(if (configuration.fontScale > 1.3f) 12.dp else 20.dp))
                                     PlayerUtilityControls(
                                         state = state,
                                         player = player,
-                                        isTranslucent = LocalLiquidGlass.current || showFullBleed,
                                         onOpenAudioControls = { showAudioControls = true },
+                                        onOpenQueue = { onTabChange(FullPlayerTab.QUEUE) },
                                         isVideoActive = isVideoActive,
                                         musicVideoEnabled = musicVideoEnabled,
                                         onToggleVideo = onToggleSyncedVideo,

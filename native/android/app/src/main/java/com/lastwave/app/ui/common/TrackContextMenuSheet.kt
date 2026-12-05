@@ -1,5 +1,7 @@
 package com.lastwave.app.ui.common
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.PlayArrow
@@ -13,9 +15,8 @@ import com.google.android.gms.cast.framework.CastButtonFactory
 
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.MusicNote
@@ -39,8 +40,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
@@ -76,6 +80,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,9 +92,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import com.lastwave.app.R
@@ -97,16 +104,20 @@ import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil.compose.AsyncImage
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.ui.navigation.ArtistAlbumNavigator
 import com.lastwave.app.ui.player.LocalMusicPlayer
 import com.lastwave.app.ui.player.LocalAddToPlaylist
+import com.lastwave.app.ui.player.isImportedLocalFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.map
@@ -364,7 +375,7 @@ private fun buildLastFmUrl(target: TrackMenuTarget): String {
 }
 
 /** Shared overflow sheet; callbacks keep playback and navigation owned by the caller. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackContextMenuSheet(
     target: TrackMenuTarget,
@@ -391,7 +402,7 @@ fun TrackContextMenuSheet(
     onEditLocalCategories: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val isLocalFile = playableTrack?.isImportedLocalFile() == true
     val useLegacyTrackMenu by downloadViewModel.useLegacyTrackMenu.collectAsStateWithLifecycle()
     val useMenuBlur by downloadViewModel.useMenuBlur.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = !useLegacyTrackMenu)
@@ -411,8 +422,12 @@ fun TrackContextMenuSheet(
     }
     val musicPlayer = LocalMusicPlayer.current
     val addToPlaylist = LocalAddToPlaylist.current
-    var showDetailsSheet by remember { mutableStateOf(false) }
-    var showSyncedVideoDialog by remember { mutableStateOf(false) }
+    val openPlaylist: (PlayableTrack) -> Unit = { track -> dismissMenu { addToPlaylist(track) } }
+    var showDetailsSheet by remember(target) { mutableStateOf(false) }
+    var showSyncedVideoDialog by remember(target) { mutableStateOf(false) }
+    val openVideo = {
+        if (onWatchVideo == null) showSyncedVideoDialog = true else dismissMenu(onWatchVideo)
+    }
     val musicVideoEnabled by downloadViewModel.musicVideoEnabled.collectAsStateWithLifecycle()
     var resolvedGenre by remember(target) { mutableStateOf<String?>(null) }
     var resolvingGenre by remember(target) { mutableStateOf(false) }
@@ -420,10 +435,10 @@ fun TrackContextMenuSheet(
     val downloadQuality by downloadViewModel.downloadQuality.collectAsStateWithLifecycle()
     val downloadTier = downloadTierForQuality(context, downloadQuality)
     val downloadLabel = remember(downloadQuality) { downloadLabelForQuality(context, downloadQuality) }
-    var isDownloaded by remember(target) { mutableStateOf(false) }
+    var isDownloaded by remember(target, isLocalFile) { mutableStateOf(false) }
 
-    LaunchedEffect(target, activeDownloads) {
-        if (target is TrackMenuTarget.Track) {
+    LaunchedEffect(target, activeDownloads, isLocalFile) {
+        if (target is TrackMenuTarget.Track && !isLocalFile) {
             isDownloaded = runCatching {
                 downloadViewModel.checkStatus(target.name, target.artist)
             }.getOrDefault(TrackDownloadStatus.NOT_DOWNLOADED) == TrackDownloadStatus.DOWNLOADED
@@ -476,13 +491,21 @@ fun TrackContextMenuSheet(
         return
     }
 
+    val hostView = LocalView.current
+    val lightStatusBarAppearance = remember(hostView) {
+        val activity = generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()
+        val hostWindow = generateSequence(hostView.parent) { it.parent }
+            .filterIsInstance<DialogWindowProvider>().firstOrNull()?.window ?: activity?.window
+        hostWindow?.let { WindowCompat.getInsetsController(it, hostView).isAppearanceLightStatusBars }
+    }
     val sheetShape = if (useLegacyTrackMenu) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     LiquidGlassBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!dismissing) onDismiss() },
         sheetState = sheetState,
         shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        contentWindowInsets = { WindowInsets.safeDrawing },
         glassEnabled = useMenuBlur,
         dragHandle = {
             if (useLegacyTrackMenu) {
@@ -497,15 +520,27 @@ fun TrackContextMenuSheet(
                 BottomSheetDefaults.DragHandle()
             }
         },
-    ) {
+    ) { glass ->
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView, lightStatusBarAppearance) {
+            if (lightStatusBarAppearance != null) {
+                val dialogWindow = generateSequence(dialogView.parent) { it.parent }
+                    .filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
+                dialogWindow?.let {
+                    WindowCompat.getInsetsController(it, dialogView).isAppearanceLightStatusBars = lightStatusBarAppearance
+                }
+            }
+            onDispose {}
+        }
         if (useLegacyTrackMenu) {
             ClassicTrackMenuContent(
                 target = target,
                 playableTrack = playableTrack,
+                isLocalFile = isLocalFile,
                 playbackSourceLabel = playbackSourceLabel,
                 capabilities = capabilities,
                 musicPlayer = musicPlayer,
-                addToPlaylist = addToPlaylist,
+                openPlaylist = openPlaylist,
                 dismissing = dismissing,
                 dismissMenu = { dismissMenu() },
                 onPlayInLastWave = onPlayInLastWave,
@@ -515,7 +550,6 @@ fun TrackContextMenuSheet(
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
-                onWatchVideo = onWatchVideo,
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
                 resolvedGenre = resolvedGenre,
@@ -530,16 +564,18 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openSyncedVideo = { showSyncedVideoDialog = true },
+                openVideo = openVideo,
             )
         } else {
             RedesignedTrackMenuContent(
                 target = target,
                 playableTrack = playableTrack,
+                isLocalFile = isLocalFile,
+                glass = glass,
                 playbackSourceLabel = playbackSourceLabel,
                 capabilities = capabilities,
                 musicPlayer = musicPlayer,
-                addToPlaylist = addToPlaylist,
+                openPlaylist = openPlaylist,
                 dismissing = dismissing,
                 dismissMenu = { dismissMenu() },
                 onPlayInLastWave = onPlayInLastWave,
@@ -548,7 +584,6 @@ fun TrackContextMenuSheet(
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
-                onWatchVideo = onWatchVideo,
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
                 resolvedGenre = resolvedGenre,
@@ -563,7 +598,7 @@ fun TrackContextMenuSheet(
                 trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
-                openSyncedVideo = { showSyncedVideoDialog = true },
+                openVideo = openVideo,
             )
         }
     }
@@ -574,10 +609,12 @@ fun TrackContextMenuSheet(
 private fun ColumnScope.RedesignedTrackMenuContent(
     target: TrackMenuTarget,
     playableTrack: PlayableTrack?,
+    isLocalFile: Boolean,
+    glass: Boolean,
     playbackSourceLabel: String,
     capabilities: TrackMenuCapabilities,
     musicPlayer: MusicPlayer,
-    addToPlaylist: (PlayableTrack) -> Unit,
+    openPlaylist: (PlayableTrack) -> Unit,
     dismissing: Boolean,
     dismissMenu: () -> Unit,
     onPlayInLastWave: (() -> Unit)?,
@@ -586,7 +623,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     onRemoveFromPlaylist: (() -> Unit)?,
     onRemoveFromQueue: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
-    onWatchVideo: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
     resolvedGenre: String?,
@@ -601,49 +637,53 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openSyncedVideo: () -> Unit,
+    openVideo: () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val colors = MaterialTheme.colorScheme
+    val actionColor = if (glass) colors.onSurface.copy(alpha = 0.065f) else colors.surfaceContainer
     Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .adaptiveContentWidth(maxWidth = 600.dp)
+                .fillMaxWidth()
                 .align(Alignment.CenterHorizontally)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 16.dp + safeDrawingBottomPadding()),
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (target is TrackMenuTarget.Track) {
                 val t = target
                 val playable = playableTrack ?: PlayableTrack(title = t.name, artist = t.artist)
                 val isSong = playable.mediaType == com.lastwave.app.playback.MediaType.SONG
-                val isLocalFile = com.lastwave.app.data.generate.LocalAudioFormats
-                    .importedPathOrNull(playable.playbackUrl) != null
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(
-                            name = t.name,
-                            artist = t.artist,
-                            embeddedUrl = playable.artworkUrl,
-                            fallbackIcon = Icons.Filled.MusicNote,
-                            modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.medium),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrackMenuArtwork(t, playable, isLocalFile)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = t.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (t.artist.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
                                 val displayArtist = if (t.artist == LocalMusicLibrary.UNKNOWN_ARTIST) {
                                     stringResource(R.string.earhaven_unknown_artist)
                                 } else {
                                     t.artist
                                 }
-                                Text(displayArtist, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = displayArtist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -651,9 +691,9 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     val genre = resolvedGenre?.trim()
                     val hasGenre = !genre.isNullOrBlank() && !genre.equals("unknown", ignoreCase = true)
                     if ((isSong && albumText != null) || resolvingGenre || hasGenre) {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             if (isSong && albumText != null) {
@@ -677,20 +717,23 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                         }
                     }
                 }
+                QuickActionsRow(
+                    enabled = !dismissing,
+                    containerColor = actionColor,
+                    onPlay = if (capabilities.showPlayAction) {
+                        {
+                            onPlayInLastWave?.invoke() ?: musicPlayer.play(playable, sourceLabel = playbackSourceLabel)
+                            dismissMenu()
+                        }
+                    } else null,
+                    onPlayNext = { musicPlayer.playNext(playable); dismissMenu() },
+                    onAddToPlaylist = { openPlaylist(playable) },
+                )
                 if (isSong) StartMixCard(enabled = !dismissing) {
                     if (onStartMix != null) onStartMix(t.name, t.artist)
                     else startMixViewModel.startMix(t.name, t.artist, playable.videoId)
                     dismissMenu()
                 }
-                QuickActionsRow(
-                    enabled = !dismissing,
-                    onPlay = {
-                        onPlayInLastWave?.invoke() ?: musicPlayer.play(playable, sourceLabel = playbackSourceLabel)
-                        dismissMenu()
-                    },
-                    onPlayNext = { musicPlayer.playNext(playable); dismissMenu() },
-                    onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
-                )
                 val actions = buildList<@Composable () -> Unit> {
                     add {
                         MenuActionRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.menu_add_queue), enabled = !dismissing) {
@@ -734,13 +777,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                 }
                             }
                         }
-                    } else {
-                        add {
-                            MenuActionRow(Icons.Outlined.PlaylistAdd, stringResource(R.string.local_add_to_playlist), enabled = !dismissing) {
-                                addToPlaylist(playable)
-                                dismissMenu()
-                            }
-                        }
                     }
                     if (onEditLocalCategories != null) add {
                         MenuActionRow(Icons.Outlined.LocalOffer, stringResource(R.string.local_edit_categories), enabled = !dismissing) {
@@ -772,17 +808,17 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                         }
                     }
 
-                    if (isSong && musicVideoEnabled) {
+                    if (isSong && musicVideoEnabled && canWatchVideo) {
                         add {
-                            MenuActionRow(Icons.Outlined.SmartDisplay, stringResource(R.string.menu_watch_video), enabled = !dismissing) {
-                                if (onWatchVideo != null) onWatchVideo() else openSyncedVideo()
-                                dismissMenu()
-                            }
+                            MenuActionRow(
+                                Icons.Outlined.SmartDisplay, stringResource(R.string.menu_watch_video),
+                                enabled = !dismissing, onClick = openVideo,
+                            )
                         }
                     }
                 }
-                MenuActionGrid(actions)
-                MenuActionGrid(maxColumns = 1, actions = buildList<@Composable () -> Unit> {
+                MenuActionGrid(actions, containerColor = actionColor)
+                MenuActionGrid(maxColumns = 1, containerColor = actionColor, actions = buildList<@Composable () -> Unit> {
                     if (onRefreshArtwork != null) add {
                         MenuActionRow(Icons.Outlined.Refresh, stringResource(R.string.menu_refresh_artwork), quiet = true, enabled = !dismissing) {
                             onRefreshArtwork()
@@ -814,7 +850,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     }
                 })
             } else if (target is TrackMenuTarget.Artist) {
-                MenuActionGrid(maxColumns = 1, actions = listOf<@Composable () -> Unit>(
+                MenuActionGrid(maxColumns = 1, containerColor = actionColor, actions = listOf<@Composable () -> Unit>(
                     {
                         MenuActionRow(Icons.Outlined.Person, stringResource(R.string.menu_view_artist), enabled = !dismissing) {
                             artistAlbumViewModel.openArtist(target.name)
@@ -829,7 +865,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     },
                 ))
             } else if (target is TrackMenuTarget.Album) {
-                MenuActionGrid(maxColumns = 1, actions = buildList<@Composable () -> Unit> {
+                MenuActionGrid(maxColumns = 1, containerColor = actionColor, actions = buildList<@Composable () -> Unit> {
                     add {
                         MenuActionRow(Icons.Outlined.Album, stringResource(R.string.menu_view_album), enabled = !dismissing) {
                             artistAlbumViewModel.openAlbum(target.name, target.artist)
@@ -857,10 +893,11 @@ private fun ColumnScope.RedesignedTrackMenuContent(
 private fun ColumnScope.ClassicTrackMenuContent(
     target: TrackMenuTarget,
     playableTrack: PlayableTrack?,
+    isLocalFile: Boolean,
     playbackSourceLabel: String,
     capabilities: TrackMenuCapabilities,
     musicPlayer: MusicPlayer,
-    addToPlaylist: (PlayableTrack) -> Unit,
+    openPlaylist: (PlayableTrack) -> Unit,
     dismissing: Boolean,
     dismissMenu: () -> Unit,
     onPlayInLastWave: (() -> Unit)?,
@@ -870,7 +907,6 @@ private fun ColumnScope.ClassicTrackMenuContent(
     onRemoveFromPlaylist: (() -> Unit)?,
     onRemoveFromQueue: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
-    onWatchVideo: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
     resolvedGenre: String?,
@@ -885,7 +921,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
     trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
-    openSyncedVideo: () -> Unit,
+    openVideo: () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -896,7 +932,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
             .align(Alignment.CenterHorizontally)
             .padding(horizontal = 14.dp)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp + safeDrawingBottomPadding()),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (target is TrackMenuTarget.Track) {
@@ -911,9 +947,8 @@ private fun ColumnScope.ClassicTrackMenuContent(
             ClassicQuickActionsRow(
                 enabled = !dismissing,
                 onPlayNext = { musicPlayer.playNext(playable); dismissMenu() },
-                onAddToPlaylist = { addToPlaylist(playable); dismissMenu() },
+                onAddToPlaylist = { openPlaylist(playable) },
             )
-            val isLocalFile = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(playable.playbackUrl) != null
             val rows = buildList<@Composable (GroupPosition) -> Unit> {
                 val genre = resolvedGenre?.trim()
                 val hasGenre = !genre.isNullOrBlank() && !genre.equals("unknown", ignoreCase = true)
@@ -941,27 +976,8 @@ private fun ColumnScope.ClassicTrackMenuContent(
                             label = stringResource(R.string.menu_watch_video),
                             position = pos,
                             enabled = !dismissing,
-                        ) {
-                            if (onWatchVideo != null) {
-                                onWatchVideo()
-                                dismissMenu()
-                            } else {
-                                openSyncedVideo()
-                            }
-                        }
-                    }
-                }
-                if (isLocalFile) {
-                    add { pos ->
-                        ClassicMenuActionRow(
-                            Icons.Outlined.PlaylistAdd,
-                            stringResource(R.string.local_add_to_playlist),
-                            position = pos,
-                            enabled = !dismissing,
-                        ) {
-                            addToPlaylist(playable)
-                            dismissMenu()
-                        }
+                            onClick = openVideo,
+                        )
                     }
                 }
                 if (onEditLocalCategories != null) add { pos ->
@@ -1137,6 +1153,45 @@ private fun ColumnScope.ClassicTrackMenuContent(
 }
 
 @Composable
+private fun TrackMenuArtwork(target: TrackMenuTarget.Track, track: PlayableTrack, isLocalFile: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isLocalFile && track.videoId.isNullOrBlank()) {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val localCover = track.artworkUrl?.takeIf {
+                it.startsWith("file://") || it.startsWith("content://") || it.startsWith("/")
+            }
+            if (localCover != null) {
+                AsyncImage(
+                    model = localCover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            ArtworkImage(
+                name = target.name,
+                artist = target.artist,
+                embeddedUrl = track.artworkUrl,
+                fallbackIcon = Icons.Filled.MusicNote,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun ClassicStartMixCard(enabled: Boolean = true, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     Card(
@@ -1216,7 +1271,7 @@ private fun ClassicQuickActionCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
     }
 }
@@ -1327,8 +1382,11 @@ private fun StartMixCard(enabled: Boolean, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Icons.Outlined.Shuffle, null, Modifier.size(24.dp))
-            Text(stringResource(R.string.menu_start_mix_short), style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                stringResource(R.string.menu_start_mix_short),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
         }
     }
@@ -1337,19 +1395,54 @@ private fun StartMixCard(enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun QuickActionsRow(
     enabled: Boolean,
-    onPlay: () -> Unit,
+    containerColor: Color,
+    onPlay: (() -> Unit)?,
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QuickActionCard(Icons.Filled.PlayArrow, stringResource(R.string.menu_quick_play), Modifier.weight(1f), enabled, onPlay)
-        QuickActionCard(Icons.Outlined.QueuePlayNext, stringResource(R.string.menu_quick_play_next), Modifier.weight(1f), enabled, onPlayNext)
-        QuickActionCard(Icons.Outlined.PlaylistAdd, stringResource(R.string.menu_quick_add_playlist), Modifier.weight(1f), enabled, onAddToPlaylist)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.3f
+        val actions: @Composable (Modifier) -> Unit = { tileModifier ->
+            if (onPlay != null) {
+                QuickActionCard(
+                    Icons.Filled.PlayArrow, stringResource(R.string.menu_quick_play),
+                    tileModifier, enabled, stacked, containerColor, onPlay,
+                )
+            }
+            QuickActionCard(
+                Icons.Outlined.QueuePlayNext, stringResource(R.string.menu_quick_play_next),
+                tileModifier, enabled, stacked, containerColor, onPlayNext,
+            )
+            QuickActionCard(
+                Icons.Outlined.PlaylistAdd, stringResource(R.string.menu_quick_add_playlist),
+                tileModifier, enabled, stacked, containerColor, onAddToPlaylist,
+            )
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                actions(Modifier.weight(1f).fillMaxHeight())
+            }
+        }
     }
 }
 
 @Composable
-private fun QuickActionCard(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+private fun QuickActionCard(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier,
+    enabled: Boolean,
+    stacked: Boolean,
+    containerColor: Color,
+    onClick: () -> Unit,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val iconCorner by animateDpAsState(
@@ -1357,23 +1450,33 @@ private fun QuickActionCard(icon: ImageVector, label: String, modifier: Modifier
         animationSpec = ExpressiveMotion.spatialFast(),
         label = "menuShortcutShape",
     )
-    // Whole tile is the target (old menu's look); its corners morph on press instead of an icon chip's.
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(iconCorner),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         interactionSource = interactionSource,
-        modifier = modifier.fillMaxHeight().expressivePressScale(interactionSource, targetScale = 0.98f),
+        modifier = modifier.expressivePressScale(interactionSource, targetScale = 0.98f),
     ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, null, Modifier.size(22.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (stacked) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -1411,7 +1514,7 @@ private fun gridRightShape(position: GroupPosition): RoundedCornerShape = when (
 }
 
 @Composable
-private fun MenuActionGrid(actions: List<@Composable () -> Unit>, maxColumns: Int = 2) {
+private fun MenuActionGrid(actions: List<@Composable () -> Unit>, containerColor: Color, maxColumns: Int = 2) {
     if (actions.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxColumns == 1 || actions.size == 1 || maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.3f) 1 else 2
@@ -1420,7 +1523,7 @@ private fun MenuActionGrid(actions: List<@Composable () -> Unit>, maxColumns: In
             val rowItems = rows[i]
             if (columns == 1 || rowItems.size == 1) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = containerColor,
                     shape = groupShape(position),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1433,14 +1536,14 @@ private fun MenuActionGrid(actions: List<@Composable () -> Unit>, maxColumns: In
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = containerColor,
                         shape = gridLeftShape(position),
                         modifier = Modifier.weight(1f),
                     ) {
                         rowItems[0]()
                     }
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = containerColor,
                         shape = gridRightShape(position),
                         modifier = Modifier.weight(1f),
                     ) {
@@ -1484,12 +1587,10 @@ private fun MenuActionRow(
         ) {
             GroupIconBadge(icon, MaterialTheme.colorScheme.surfaceContainerHighest, contentColor, size = 40.dp, iconSize = 20.dp)
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
+                Text(label, style = MaterialTheme.typography.bodyMedium)
                 if (supportingText != null) {
                     Text(supportingText, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                        overflow = TextOverflow.Ellipsis)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1515,7 +1616,7 @@ private fun MenuMetadataAction(
         Spacer(Modifier.width(8.dp))
         Text(label, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (loading) {
             Spacer(Modifier.width(8.dp))
             ExpressiveInlineLoadingIndicator(size = 14.dp)

@@ -146,15 +146,21 @@
 - 继续转换后，解码前或保存前查询已有成品仍失败时，保留原任务、视频快照与读取授权。页面和通知会提示资料库暂时不可用，之后可用原快照重试。连续失败恢复及两处成品查找的回归已经通过。Debug 构建、1,390 项 JVM 单测和 Lint 通过。Lint 的 1,103 条已有错误级诊断无新增，安全类为零。 [ORCA 复审](https://github.com/wenqa1/earhaven/pull/31#issuecomment-7431221618)
 - 第一次将 MP3 加入资料库时，如果歌单读写暂时失败，先移除本次生成的 MP3，再保留原任务、视频快照、所选封面和读取授权。资料库恢复后可从原任务重新转换。新增回归先复现失败，再验证同一快照顺利入库并清理临时文件。Debug 构建和签名校验、1,391 项 JVM 单测、Lint、54 项维护脚本测试和工作流语法检查通过。Lint 的 1,103 条已有错误级诊断无新增，安全类为零。数据库故障通过 JVM 注入验证，真机待验。 [ORCA 复审](https://github.com/wenqa1/earhaven/pull/31#issuecomment-7431808834)
 
+## 2026-12-05 · Android 播放器玻璃控件与队列
+
+- 全屏播放页使用共享玻璃控件，标题和系统栏在封面上保持可读。底部胶囊集中放置随机、音频设置、视频、循环和队列，保留向上打开队列的手势。矮横屏可以滚动控制区，关闭玻璃时使用主题实色。
+- 歌曲「更多」展示封面、曲名和艺人。加入歌单、音频详情和其他操作在菜单关闭后打开。队列展示实际封面、曲目数和当前播放位置，提供定位、锁定、排序、移除与撤销。中文与英文共用同一布局。
+- 按 Stars 核对了仍在更新的 Metrolist（15,767 Stars，GPL-3.0）、OuterTune（5,473 Stars，GPL-3.0）和 AndroidLiquidGlass（4,961 Stars，Apache-2.0）。底部控件沿用静听已使用的 Kyant Backdrop，参考 AndroidLiquidGlass 的共享背景采样与底栏圆角。OuterTune 的队列源码和截图用于核对当前曲目层级，Metrolist 的歌曲菜单源码用于核对常用操作的顺序。也查看了网易云音乐的公开播放器截图与 Apple Music 的队列、歌词操作说明。[AndroidLiquidGlass 底栏源码](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) · [OuterTune 队列源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/player/Queue.kt) · [OuterTune 界面截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [Metrolist 源码](https://github.com/MetrolistGroup/Metrolist/tree/22f42305b55c645f7496efb7c8d74a6bf8c06846)
+
 ## 后续工作
 
 | 阶段 | 工作 | 验收 |
 | --- | --- | --- |
 | 1 | 下载兼容性与断点验收 | 直链闭环已接入。服务器支持字节范围且源文件版本可核对时，再验证已下载部分的断点续传；Android 10、红米 K60 与实际平板补实测。 |
 | 2 | 转 MP3 后台与提速 | 前台任务、通知、取消及进程中断后重跑已接入。补 Android 10 和国产系统后台策略、低存储、不同视频编码及各阶段耗时，验证优化收益。 |
-| 3 | WebDAV 目录歌单与远程视频 | 下一项开发。一条连接及目录绑定一个可改名歌单，重连更新同一个。视频下载到应用私有暂存后复用后台转码。使用 HTTPS 飞牛真机验证认证、目录和大目录、拖动、断线恢复、转码及歌单更新。 |
-| 4 | 播放页与更多菜单 | 用现有玻璃样式打磨浮动按钮和弹层，验收封面、歌词、队列及读屏，继续校对中文用词。红米 K60 和小米平板 8 Pro 检查两倍字号、锁屏停播、导入和续播。 |
-| 5 | 睡前播放增强 | 增加「播完当前曲目」和倒计时淡出，验收循环、切歌及定时状态恢复。 |
+| 3 | WebDAV 目录歌单与远程视频 | 自动歌单已合入 #33，视频下载、选帧与后台转码留在 #34。使用 HTTPS 飞牛真机验证认证、目录和大目录、拖动、断线恢复、转码及歌单更新。 |
+| 4 | 播放页与更多菜单 | 玻璃控件、歌曲更多和队列已实现，待独立 PR 评审。红米 K60 和小米平板 8 Pro 补验大字号、读屏、锁屏停播、导入和续播。 |
+| 5 | 睡前播放增强 | 下一项播放器开发。增加「播完当前曲目」和倒计时淡出，验收循环、切歌及定时状态恢复。 |
 | 6 | Android 正式发行 | 验证正式签名、全新安装与覆盖升级、资料库备份恢复、隐私说明、第三方许可、对应源码、更新分发和回滚。 |
 
 ## iOS 与 iPadOS

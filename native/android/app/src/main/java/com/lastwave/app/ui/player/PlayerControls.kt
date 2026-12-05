@@ -2,6 +2,8 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.R
+
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -34,7 +36,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -61,7 +62,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.interaction.DragInteraction
@@ -71,7 +71,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlin.math.roundToInt
@@ -148,7 +147,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -160,7 +159,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.VolumeMute
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Tune
@@ -248,10 +247,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -489,280 +484,66 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
 }
 
 @Composable
-internal fun PlayerModeButton(
-    active: Boolean,
-    description: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    background: Color,
-    foreground: Color,
-    iconSize: androidx.compose.ui.unit.Dp,
-    shape: Shape = CircleShape,
-    modifier: Modifier = Modifier,
-    haptic: HapticFeedbackType = if (active) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.92f else 1f, ExpressiveMotion.spatialSpring(), label = "modePress",
-    )
-    val container by animateColorAsState(
-        if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.86f)
-        else liquidGlassContainerColor(background), label = "modeContainer",
-    )
-    val content by animateColorAsState(
-        if (active) MaterialTheme.colorScheme.onPrimaryContainer else foreground, label = "modeContent",
-    )
-    LiquidGlassSurface(
-        glassModifier = Modifier.liquidGlassChrome(shape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = interaction),
-        onClick = hapticClick(haptic, onClick),
-        shape = shape,
-        color = container,
-        contentColor = content,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .semantics {
-                selected = active
-                stateDescription = description
-            },
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, description, Modifier.size(iconSize))
-            if (active) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                        .size(4.dp).background(content, CircleShape),
-                )
-            }
-        }
-    }
-}
-
-/** Outer corners fully round, inner corners tight: one connected button group. */
-private fun connectedShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 24.dp
-    val inner = 6.dp
-    return RoundedCornerShape(
-        topStart = if (index == 0) outer else inner,
-        bottomStart = if (index == 0) outer else inner,
-        topEnd = if (index == count - 1) outer else inner,
-        bottomEnd = if (index == count - 1) outer else inner,
-    )
-}
-
-@Composable
 internal fun PlayerUtilityControls(
     state: MusicPlayerState,
     player: MusicPlayer,
-    isTranslucent: Boolean = false,
-    onOpenAudioControls: () -> Unit = {},
-    isVideoActive: Boolean = false,
-    musicVideoEnabled: Boolean = true,
-    showAutoEqInVolumePanel: Boolean = true,
-    onToggleVideo: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val edgeButtonBackground = if (isTranslucent) {
-        Color.White.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.40f)
-    }
-    val edgeButtonContent = if (isTranslucent) {
-        Color.White.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlayerModeButton(
-            active = state.shuffleEnabled,
-            description = stringResource(if (state.shuffleEnabled) com.lastwave.app.R.string.earhaven_player_shuffle_on else com.lastwave.app.R.string.earhaven_player_shuffle_off),
-            icon = Icons.Filled.Shuffle,
-            onClick = player::toggleShuffle,
-            background = edgeButtonBackground,
-            foreground = edgeButtonContent,
-            shape = connectedShape(0, 3),
-            iconSize = if (isTranslucent) 19.dp else 20.dp,
-            modifier = Modifier.weight(1f).height(if (isTranslucent) 44.dp else 48.dp),
-        )
-        val isCustomAudio = state.speed != 1f || state.pitch != 1f
-        if (musicVideoEnabled && onToggleVideo != null) {
-            DividedUtilityPill(
-                isTranslucent = isTranslucent,
-                background = edgeButtonBackground,
-                foreground = edgeButtonContent,
-                isCustomAudio = isCustomAudio,
-                isVideoActive = isVideoActive,
-                onOpenAudioControls = onOpenAudioControls,
-                onToggleVideo = onToggleVideo,
-                shape = connectedShape(1, 3),
-                modifier = Modifier.weight(1f).height(if (isTranslucent) 44.dp else 48.dp),
-            )
-        } else {
-            PlayerModeButton(
-                active = isCustomAudio,
-                description = stringResource(com.lastwave.app.R.string.earhaven_player_audio_controls),
-                icon = if (isCustomAudio) Icons.Filled.Tune else Icons.Filled.VolumeUp,
-                onClick = onOpenAudioControls,
-                background = edgeButtonBackground,
-                foreground = edgeButtonContent,
-                shape = connectedShape(1, 3),
-                iconSize = if (isTranslucent) 19.dp else 20.dp,
-                modifier = Modifier.weight(1f).height(if (isTranslucent) 44.dp else 48.dp),
-                haptic = HapticFeedbackType.ContextClick,
-            )
-        }
-        PlayerModeButton(
-            active = state.repeatMode != Player.REPEAT_MODE_OFF,
-            description = when (state.repeatMode) {
-                Player.REPEAT_MODE_ONE -> stringResource(com.lastwave.app.R.string.earhaven_player_repeat_one)
-                Player.REPEAT_MODE_ALL -> stringResource(com.lastwave.app.R.string.earhaven_player_repeat_all)
-                else -> stringResource(com.lastwave.app.R.string.earhaven_player_repeat_off)
-            },
-            icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-            onClick = player::cycleRepeatMode,
-            background = edgeButtonBackground,
-            foreground = edgeButtonContent,
-            shape = connectedShape(2, 3),
-            iconSize = if (isTranslucent) 19.dp else 20.dp,
-            modifier = Modifier.weight(1f).height(if (isTranslucent) 44.dp else 48.dp),
-            // Repeat one is the last stop before off.
-            haptic = if (state.repeatMode == Player.REPEAT_MODE_ONE) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
-        )
-    }
-}
-
-/**
- * Apple-style divided utility pill preserving the exact outer pill shape:
- * [ (Speaker / Audio) | (Video / EQ) ]
- * Left half opens audio controls sheet, right half toggles synchronized video.
- */
-@Composable
-internal fun DividedUtilityPill(
-    isTranslucent: Boolean,
-    background: Color,
-    foreground: Color,
-    isCustomAudio: Boolean,
-    isVideoActive: Boolean,
     onOpenAudioControls: () -> Unit,
+    onOpenQueue: () -> Unit,
+    isVideoActive: Boolean,
+    musicVideoEnabled: Boolean,
     onToggleVideo: (() -> Unit)?,
-    shape: Shape = CircleShape,
     modifier: Modifier = Modifier,
 ) {
-    val container = liquidGlassContainerColor(background)
-    val speakerInteraction = remember { MutableInteractionSource() }
-    val videoInteraction = remember { MutableInteractionSource() }
-    val speakerPressed by speakerInteraction.collectIsPressedAsState()
-    val videoPressed by videoInteraction.collectIsPressedAsState()
-    val speakerScale by animateFloatAsState(
-        if (speakerPressed) 0.88f else 1f, ExpressiveMotion.spatialSpring(), label = "speakerScale",
-    )
-    val videoScale by animateFloatAsState(
-        if (videoPressed) 0.88f else 1f, ExpressiveMotion.spatialSpring(), label = "videoScale",
-    )
-
-    LiquidGlassSurface(
-        onClick = {},
-        glassModifier = Modifier.liquidGlassChrome(
-            shape,
-            LocalLiquidGlass.current,
-            LiquidGlassPreset.PlayerControls,
-        ),
-        shape = shape,
-        color = container,
-        contentColor = foreground,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Left: Speaker / Audio Controls
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = speakerInteraction,
-                        indication = null,
-                        onClick = hapticClick(action = onOpenAudioControls),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.VolumeUp,
-                    contentDescription = stringResource(com.lastwave.app.R.string.earhaven_player_audio_controls),
-                    tint = if (isCustomAudio) MaterialTheme.colorScheme.primary else foreground,
-                    modifier = Modifier
-                        .size(if (isTranslucent) 18.dp else 19.dp)
-                        .graphicsLayer {
-                            scaleX = speakerScale
-                            scaleY = speakerScale
-                        },
-                )
-                if (isCustomAudio) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 4.dp)
-                            .size(3.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                    )
-                }
-            }
-
-            // Divider: Subtle vertical line separating the two controls
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(foreground.copy(alpha = 0.22f)),
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        PlayerGlassActionGroup(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+            val shuffle = state.shuffleEnabled
+            PlayerGlassActionButton(
+                icon = Icons.Filled.Shuffle,
+                label = stringResource(if (shuffle) R.string.earhaven_player_shuffle_on else R.string.earhaven_player_shuffle_off),
+                onClick = hapticClick(if (shuffle) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn, player::toggleShuffle),
+                modifier = Modifier.weight(1f),
+                active = shuffle,
             )
-
-            // Right: Video Toggle
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = videoInteraction,
-                        indication = null,
-                        onClick = hapticClick(if (isVideoActive) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn) { onToggleVideo?.invoke() },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.SmartDisplay,
-                    contentDescription = stringResource(if (isVideoActive) com.lastwave.app.R.string.earhaven_player_switch_artwork else com.lastwave.app.R.string.menu_watch_video),
-                    tint = if (isVideoActive) MaterialTheme.colorScheme.primary else foreground,
-                    modifier = Modifier
-                        .size(if (isTranslucent) 18.dp else 19.dp)
-                        .graphicsLayer {
-                            scaleX = videoScale
-                            scaleY = videoScale
-                        },
+            val isCustomAudio = state.speed != 1f || state.pitch != 1f
+            PlayerGlassActionButton(
+                icon = if (isCustomAudio) Icons.Filled.Tune else Icons.AutoMirrored.Filled.VolumeUp,
+                label = stringResource(R.string.earhaven_player_audio_controls),
+                onClick = hapticClick(HapticFeedbackType.ContextClick, onOpenAudioControls),
+                modifier = Modifier.weight(1f),
+                active = isCustomAudio,
+            )
+            if (musicVideoEnabled && onToggleVideo != null) {
+                PlayerGlassActionButton(
+                    icon = Icons.Filled.SmartDisplay,
+                    label = stringResource(if (isVideoActive) R.string.earhaven_player_switch_artwork else R.string.menu_watch_video),
+                    onClick = hapticClick(if (isVideoActive) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn, onToggleVideo),
+                    modifier = Modifier.weight(1f),
+                    active = isVideoActive,
                 )
-                if (isVideoActive) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 4.dp)
-                            .size(3.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                    )
-                }
             }
+            val repeat = state.repeatMode
+            PlayerGlassActionButton(
+                icon = if (repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                label = stringResource(
+                    when (repeat) {
+                        Player.REPEAT_MODE_ONE -> R.string.earhaven_player_repeat_one
+                        Player.REPEAT_MODE_ALL -> R.string.earhaven_player_repeat_all
+                        else -> R.string.earhaven_player_repeat_off
+                    },
+                ),
+                onClick = hapticClick(
+                    if (repeat == Player.REPEAT_MODE_ONE) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
+                    player::cycleRepeatMode,
+                ),
+                modifier = Modifier.weight(1f),
+                active = repeat != Player.REPEAT_MODE_OFF,
+            )
+            PlayerGlassActionButton(
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                label = stringResource(R.string.earhaven_player_queue),
+                onClick = hapticClick(action = onOpenQueue),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

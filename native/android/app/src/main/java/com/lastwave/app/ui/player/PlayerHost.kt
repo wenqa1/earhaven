@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -422,6 +423,18 @@ fun PlayerHost(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val keepLyricsAwake = lyricsOpen && settings.keepLyricsScreenAwake
     val currentView = androidx.compose.ui.platform.LocalView.current
+    val darkChrome = LocalIsDarkTheme.current || (expanded && state.current != null)
+    SideEffect {
+        if (!currentView.isInEditMode) {
+            val activity = generateSequence(currentView.context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            activity?.window?.let { window ->
+                val controller = WindowCompat.getInsetsController(window, currentView)
+                controller.isAppearanceLightStatusBars = !darkChrome
+                controller.isAppearanceLightNavigationBars = !darkChrome
+            }
+        }
+    }
     DisposableEffect(keepLyricsAwake) {
         if (keepLyricsAwake) {
             currentView.keepScreenOn = true
