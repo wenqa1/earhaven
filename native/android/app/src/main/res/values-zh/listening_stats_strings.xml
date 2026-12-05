@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="stats_overview_title">统计</string>
+    <string name="stats_guest">访客</string>
+    <string name="stats_loading_history">正在加载收听记录</string>
+    <string name="stats_connect_last_fm">在设置中连接 Last.fm 即可同步收听记录</string>
+    <string name="stats_last_fm_offline">暂时无法连接 Last.fm，已显示本地播放记录。点按重试</string>
+    <string name="stats_scrobbles_total">收听记录</string>
+    <string name="stats_artists_total">艺人</string>
+    <string name="stats_list">列表</string>
+    <string name="stats_sort_recent">最近播放</string>
+    <string name="stats_sort_most_played">播放最多</string>
+    <string name="stats_sort_last_seven_days">最近 7 天</string>
+    <string name="stats_sort_last_thirty_days">最近 30 天</string>
+    <string name="stats_sort_top_artists">艺人排行</string>
+    <string name="stats_sort_top_albums">专辑排行</string>
+    <string name="stats_genres">流派</string>
+    <string name="stats_now_playing">正在播放</string>
+    <string name="stats_now_playing_banner">正在播放</string>
+    <string name="stats_timer_minutes_seconds">%1$d分%2$d秒</string>
+    <string name="stats_timer_hours_minutes_seconds">%1$d小时%2$d分%3$d秒</string>
+    <string name="stats_timer_days_hours_minutes">%1$d天%2$d小时%3$d分</string>
+    <string name="stats_compact_play_count">%1$.1f千次播放</string>
+
     <string name="stats_title">听歌统计</string>
     <string name="stats_all_time">全部</string>
     <string name="stats_week">本周</string>

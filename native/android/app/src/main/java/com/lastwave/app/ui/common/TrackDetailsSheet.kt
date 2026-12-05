@@ -84,6 +84,7 @@ import com.lastwave.app.data.local.db.DownloadedTrackDao
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
 import com.lastwave.app.data.local.SessionPreferences
 import com.lastwave.app.data.local.awaitLoadedSession
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.model.RecentTracksEnvelope
 import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.data.network.LastFmApiService
@@ -118,9 +119,9 @@ data class TrackSpecs(
     val artist: String,
     val album: String? = null,
     val artworkUrl: String? = null,
-    val qualityBadge: String = "Resolving...",
-    val audioCodec: String = "Detecting...",
-    val bitDepthSampleRate: String = "Analyzing...",
+    val qualityBadge: String? = null,
+    val audioCodec: String? = null,
+    val bitDepthSampleRate: String? = null,
     val bitrate: String? = null,
     val provider: String = "Lossless / YouTube",
     val canvasSource: String? = null,
@@ -149,7 +150,7 @@ data class TrackSpecs(
 )
 
 /** Full codec name for the "Stream & Audio Specs" rows, from live player state. */
-private fun describeLiveCodec(state: MusicPlayerState): String {
+private fun describeLiveCodec(state: MusicPlayerState): String? {
     val codec = state.audioCodec.orEmpty()
     return when {
         codec.contains("ATMOS", ignoreCase = true) -> "Dolby Atmos (E-AC-3 JOC Spatial)"
@@ -160,12 +161,12 @@ private fun describeLiveCodec(state: MusicPlayerState): String {
         codec.contains("FLAC", ignoreCase = true) || codec.equals("LOSSLESS", ignoreCase = true) ||
             codec.contains("HI-RES", ignoreCase = true) || state.isLossless -> "Free Lossless Audio Codec (FLAC)"
         codec.isNotBlank() -> codec
-        else -> "Detecting..."
+        else -> null
     }
 }
 
 /** Resolution row for live player state (same numbers as the Now Playing pill). */
-private fun describeLiveResolution(state: MusicPlayerState): String {
+private fun describeLiveResolution(state: MusicPlayerState): String? {
     val rate = state.samplingRateKHz
     // Same shared rule as the pill: a rate above 48kHz is 24-bit in practice,
     // so a reported 16 is corrected to 24 there rather than shown as 16. At or
@@ -196,7 +197,7 @@ private fun describeLiveResolution(state: MusicPlayerState): String {
         val label = if (flacLike) "FLAC" else (lossyName ?: "Audio")
         return "${formatSampleRateKHz(rate)} kHz $label$kbpsText"
     }
-    return "Analyzing..."
+    return null
 }
 
 /** Provider row for live player state. */
@@ -277,7 +278,7 @@ class TrackDetailsViewModel @Inject constructor(
 
                 _specs.value = _specs.value?.copy(
                     qualityBadge = if (live.audioCodec.isNullOrBlank() && !live.isLossless) {
-                        "Resolving..."
+                        null
                     } else {
                         qualityBadgeLabel(live)
                     },
@@ -641,6 +642,11 @@ fun TrackDetailsSheet(
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val specs by viewModel.specs.collectAsStateWithLifecycle()
+    val displayArtist = if (artist.isBlank() || artist.equals(LocalMusicLibrary.UNKNOWN_ARTIST, ignoreCase = true)) {
+        stringResource(R.string.earhaven_unknown_artist)
+    } else {
+        artist
+    }
 
     LaunchedEffect(title, artist, videoId) {
         viewModel.load(title, artist, album, artworkUrl, videoId, durationMs)
@@ -706,7 +712,7 @@ fun TrackDetailsSheet(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = artist,
+                        text = displayArtist,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -728,7 +734,7 @@ fun TrackDetailsSheet(
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
-                            text = currentSpecs.qualityBadge,
+                            text = currentSpecs.qualityBadge ?: stringResource(R.string.details_quality_resolving),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -962,8 +968,14 @@ fun TrackDetailsSheet(
                         Text(stringResource(R.string.details_stream_specs), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
 
-                    DetailRow(label = stringResource(R.string.details_codec), value = currentSpecs.audioCodec)
-                    DetailRow(label = stringResource(R.string.details_resolution), value = currentSpecs.bitDepthSampleRate)
+                    DetailRow(
+                        label = stringResource(R.string.details_codec),
+                        value = currentSpecs.audioCodec ?: stringResource(R.string.details_codec_detecting),
+                    )
+                    DetailRow(
+                        label = stringResource(R.string.details_resolution),
+                        value = currentSpecs.bitDepthSampleRate ?: stringResource(R.string.details_resolution_analyzing),
+                    )
                     currentSpecs.bitrate?.takeIf { it.isNotBlank() }?.let {
                         DetailRow(label = stringResource(R.string.details_bitrate), value = it)
                     }

@@ -22,6 +22,7 @@
     <string name="direct_download_play">播放</string>
     <string name="direct_download_open">打开视频</string>
     <string name="direct_download_convert">转为 MP3</string>
+    <string name="video_audio_finish_current">请先完成或取消当前转换，再转换这个视频。</string>
     <string name="direct_download_save">另存一份</string>
     <string name="direct_download_saved">已另存文件</string>
     <string name="direct_download_delete">删除下载</string>

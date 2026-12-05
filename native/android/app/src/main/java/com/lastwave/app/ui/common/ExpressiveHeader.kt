@@ -86,6 +86,8 @@ fun ExpressiveHeader(
     /** Extra row drawn inside the same glass pane, under the title row
      *  (e.g. Home's chip strip), full width with no side padding. */
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
+    backEnabled: Boolean = true,
+    titleMaxLines: Int = 1,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val liquidGlass = LocalLiquidGlass.current
@@ -162,6 +164,7 @@ fun ExpressiveHeader(
                     if (onBack != null) {
                         FilledTonalIconButton(
                             onClick = onBack,
+                            enabled = backEnabled,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = if (useGlass) Color.White.copy(alpha = if (isDark) 0.12f else 0.20f)
                                 else MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -181,8 +184,8 @@ fun ExpressiveHeader(
                             fontWeight = FontWeight.Bold,
                             color = if (useGlass) (if (isDark) Color.White else Color.Black)
                             else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = titleMaxLines,
+                            softWrap = titleMaxLines > 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         subtitle?.let {

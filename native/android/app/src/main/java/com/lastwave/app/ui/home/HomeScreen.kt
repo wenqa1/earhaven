@@ -195,10 +195,10 @@ fun HomeScreen(
         topBar = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ExpressiveHeader(
-                    title = "Statistics",
+                    title = stringResource(R.string.stats_overview_title),
                     modifier = Modifier.adaptiveContentWidth(maxWidth = 860.dp),
                     actions = {
-                        HeaderActionIcon(Icons.Filled.Search, "Search", onOpenSearch)
+                        HeaderActionIcon(Icons.Filled.Search, stringResource(R.string.search_cd), onOpenSearch)
                         IconButton(onClick = onOpenSettings) {
                             val displayAvatar = uiState.stats?.avatarUrl ?: avatarUrl
                             ProfileAvatar(avatarUrl = displayAvatar, modifier = Modifier.size(38.dp))
@@ -213,7 +213,7 @@ fun HomeScreen(
                 Modifier.fillMaxSize().padding(scaffoldPadding).safeHorizontalContentPadding(),
                 contentAlignment = Alignment.Center,
             ) {
-                com.lastwave.app.ui.common.ExpressiveLoadingIndicator(message = "Loading your listening history")
+                com.lastwave.app.ui.common.ExpressiveLoadingIndicator(message = stringResource(R.string.stats_loading_history))
             }
             return@Scaffold
         }
@@ -236,8 +236,9 @@ fun HomeScreen(
             HeaderRow(
                 displayUsername = when {
                     uiState.isViewingFriend -> uiState.viewingUsername
-                    uiState.username.isNotBlank() -> uiState.username
-                    uiState.isLocalStatsMode -> "Guest"
+                    uiState.isLocalStatsMode &&
+                        (uiState.username.isBlank() || uiState.username.equals("Guest User", ignoreCase = true)) ->
+                        stringResource(R.string.stats_guest)
                     else -> uiState.username
                 },
                 isViewingFriend = uiState.isViewingFriend,
@@ -260,7 +261,9 @@ fun HomeScreen(
                 if (showLocalBanner) localBanner()
             } else {
                 // Honest label: local Room aggregates are plays, not global scrobbles.
-                val headlineLabel = if (uiState.isLocalStatsMode && !uiState.isViewingFriend) "Plays" else "Scrobbles"
+                val headlineLabel = stringResource(
+                    if (showLocalBanner) R.string.stats_plays_total else R.string.stats_scrobbles_total,
+                )
                 // Banner and card condense into one row as the list scrolls up,
                 // and open again when the list is scrolled back to its top.
                 CollapsingStatsHeader(
@@ -338,7 +341,7 @@ fun HomeScreen(
                     val seen = HashMap<String, Int>(rows.size)
                     Array(rows.size) { i ->
                         val base = when (val row = rows[i]) {
-                            is HomeRow.DateHeader -> "date_${row.label}"
+                            is HomeRow.DateHeader -> "date_${row.dayKey}"
                             is HomeRow.Track -> if (row.track.isNowPlaying) {
                                 "nowplaying_${row.track.key}"
                             } else {
@@ -392,7 +395,7 @@ fun HomeScreen(
                         ) { rowIndex, row ->
                             Box {
                                 when (row) {
-                                    is HomeRow.DateHeader -> DateHeaderRow(row.label)
+                                    is HomeRow.DateHeader -> DateHeaderRow(row)
                                     is HomeRow.Track -> TrackRow(
                                         track = row.track,
                                         badge = row.badge,

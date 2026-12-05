@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.lastwave.app.data.repository.LastFmAuthCallbackCoordinator
+import com.lastwave.app.data.videoimport.VideoAudioConversionService
 import com.lastwave.app.ui.navigation.LastWaveNavHost
 import com.lastwave.app.ui.navigation.Screen
 import com.lastwave.app.ui.player.PlayerHost
@@ -63,6 +66,8 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
 
     @Inject
     lateinit var discordPresenceManager: dagger.Lazy<com.lastwave.app.presence.DiscordPresenceManager>
+
+    private var dismissPlayerRequest by mutableIntStateOf(0)
 
     private val audioPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         if (isGranted) {
@@ -210,6 +215,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                             hasBottomNavigation = hasBottomNavigation,
                             material3NavigationEnabled = themeState.md3NavBar,
                             webContentScreen = isWebLoginScreen,
+                            dismissPlayerRequest = dismissPlayerRequest,
                         ) {
                             LastWaveNavHost(navController)
                         }
@@ -342,6 +348,11 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         }
         if (intent.action == com.lastwave.app.widget.wave.WaveWidgetNavigation.ACTION_OPEN_NOW_PLAYING) {
             com.lastwave.app.widget.wave.WaveWidgetNavigation.requestOpen()
+            return
+        }
+        if (intent.action == VideoAudioConversionService.ACTION_VIEW_CONVERSION) {
+            dismissPlayerRequest++
+            appRouteNavigator.get().navigateTo(Screen.VideoAudioImport.createRoute())
             return
         }
         val isDownloadsTarget = intent.action == com.lastwave.app.data.download.TrackDownloadManager.ACTION_VIEW_DOWNLOADS ||

@@ -132,6 +132,7 @@ class SettingsViewModel @Inject constructor(
     private val musicPlayer: MusicPlayer,
     private val downloadManager: TrackDownloadManager,
     private val directDownloads: com.lastwave.app.data.download.DirectDownloadRepository,
+    private val videoAudioConversion: dagger.Lazy<com.lastwave.app.data.videoimport.VideoAudioConversion>,
     private val fileExportHelper: FileExportHelper,
     private val scrobblerPreferences: ScrobblerPreferences,
     private val extraScrobblerPreferences: ExtraScrobblerPreferences,
@@ -978,12 +979,14 @@ class SettingsViewModel @Inject constructor(
             withContext(Dispatchers.Main.immediate) {
                 musicPlayer.stopAndClear(clearSession = true)
             }
-            downloadManager.clearAllDownloads()
-            directDownloads.clearAll()
-            discoverRepository.clearRecommendationExclusions()
-            podcastProgressStore.clear()
-            val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)
-            localMusicLibrary.clearSavedData(downloadFolder)
+            videoAudioConversion.get().clearSavedData {
+                downloadManager.clearAllDownloads()
+                directDownloads.clearAll()
+                discoverRepository.clearRecommendationExclusions()
+                podcastProgressStore.clear()
+                val downloadFolder = SafTreeFiles.parseTreeUri(settingsPreferences.settings.first().downloadTreeUri)
+                localMusicLibrary.clearSavedData(downloadFolder)
+            }
             webDavRepository.clear()
             runCatching { ytAuthManager.signOut() }
             // Screen-exit authentication can still be saving; reset must win that race.

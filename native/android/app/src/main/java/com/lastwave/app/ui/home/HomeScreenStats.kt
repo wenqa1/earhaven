@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.lastwave.app.R
 import androidx.compose.foundation.shape.CircleShape
@@ -133,6 +134,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import com.lastwave.app.ui.shell.FloatingNavDefaults
+import com.lastwave.app.ui.stats.statsArtistLabel
 import coil.compose.SubcomposeAsyncImage
 import com.lastwave.app.data.repository.HomeAlbum
 import com.lastwave.app.data.repository.HomeArtistItem
@@ -163,11 +165,9 @@ internal fun LocalStatsBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (isOfflineFallback) {
-                    "Last.fm unreachable \u2014 showing local plays \u00b7 Tap to retry"
-                } else {
-                    "Connect Last.fm in Settings to sync global scrobbles"
-                },
+                stringResource(
+                    if (isOfflineFallback) R.string.stats_last_fm_offline else R.string.stats_connect_last_fm,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f),
@@ -185,7 +185,7 @@ internal fun PodiumSection(
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (artists.isNotEmpty()) {
-            PodiumSectionTitle("Top Artists")
+            PodiumSectionTitle(stringResource(R.string.stats_sort_top_artists))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 2.dp),
@@ -196,7 +196,7 @@ internal fun PodiumSection(
             }
         }
         if (albums.isNotEmpty()) {
-            PodiumSectionTitle("Top Albums")
+            PodiumSectionTitle(stringResource(R.string.stats_sort_top_albums))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 2.dp),
@@ -207,7 +207,7 @@ internal fun PodiumSection(
             }
         }
         if (tags.isNotEmpty()) {
-            PodiumSectionTitle("Genres")
+            PodiumSectionTitle(stringResource(R.string.stats_genres))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 2.dp),
@@ -241,8 +241,13 @@ internal fun PodiumSectionTitle(label: String) {
     )
 }
 
+@Composable
 internal fun formatPlays(count: Long): String =
-    if (count >= 1000) "%.1fk plays".format(count / 1000.0) else "$count plays"
+    if (count >= 1000) {
+        stringResource(R.string.stats_compact_play_count, count / 1000.0)
+    } else {
+        pluralStringResource(R.plurals.stats_plays, count.toInt(), count.toString())
+    }
 
 @Composable
 internal fun ArtistPodiumCard(artist: HomeArtistItem) {
@@ -266,7 +271,7 @@ internal fun ArtistPodiumCard(artist: HomeArtistItem) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            artist.name,
+            statsArtistLabel(artist.name),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -312,7 +317,7 @@ internal fun AlbumPodiumCard(album: HomeAlbum) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            album.artist,
+            statsArtistLabel(album.artist),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -327,9 +332,9 @@ internal fun StatsCard(
     trackCount: Long,
     artistCount: Long,
     albumCount: Long,
+    headlineLabel: String,
     onOpenGenres: () -> Unit,
     modifier: Modifier = Modifier,
-    headlineLabel: String = "Scrobbles",
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -390,9 +395,9 @@ internal fun StatsCard(
                 Spacer(Modifier.height(12.dp))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatPill("Tracks", trackCount, Modifier.weight(1f))
-                    StatPill("Artists", artistCount, Modifier.weight(1f))
-                    StatPill("Albums", albumCount, Modifier.weight(1f))
+                    StatPill(stringResource(R.string.search_tab_tracks), trackCount, Modifier.weight(1f))
+                    StatPill(stringResource(R.string.stats_artists_total), artistCount, Modifier.weight(1f))
+                    StatPill(stringResource(R.string.search_tab_albums), albumCount, Modifier.weight(1f))
                 }
             }
         }
@@ -488,9 +493,9 @@ internal fun StatsCompactRow(
                     )
                 }
             }
-            CompactStat("Tracks", trackCount, Modifier.weight(1f))
-            CompactStat("Artists", artistCount, Modifier.weight(1f))
-            CompactStat("Albums", albumCount, Modifier.weight(1f))
+            CompactStat(stringResource(R.string.search_tab_tracks), trackCount, Modifier.weight(1f))
+            CompactStat(stringResource(R.string.stats_artists_total), artistCount, Modifier.weight(1f))
+            CompactStat(stringResource(R.string.search_tab_albums), albumCount, Modifier.weight(1f))
             Surface(
                 shape = ExpressivePillShape,
                 color = MaterialTheme.colorScheme.primary,

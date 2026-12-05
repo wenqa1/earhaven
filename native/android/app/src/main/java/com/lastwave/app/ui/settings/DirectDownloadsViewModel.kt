@@ -12,6 +12,7 @@ import com.lastwave.app.data.download.DirectDownloadTask
 import com.lastwave.app.data.download.DirectMediaKind
 import com.lastwave.app.data.download.mediaFilename
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
@@ -54,6 +55,7 @@ internal class DirectDownloadsViewModel @Inject constructor(
     private val repository: DirectDownloadRepository,
     private val library: LocalMusicLibrary,
     private val player: MusicPlayer,
+    private val conversion: VideoAudioConversion,
 ) : ViewModel() {
     private val _state = MutableStateFlow(DirectDownloadsState())
     val state = _state.asStateFlow()
@@ -122,6 +124,10 @@ internal class DirectDownloadsViewModel @Inject constructor(
         val (task, uri) = repository.completed(id)
         if (task.media?.canConvertToMp3 != true) {
             feedback(R.string.video_audio_unsupported)
+            return@action
+        }
+        if (conversion.hasUnfinishedTask()) {
+            feedback(R.string.video_audio_finish_current)
             return@action
         }
         eventChannel.send(DirectDownloadEvent.Convert(uri))

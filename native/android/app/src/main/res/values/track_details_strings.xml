@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="details_quality_resolving">Resolving...</string>
+    <string name="details_codec_detecting">Detecting...</string>
+    <string name="details_resolution_analyzing">Analyzing...</string>
+</resources>

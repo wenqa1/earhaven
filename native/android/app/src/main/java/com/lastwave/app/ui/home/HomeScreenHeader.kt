@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -133,6 +134,9 @@ import com.lastwave.app.data.repository.HomeSortMode
 import com.lastwave.app.data.repository.HomeTrack
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // Immutable shapes hoisted out of composition: previously each of these was
 // constructed inline inside row/card composables, i.e. re-allocated for every
@@ -214,6 +218,7 @@ internal fun LiveListenTimer(viewModel: HomeViewModel) {
     }
 }
 
+@Composable
 internal fun formatTimer(totalSeconds: Long): String {
     // This is an ESTIMATED LIFETIME total (scrobble count × an average
     // track length — see HomeRepository.HomeStats.timerBaseSeconds), not a
@@ -225,14 +230,14 @@ internal fun formatTimer(totalSeconds: Long): String {
     // the rest of the app writes durations elsewhere) makes the same
     // number immediately legible as "45 days" instead of a wall of colons.
     if (totalSeconds <= 0) return "--"
-    val d = totalSeconds / 86400
-    val h = (totalSeconds % 86400) / 3600
-    val m = (totalSeconds % 3600) / 60
-    val s = totalSeconds % 60
+    val days = totalSeconds / 86_400
+    val hours = (totalSeconds % 86_400) / 3_600
+    val minutes = (totalSeconds % 3_600) / 60
+    val seconds = totalSeconds % 60
     return when {
-        d > 0 -> "${d}d ${h}h ${m}m"
-        h > 0 -> "${h}h ${m}m ${s}s"
-        else -> "${m}m ${s}s"
+        days > 0 -> stringResource(R.string.stats_timer_days_hours_minutes, days, hours, minutes)
+        hours > 0 -> stringResource(R.string.stats_timer_hours_minutes_seconds, hours, minutes, seconds)
+        else -> stringResource(R.string.stats_timer_minutes_seconds, minutes, seconds)
     }
 }
 
@@ -323,7 +328,7 @@ internal fun MixHeader(sortMode: HomeSortMode, onSortModeChange: (HomeSortMode) 
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            "List",
+            stringResource(R.string.stats_list),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.CenterVertically),
@@ -384,27 +389,27 @@ internal fun MixHeader(sortMode: HomeSortMode, onSortModeChange: (HomeSortMode) 
                 shadowElevation = 3.dp,
                 modifier = Modifier.padding(vertical = 4.dp),
             ) {
-                SortOption(Icons.Filled.Schedule, "Recent", sortMode == HomeSortMode.RECENT) {
+                SortOption(Icons.Filled.Schedule, sortModeLabel(HomeSortMode.RECENT), sortMode == HomeSortMode.RECENT) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.RECENT); menuOpen = false
                 }
-                SortOption(Icons.Filled.BarChart, "Most Played", sortMode == HomeSortMode.MOST_PLAYED) {
+                SortOption(Icons.Filled.BarChart, sortModeLabel(HomeSortMode.MOST_PLAYED), sortMode == HomeSortMode.MOST_PLAYED) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.MOST_PLAYED); menuOpen = false
                 }
-                SortOption(Icons.Filled.DateRange, "Last 7 Days", sortMode == HomeSortMode.LAST_7_DAYS) {
+                SortOption(Icons.Filled.DateRange, sortModeLabel(HomeSortMode.LAST_7_DAYS), sortMode == HomeSortMode.LAST_7_DAYS) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.LAST_7_DAYS); menuOpen = false
                 }
-                SortOption(Icons.Filled.CalendarMonth, "Last 30 Days", sortMode == HomeSortMode.LAST_30_DAYS) {
+                SortOption(Icons.Filled.CalendarMonth, sortModeLabel(HomeSortMode.LAST_30_DAYS), sortMode == HomeSortMode.LAST_30_DAYS) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.LAST_30_DAYS); menuOpen = false
                 }
-                SortOption(Icons.Filled.People, "Top Artists", sortMode == HomeSortMode.TOP_ARTISTS) {
+                SortOption(Icons.Filled.People, sortModeLabel(HomeSortMode.TOP_ARTISTS), sortMode == HomeSortMode.TOP_ARTISTS) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.TOP_ARTISTS); menuOpen = false
                 }
-                SortOption(Icons.Filled.Album, "Top Albums", sortMode == HomeSortMode.TOP_ALBUMS) {
+                SortOption(Icons.Filled.Album, sortModeLabel(HomeSortMode.TOP_ALBUMS), sortMode == HomeSortMode.TOP_ALBUMS) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onSortModeChange(HomeSortMode.TOP_ALBUMS); menuOpen = false
                 }
@@ -422,14 +427,15 @@ internal fun iconForSortMode(mode: HomeSortMode): androidx.compose.ui.graphics.v
     HomeSortMode.LAST_30_DAYS -> Icons.Filled.CalendarMonth
 }
 
-internal fun sortModeLabel(mode: HomeSortMode) = when (mode) {
-    HomeSortMode.RECENT -> "Recent"
-    HomeSortMode.MOST_PLAYED -> "Most Played"
-    HomeSortMode.TOP_ALBUMS -> "Top Albums"
-    HomeSortMode.TOP_ARTISTS -> "Top Artists"
-    HomeSortMode.LAST_7_DAYS -> "Last 7 Days"
-    HomeSortMode.LAST_30_DAYS -> "Last 30 Days"
-}
+@Composable
+internal fun sortModeLabel(mode: HomeSortMode): String = stringResource(when (mode) {
+    HomeSortMode.RECENT -> R.string.stats_sort_recent
+    HomeSortMode.MOST_PLAYED -> R.string.stats_sort_most_played
+    HomeSortMode.TOP_ALBUMS -> R.string.stats_sort_top_albums
+    HomeSortMode.TOP_ARTISTS -> R.string.stats_sort_top_artists
+    HomeSortMode.LAST_7_DAYS -> R.string.stats_sort_last_seven_days
+    HomeSortMode.LAST_30_DAYS -> R.string.stats_sort_last_thirty_days
+})
 
 @Composable
 internal fun SortOption(
@@ -472,7 +478,16 @@ internal fun SortOption(
 }
 
 @Composable
-internal fun DateHeaderRow(label: String) {
+internal fun DateHeaderRow(row: HomeRow.DateHeader) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
+    val label = if (row.isYesterday) {
+        stringResource(R.string.fr_time_yesterday)
+    } else {
+        remember(row.timestampMillis, locale) {
+            val pattern = if (locale.language == "en") "d MMM yyyy" else android.text.format.DateFormat.getBestDateTimePattern(locale, "yMMMd")
+            SimpleDateFormat(pattern, locale).format(Date(row.timestampMillis))
+        }
+    }
     Text(
         label,
         style = MaterialTheme.typography.labelMedium,

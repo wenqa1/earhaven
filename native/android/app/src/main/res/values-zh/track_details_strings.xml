@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="details_quality_resolving">正在识别音质…</string>
+    <string name="details_codec_detecting">正在检测编码…</string>
+    <string name="details_resolution_analyzing">正在分析音频规格…</string>
+</resources>

@@ -377,6 +377,7 @@ fun PlayerHost(
      * music plays) makes the page stutter and jitter on some GPUs/ROMs.
      */
     webContentScreen: Boolean = false,
+    dismissPlayerRequest: Int = 0,
     content: @Composable () -> Unit,
 ) {
     @Suppress("NAME_SHADOWING")
@@ -411,6 +412,13 @@ fun PlayerHost(
         onDispose { com.lastwave.app.playback.PlaybackUiDemand.needsHighFrequency = false }
     }
     var playlistTrack by remember { mutableStateOf<PlayableTrack?>(null) }
+    LaunchedEffect(dismissPlayerRequest) {
+        if (dismissPlayerRequest > 0) {
+            expanded = false
+            showSleepTimerPanel = false
+            playlistTrack = null
+        }
+    }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val keepLyricsAwake = lyricsOpen && settings.keepLyricsScreenAwake
     val currentView = androidx.compose.ui.platform.LocalView.current
