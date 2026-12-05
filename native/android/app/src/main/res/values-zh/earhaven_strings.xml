@@ -224,4 +224,9 @@
     <string name="earhaven_audio_quality_stream_fallback">选择 Dolby Atmos 时会优先播放该音质。不可用时依次尝试高解析度、CD 无损、320 kbps 和 YouTube Music。选用 YouTube Music 时直接播放该平台提供的音频。</string>
     <string name="earhaven_feed_discover_badge">发现</string>
     <string name="earhaven_feed_new_badge">新内容</string>
+    <string name="earhaven_player_quality_audio">音频</string>
+    <string name="earhaven_player_quality_lossless">无损</string>
+    <string name="earhaven_player_quality_dsd">高解析度 DSD</string>
+    <string name="earhaven_player_quality_upgrading">正在升级至 %1$s</string>
+    <string name="earhaven_player_quality_switching">正在切换至 %1$s</string>
 </resources>

@@ -99,16 +99,20 @@ private fun losslessContainerName(codec: String?): String {
     }
 }
 
-/** The tier name on the quality pill, for the playing stream or one being switched to. */
-fun qualityTitle(codec: String?, isLossless: Boolean, samplingRateKHz: Double?, bitDepth: Int?): String = when {
-    isSpatialAudioCodec(codec) -> "Dolby Atmos"
-    dsdIndicatorLabel(codec) != null -> "Hi-Res DSD"
-    isLossless && ((samplingRateKHz ?: 44.1) > 48.0 || (bitDepth ?: 16) > 16) -> "Hi-Res Lossless"
-    isLossless -> "Lossless"
-    codec?.contains("AAC", ignoreCase = true) == true -> "AAC"
-    codec?.contains("MP3", ignoreCase = true) == true -> "MP3"
-    codec?.contains("OPUS", ignoreCase = true) == true -> "Opus"
-    else -> "Audio"
+enum class AudioQualityTier {
+    ATMOS, DSD, HI_RES_LOSSLESS, LOSSLESS, AAC, MP3, OPUS, AUDIO,
+}
+
+/** The tier for the playing stream or one being switched to. */
+fun audioQualityTier(codec: String?, isLossless: Boolean, samplingRateKHz: Double?, bitDepth: Int?): AudioQualityTier = when {
+    isSpatialAudioCodec(codec) -> AudioQualityTier.ATMOS
+    dsdIndicatorLabel(codec) != null -> AudioQualityTier.DSD
+    isLossless && ((samplingRateKHz ?: 44.1) > 48.0 || (bitDepth ?: 16) > 16) -> AudioQualityTier.HI_RES_LOSSLESS
+    isLossless -> AudioQualityTier.LOSSLESS
+    codec?.contains("AAC", ignoreCase = true) == true -> AudioQualityTier.AAC
+    codec?.contains("MP3", ignoreCase = true) == true -> AudioQualityTier.MP3
+    codec?.contains("OPUS", ignoreCase = true) == true -> AudioQualityTier.OPUS
+    else -> AudioQualityTier.AUDIO
 }
 
 fun isFlacLikeCodec(codec: String?): Boolean {

@@ -225,4 +225,9 @@
     <string name="earhaven_audio_quality_stream_fallback">Dolby Atmos is tried when selected. If unavailable, playback falls back to Hi-Res, CD, 320 kbps, then YouTube Music. Selecting YouTube Music plays its audio as provided.</string>
     <string name="earhaven_feed_discover_badge">Discover</string>
     <string name="earhaven_feed_new_badge">New</string>
+    <string name="earhaven_player_quality_audio">Audio</string>
+    <string name="earhaven_player_quality_lossless">Lossless</string>
+    <string name="earhaven_player_quality_dsd">Hi-Res DSD</string>
+    <string name="earhaven_player_quality_upgrading">Upgrading to %1$s</string>
+    <string name="earhaven_player_quality_switching">Switching to %1$s</string>
 </resources>

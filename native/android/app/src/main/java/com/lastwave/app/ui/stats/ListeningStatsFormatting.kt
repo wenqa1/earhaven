@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import com.lastwave.app.R
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import java.math.RoundingMode
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
@@ -20,6 +22,14 @@ internal fun rememberListeningStatsFormat(): ListeningStatsFormat {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
     return remember(resources, locale) { ListeningStatsFormat(resources, locale) }
 }
+
+@Composable
+internal fun statsArtistLabel(artist: String): String =
+    if (artist.isBlank() || artist.equals(LocalMusicLibrary.UNKNOWN_ARTIST, ignoreCase = true)) {
+        stringResource(R.string.stats_unknown_artist)
+    } else {
+        artist
+    }
 
 internal class ListeningStatsFormat(
     private val resources: Resources,

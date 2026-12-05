@@ -3,6 +3,7 @@ package com.lastwave.app.ui.videoimport
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lastwave.app.R
@@ -19,22 +20,28 @@ import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.FileNotFoundException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class ImportStep {
-    EMPTY, READING, READY, LOADING_COVER, PREPARING, CONVERTING, CANCELLING, SAVING, INTERRUPTED, CLEANUP_FAILED, COMPLETE, EXPORTING;
+    EMPTY, READING, READY, LOADING_COVER, PREPARING, CONVERTING, CANCELLING, SAVING, INTERRUPTED, CLEANUP_FAILED,
+    COMPLETE, CHOOSING_EXPORT_DESTINATION, EXPORTING;
 
     val busy: Boolean get() = this != EMPTY && this != READY && this != COMPLETE
+    val exporting: Boolean get() = this == CHOOSING_EXPORT_DESTINATION || this == EXPORTING
 }
 
 internal data class CoverSelection(val bitmap: Bitmap, val timeMs: Long? = null, val automatic: Boolean = false)
+
+internal class VideoAudioExportFeedback(val trackName: String?, val message: Int)
 
 internal data class VideoAudioImportState(
     val step: ImportStep = ImportStep.EMPTY,
@@ -46,6 +53,7 @@ internal data class VideoAudioImportState(
     val error: Int? = null,
     val taskTitle: String? = null,
     val taskDurationMs: Long = 0L,
+    val exportFeedback: VideoAudioExportFeedback? = null,
 )
 
 @HiltViewModel
@@ -54,11 +62,17 @@ internal class VideoAudioImportViewModel @Inject constructor(
     private val importer: VideoAudioImporter,
     private val player: MusicPlayer,
     private val conversion: VideoAudioConversion,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
     private val draft = MutableStateFlow(VideoAudioImportState(step = ImportStep.READING))
     private val ignoredTaskId = MutableStateFlow<String?>(null)
-    val state = combine(draft, conversion.task, ignoredTaskId, ::present)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, draft.value)
+    private val openedTask = MutableStateFlow<VideoAudioTask?>(null)
+    private val exportState = MutableStateFlow(
+        savedState.get<String>(EXPORT_PATH)?.let { VideoAudioImportState(step = ImportStep.CHOOSING_EXPORT_DESTINATION) },
+    )
+    private val restoredExport = exportState.value != null
+    val state = combine(draft, conversion.task, ignoredTaskId, openedTask, exportState, ::present)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, exportState.value ?: draft.value)
     private var initialVideoConsumed = false
     private val ready = viewModelScope.launch {
         try {
@@ -71,19 +85,47 @@ internal class VideoAudioImportViewModel @Inject constructor(
     fun loadInitialVideoOnce(uri: Uri) {
         if (initialVideoConsumed) return
         initialVideoConsumed = true
-        loadVideo(uri)
+        loadVideo(uri, restoreAfterExport = restoredExport)
     }
 
     fun showBackgroundTask() {
-        if (draft.value.step == ImportStep.EXPORTING) return
-        ignoredTaskId.value = null
+        val current = conversion.task.value
+        if (current != null) {
+            openedTask.value = current
+        } else {
+            viewModelScope.launch {
+                ready.join()
+                openedTask.value = conversion.task.value
+            }
+        }
     }
 
-    fun loadVideo(uri: Uri) {
+    fun returnToDraft(): Boolean {
+        val opened = openedTask.value ?: return false
+        val current = conversion.task.value
+        val task = current?.takeIf { it.id == opened.id } ?: opened
+        if (task.phase.unfinished || exportState.value?.step?.exporting == true || draft.value.step == ImportStep.EMPTY) {
+            return false
+        }
+        ignoredTaskId.value = current?.id
+        openedTask.value = null
+        return true
+    }
+
+    fun loadVideo(uri: Uri) = loadVideo(uri, restoreAfterExport = false)
+
+    private fun loadVideo(uri: Uri, restoreAfterExport: Boolean) {
         viewModelScope.launch {
             ready.join()
-            if (currentState().step.busy) return@launch
+            if (restoreAfterExport) {
+                exportState.first { it?.step?.exporting != true }
+                if (draft.value.result != null) return@launch
+            } else if (currentState().step.busy) {
+                return@launch
+            }
             ignoredTaskId.value = conversion.task.value?.id
+            // A fresh notification may arrive while the restored navigation argument is waiting.
+            if (!restoreAfterExport) openedTask.value = null
             draft.value = VideoAudioImportState(step = ImportStep.READING)
             try {
                 val existing = importer.savedConversion(uri)
@@ -167,28 +209,75 @@ internal class VideoAudioImportViewModel @Inject constructor(
             enableRadioContinuation = false)
     }
 
-    fun export(uri: Uri) {
+    fun prepareExport(track: GeneratedTrack): Boolean {
         val current = currentState()
-        val track = current.result ?: return
-        if (current.step != ImportStep.COMPLETE) return
-        ignoredTaskId.value = conversion.task.value?.id
-        draft.value = current.copy(step = ImportStep.EXPORTING, message = null, error = null)
+        if (current.step != ImportStep.COMPLETE || current.result?.url != track.url) return false
+        savedState[EXPORT_PATH] = track.url
+        savedState[EXPORT_NAME] = track.name
+        exportState.value = current.copy(
+            step = ImportStep.CHOOSING_EXPORT_DESTINATION, message = null, error = null, exportFeedback = null,
+        )
+        return true
+    }
+
+    fun export(uri: Uri?, pickerFailed: Boolean = false) {
+        val selection = exportState.value?.takeIf { it.step == ImportStep.CHOOSING_EXPORT_DESTINATION } ?: return
+        val path = savedState.remove<String>(EXPORT_PATH) ?: return
+        val name = savedState.remove<String>(EXPORT_NAME)
+        if (uri != null) exportState.value = selection.copy(step = ImportStep.EXPORTING)
         viewModelScope.launch {
-            try {
-                importer.export(track, uri)
-                draft.update { it.copy(step = ImportStep.COMPLETE, message = R.string.video_audio_exported) }
+            val feedback = try {
+                val track = selection.result ?: restoreExportResult(path)
+                when {
+                    uri != null -> {
+                        importer.export(track ?: throw FileNotFoundException(), uri)
+                        VideoAudioExportFeedback(name ?: track.name, R.string.video_audio_exported)
+                    }
+                    pickerFailed -> VideoAudioExportFeedback(name, R.string.video_audio_export_failed)
+                    else -> null
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                draft.update { it.copy(step = ImportStep.COMPLETE, error = R.string.video_audio_export_failed) }
+                if (uri != null || pickerFailed) VideoAudioExportFeedback(name, R.string.video_audio_export_failed) else null
             }
+            exportState.value = feedback?.let { VideoAudioImportState(exportFeedback = it) }
         }
     }
 
-    private fun currentState(): VideoAudioImportState = present(draft.value, conversion.task.value, ignoredTaskId.value)
+    private suspend fun restoreExportResult(path: String): GeneratedTrack? {
+        ready.join()
+        val track = importer.savedResult(path) ?: return null
+        ignoredTaskId.value = conversion.task.value?.takeUnless { it.phase.unfinished }?.id
+        draft.value = VideoAudioImportState(step = ImportStep.COMPLETE, result = track)
+        return track
+    }
 
-    private fun present(base: VideoAudioImportState, task: VideoAudioTask?, ignored: String?): VideoAudioImportState {
-        if (task == null || (task.id == ignored && !task.phase.unfinished)) return base
+    fun dismissExportFeedback(feedback: VideoAudioExportFeedback) {
+        exportState.update { if (it?.exportFeedback === feedback) null else it }
+    }
+
+    private fun currentState(): VideoAudioImportState =
+        present(draft.value, conversion.task.value, ignoredTaskId.value, openedTask.value, exportState.value)
+
+    private fun present(
+        base: VideoAudioImportState,
+        current: VideoAudioTask?,
+        ignored: String?,
+        opened: VideoAudioTask?,
+        export: VideoAudioImportState?,
+    ): VideoAudioImportState {
+        if (export?.step?.exporting == true) return export
+        val shown = when {
+            opened != null && current != null && current.id == opened.id -> presentTask(VideoAudioImportState(), current)
+            opened != null && current != null && !opened.phase.unfinished -> presentTask(VideoAudioImportState(), opened)
+            current == null || (current.id == ignored && !current.phase.unfinished) -> base
+            else -> presentTask(base, current)
+        }
+        return shown.copy(exportFeedback = export?.exportFeedback)
+    }
+
+    private fun presentTask(base: VideoAudioImportState, task: VideoAudioTask): VideoAudioImportState {
         val step = when (task.phase) {
             VideoAudioPhase.PREPARING -> ImportStep.PREPARING
             VideoAudioPhase.CONVERTING -> ImportStep.CONVERTING
@@ -210,5 +299,8 @@ internal class VideoAudioImportViewModel @Inject constructor(
         )
     }
 }
+
+private const val EXPORT_PATH = "pendingVideoAudioExportPath"
+private const val EXPORT_NAME = "pendingVideoAudioExportName"
 
 private fun VideoCoverFrame.asSelection(automatic: Boolean = false) = CoverSelection(bitmap, timeMs, automatic)

@@ -29,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +64,7 @@ import com.lastwave.app.ui.common.PredictiveBackScreen
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
+import com.lastwave.app.ui.player.MiniPlayerAwareSnackbarHost
 import com.lastwave.app.ui.settings.formatDuration
 
 @Composable
@@ -73,6 +76,15 @@ internal fun VideoAudioImportScreen(
     viewModel: VideoAudioImportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    state.exportFeedback?.let { feedback ->
+        val message = stringResource(feedback.message)
+        val notice = feedback.trackName?.let { "$it\n$message" } ?: message
+        LaunchedEffect(feedback) {
+            snackbarHostState.showSnackbar(notice, withDismissAction = true, duration = SnackbarDuration.Long)
+            viewModel.dismissExportFeedback(feedback)
+        }
+    }
     LaunchedEffect(initialUri) { initialUri?.let(viewModel::loadInitialVideoOnce) }
     LaunchedEffect(taskRequested) {
         if (taskRequested) {
@@ -87,11 +99,11 @@ internal fun VideoAudioImportScreen(
         uri?.let(viewModel::loadPhoto)
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
-        uri?.let(viewModel::export)
+        viewModel.export(uri)
     }
     val pickVideo = { videoPicker.launch(arrayOf("video/*")) }
-    val canGoBack = state.step != ImportStep.EXPORTING
-    val back = { if (canGoBack) onBack() }
+    val canGoBack = !state.step.exporting
+    val back = { if (canGoBack && !viewModel.returnToDraft()) onBack() }
     PredictiveBackScreen(onBack = back) {
         GlassHeaderLayout(
             modifier = Modifier.fillMaxSize(),
@@ -121,6 +133,9 @@ internal fun VideoAudioImportScreen(
                 ) {
                     val feedback = state.error ?: state.message
                     if (feedback != null) {
+                        if (state.video == null && state.result == null && !state.step.busy) {
+                            state.taskTitle?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
+                        }
                         Text(
                             stringResource(feedback),
                             color = if (state.error == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
@@ -171,11 +186,19 @@ internal fun VideoAudioImportScreen(
                                     }
                                 }
                             }
-                            Button(onClick = { viewModel.play(); onBack() }, modifier = Modifier.fillMaxWidth(), enabled = !state.step.busy) {
+                            Button(onClick = { viewModel.play(); back() }, modifier = Modifier.fillMaxWidth(), enabled = !state.step.busy) {
                                 Text(stringResource(R.string.video_audio_play))
                             }
                             FilledTonalButton(
-                                onClick = { exportPicker.launch(exportName(result.name)) },
+                                onClick = {
+                                    if (viewModel.prepareExport(result)) {
+                                        try {
+                                            exportPicker.launch(exportName(result.name))
+                                        } catch (_: android.content.ActivityNotFoundException) {
+                                            viewModel.export(null, pickerFailed = true)
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(), enabled = !state.step.busy,
                             ) { Text(stringResource(R.string.video_audio_export)) }
                             TextButton(onClick = pickVideo, enabled = !state.step.busy) {
@@ -183,6 +206,7 @@ internal fun VideoAudioImportScreen(
                             }
                             if (state.step == ImportStep.EXPORTING) Progress(R.string.video_audio_exporting)
                         }
+                        state.step.exporting -> Progress(R.string.video_audio_exporting)
                         video == null -> {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -225,6 +249,10 @@ internal fun VideoAudioImportScreen(
                         }
                     }
                 }
+                MiniPlayerAwareSnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = safeDrawingBottomPadding()),
+                )
             }
         }
     }

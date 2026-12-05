@@ -232,7 +232,7 @@ data class MusicPlayerState(
 )
 
 
-class QualitySwitch(val upgrade: Boolean, val title: String)
+class QualitySwitch(val upgrade: Boolean, val tier: AudioQualityTier)
 
 /**
  * Playback fields used by list rows and collapsed player chrome. Unlike

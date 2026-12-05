@@ -49,7 +49,7 @@
 
     <string name="settings_section_experimental">实验性功能</string>
     <string name="settings_liquid_glass">液态玻璃</string>
-    <string name="settings_liquid_glass_sub">全应用 iOS 风格半透明材质</string>
+    <string name="settings_liquid_glass_sub">为播放条、菜单等控件启用半透明效果</string>
     <string name="settings_lyrics_animation">歌词动画</string>
     <string name="settings_equalizer">均衡器</string>
     <string name="settings_equalizer_sub">15 段频率塑造声音</string>
@@ -473,8 +473,8 @@
     <string name="menu_genre_value">类型：%1$s</string>
     <string name="menu_genre_unknown">未知</string>
     <string name="menu_start_mix">开始与这首歌混音</string>
-    <string name="menu_quick_play">玩</string>
-    <string name="menu_quick_play_next">播放下一个</string>
+    <string name="menu_quick_play">播放</string>
+    <string name="menu_quick_play_next">下一首播放</string>
     <string name="menu_quick_add_playlist">加入歌单</string>
     <string name="pl_sort_newest">最新的优先</string>
     <string name="pl_sort_oldest">最老的在前</string>
@@ -626,7 +626,7 @@
     <string name="home_listen_time_cd">预计终生收听时间</string>
     <string name="home_view_genres_cd">查看流派</string>
     <string name="home_menu_cd">菜单</string>
-    <string name="home_play">玩</string>
+    <string name="home_play">播放</string>
     <string name="home_mix">混合</string>
     <string name="gen_mode_top">热门曲目</string>
     <string name="gen_mode_top_desc">您有史以来播放次数最多的曲目</string>
