@@ -184,9 +184,10 @@ class WebDavRepository internal constructor(
         } catch (_: WebDavException) {
             null
         }
-        if (stored != null) return stored
-        val preview = saved.previewPlaylist ?: return WebDavPlaylist(connectionId, null)
-        if (preservePreviewName && preview.name != null) writeEncrypted(playlistStore, Json.encodeToString(preview))
+        val preview = saved.previewPlaylist?.takeIf { it.name != null }
+            ?: return stored ?: WebDavPlaylist(connectionId, null)
+        // The first preview wrote renames to the connection, so a separate name can be older.
+        if (preservePreviewName && preview != stored) writeEncrypted(playlistStore, Json.encodeToString(preview))
         return preview
     }
 
@@ -216,6 +217,7 @@ class WebDavRepository internal constructor(
         )
         val previewPlaylist = previewName?.let {
             val name = (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
+                ?.takeIf { value -> value.isNotBlank() }
             WebDavPlaylist(connection.id, name)
         }
         LoadedWebDav(connection, previewPlaylist)
