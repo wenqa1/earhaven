@@ -42,12 +42,15 @@ import kotlin.math.roundToInt
 
 internal data class VideoCoverFrame(val timeMs: Long, val bitmap: Bitmap)
 
+internal class VideoAudioSnapshot(val file: File, val digest: ByteArray)
+
 internal data class VideoAudioSource(
     val uri: Uri,
     val title: String,
     val durationMs: Long,
     val frames: List<VideoCoverFrame>,
     val suggestedFrame: VideoCoverFrame?,
+    val snapshot: VideoAudioSnapshot? = null,
 )
 
 internal enum class VideoAudioProblem { NOT_VIDEO, NO_AUDIO, UNSUPPORTED_AUDIO }
@@ -73,9 +76,12 @@ internal class VideoAudioImporter @Inject constructor(
         readSourceDigest(uri, destination)
     }
 
-    suspend fun inspect(uri: Uri): VideoAudioSource = withContext(Dispatchers.IO) {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
-        val trackDuration = withExtractor({ it.setDataSource(context, uri, null) }) { extractor ->
+    suspend fun inspect(uri: Uri, snapshot: VideoAudioSnapshot? = null): VideoAudioSource = withContext(Dispatchers.IO) {
+        if (snapshot == null && uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+        val trackDuration = withExtractor({ extractor ->
+            if (snapshot == null) extractor.setDataSource(context, uri, null)
+            else snapshot.file.inputStream().use { extractor.setDataSource(it.fd) }
+        }) { extractor ->
             val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
             val video = formats.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
                 ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
@@ -84,7 +90,7 @@ internal class VideoAudioImporter @Inject constructor(
         }
         val coroutine = currentCoroutineContext()
         var durationMs = trackDuration
-        val middleFirst = withRetriever(uri) { retriever ->
+        val middleFirst = withRetriever(uri, snapshot) { retriever ->
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.takeIf { it > 0 } ?: trackDuration
             if (durationMs <= 0L) emptyList() else {
@@ -97,13 +103,16 @@ internal class VideoAudioImporter @Inject constructor(
                     }
             }
         }.orEmpty()
-        VideoAudioSource(uri, readTitle(uri), durationMs, middleFirst.sortedBy { it.timeMs },
-            middleFirst.maxByOrNull { coverScore(it.bitmap) })
+        val name = if (snapshot == null) readDocumentName(uri) else uri.lastPathSegment
+        val title = name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
+            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
+        VideoAudioSource(uri, title, durationMs, middleFirst.sortedBy { it.timeMs },
+            middleFirst.maxByOrNull { coverScore(it.bitmap) }, snapshot)
     }
 
     suspend fun frameAt(source: VideoAudioSource, timeMs: Long): VideoCoverFrame? = withContext(Dispatchers.IO) {
         if (source.durationMs <= 0) return@withContext null
-        withRetriever(source.uri) { readFrame(it, timeMs.coerceIn(0, source.durationMs - 1)) }
+        withRetriever(source.uri, source.snapshot) { readFrame(it, timeMs.coerceIn(0, source.durationMs - 1)) }
     }
 
     suspend fun readPhoto(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
@@ -326,11 +335,16 @@ internal class VideoAudioImporter @Inject constructor(
         }
     }
 
-    private inline fun <T> withRetriever(uri: Uri, block: (MediaMetadataRetriever) -> T): T? {
+    private inline fun <T> withRetriever(
+        uri: Uri,
+        snapshot: VideoAudioSnapshot?,
+        block: (MediaMetadataRetriever) -> T,
+    ): T? {
         val retriever = MediaMetadataRetriever()
         try {
             try {
-                retriever.setDataSource(context, uri)
+                if (snapshot == null) retriever.setDataSource(context, uri)
+                else snapshot.file.inputStream().use { retriever.setDataSource(it.fd) }
             } catch (_: RuntimeException) {
                 return null
             }
@@ -348,12 +362,9 @@ internal class VideoAudioImporter @Inject constructor(
             null
         }
 
-    private fun readTitle(uri: Uri): String {
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    private fun readDocumentName(uri: Uri): String? =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        return name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
-            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
-    }
 
     private fun MediaFormat.durationUs(): Long? =
         if (containsKey(MediaFormat.KEY_DURATION)) getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null

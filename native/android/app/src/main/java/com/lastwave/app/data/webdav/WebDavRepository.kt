@@ -13,10 +13,17 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.generate.LocalAudioFormats
+import com.lastwave.app.data.videoimport.VideoAudioSnapshot
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -61,7 +68,7 @@ internal data class WebDavPlaylist(val connectionId: String, val name: String?)
 internal data class WebDavConnectionInfo(val address: String, val username: String, val playlist: WebDavPlaylist)
 
 internal data class WebDavFolder(val playlist: WebDavPlaylist, val url: HttpUrl, val entries: List<WebDavEntry>) {
-    fun playbackUrl(entry: WebDavEntry): String = "$WEBDAV_SCHEME://${playlist.connectionId}${entry.url.encodedPath}"
+    fun reference(entry: WebDavEntry): String = "$WEBDAV_SCHEME://${playlist.connectionId}${entry.url.encodedPath}"
 }
 
 @Singleton
@@ -77,6 +84,13 @@ class WebDavRepository internal constructor(
 
     private val store = AtomicFile(File(directory, "webdav_connection"))
     private val playlistStore = AtomicFile(File(directory, "webdav_playlist"))
+    private val videoPreviewDirectory by lazy {
+        File(directory, "webdav-video-preview").apply {
+            // A previous process can leave previews behind. Durable conversions own a separate snapshot.
+            clearVideoPreviews(this)
+        }
+    }
+    private val videoDownloads = mutableSetOf<Job>()
     private val connectionChanges = Mutex()
     private val savedPlaylist = MutableStateFlow<WebDavPlaylist?>(null)
     internal val playlist = savedPlaylist.onStart {
@@ -91,6 +105,10 @@ class WebDavRepository internal constructor(
     }
 
     internal suspend fun savedConnection(): WebDavConnectionInfo? = withContext(Dispatchers.IO) { loadConnectionInfo() }
+
+    internal suspend fun cleanInterruptedVideoPreviews() {
+        withContext(Dispatchers.IO) { videoPreviewDirectory }
+    }
 
     internal suspend fun connect(address: String, user: String, password: String): WebDavFolder = connectionChanges.withLock {
         val root = webDavRoot(address, BuildConfig.DEBUG)
@@ -131,10 +149,49 @@ class WebDavRepository internal constructor(
         return WebDavFolder(playlist, target, client.list(root, target, saved.authorization))
     }
 
-    internal suspend fun clear() = connectionChanges.withLock {
+    internal suspend fun downloadVideo(reference: Uri, onProgress: (Int) -> Unit): VideoAudioSnapshot {
+        var delivered: VideoAudioSnapshot? = null
+        try {
+            return supervisorScope {
+                val download = connectionChanges.withLock {
+                    val (saved, previews) = withContext(Dispatchers.IO) {
+                        val connection = load()?.connection ?: throw WebDavException(WebDavProblem.VIDEO_DOWNLOAD)
+                        connection to videoPreviewDirectory
+                    }
+                    async(start = CoroutineStart.LAZY) {
+                        val root = saved.root
+                        val target = resolveWebDavFile(root, saved.id, reference, WebDavProblem.VIDEO_DOWNLOAD)
+                        client.downloadVideo(root, target, saved.authorization, previews, onProgress).also { delivered = it }
+                    }.also { synchronized(videoDownloads) { videoDownloads.add(it) } }
+                }
+                try {
+                    download.await()
+                } finally {
+                    withContext(NonCancellable) {
+                        download.join()
+                        synchronized(videoDownloads) { videoDownloads.remove(download) }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            delivered?.let { withContext(NonCancellable + Dispatchers.IO) { it.file.delete() } }
+            throw error
+        }
+    }
+
+    internal suspend fun clear() = clearConnection(clearPreviews = false)
+
+    internal suspend fun clearAllSavedData() = clearConnection(clearPreviews = true)
+
+    private suspend fun clearConnection(clearPreviews: Boolean) = connectionChanges.withLock {
+        val downloads = synchronized(videoDownloads) { videoDownloads.toList() }
+        downloads.forEach { it.cancel() }
+        downloads.joinAll()
         withContext(Dispatchers.IO) {
             synchronized(this@WebDavRepository) {
                 storageOperation {
+                    // Closing a connection can race service startup. Submitted previews belong to the converter.
+                    if (clearPreviews) clearVideoPreviews(videoPreviewDirectory)
                     deleteFile(playlistStore)
                     deleteFile(store)
                     keyStore().deleteEntry(KEY_ALIAS)
@@ -225,6 +282,12 @@ class WebDavRepository internal constructor(
 
     private fun writeConnection(connection: SavedWebDav) = writeEncrypted(store, Json.encodeToString(connection))
 
+    private fun clearVideoPreviews(directory: File) {
+        directory.listFiles().orEmpty().filter { it.name.startsWith("video-") && it.name.endsWith(".part") }.forEach {
+            if (!it.delete() && it.exists()) throw WebDavException(WebDavProblem.VIDEO_STORAGE)
+        }
+    }
+
     private fun deleteFile(file: AtomicFile) {
         file.delete()
         val baseFile = file.baseFile
@@ -295,14 +358,18 @@ class WebDavRepository internal constructor(
 }
 
 internal fun resolveWebDavMedia(root: HttpUrl, connectionId: String, reference: Uri): HttpUrl {
+    val target = resolveWebDavFile(root, connectionId, reference, WebDavProblem.PLAYBACK)
+    if (!LocalAudioFormats.isSupported(target.pathSegments.last())) throw WebDavException(WebDavProblem.PLAYBACK)
+    return target
+}
+
+private fun resolveWebDavFile(root: HttpUrl, connectionId: String, reference: Uri, problem: WebDavProblem): HttpUrl {
     if (reference.scheme != WEBDAV_SCHEME || reference.encodedAuthority != connectionId ||
         reference.encodedQuery != null || reference.encodedFragment != null
-    ) throw WebDavException(WebDavProblem.PLAYBACK)
+    ) throw WebDavException(problem)
     val path = reference.encodedPath?.takeIf { it.startsWith('/') && !it.endsWith('/') }
-        ?: throw WebDavException(WebDavProblem.PLAYBACK)
+        ?: throw WebDavException(problem)
     val target = root.newBuilder().encodedPath(path).build()
-    if (!target.isWithinWebDav(root) || !LocalAudioFormats.isSupported(target.pathSegments.last())) {
-        throw WebDavException(WebDavProblem.PLAYBACK)
-    }
+    if (!target.isWithinWebDav(root)) throw WebDavException(problem)
     return target
 }

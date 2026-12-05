@@ -1,5 +1,6 @@
 package com.lastwave.app.data.videoimport
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -52,6 +53,8 @@ internal data class VideoAudioTask(
     @StringRes val error: Int? = null,
 )
 
+private data class VideoAudioSubmission(val source: VideoAudioSource, val cover: Bitmap?)
+
 @Singleton
 class VideoAudioConversion @Inject internal constructor(
     @ApplicationContext private val context: Context,
@@ -61,7 +64,7 @@ class VideoAudioConversion @Inject internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _task = MutableStateFlow<VideoAudioTask?>(null)
     internal val task = _task.asStateFlow()
-    private var request: Pair<Uri, Bitmap?>? = null
+    private var request: VideoAudioSubmission? = null
     private var saved: SavedVideoAudioTask? = null
     private var worker: Job? = null
     private var cleanupJob: Job? = null
@@ -159,13 +162,14 @@ class VideoAudioConversion @Inject internal constructor(
         if (track == null && _task.value == null) VideoAudioConversionService.dismissNotification(context)
     }
 
-    internal fun start(source: VideoAudioSource, cover: Bitmap?) {
+    internal fun start(source: VideoAudioSource, cover: Bitmap?): String? {
         if (!restored.isCompleted || clearing || worker != null || cleanupJob != null ||
             _task.value?.phase?.unfinished == true
-        ) return
+        ) return null
         val task = VideoAudioTask(UUID.randomUUID().toString(), source.title, source.durationMs, VideoAudioPhase.PREPARING)
-        request = source.uri to cover
+        request = VideoAudioSubmission(source, cover)
         startService(task)
+        return task.id
     }
 
     internal fun resume(id: String) {
@@ -186,15 +190,16 @@ class VideoAudioConversion @Inject internal constructor(
     }
 
     internal fun startFailed(id: String) {
-        _task.update { task ->
-            if (task == null || task.id != id || task.phase != VideoAudioPhase.PREPARING) task
-            else {
-                request = null
-                task.copy(
-                    phase = if (saved?.id == id) VideoAudioPhase.INTERRUPTED else VideoAudioPhase.FAILED,
-                    error = R.string.video_audio_background_start_failed,
-                )
-            }
+        val task = _task.value ?: return
+        if (task.id != id || task.phase != VideoAudioPhase.PREPARING) return
+        val preview = request?.source?.snapshot?.file
+        request = null
+        _task.value = task.copy(
+            phase = if (saved?.id == id) VideoAudioPhase.INTERRUPTED else VideoAudioPhase.FAILED,
+            error = R.string.video_audio_background_start_failed,
+        )
+        if (preview != null) {
+            scope.launch(Dispatchers.IO) { preview.delete() }
         }
     }
 
@@ -205,7 +210,7 @@ class VideoAudioConversion @Inject internal constructor(
         request = null
         val job = serviceScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val stored = if (submission != null) prepare(task, submission.first, submission.second)
+                val stored = if (submission != null) prepare(task, submission)
                     else saved?.takeIf { it.id == id } ?: throw IOException("Conversion task unavailable")
                 currentCoroutineContext().ensureActive()
                 val result = perform(stored)
@@ -240,6 +245,9 @@ class VideoAudioConversion @Inject internal constructor(
                     if (_task.value?.phase != VideoAudioPhase.CANCELLING) _task.value = state
                 }
             } finally {
+                submission?.source?.snapshot?.let { preview ->
+                    withContext(NonCancellable + Dispatchers.IO) { preview.file.delete() }
+                }
                 worker = null
             }
         }
@@ -248,7 +256,10 @@ class VideoAudioConversion @Inject internal constructor(
         return job
     }
 
-    private suspend fun prepare(task: VideoAudioTask, uri: Uri, cover: Bitmap?): SavedVideoAudioTask {
+    private suspend fun prepare(task: VideoAudioTask, submission: VideoAudioSubmission): SavedVideoAudioTask {
+        val uri = submission.source.uri
+        val cover = submission.cover
+        submission.source.snapshot?.let { return prepareSnapshot(task, uri, cover, it) }
         val initial = withContext(NonCancellable) {
             val stored = withContext(Dispatchers.IO) {
                 val resolver = context.contentResolver
@@ -272,12 +283,27 @@ class VideoAudioConversion @Inject internal constructor(
         return initial.copy(artwork = artwork, artworkReady = true).also { persist(it) }
     }
 
+    private suspend fun prepareSnapshot(
+        task: VideoAudioTask,
+        uri: Uri,
+        cover: Bitmap?,
+        preview: VideoAudioSnapshot,
+    ): SavedVideoAudioTask = withContext(NonCancellable) {
+        // A crash before the last write must never pair this snapshot with an older task's digest.
+        val artwork = withContext(Dispatchers.IO) { cover?.let { encode(importer.encodeCover(it)) } }
+        val pending = SavedVideoAudioTask(task.id, task.title, task.durationMs)
+        persist(pending)
+        withContext(Dispatchers.IO) { store.adoptSnapshot(preview.file) }
+        pending.copy(source = uri.toString(), artwork = artwork, snapshotDigest = encode(preview.digest)).also { persist(it) }
+    }
+
     private suspend fun perform(stored: SavedVideoAudioTask): GeneratedTrack {
         val uri = Uri.parse(stored.source ?: throw IOException("Conversion source unavailable"))
         val knownDigest = stored.snapshotDigest?.let(::decode)
         val digest = if (knownDigest != null && withContext(Dispatchers.IO) { store.snapshot.isFile }) {
             knownDigest
         } else {
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw FileNotFoundException()
             if (knownDigest != null) persist(stored.copy(snapshotDigest = null))
             val fingerprint = importer.snapshot(uri, store.snapshot)
             if (fingerprint.size != 32) throw IOException("Conversion fingerprint unavailable")
@@ -409,7 +435,9 @@ class VideoAudioConversion @Inject internal constructor(
                 }
             }
         } finally {
+            val preview = request?.source?.snapshot?.file
             request = null
+            if (preview != null) withContext(Dispatchers.IO) { preview.delete() }
             worker?.cancelAndJoin()
         }
         clearStored()

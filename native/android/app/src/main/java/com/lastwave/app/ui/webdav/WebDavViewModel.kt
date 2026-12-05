@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.lastwave.app.data.generate.LocalAudioFormats
 import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.webdav.WebDavEntry
+import com.lastwave.app.data.webdav.WebDavEntryKind
 import com.lastwave.app.data.webdav.WebDavException
 import com.lastwave.app.data.webdav.WebDavFolder
 import com.lastwave.app.data.webdav.WebDavPlaylist
@@ -97,12 +98,21 @@ internal class WebDavViewModel @Inject constructor(
     }
 
     fun open(entry: WebDavEntry) {
-        if (!entry.isFolder) {
-            play(entry)
-            return
+        when (entry.kind) {
+            WebDavEntryKind.FOLDER -> {
+                val path = _state.value.breadcrumbs + entry
+                perform { browse(entry.url, path) }
+            }
+            WebDavEntryKind.AUDIO, WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK -> play(entry)
+            WebDavEntryKind.VIDEO -> Unit
         }
-        val path = _state.value.breadcrumbs + entry
-        perform { browse(entry.url, path) }
+    }
+
+    fun videoReference(entry: WebDavEntry): String? {
+        val current = _state.value
+        val folder = current.folder ?: return null
+        if (current.busy || !entry.canConvertVideo || entry !in folder.entries) return null
+        return folder.reference(entry)
     }
 
     fun goUp() = perform(replaceRunning = true) {
@@ -126,7 +136,9 @@ internal class WebDavViewModel @Inject constructor(
 
     private fun play(entry: WebDavEntry? = null) {
         val folder = _state.value.folder ?: return
-        val audio = folder.entries.filterNot(WebDavEntry::isFolder)
+        val audio = folder.entries.filter {
+            it.kind == WebDavEntryKind.AUDIO || (it == entry && it.kind == WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK)
+        }
         val startIndex = if (entry == null) 0 else audio.indexOf(entry)
         if (_state.value.busy || audio.isEmpty() || startIndex < 0) return
         if (player.isCasting) {
@@ -137,7 +149,7 @@ internal class WebDavViewModel @Inject constructor(
             PlayableTrack(
                 title = it.name,
                 artist = "WebDAV",
-                playbackUrl = folder.playbackUrl(it),
+                playbackUrl = folder.reference(it),
                 playbackMimeType = LocalAudioFormats.mimeFor(it.url.pathSegments.last()),
             )
         }

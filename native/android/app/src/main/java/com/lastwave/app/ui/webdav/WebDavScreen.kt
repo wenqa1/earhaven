@@ -16,11 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.R
+import com.lastwave.app.data.webdav.WebDavEntryKind
 import com.lastwave.app.data.webdav.WebDavProblem
 import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.GlassHeaderLayout
@@ -60,7 +65,7 @@ import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 
 @Composable
-internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
+internal fun WebDavScreen(onBack: () -> Unit, onConvertVideo: (String) -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmRemoval by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
@@ -159,7 +164,7 @@ internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltV
                         }
                     }
                     val folder = state.folder
-                    if (folder?.entries?.any { !it.isFolder } == true) {
+                    if (folder?.entries?.any { it.kind == WebDavEntryKind.AUDIO } == true) {
                         item {
                             FilledTonalButton(
                                 onClick = viewModel::playAll,
@@ -187,13 +192,32 @@ internal fun WebDavScreen(onBack: () -> Unit, viewModel: WebDavViewModel = hiltV
                             Text(stringResource(R.string.webdav_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    items(entries, key = { it.url.toString() }, contentType = { it.isFolder }) { entry ->
+                    items(entries, key = { it.url.toString() }, contentType = { it.kind }) { entry ->
+                        val canPlayAudio = entry.kind == WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK
                         ListItem(
                             headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = if (entry.canConvertVideo) {
+                                { Text(stringResource(R.string.webdav_video_convert)) }
+                            } else null,
                             leadingContent = {
-                                Icon(if (entry.isFolder) Icons.Filled.FolderOpen else Icons.Filled.MusicNote, null)
+                                Icon(when (entry.kind) {
+                                    WebDavEntryKind.FOLDER -> Icons.Filled.FolderOpen
+                                    WebDavEntryKind.AUDIO -> Icons.Filled.MusicNote
+                                    WebDavEntryKind.VIDEO -> Icons.Filled.VideoFile
+                                    WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK -> Icons.Filled.AudioFile
+                                }, null)
                             },
-                            modifier = Modifier.clickable(enabled = !state.busy) { viewModel.open(entry) },
+                            trailingContent = if (canPlayAudio) {
+                                {
+                                    IconButton(onClick = { viewModel.open(entry) }, enabled = !state.busy) {
+                                        Icon(Icons.Filled.PlayArrow, stringResource(R.string.webdav_play_file, entry.name))
+                                    }
+                                }
+                            } else null,
+                            modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
+                                if (entry.canConvertVideo) viewModel.videoReference(entry)?.let(onConvertVideo)
+                                else viewModel.open(entry)
+                            },
                         )
                     }
                 }
@@ -313,7 +337,7 @@ private fun WebDavConnectionDialog(
     )
 }
 
-private fun WebDavProblem.messageRes(): Int = when (this) {
+internal fun WebDavProblem.messageRes(): Int = when (this) {
     WebDavProblem.ADDRESS -> R.string.webdav_bad_address
     WebDavProblem.HTTPS -> R.string.webdav_https_required
     WebDavProblem.AUTH -> R.string.webdav_auth_error
@@ -324,4 +348,6 @@ private fun WebDavProblem.messageRes(): Int = when (this) {
     WebDavProblem.STORAGE -> R.string.webdav_storage_error
     WebDavProblem.PLAYBACK -> R.string.webdav_playback_error
     WebDavProblem.CAST -> R.string.webdav_cast_error
+    WebDavProblem.VIDEO_DOWNLOAD -> R.string.webdav_video_download_failed
+    WebDavProblem.VIDEO_STORAGE -> R.string.webdav_video_storage_failed
 }
