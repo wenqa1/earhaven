@@ -405,7 +405,9 @@ internal fun FullPlayerLandscape(
             modifier = Modifier
                 .weight(1.15f)
                 .fillMaxHeight()
-                .padding(start = 12.dp, end = 32.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 12.dp, end = 32.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -441,7 +443,9 @@ internal fun FullPlayerLandscape(
                     ) {
                         splitArtists.forEachIndexed { index, artName ->
                             Text(
-                                text = artName,
+                                text = if (artName == com.lastwave.app.data.localmusic.LocalMusicLibrary.UNKNOWN_ARTIST) {
+                                    stringResource(R.string.earhaven_unknown_artist)
+                                } else artName,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Medium,
@@ -551,13 +555,13 @@ internal fun FullPlayerLandscape(
 
             MainControls(state, player, isTranslucent = LocalLiquidGlass.current)
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(20.dp))
 
             PlayerUtilityControls(
                 state = state,
                 player = player,
-                isTranslucent = LocalLiquidGlass.current,
                 onOpenAudioControls = onOpenAudioControls,
+                onOpenQueue = { onTabChange(FullPlayerTab.QUEUE) },
                 isVideoActive = isVideoActive,
                 musicVideoEnabled = musicVideoEnabled,
                 onToggleVideo = onToggleVideo,

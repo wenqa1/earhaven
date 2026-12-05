@@ -212,7 +212,7 @@ internal fun MusicPlayer.armCrossfadeStandby(nextIndex: Int, nextItem: MediaItem
         standbyIndex = nextIndex
         standby.volume = 0f
         standby.setAudioAttributes(player.audioAttributes, false)
-        val isAlreadySet = standby.mediaItemCount == standbyQueue.size &&
+        val isAlreadySet = standby.matchesQueueEntries(player) &&
             standby.currentMediaItemIndex == nextIndex &&
             standby.currentMediaItem?.mediaId == nextItem.mediaId &&
             standby.playbackState != Player.STATE_IDLE
@@ -411,7 +411,9 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
             is CrossfadeDecision.HandOff -> {
                 if (standby == null || nextItem == null) return false
                 // A queue edit during preparation must never start a stale next track.
-                if (standbyIndex != nextIndex || standbyQueue.getOrNull(nextIndex)?.mediaId != nextItem.mediaId) {
+                if (standbyIndex != nextIndex || standby.currentMediaItem?.mediaId != nextItem.mediaId ||
+                    !standby.matchesQueueEntries(player)
+                ) {
                     cancelCrossfade()
                     return false
                 }

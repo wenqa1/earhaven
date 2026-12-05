@@ -181,6 +181,8 @@
     <string name="earhaven_queue_clear">清空待播曲目</string>
     <string name="earhaven_queue_removed">已从队列移除「%1$s」</string>
     <string name="earhaven_queue_undo">撤销</string>
+    <string name="earhaven_queue_restoring">正在恢复…</string>
+    <string name="earhaven_queue_undo_failed">无法恢复已移除的曲目。</string>
     <string name="earhaven_queue_shuffle_order">按随机顺序播放</string>
     <string name="earhaven_recent_queues">最近播放队列</string>
     <string name="earhaven_recent_queues_sub">从最近听过的队列继续播放</string>
@@ -188,6 +190,8 @@
     <string name="earhaven_queue_scroll_current">定位当前曲目</string>
     <string name="earhaven_queue_lock">锁定队列</string>
     <string name="earhaven_queue_unlock">解锁队列</string>
+    <string name="earhaven_queue_move_up">上移</string>
+    <string name="earhaven_queue_move_down">下移</string>
     <string name="earhaven_settings_services">服务与扩展</string>
     <string name="earhaven_settings_playback">播放与界面</string>
     <string name="earhaven_settings_service_connected">已连接 %1$s</string>

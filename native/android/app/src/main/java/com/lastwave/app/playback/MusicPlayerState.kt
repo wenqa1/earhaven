@@ -229,6 +229,10 @@ data class MusicPlayerState(
     val qualitySwitch: QualitySwitch? = null,
     val appVolume: Float = 1f,
     val isCasting: Boolean = false,
+    /** Changes when the playing queue is replaced or discarded. */
+    internal val queueGeneration: Long = 0L,
+    /** In-memory identity of each queue occurrence, in timeline order. */
+    internal val queueEntryIds: List<Long> = emptyList(),
 )
 
 
@@ -282,7 +286,10 @@ internal fun MusicPlayerState.withoutProgress(): MusicPlayerState {
 // volume, cast) when rebuilding the whole state. Use inside _state.update so
 // they come from the latest value. Without qualitySwitch here the next
 // refresh() erased the "Upgrading to…" pill right after it was set.
-internal fun MusicPlayerState.withSubsystemStateFrom(live: MusicPlayerState): MusicPlayerState =
+internal fun MusicPlayerState.withSubsystemStateFrom(
+    live: MusicPlayerState,
+    replacesQueue: Boolean = false,
+): MusicPlayerState =
     copy(
         deckBlendTelemetry = live.deckBlendTelemetry,
         isCrossfading = live.isCrossfading,
@@ -295,6 +302,7 @@ internal fun MusicPlayerState.withSubsystemStateFrom(live: MusicPlayerState): Mu
         isCasting = live.isCasting,
         speed = live.speed,
         pitch = live.pitch,
+        queueGeneration = if (replacesQueue) live.queueGeneration + 1 else live.queueGeneration,
     )
 
 /** The small, frequently changing state consumed only by progress UI. */

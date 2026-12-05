@@ -176,7 +176,14 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
         if (snapshot.current != null) ensureForegroundService()
         musicHapticsController.setCastingOrAutoActive(true)
         // While casting, the volume UI shows/controls the cast device.
-        _state.update { it.copy(isCasting = true, appVolume = castVolume, canSetSleepTimerAtQueueEnd = false) }
+        _state.update {
+            it.copy(
+                isCasting = true,
+                appVolume = castVolume,
+                canSetSleepTimerAtQueueEnd = false,
+                queueGeneration = it.queueGeneration + 1,
+            )
+        }
         return snapshot
     }
 
@@ -238,6 +245,14 @@ internal fun MusicPlayer.castTrackEnded() {
 internal fun MusicPlayer.finishCasting() {
         musicHapticsController.setCastingOrAutoActive(false)
         // Back to local output: show/use the local in-app volume again.
-        _state.update { it.copy(isCasting = false, isPlaying = false, isBuffering = false, appVolume = appVolume) }
+        _state.update {
+            it.copy(
+                isCasting = false,
+                isPlaying = false,
+                isBuffering = false,
+                appVolume = appVolume,
+                queueGeneration = it.queueGeneration + 1,
+            )
+        }
         persistPlaybackSession()
     }

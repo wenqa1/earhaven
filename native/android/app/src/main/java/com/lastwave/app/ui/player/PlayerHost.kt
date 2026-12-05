@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -422,6 +423,18 @@ fun PlayerHost(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val keepLyricsAwake = lyricsOpen && settings.keepLyricsScreenAwake
     val currentView = androidx.compose.ui.platform.LocalView.current
+    val darkChrome = LocalIsDarkTheme.current || (expanded && state.current != null)
+    SideEffect {
+        if (!currentView.isInEditMode) {
+            val activity = generateSequence(currentView.context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            activity?.window?.let { window ->
+                val controller = WindowCompat.getInsetsController(window, currentView)
+                controller.isAppearanceLightStatusBars = !darkChrome
+                controller.isAppearanceLightNavigationBars = !darkChrome
+            }
+        }
+    }
     DisposableEffect(keepLyricsAwake) {
         if (keepLyricsAwake) {
             currentView.keepScreenOn = true
@@ -569,6 +582,18 @@ fun PlayerHost(
             )
             if (result == SnackbarResult.ActionPerformed && undo()) {
                 queueUndoHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
+        }
+    }
+    LaunchedEffect(viewModel, queueUndoResources, queueUndoHaptics) {
+        viewModel.queueUndoResult.collect { restored ->
+            if (restored) {
+                queueUndoHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            } else {
+                snackbarHostState.showSnackbar(
+                    message = queueUndoResources.getString(com.lastwave.app.R.string.earhaven_queue_undo_failed),
+                    duration = androidx.compose.material3.SnackbarDuration.Short,
+                )
             }
         }
     }
@@ -854,10 +879,13 @@ internal fun ExpandedPlayer(
         currentTrack.toGeneratedTrack().isLikedIn(likedTrackKeys)
     val youTubeLiked by viewModel.youTubeLiked.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.liveLyricsOffsetMs.collectAsStateWithLifecycle()
+    val restoringQueueRemoval by viewModel.restoringQueueRemoval.collectAsStateWithLifecycle()
     FullPlayer(
         state = state,
         progressState = viewModel.progressState,
         player = viewModel.player,
+        restoringQueueRemoval = restoringQueueRemoval,
+        onUndoQueueRemoval = viewModel::undoQueueRemoval,
         lyricsState = lyricsState,
         lyricsProviderStatuses = lyricsProviderStatuses,
         onProbeLyricsProviders = viewModel::probeLyricsProviders,

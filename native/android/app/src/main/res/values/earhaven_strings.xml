@@ -182,6 +182,8 @@
     <string name="earhaven_queue_clear">Clear upcoming tracks</string>
     <string name="earhaven_queue_removed">Removed “%1$s” from queue</string>
     <string name="earhaven_queue_undo">Undo</string>
+    <string name="earhaven_queue_restoring">Restoring…</string>
+    <string name="earhaven_queue_undo_failed">Couldn’t restore the removed track.</string>
     <string name="earhaven_queue_shuffle_order">Shuffle queue order</string>
     <string name="earhaven_recent_queues">Recent queues</string>
     <string name="earhaven_recent_queues_sub">Resume a queue you listened to recently</string>
@@ -189,6 +191,8 @@
     <string name="earhaven_queue_scroll_current">Find current track</string>
     <string name="earhaven_queue_lock">Lock queue</string>
     <string name="earhaven_queue_unlock">Unlock queue</string>
+    <string name="earhaven_queue_move_up">Move up</string>
+    <string name="earhaven_queue_move_down">Move down</string>
     <string name="earhaven_settings_services">Services &amp; extensions</string>
     <string name="earhaven_settings_playback">Playback &amp; appearance</string>
     <string name="earhaven_settings_service_connected">Connected to %1$s</string>

@@ -75,7 +75,6 @@ import androidx.compose.foundation.rememberScrollState
 import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -94,7 +93,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -107,7 +105,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.lastwave.app.ui.common.adaptiveContentWidth
@@ -120,7 +117,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -147,7 +143,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -177,6 +173,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -195,6 +192,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -212,6 +210,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -238,14 +237,22 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -261,6 +268,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.palette.graphics.Palette
+import com.lastwave.app.R
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -284,6 +293,8 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.QueueRemovalUndo
+import com.lastwave.app.playback.queueRemovalUndo
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
@@ -298,18 +309,13 @@ import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.GroupGap
-import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.groupPositionFor
 import com.lastwave.app.ui.common.groupShape
-import com.lastwave.app.ui.theme.LocalLiquidGlass
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
-import com.lastwave.app.ui.theme.LiquidGlassSurface
-import com.lastwave.app.ui.theme.liquidGlass
-import com.lastwave.app.ui.theme.liquidGlassChrome
+import com.lastwave.app.ui.theme.LocalLiquidGlassBackdrop
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
 import com.lastwave.app.ui.theme.liquidGlassContainerColor
 import com.lastwave.app.ui.theme.liquidGlassSource
-import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
-import com.lastwave.app.ui.theme.LocalLiquidGlassBackdrop
 import com.lastwave.app.ui.theme.LocalLiquidGlassOverlayBackdrop
 import com.lastwave.app.ui.theme.LiquidGlassPreset
 import com.lastwave.app.ui.theme.Backdrop
@@ -330,28 +336,80 @@ import kotlin.math.abs
 
 internal var isQueueLockedState by mutableStateOf(false)
 
+private data class QueueMenuSelection(val queue: List<PlayableTrack>, val index: Int, val revision: Any)
+
+internal data class QueueDragMove(
+    val queue: List<PlayableTrack>,
+    val keys: List<String>,
+    val currentIndex: Int,
+) {
+    fun matches(queue: List<PlayableTrack>, currentIndex: Int): Boolean =
+        this.queue == queue && this.currentIndex == currentIndex
+}
+
+internal fun queueDragMove(
+    queue: List<PlayableTrack>,
+    keys: List<String>,
+    currentIndex: Int,
+    source: Int,
+    target: Int,
+): QueueDragMove? {
+    val movedCurrentIndex = when {
+        currentIndex == source -> target
+        source < target && currentIndex in (source + 1)..target -> currentIndex - 1
+        target < source && currentIndex in target until source -> currentIndex + 1
+        else -> currentIndex
+    }
+    val reorderedQueue = queue.toMutableList().apply { add(target, removeAt(source)) }
+    if (reorderedQueue == queue && movedCurrentIndex == currentIndex) return null
+    val reorderedKeys = keys.toMutableList().apply { add(target, removeAt(source)) }
+    return QueueDragMove(reorderedQueue, reorderedKeys, movedCurrentIndex)
+}
+
+private data class PendingQueueMove(val move: QueueDragMove, val playbackGeneration: Long)
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun QueuePanel(
     state: MusicPlayerState,
     player: MusicPlayer,
+    restoringRemoval: QueueRemovalUndo?,
+    onUndoRemoval: (QueueRemovalUndo) -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val isQueueLocked = isQueueLockedState
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val translucentRows = isLiquidGlassBackdropSupported() && LocalLiquidGlassBackdrop.current != null
+    val unknownArtist = stringResource(R.string.earhaven_unknown_artist)
+    val moveUpLabel = stringResource(R.string.earhaven_queue_move_up)
+    val moveDownLabel = stringResource(R.string.earhaven_queue_move_down)
+    val undoTimeoutMillis = LocalAccessibilityManager.current
+        ?.calculateRecommendedTimeoutMillis(3000L, containsText = true, containsControls = true)
+        ?: 3000L
     val showLastQueueRemovalUndo by rememberUpdatedState(LocalShowLastQueueRemovalUndo.current)
     val scope = rememberCoroutineScope()
+    val playbackGeneration = player.playRequestGeneration.get()
     var draggingKey by remember { mutableStateOf<String?>(null) }
+    var draggingRevision by remember { mutableStateOf<Any?>(null) }
     var draggingIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var dragStartOffsetY by remember { mutableFloatStateOf(0f) }
-    var menuIndex by remember { mutableStateOf<Int?>(null) }
+    var pendingMove by remember { mutableStateOf<PendingQueueMove?>(null) }
+    var confirmedMove by remember { mutableStateOf<QueueDragMove?>(null) }
+    var menuSelection by remember { mutableStateOf<QueueMenuSelection?>(null) }
     var edgeScrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun cancelEdgeScroll() {
         edgeScrollJob?.cancel()
         edgeScrollJob = null
+    }
+    fun resetDrag() {
+        cancelEdgeScroll()
+        draggingKey = null
+        draggingRevision = null
+        dragOffsetY = 0f
     }
     DisposableEffect(Unit) {
         onDispose { cancelEdgeScroll() }
@@ -359,7 +417,7 @@ internal fun QueuePanel(
 
     // Stable keys so animateItem() can animate moves instead of treating
     // every shifted row as a new item. Duplicates get occurrence suffixes.
-    val queueKeys = remember(state.queue) {
+    val defaultQueueKeys = remember(state.queue) {
         val counts = mutableMapOf<String, Int>()
         state.queue.map { item ->
             val base = item.videoId ?: item.playbackUrl
@@ -369,40 +427,87 @@ internal fun QueuePanel(
             "$base#$n"
         }
     }
+    val observedMove = pendingMove
+    val acknowledgedMove = observedMove?.takeIf { it.playbackGeneration == playbackGeneration }
+        ?.move?.takeIf { it.matches(state.queue, state.currentIndex) }
+    val queueKeys = acknowledgedMove?.keys
+        ?: confirmedMove?.takeIf { it.queue == state.queue }?.keys
+        ?: defaultQueueKeys
+    // Duplicate occurrences can take each other's keys when the list changes.
+    // Reset gestures tied to the old list to keep them from removing a neighbor.
+    val queueRevision = remember(
+        state.queue, state.queueEntryIds, queueKeys, state.currentIndex, playbackGeneration, isQueueLocked,
+    ) { Any() }
     val currentQueue by rememberUpdatedState(state.queue)
+    val currentIndex by rememberUpdatedState(state.currentIndex)
+    val currentPlaybackGeneration by rememberUpdatedState(playbackGeneration)
     val currentQueueKeys by rememberUpdatedState(queueKeys)
+    val currentQueueRevision by rememberUpdatedState(queueRevision)
+    val shuffleUpcoming = remember(state.queue, state.currentIndex, state.shuffleEnabled, state.repeatMode) {
+        if (state.shuffleEnabled) runCatching { player.peekUpcomingIndices(3) }.getOrDefault(emptyList())
+        else emptyList()
+    }.filter { it in state.queue.indices && it != state.currentIndex }
+    val queueStartIndex = if (shuffleUpcoming.isEmpty()) 0 else 1
+    val currentQueueStartIndex by rememberUpdatedState(queueStartIndex)
+
+    fun isMoveAllowed(): Boolean {
+        val live = player.state.value
+        return !isQueueLockedState && pendingMove == null &&
+            live.queue == currentQueue && live.currentIndex == currentIndex &&
+            player.playRequestGeneration.get() == currentPlaybackGeneration
+    }
+
+    fun requestMove(source: Int, target: Int): Boolean {
+        if (!isMoveAllowed() || source !in currentQueue.indices || target !in currentQueue.indices) return false
+        val move = queueDragMove(currentQueue, currentQueueKeys, currentIndex, source, target) ?: return false
+        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        draggingIndex = target
+        pendingMove = PendingQueueMove(move, currentPlaybackGeneration)
+        player.moveQueueItem(source, target)
+        runCatching { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+        return true
+    }
+
     fun moveDraggedItem() {
+        if (draggingRevision !== currentQueueRevision || !isMoveAllowed()) return
         val key = draggingKey ?: return
         val source = currentQueueKeys.indexOf(key)
         val visible = listState.layoutInfo.visibleItemsInfo
         val draggedInfo = visible.firstOrNull { it.key == key } ?: return
         // Wait for both composition and layout to acknowledge the last move; otherwise
         // another pointer/scroll callback can move the neighbor now at the old index.
-        if (source !in currentQueue.indices || source != draggingIndex || draggedInfo.index != source) return
+        if (source !in currentQueue.indices || source != draggingIndex ||
+            draggedInfo.index != source + currentQueueStartIndex
+        ) return
         val center = dragStartOffsetY + dragOffsetY + draggedInfo.size / 2f
         val target = visible.firstOrNull { info ->
-            info.index != source && info.index in currentQueue.indices &&
+            val queueIndex = info.index - currentQueueStartIndex
+            queueIndex != source && currentQueueKeys.getOrNull(queueIndex) == info.key &&
                 center >= info.offset && center <= info.offset + info.size &&
-                (if (info.index > source) center > info.offset + info.size / 2f
+                (if (queueIndex > source) center > info.offset + info.size / 2f
                 else center < info.offset + info.size / 2f)
         } ?: return
-        // Keep the viewport fixed when the first visible song changes index.
-        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-        draggingIndex = target.index
-        player.moveQueueItem(source, target.index)
-        runCatching { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+        requestMove(source, target.index - currentQueueStartIndex)
     }
     // Abort a stale drag if the queue itself changes underneath us
     // (track ended, clear-upcoming, fresh playQueue, …).
-    LaunchedEffect(queueKeys) {
-        val key = draggingKey ?: return@LaunchedEffect
-        if (key !in queueKeys) {
-            cancelEdgeScroll()
-            draggingKey = null
-            dragOffsetY = 0f
-        } else {
-            // A rejected move would otherwise leave the move guard waiting on an index that never arrives.
-            draggingIndex = queueKeys.indexOf(key)
+    LaunchedEffect(state.queue, state.currentIndex, playbackGeneration, isQueueLocked) {
+        if (pendingMove !== observedMove) return@LaunchedEffect
+        if (acknowledgedMove != null) confirmedMove = acknowledgedMove
+        else if (confirmedMove?.queue != state.queue) confirmedMove = null
+        pendingMove = null
+        if (isQueueLocked || acknowledgedMove == null) {
+            resetDrag()
+        } else if (draggingKey != null) {
+            draggingRevision = queueRevision
+        }
+    }
+    LaunchedEffect(pendingMove) {
+        val move = pendingMove ?: return@LaunchedEffect
+        delay(750L)
+        if (pendingMove === move) {
+            pendingMove = null
+            resetDrag()
         }
     }
     // Follow the now-playing song in long queues: auto-scroll on every track
@@ -416,186 +521,223 @@ internal fun QueuePanel(
         if (draggingKey != null || state.queue.isEmpty()) return@LaunchedEffect
         if (System.currentTimeMillis() < userScrollHoldUntil) return@LaunchedEffect
         val target = state.currentIndex.coerceIn(0, state.queue.size - 1)
-        runCatching { listState.animateScrollToItem(target) }
+        val listIndex = if (target == 0 && !largeText) 0 else target + queueStartIndex
+        runCatching { listState.animateScrollToItem(listIndex) }
     }
-    // True upcoming play order (shuffle/repeat aware). Under shuffle the list
-    // below stays in playlist order, so without this strip you can never tell
-    // what plays next â€” and Play-next adds look "lost".
-    val shuffleUpcoming = remember(state.queue, state.currentIndex, state.shuffleEnabled, state.repeatMode) {
-        if (state.shuffleEnabled) runCatching { player.peekUpcomingIndices(3) }.getOrDefault(emptyList())
-        else emptyList()
-    }.filter { it in state.queue.indices && it != state.currentIndex }
 
-    var recentlyRemoved by remember { mutableStateOf<Pair<PlayableTrack, Int>?>(null) }
+    var recentlyRemoved by remember { mutableStateOf<QueueRemovalUndo?>(null) }
     var undoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun clearUndo() {
+        recentlyRemoved = null
+        undoJob?.cancel()
+        undoJob = null
+    }
+
+    val shownUndo = (recentlyRemoved ?: restoringRemoval)?.takeIf { it.canRestore(state) }
+    val observedRemoval = recentlyRemoved
+    LaunchedEffect(state.queueEntryIds, state.queueGeneration, state.isCasting) {
+        if (observedRemoval != null && recentlyRemoved === observedRemoval && !observedRemoval.canRestore(state)) {
+            clearUndo()
+        }
+    }
+
+    fun playTrack(index: Int) = player.onMain {
+        if (pendingMove == null && draggingKey == null && currentQueueRevision === queueRevision &&
+            player.state.value.queue == state.queue && player.playRequestGeneration.get() == playbackGeneration
+        ) {
+            player.seekToQueueItem(index)
+        }
+    }
+
+    fun removeTrack(index: Int, expectedQueue: List<PlayableTrack>, revision: Any): Boolean {
+        if (isQueueLockedState || draggingKey != null || pendingMove != null ||
+            currentQueueRevision !== revision || player.state.value.queue != expectedQueue ||
+            player.playRequestGeneration.get() != playbackGeneration
+        ) return false
+        val track = expectedQueue.getOrNull(index) ?: return false
+        val undo = state.queueRemovalUndo(index)
+        val removed = player.removeQueueItemOnMain(
+            index = index,
+            expectedTrack = track,
+            expectedEntryId = state.queueEntryIds.getOrNull(index),
+        ) { restoreLastTrack ->
+            clearUndo()
+            showLastQueueRemovalUndo(track.title, restoreLastTrack)
+        }
+        if (removed && undo != null) {
+            clearUndo()
+            recentlyRemoved = undo
+            undoJob = scope.launch {
+                delay(undoTimeoutMillis)
+                recentlyRemoved = null
+            }
+        }
+        if (removed) haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+        return removed
+    }
 
     Box(modifier = modifier) {
-        Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(com.lastwave.app.R.string.earhaven_queue_next),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                if (state.queue.isNotEmpty()) {
-                    Text(
-                        stringResource(com.lastwave.app.R.string.earhaven_queue_position, state.currentIndex.coerceAtLeast(0) + 1),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.70f),
-                    )
-                }
-                if (state.isEndlessQueue && !state.sleepTimerAtQueueEnd) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AllInclusive,
-                            contentDescription = stringResource(com.lastwave.app.R.string.earhaven_queue_unlimited),
-                            tint = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            "Unlimited",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.55f),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            val backdrop = LocalLiquidGlassBackdrop.current.takeIf { isLiquidGlassBackdropSupported() }
-            val colors = MaterialTheme.colorScheme
-            val foreground = if (backdrop != null) Color.White else colors.onSurface
-            val chrome = if (backdrop != null) {
-                Modifier.liquidGlass(
-                    backdrop = backdrop,
-                    luminanceAnimation = 0.5f,
-                    shape = CircleShape,
-                    interactive = false,
-                    minScrim = 0.57f,
-                    maxScrim = 0.67f,
-                    forceDark = true,
-                )
-            } else {
-                Modifier.background(colors.surfaceContainerHighest, CircleShape)
-            }
-            val buttonColors = IconButtonDefaults.iconButtonColors(
-                contentColor = foreground,
-                disabledContentColor = foreground.copy(alpha = 0.38f),
-            )
+    Column(Modifier.fillMaxSize()) {
+        if (state.queue.isNotEmpty()) {
             Row(
-                modifier = chrome.clip(CircleShape).padding(horizontal = 2.dp),
+                Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = {
-                        userScrollHoldUntil = 0L
-                        scope.launch { listState.animateScrollToItem(state.currentIndex.coerceAtLeast(0)) }
-                    },
-                    enabled = state.currentIndex in state.queue.indices,
-                    colors = buttonColors,
-                ) {
-                    Icon(
-                        Icons.Filled.Visibility,
-                        stringResource(com.lastwave.app.R.string.earhaven_queue_scroll_current),
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        pluralStringResource(R.plurals.downloads_count_tracks, state.queue.size, state.queue.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
                     )
-                }
-                VerticalDivider(Modifier.height(18.dp), color = foreground.copy(alpha = 0.23f))
-                IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        player.clearQueueKeepCurrent()
-                    },
-                    enabled = state.queue.size > 1 && !isQueueLocked,
-                    colors = buttonColors,
-                ) {
-                    Icon(Icons.Filled.Delete, stringResource(com.lastwave.app.R.string.earhaven_queue_clear))
-                }
-            }
-
-        }
-        if (shuffleUpcoming.isNotEmpty()) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    stringResource(com.lastwave.app.R.string.earhaven_queue_shuffle_order),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.60f),
-                    fontWeight = FontWeight.Bold,
-                )
-                shuffleUpcoming.forEachIndexed { order, queueIndex ->
-                    val item = state.queue[queueIndex]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { player.seekToQueueItem(queueIndex) }
-                            .padding(horizontal = 4.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    if (state.currentIndex in state.queue.indices) {
                         Text(
-                            "${order + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.width(20.dp),
+                            stringResource(R.string.earhaven_queue_position, state.currentIndex + 1),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.88f),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        PlayerArtwork(item, Modifier.size(36.dp), 8.dp)
-                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                            Text(
-                                item.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.92f),
+                    }
+                    if (state.isEndlessQueue && !state.sleepTimerAtQueueEnd) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            val foreground = Color.White.copy(alpha = 0.88f)
+                            Icon(
+                                imageVector = Icons.Filled.AllInclusive,
+                                contentDescription = null,
+                                tint = foreground,
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                item.artist,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                stringResource(R.string.earhaven_queue_unlimited),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.60f),
+                                color = foreground,
                             )
                         }
-                        Text(
-                            "#${queueIndex + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.40f),
+                    }
+                }
+                PlayerGlassActionGroup {
+                    val foreground = LocalContentColor.current
+                    val buttonColors = IconButtonDefaults.iconButtonColors(
+                        contentColor = foreground,
+                        disabledContentColor = foreground.copy(alpha = 0.38f),
+                    )
+                    IconButton(
+                        onClick = {
+                            userScrollHoldUntil = 0L
+                            scope.launch { listState.animateScrollToItem(state.currentIndex + queueStartIndex) }
+                        },
+                        enabled = state.currentIndex in state.queue.indices,
+                        modifier = Modifier.size(48.dp),
+                        colors = buttonColors,
+                    ) {
+                        Icon(
+                            Icons.Filled.Visibility,
+                            stringResource(R.string.earhaven_queue_scroll_current),
                         )
+                    }
+                    VerticalDivider(Modifier.height(18.dp), color = foreground.copy(alpha = 0.23f))
+                    IconButton(
+                        onClick = {
+                            if (!isQueueLockedState && player.state.value.queue == state.queue &&
+                                player.playRequestGeneration.get() == playbackGeneration
+                            ) {
+                                clearUndo()
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                player.clearQueueKeepCurrent()
+                            }
+                        },
+                        enabled = state.currentIndex in state.queue.indices && state.queue.size > 1 && !isQueueLocked,
+                        modifier = Modifier.size(48.dp),
+                        colors = buttonColors,
+                    ) {
+                        Icon(Icons.Filled.Delete, stringResource(R.string.earhaven_queue_clear))
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(TopCurvedSectionClipShape(horizontalInset = 0.dp, cornerRadius = 28.dp)),
-            contentPadding = PaddingValues(bottom = bottomPadding),
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            contentPadding = PaddingValues(bottom = bottomPadding + 12.dp),
             verticalArrangement = Arrangement.spacedBy(GroupGap),
         ) {
+            if (state.queue.isEmpty()) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White)
+                        Text(
+                            stringResource(R.string.wave_widget_no_up_next),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            if (shuffleUpcoming.isNotEmpty()) {
+                item(key = "queue_shuffle_preview") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (translucentRows) 0.92f else 1f),
+                    ) {
+                        Column(
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.earhaven_queue_shuffle_order),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).semantics { heading() },
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            shuffleUpcoming.forEach { queueIndex ->
+                                val item = state.queue[queueIndex]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { playTrack(queueIndex) }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PlayerArtwork(item, Modifier.size(36.dp), 8.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            item.title,
+                                            maxLines = if (largeText) 2 else 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (item.artist.isNotBlank()) {
+                                            Text(
+                                                if (item.artist == LocalMusicLibrary.UNKNOWN_ARTIST) unknownArtist else item.artist,
+                                                maxLines = if (largeText) 2 else 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             itemsIndexed(
                 state.queue,
                 key = { index, _ -> queueKeys.getOrNull(index) ?: index.toString() },
                 contentType = { _, _ -> "queue_item" },
             ) { index, item ->
-                val currentIndex by rememberUpdatedState(index)
                 val isCurrent = index == state.currentIndex
                 val stableKey = queueKeys.getOrNull(index) ?: index.toString()
                 val isDragging = stableKey == draggingKey
@@ -609,47 +751,26 @@ internal fun QueuePanel(
                 }
                 val rowOffsetY = remember(stableKey) { Animatable(0f) }
                 fun finishDrag() {
+                    if (draggingKey != stableKey) return
                     cancelEdgeScroll()
                     val offset = dragTranslationY
                     scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         rowOffsetY.snapTo(offset)
-                        draggingKey = null
-                        dragOffsetY = 0f
+                        resetDrag()
                         rowOffsetY.animateTo(0f, ExpressiveMotion.effectsDefault())
                     }
                 }
                 val position = groupPositionFor(index, state.queue.size)
                 val itemShape = groupShape(position)
 
-                val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
-                    confirmValueChange = { dismissValue ->
-                        if (dismissValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart && !isQueueLockedState) {
-                            val resolvedIndex = currentQueueKeys.indexOf(stableKey)
-                            val removedTrack = currentQueue.getOrNull(resolvedIndex) ?: return@rememberSwipeToDismissBoxState false
-                            var queueEmptied = false
-                            val removed = player.removeQueueItemOnMain(resolvedIndex, expectedTrack = removedTrack) { undo ->
-                                queueEmptied = true
-                                undoJob?.cancel()
-                                recentlyRemoved = null
-                                showLastQueueRemovalUndo(removedTrack.title, undo)
-                            }
-                            if (removed && !queueEmptied) {
-                                recentlyRemoved = removedTrack to resolvedIndex
-                                undoJob?.cancel()
-                                undoJob = scope.launch {
-                                    delay(3000L)
-                                    recentlyRemoved = null
-                                }
-                            }
-                            if (removed) {
-                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                            }
-                            removed
-                        } else {
-                            false
-                        }
-                    }
-                )
+                val dismissState = key(queueRevision) {
+                    androidx.compose.material3.rememberSwipeToDismissBoxState(
+                        confirmValueChange = { dismissValue ->
+                            dismissValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart &&
+                                removeTrack(index, state.queue, queueRevision)
+                        },
+                    )
+                }
 
                 Box(
                     modifier = Modifier
@@ -670,7 +791,7 @@ internal fun QueuePanel(
                     androidx.compose.material3.SwipeToDismissBox(
                         state = dismissState,
                         enableDismissFromStartToEnd = false,
-                        enableDismissFromEndToStart = !isQueueLocked && draggingKey == null,
+                        enableDismissFromEndToStart = !isQueueLocked && draggingKey == null && pendingMove == null,
                         modifier = Modifier.fillMaxWidth(),
                         backgroundContent = {
                             if (dismissState.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) {
@@ -684,91 +805,123 @@ internal fun QueuePanel(
                                 ) {
                                     Icon(
                                         Icons.Filled.DeleteOutline,
-                                        contentDescription = stringResource(com.lastwave.app.R.string.player_delete_cd),
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onErrorContainer,
                                     )
                                 }
                             }
                         },
                         content = {
-                            LiquidGlassSurface(
-                                glassModifier = Modifier.liquidGlassChrome(itemShape, LocalLiquidGlass.current),
-                                onClick = { player.seekToQueueItem(currentQueueKeys.indexOf(stableKey).takeIf { it >= 0 } ?: currentIndex) },
+                            val colors = MaterialTheme.colorScheme
+                            val currentTrackLabel = stringResource(R.string.earhaven_player_now_playing)
+                            val removeTrackLabel = stringResource(R.string.menu_remove_from_queue)
+                            val secondaryText = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant
+                            Surface(
+                                onClick = { playTrack(index) },
                                 shape = itemShape,
                                 color = if (isCurrent) {
-                                    if (LocalLiquidGlass.current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                                    else MaterialTheme.colorScheme.primaryContainer
+                                    colors.primaryContainer.copy(alpha = if (translucentRows) 0.95f else 1f)
                                 } else {
-                                    if (LocalLiquidGlass.current) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.70f)
-                                    else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    colors.surfaceContainerHigh.copy(alpha = if (translucentRows) 0.92f else 1f)
                                 },
-                                contentColor = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxWidth(),
+                                contentColor = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
+                                modifier = Modifier.fillMaxWidth().semantics {
+                                    if (isCurrent) stateDescription = currentTrackLabel
+                                    if (!isQueueLocked && draggingKey == null && pendingMove == null) {
+                                        customActions = buildList {
+                                            if (index > 0 &&
+                                                (state.queue[index - 1] != item || state.currentIndex in (index - 1)..index)
+                                            ) {
+                                                add(CustomAccessibilityAction(moveUpLabel) {
+                                                    currentQueueRevision === queueRevision && draggingKey == null &&
+                                                        requestMove(index, index - 1)
+                                                })
+                                            }
+                                            if (index < state.queue.lastIndex &&
+                                                (state.queue[index + 1] != item || state.currentIndex in index..(index + 1))
+                                            ) {
+                                                add(CustomAccessibilityAction(moveDownLabel) {
+                                                    currentQueueRevision === queueRevision && draggingKey == null &&
+                                                        requestMove(index, index + 1)
+                                                })
+                                            }
+                                            add(CustomAccessibilityAction(removeTrackLabel) {
+                                                removeTrack(index, state.queue, queueRevision)
+                                            })
+                                        }
+                                    }
+                                },
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(9.dp),
+                                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        "${index + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.width(30.dp),
-                                    )
-                                    PlayerArtwork(item, Modifier.size(50.dp), 13.dp)
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    PlayerArtwork(item, Modifier.size(48.dp), 11.dp)
+                                    Column(
+                                        Modifier.weight(1f).padding(start = 10.dp, end = 2.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        if (isCurrent) {
+                                            Text(
+                                                currentTrackLabel,
+                                                modifier = Modifier.clearAndSetSemantics { },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
                                         Text(
                                             item.title,
-                                            maxLines = 1,
+                                            maxLines = if (largeText) 3 else 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                         )
-                                        Text(
-                                            item.artist,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f)
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        if (item.artist.isNotBlank()) {
+                                            Text(
+                                                if (item.artist == LocalMusicLibrary.UNKNOWN_ARTIST) unknownArtist else item.artist,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = secondaryText,
+                                                maxLines = if (largeText) 2 else 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                     IconButton(
-                                        onClick = { menuIndex = currentQueueKeys.indexOf(stableKey).takeIf { it >= 0 } ?: currentIndex },
+                                        onClick = { menuSelection = QueueMenuSelection(state.queue, index, queueRevision) },
                                         enabled = !item.isWebDavTrack() || !isQueueLocked,
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp),
+                                        colors = IconButtonDefaults.iconButtonColors(
+                                            contentColor = secondaryText,
+                                            disabledContentColor = secondaryText.copy(alpha = 0.38f),
+                                        ),
                                     ) {
                                         Icon(
                                             Icons.Filled.MoreVert,
-                                            contentDescription = stringResource(com.lastwave.app.R.string.player_menu_cd),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            contentDescription = stringResource(R.string.player_menu_cd),
                                         )
                                     }
-                                    if (!isQueueLocked) {
+                                    if (!isQueueLocked && state.queue.size > 1) {
                                         Icon(
                                             Icons.Filled.DragHandle,
-                                            stringResource(com.lastwave.app.R.string.queue_drag_hint),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDragging) 1f else 0.6f),
+                                            stringResource(R.string.queue_drag_hint),
+                                            tint = secondaryText,
                                             modifier = Modifier
-                                                .padding(start = 8.dp)
-                                                .size(40.dp)
+                                                .size(48.dp)
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(
-                                                    if (isDragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+                                                    if (isDragging) colors.primary.copy(alpha = 0.18f) else Color.Transparent,
                                                 )
-                                                .padding(8.dp)
                                                 .pointerInput(stableKey) {
-                                                    detectDragGestures(
+                                                    detectVerticalDragGestures(
                                                         onDragStart = {
+                                                            if (!isMoveAllowed()) return@detectVerticalDragGestures
+                                                            val source = currentQueueKeys.indexOf(stableKey)
                                                             val info = listState.layoutInfo.visibleItemsInfo
-                                                                .firstOrNull { it.key == stableKey } ?: return@detectDragGestures
+                                                                .firstOrNull { it.key == stableKey && it.index == source + currentQueueStartIndex }
+                                                                ?: return@detectVerticalDragGestures
                                                             draggingKey = stableKey
-                                                            draggingIndex = info.index
+                                                            draggingRevision = currentQueueRevision
+                                                            draggingIndex = source
                                                             dragStartOffsetY = info.offset + rowOffsetY.value
                                                             dragOffsetY = 0f
                                                             cancelEdgeScroll()
@@ -776,21 +929,20 @@ internal fun QueuePanel(
                                                         },
                                                         onDragEnd = { finishDrag() },
                                                         onDragCancel = { finishDrag() },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            if (draggingKey != stableKey) return@detectDragGestures
-                                                            dragOffsetY += dragAmount.y
+                                                        onVerticalDrag = { _, dragAmount ->
+                                                            if (draggingKey != stableKey) return@detectVerticalDragGestures
+                                                            dragOffsetY += dragAmount
                                                             moveDraggedItem()
                                                             val layoutInfo = listState.layoutInfo
                                                             val draggedInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == stableKey }
-                                                                ?: return@detectDragGestures
+                                                                ?: return@detectVerticalDragGestures
                                                             val draggedCenter = dragStartOffsetY + dragOffsetY + draggedInfo.size / 2f
 
                                                             val viewportStart = runCatching { layoutInfo.viewportStartOffset }.getOrDefault(0)
                                                             val viewportEnd = runCatching { layoutInfo.viewportEndOffset }.getOrDefault(0)
                                                             if (viewportEnd <= viewportStart) {
                                                                 cancelEdgeScroll()
-                                                                return@detectDragGestures
+                                                                return@detectVerticalDragGestures
                                                             }
                                                             val edgeZone = 180
                                                             val direction = when {
@@ -812,7 +964,8 @@ internal fun QueuePanel(
                                                             }
                                                         },
                                                     )
-                                                },
+                                                }
+                                                .padding(12.dp),
                                         )
                                     }
                                 }
@@ -821,12 +974,11 @@ internal fun QueuePanel(
                     )
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 
     AnimatedVisibility(
-        visible = recentlyRemoved != null,
+        visible = shownUndo != null,
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
         modifier = Modifier
@@ -834,11 +986,11 @@ internal fun QueuePanel(
             .padding(bottom = 16.dp + bottomPadding)
             .padding(horizontal = 20.dp),
     ) {
-        val removed = recentlyRemoved
+        val removed = shownUndo
         if (removed != null) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.95f),
+                color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 tonalElevation = 6.dp,
                 shadowElevation = 8.dp,
@@ -851,28 +1003,33 @@ internal fun QueuePanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "\"${removed.first.title}\" removed",
+                        text = stringResource(R.string.earhaven_queue_removed, removed.track.title),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = if (largeText) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                     TextButton(
                         onClick = {
-                            val (track, index) = removed
-                            player.insertQueueItem(index, track)
-                            recentlyRemoved = null
-                            undoJob?.cancel()
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            if (recentlyRemoved === removed && restoringRemoval == null) {
+                                clearUndo()
+                                onUndoRemoval(removed)
+                            }
                         },
+                        enabled = restoringRemoval == null,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.inversePrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = "Undo",
+                            text = stringResource(
+                                if (restoringRemoval === removed) R.string.earhaven_queue_restoring
+                                else R.string.earhaven_queue_undo,
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -883,36 +1040,36 @@ internal fun QueuePanel(
     }
 }
 
-    menuIndex?.let { index ->
-        val itemTrack = state.queue.getOrNull(index)
-        if (itemTrack?.isWebDavTrack() == true) {
-            if (!isQueueLocked) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { menuIndex = null },
-                    title = { Text(itemTrack.title) },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = {
-                            player.removeQueueItem(index)
-                            menuIndex = null
-                        }) { Text(stringResource(com.lastwave.app.R.string.webdav_remove_from_queue)) }
-                    },
-                    dismissButton = {
-                        androidx.compose.material3.TextButton(onClick = { menuIndex = null }) {
-                            Text(stringResource(com.lastwave.app.R.string.common_cancel))
-                        }
-                    },
-                )
-            }
-        } else if (itemTrack != null) {
-            com.lastwave.app.ui.common.TrackContextMenuSheet(
-                target = com.lastwave.app.ui.common.TrackMenuTarget.Track(itemTrack.title, itemTrack.artist, itemTrack.album ?: ""),
-                capabilities = com.lastwave.app.ui.common.TrackMenuCapabilities(),
-                playableTrack = itemTrack,
-                onDismiss = { menuIndex = null },
-                onRemoveFromQueue = if (isQueueLocked) null else ({ player.removeQueueItem(index) })
+    menuSelection?.let { (queue, index, revision) ->
+        val itemTrack = queue[index]
+        val canRemove = !isQueueLocked && state.queue == queue && queueRevision === revision && pendingMove == null
+        if (itemTrack.isWebDavTrack()) {
+            AlertDialog(
+                onDismissRequest = { menuSelection = null },
+                title = { Text(itemTrack.title, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                confirmButton = {
+                    TextButton(
+                        enabled = canRemove,
+                        onClick = {
+                            removeTrack(index, queue, revision)
+                            menuSelection = null
+                        },
+                    ) { Text(stringResource(R.string.webdav_remove_from_queue)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { menuSelection = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
             )
         } else {
-            menuIndex = null
+            TrackContextMenuSheet(
+                target = TrackMenuTarget.Track(itemTrack.title, itemTrack.artist, itemTrack.album.orEmpty()),
+                capabilities = TrackMenuCapabilities(),
+                playableTrack = itemTrack,
+                onDismiss = { menuSelection = null },
+                onRemoveFromQueue = if (canRemove) ({ removeTrack(index, queue, revision) }) else null,
+            )
         }
     }
 }

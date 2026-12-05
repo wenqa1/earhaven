@@ -177,6 +177,7 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
         _state.update { live -> MusicPlayerState(
             current = restoredQueue[restoredIndex],
             queue = restoredQueue,
+            queueEntryIds = List(restoredQueue.size) { newQueueEntryId() },
             currentIndex = restoredIndex,
             sourceLabel = session.sourceLabel,
             isEndlessQueue = session.isEndlessQueue,
@@ -186,7 +187,7 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             repeatMode = session.repeatMode,
             speed = session.speed,
             pitch = session.pitch,
-        ).withSubsystemStateFrom(live) }
+        ).withSubsystemStateFrom(live, replacesQueue = true) }
         durationOwnerMediaId = restoredQueue[restoredIndex].mediaIdKey()
         pendingRestoredSession = session.copy(
             queue = restoredQueue,

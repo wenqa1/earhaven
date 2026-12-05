@@ -289,6 +289,7 @@ import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.isLocalTrack
 import com.lastwave.app.playback.isWebDavTrack
 import com.lastwave.app.playback.mediaIdKey
@@ -298,7 +299,9 @@ import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
@@ -413,6 +416,27 @@ class PlayerViewModel @Inject constructor(
     val toastMessage = _toastMessage.asSharedFlow()
 
     val snackbarEvent = player.zeroVolumePlaybackObserver.snackbarEvent
+
+    private val _restoringQueueRemoval = MutableStateFlow<QueueRemovalUndo?>(null)
+    internal val restoringQueueRemoval = _restoringQueueRemoval.asStateFlow()
+    private val _queueUndoResult = Channel<Boolean>(Channel.BUFFERED)
+    internal val queueUndoResult = _queueUndoResult.receiveAsFlow()
+
+    internal fun undoQueueRemoval(undo: QueueRemovalUndo) {
+        if (!_restoringQueueRemoval.compareAndSet(null, undo)) return
+        viewModelScope.launch {
+            val restored = try {
+                player.restoreQueueItem(undo)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IllegalStateException) {
+                false
+            } finally {
+                _restoringQueueRemoval.value = null
+            }
+            _queueUndoResult.send(restored)
+        }
+    }
 
     private val _liveLyricsOffsetMs = MutableStateFlow<Long?>(null)
     val liveLyricsOffsetMs: StateFlow<Long> = combine(

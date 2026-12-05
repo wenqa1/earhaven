@@ -126,7 +126,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -146,6 +148,79 @@ import javax.inject.Singleton
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
+
+private val queueEntrySequence = AtomicLong()
+
+internal fun newQueueEntryId(): Long = queueEntrySequence.incrementAndGet()
+
+@get:OptIn(UnstableApi::class)
+internal val MediaItem.queueEntryId: Long?
+    get() = localConfiguration?.tag as? Long
+
+@OptIn(UnstableApi::class)
+internal fun MediaItem.withQueueEntryIdFrom(previous: MediaItem): MediaItem =
+    previous.queueEntryId?.let { buildUpon().setTag(it).build() } ?: this
+
+internal fun Player.matchesQueueEntries(other: Player): Boolean =
+    mediaItemCount == other.mediaItemCount && (0 until mediaItemCount).all { index ->
+        val item = other.getMediaItemAt(index)
+        val live = getMediaItemAt(index)
+        val entryId = item.queueEntryId
+        if (entryId != null) live.queueEntryId == entryId else live == item
+    }
+
+internal fun Player.isCurrentQueueEntry(index: Int, entryId: Long): Boolean =
+    currentMediaItemIndex == index && currentMediaItem?.queueEntryId == entryId
+
+internal data class QueueRemovalUndo(
+    val track: PlayableTrack,
+    val index: Int,
+    val entryId: Long,
+    val remainingEntryIds: List<Long>,
+    val queueGeneration: Long,
+    val isCasting: Boolean,
+) {
+    fun canRestore(state: MusicPlayerState): Boolean =
+        state.queue.isNotEmpty() && state.queue.size == remainingEntryIds.size &&
+            state.queueEntryIds == remainingEntryIds && state.queueGeneration == queueGeneration &&
+            state.isCasting == isCasting
+
+    // Selection and recovery can still use the original engine index. Wait
+    // before inserting anything that could shift it.
+    suspend fun awaitQueue(
+        state: StateFlow<MusicPlayerState>,
+        pendingSelection: () -> Job?,
+    ): Boolean = withTimeoutOrNull(45_000L) {
+        val invalidated = async(start = CoroutineStart.UNDISPATCHED) {
+            state.first { !canRestore(it) }
+        }
+        try {
+            while (!invalidated.isCompleted && canRestore(state.value)) {
+                val selection = pendingSelection()?.takeUnless { it.isCompleted } ?: return@withTimeoutOrNull true
+                val selectionFinished = select {
+                    invalidated.onAwait { false }
+                    selection.onJoin { true }
+                }
+                if (!selectionFinished) return@withTimeoutOrNull false
+            }
+            false
+        } finally {
+            invalidated.cancel()
+        }
+    } ?: false
+}
+
+internal fun MusicPlayerState.queueRemovalUndo(index: Int): QueueRemovalUndo? {
+    if (index !in queue.indices || queueEntryIds.size != queue.size || queue.size < 2) return null
+    return QueueRemovalUndo(
+        track = queue[index],
+        index = index,
+        entryId = queueEntryIds[index],
+        remainingEntryIds = queueEntryIds.toMutableList().apply { removeAt(index) },
+        queueGeneration = queueGeneration,
+        isCasting = isCasting,
+    )
+}
 
     @MainThread
 internal fun MusicPlayer.currentPlayOrder(target: Player = player): List<Int> {
@@ -223,8 +298,9 @@ internal fun MusicPlayer.placeInsertedIndexInShuffleOrder(index: Int, last: Bool
     @MainThread
 internal fun MusicPlayer.replaceMediaItemPreservingShuffle(index: Int, mediaItem: MediaItem) {
         if (index !in 0 until player.mediaItemCount) return
+        val replacement = mediaItem.withQueueEntryIdFrom(player.getMediaItemAt(index))
         if (!player.shuffleModeEnabled || player.currentTimeline.isEmpty) {
-            player.replaceMediaItem(index, mediaItem)
+            player.replaceMediaItem(index, replacement)
         } else {
             val timeline = player.currentTimeline
             val count = player.mediaItemCount
@@ -235,14 +311,14 @@ internal fun MusicPlayer.replaceMediaItemPreservingShuffle(index: Int, mediaItem
                 order.add(cursor)
                 cursor = timeline.getNextWindowIndex(cursor, Player.REPEAT_MODE_OFF, true)
             }
-            player.replaceMediaItem(index, mediaItem)
+            player.replaceMediaItem(index, replacement)
             if (order.size == count && index in order) {
                 player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
             }
         }
         val standby = secondaryPlayer
         if (standby != null && crossfadeStandbyArmed && index in 0 until standby.mediaItemCount) {
-            standby.replaceMediaItem(index, mediaItem)
+            standby.replaceMediaItem(index, replacement)
         }
     }
 
