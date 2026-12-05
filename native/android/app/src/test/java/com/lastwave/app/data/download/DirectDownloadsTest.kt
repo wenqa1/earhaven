@@ -230,6 +230,100 @@ class DirectDownloadsTest {
     }
 
     @Test
+    fun cancellingNewlyRecoveredDownloadRetriesFailedSystemRemoval() = runBlocking<Unit> {
+        val task = enqueueWithLateRegistration()
+        hiddenDownloads.clear()
+        every { manager.remove(10L) } returns -1 andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
+
+        repository.cancel(task.id)
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        val cancelled = DirectDownloadRepository(context, inspector).tasks().single()
+        assertThat(cancelled.id).isEqualTo(task.id)
+        assertThat(cancelled.status).isEqualTo(DirectDownloadStatus.CANCELLED)
+        assertThat(descriptions.keys).containsExactly(8L)
+        verify(exactly = 2) { manager.remove(10L) }
+    }
+
+    @Test
+    fun removingRegisteredDownloadResumesCleanupAtStartupAfterInterruption() = runBlocking<Unit> {
+        val id = repository.enqueue("https://example.test/registered.mp3", "Registered")
+        every { manager.remove(10L) } throws RegistrationInterrupted() andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
+        every { context.registerReceiver(any(), any(), any(), null, any()) } returns null
+
+        assertThat(runCatching { repository.remove(id) }.exceptionOrNull()).isInstanceOf(RegistrationInterrupted::class.java)
+        assertThat(descriptions.keys).containsExactly(10L)
+        val restored = DirectDownloadRepository(context, inspector)
+        coroutineScope { restored.startCleanup(this) }
+        assertThat(descriptions).isEmpty()
+        assertThat(restored.tasks()).isEmpty()
+    }
+
+    @Test
+    fun clearingDownloadsDropsPrivateHistoryAndRetriesBothKindsOfPendingRemoval() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        repository.enqueue("https://example.test/registered-one.mp3", "Private One")
+        repository.enqueue("https://example.test/registered-two.mp3", "Private Two")
+        var blockRemoval = true
+        every { manager.remove(*anyLongVararg()) } answers {
+            firstArg<LongArray>().count { downloadId ->
+                (!blockRemoval || downloadId != 11L) && descriptions.remove(downloadId) != null
+            }
+        }
+
+        repository.clearAll()
+        val prefs = context.getSharedPreferences("direct_downloads", Context.MODE_PRIVATE)
+        assertThat(prefs.all.values.joinToString()).doesNotContain("https://")
+        assertThat(prefs.all.values.joinToString()).doesNotContain("Private")
+        assertThat(descriptions.keys).containsExactly(8L, 10L, 11L)
+
+        blockRemoval = false
+        val restored = DirectDownloadRepository(context, inspector)
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        hiddenDownloads.clear()
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun clearingHistoryPersistsAcrossAnInterruptedSystemQuery() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        afterDownloadQuery = { throw RegistrationInterrupted() }
+
+        assertThat(runCatching { repository.clearAll() }.exceptionOrNull()).isInstanceOf(RegistrationInterrupted::class.java)
+        val prefs = context.getSharedPreferences("direct_downloads", Context.MODE_PRIVATE)
+        assertThat(prefs.all.values.joinToString()).doesNotContain(LATE_DOWNLOAD_URL)
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+
+        hiddenDownloads.clear()
+        assertThat(DirectDownloadRepository(context, inspector).tasks()).isEmpty()
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
+    fun clearingHistoryDefersCleanupIfTheSystemQueryFails() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        afterDownloadQuery = { throw IOException("Download provider unavailable") }
+
+        repository.clearAll()
+
+        val prefs = context.getSharedPreferences("direct_downloads", Context.MODE_PRIVATE)
+        assertThat(prefs.getString("tasks", null)).isEqualTo("[]")
+        assertThat(repository.hasPendingRemovals()).isTrue()
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+
+        hiddenDownloads.clear()
+        val restored = DirectDownloadRepository(context, inspector)
+        assertThat(restored.tasks()).isEmpty()
+        assertThat(restored.hasPendingRemovals()).isFalse()
+        assertThat(descriptions.keys).containsExactly(8L)
+    }
+
+    @Test
     fun clearingAfterRegistrationTimeoutDropsHistoryAndCleansUpTheLateTaskAfterRestart() = runBlocking<Unit> {
         enqueueWithLateRegistration()
         repository.clearAll()
@@ -277,18 +371,86 @@ class DirectDownloadsTest {
     }
 
     @Test
+    fun completionBroadcastRetriesRegisteredRemovalAfterAnException() = runBlocking<Unit> {
+        val taskId = repository.enqueue("https://example.test/registered.mp3", "Registered")
+        every { manager.remove(10L) } throws IOException("Download provider unavailable") andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
+        val receiver = slot<BroadcastReceiver>()
+        every { context.registerReceiver(capture(receiver), any(), any(), null, any()) } returns null
+
+        coroutineScope {
+            repository.startCleanup(this)
+            coroutineContext.job.children.toList().forEach { it.join() }
+            repository.remove(taskId)
+            assertThat(repository.hasPendingRemovals()).isTrue()
+            assertThat(descriptions.keys).containsExactly(10L)
+            receiver.captured.onReceive(context, Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+        }
+
+        assertThat(repository.hasPendingRemovals()).isFalse()
+        assertThat(descriptions).isEmpty()
+        verify(exactly = 2) { manager.remove(10L) }
+    }
+
+    @Test
+    fun clearAllRetriesOnlyRegisteredRemovalsWithoutBroadcastOrPageVisit() = runBlocking<Unit> {
+        enqueueWithLateRegistration()
+        repository.enqueue("https://example.test/registered.mp3", "Registered")
+        status = DownloadManager.STATUS_SUCCESSFUL
+        every { manager.remove(11L) } throws IOException("Download provider unavailable") andThenAnswer {
+            if (descriptions.remove(11L) != null) 1 else 0
+        }
+        every { context.registerReceiver(any(), any(), any(), null, any()) } returns null
+
+        coroutineScope {
+            repository.startCleanup(this)
+            coroutineContext.job.children.toList().forEach { it.join() }
+            afterDownloadQuery = { hiddenDownloads.clear() }
+            repository.clearAll()
+        }
+
+        assertThat(repository.hasPendingRemovals()).isTrue()
+        assertThat(descriptions.keys).containsExactly(8L, 10L)
+        verify(exactly = 2) { manager.remove(11L) }
+        verify(exactly = 0) { manager.remove(10L) }
+    }
+
+    @Test
     fun interruptedRetryRecoversReplacementAndRemovesPreviousSystemTask() = runBlocking<Unit> {
         val id = repository.enqueue("https://example.test/retry.mp3", "Retry")
         status = DownloadManager.STATUS_FAILED
         interruptRegistration = true
         assertThat(runCatching { repository.retry(id) }.exceptionOrNull()).isInstanceOf(RegistrationInterrupted::class.java)
         assertThat(descriptions.keys).containsExactly(10L, 11L)
+        every { manager.remove(10L) } returns -1 andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
 
         status = DownloadManager.STATUS_SUCCESSFUL
         val restored = DirectDownloadRepository(context, inspector)
         val (task, uri) = restored.completed(id)
         assertThat(task.importKey).isEqualTo("$id-11")
         assertThat(uri.toString()).isEqualTo("content://downloads/11")
+        assertThat(descriptions.keys).containsExactly(10L, 11L)
+        assertThat(DirectDownloadRepository(context, inspector).tasks().single().importKey).isEqualTo("$id-11")
+        assertThat(descriptions.keys).containsExactly(11L)
+    }
+
+    @Test
+    fun retryRegistersReplacementEvenWhenOldSystemTaskCannotBeImmediatelyRemoved() = runBlocking<Unit> {
+        val id = repository.enqueue("https://example.test/retry.mp3", "Retry")
+        status = DownloadManager.STATUS_FAILED
+        every { manager.remove(10L) } returns 0 andThenAnswer {
+            if (descriptions.remove(10L) != null) 1 else 0
+        }
+
+        repository.retry(id)
+        assertThat(descriptions.keys).containsExactly(10L, 11L)
+        status = DownloadManager.STATUS_RUNNING
+        val replacement = DirectDownloadRepository(context, inspector).tasks().single()
+        assertThat(replacement.importKey).isEqualTo("$id-11")
+        assertThat(replacement.status).isEqualTo(DirectDownloadStatus.RUNNING)
         assertThat(descriptions.keys).containsExactly(11L)
     }
 

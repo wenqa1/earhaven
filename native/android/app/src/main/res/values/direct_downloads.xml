@@ -35,6 +35,7 @@
     <string name="direct_download_not_found">The file was not found. Check the link.</string>
     <string name="direct_download_transfer_failed">Download failed. Check your network and the link, then retry.</string>
     <string name="direct_download_action_failed">Could not complete this action. Check storage and try again.</string>
+    <string name="direct_download_cleanup_pending">Android download cleanup is pending. The app will retry.</string>
     <string name="direct_download_load_failed">Could not load download tasks. Tap Retry.</string>
     <string name="direct_download_open_failed">No app could open this video. You can save a copy or convert it to MP3.</string>
     <string name="direct_download_working">Working…</string>
