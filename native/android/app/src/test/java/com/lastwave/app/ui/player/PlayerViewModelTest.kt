@@ -6,6 +6,7 @@ import com.lastwave.app.R
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.ytmusic.YtConnection
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
@@ -223,7 +224,7 @@ class PlayerViewModelTest {
             every { changes } returns MutableSharedFlow()
         }
         val failure = IllegalStateException("database is read-only")
-        coEvery { playlists.addTrack(42L, any(), allowDuplicate = true) } throws failure andThen mockk()
+        coEvery { playlists.addTrack(42L, any(), allowDuplicate = true) } throws failure andThen mockk<SavedPlaylist>()
         val context = mockk<Context> {
             every { getString(R.string.earhaven_playlist_track_added) } returns "Added"
         }
