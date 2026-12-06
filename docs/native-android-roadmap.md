@@ -74,6 +74,7 @@
 - 与首页及设置分支的评审修复合并后，Debug 构建、1,464 项 JVM 单测和 Lint 任务通过，包含 7 项飞牛回归，以及恢复收藏并发写入、切出建单表单和版本下载切页的回归。Lint 保留 1,094 条错误级诊断，安全类为零。
 - Android 36 隔离模拟器使用合成 HTTPS 服务验证了两种认证、52 首曲目分页、个人歌单、FLAC 播放、暂停续播、进度拖动、队列切歌、熄屏媒体控制和退出清理。强停后重新打开曲库，仍能读取账号内容。同一 APK 的 WebDAV 回归覆盖中文目录、文件名含 `#` 的 FLAC 播放，以及拖动时服务端收到非零偏移并返回 `206`。CUE 分轨暂不可播放，已确认点击分轨无串流请求，并可正常播放后续普通曲目。自签名证书仅用于隔离测试包。真实飞牛音乐服务器与 Android 真机待验。
 - 修订 4 合入同名歌单重复确认修复，继续采用 `0.9.0-preview.1` 和版本代码 35。Windows 本机通过 Debug 构建、调试签名与 1,466 项 JVM 单测，零失败、零跳过。Lint 仍有 1,094 条错误级诊断，安全类为零。Android 36 覆盖安装后确认 APK 摘要一致，实际运行了重复确认的界面回归。 [飞牛音乐草稿 #42](https://github.com/wenqa1/earhaven/pull/42)
+- 修订 5 同步系统媒体音量归零后的提示和续播修复。试装包包含 ARM64 与 x86_64，继续使用版本代码 35 和相同的调试签名。Windows 本机通过 Debug 构建及 1,465 项 JVM 单测，零失败、零跳过。Lint 保留 1,094 条错误级诊断，安全类为零。Android 36 用与交付文件摘要一致的 APK 验证了中英文提示、归零暂停、原档续播、手动暂停保持和飞牛音乐连接页。
 - 下一项是用真实飞牛音乐地址和授权测试账号验证实际接口版本、证书与播放，再考虑私人队列恢复及从曲库追加单曲。网易云和 QQ 音乐需先确认本人歌单和播放权限及 Android 授权回调。 [网易云开放平台接入资料](https://github.com/NetEase/skills/blob/58ff0771d6977feb847d6bfe322280eec4bec004/README.md) · [QQ 音乐开发者平台](https://y.qq.com/music_developer/) · [Folia QQ 部署说明](https://github.com/chthollyphile/folia-major/blob/ea0d2bcae04bd2e54e24c70e0061fd1cfcf10fea/docs/qq-music-deployment.md) · [议题 #40](https://github.com/wenqa1/earhaven/issues/40)
 
 ## 2026-12-05 · Android WebDAV 自动歌单
