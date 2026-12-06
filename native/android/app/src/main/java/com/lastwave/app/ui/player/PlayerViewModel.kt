@@ -302,9 +302,7 @@ import com.lastwave.app.ui.common.ArtworkViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
@@ -415,8 +413,8 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleYouTubeLike(track: PlayableTrack) = toggleLiked(track)
 
-    private val _toastMessage = MutableSharedFlow<String>()
-    val toastMessage = _toastMessage.asSharedFlow()
+    private val _toastMessage = Channel<String>(Channel.BUFFERED)
+    val toastMessage = _toastMessage.receiveAsFlow()
 
     val snackbarEvent = player.zeroVolumePlaybackObserver.snackbarEvent
 
@@ -891,7 +889,7 @@ class PlayerViewModel @Inject constructor(
                     ytMusicLibraryManager.refresh()
                     refreshCustomPlaylists()
                 }
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(when {
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(when {
                     anyAdded -> R.string.earhaven_playlist_track_added
                     unavailable -> R.string.local_unavailable_track
                     else -> R.string.earhaven_playlist_add_failed
@@ -900,7 +898,7 @@ class PlayerViewModel @Inject constructor(
                 throw error
             } catch (e: Exception) {
                 android.util.Log.e("PlayerViewModel", "Error adding track to playlists", e)
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_add_failed))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_add_failed))
             }
         }
     }
@@ -927,10 +925,20 @@ class PlayerViewModel @Inject constructor(
         return ytMusicLibraryManager.findCachedDuplicatePlaylistIds(remoteIds, generatedTrack)
     }
 
-    suspend fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
+    internal suspend fun createPlaylistAndAdd(
+        title: String,
+        track: PlayableTrack,
+        existingPlaylistId: Long? = null,
+        allowDuplicate: Boolean = false,
+    ) {
         if (title.isBlank()) return
         savePlaylistFromPlayer {
-            playlistRepository.createCustomWithTrack(title, track.toGeneratedTrack())
+            val generatedTrack = track.toGeneratedTrack()
+            if (existingPlaylistId == null) {
+                playlistRepository.createCustomWithTrack(title, generatedTrack)
+            } else {
+                checkNotNull(playlistRepository.addTrack(existingPlaylistId, generatedTrack, allowDuplicate))
+            }
         }
     }
 
@@ -946,7 +954,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
                 val message = if (added) R.string.earhaven_playlist_track_added else R.string.earhaven_playlist_already_added
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             }.onFailure { reportUnavailableTrack(it) }
         }
     }
@@ -971,7 +979,7 @@ class PlayerViewModel @Inject constructor(
             } catch (error: Exception) {
                 return@async Result.failure<Unit>(error)
             }
-            _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
+            _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
             Result.success(Unit)
         }
         val result = try {
@@ -985,7 +993,7 @@ class PlayerViewModel @Inject constructor(
                 } else {
                     R.string.earhaven_playlist_create_failed
                 }
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             }
             throw cancelled
         }
@@ -995,7 +1003,7 @@ class PlayerViewModel @Inject constructor(
     private suspend fun reportUnavailableTrack(error: Throwable) {
         if (error is CancellationException) throw error
         val message = if (error is FileNotFoundException) R.string.local_unavailable_track else R.string.earhaven_playlist_add_failed
-        _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
+        _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
     }
 
     fun toggleLiked(track: PlayableTrack) {
@@ -1003,13 +1011,12 @@ class PlayerViewModel @Inject constructor(
             try {
                 val liked = trackLikeController.toggle(track)
                 val message = if (liked) R.string.earhaven_player_liked else R.string.earhaven_player_unliked
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like toggle failed", error)
-                // emit, not tryEmit: this flow has no buffer, so tryEmit was always dropped.
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }
@@ -1022,7 +1029,7 @@ class PlayerViewModel @Inject constructor(
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like failed", error)
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }

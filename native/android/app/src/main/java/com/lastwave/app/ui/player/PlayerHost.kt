@@ -825,10 +825,6 @@ fun PlayerHost(
                     onFindCachedDuplicates = { playlistIds ->
                         viewModel.findCachedDuplicatePlaylistIds(playlistIds, track)
                     },
-                    onCreate = { title ->
-                        viewModel.createPlaylistAndAdd(title, track)
-                        playlistTrack = null
-                    },
                 )
             }
 

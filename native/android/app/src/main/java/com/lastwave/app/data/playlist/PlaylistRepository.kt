@@ -427,17 +427,13 @@ class PlaylistRepository @Inject constructor(
     internal suspend fun createCustomWithTrack(title: String, track: GeneratedTrack): SavedPlaylist {
         val cleanTitle = title.trim()
         awaitStartupSync()
-        if (cleanTitle.equals(LIKED_SONGS_TITLE, ignoreCase = true)) {
-            return ensureLikedSongs(track)
-        }
-
         return saveMutex.withLock {
             val existing = getAll()
             val sameTitle = existing.firstOrNull { it.mode == "custom" && it.title.equals(cleanTitle, ignoreCase = true) }
-            if (sameTitle == null) {
-                saveLocked(cleanTitle, "Custom playlist", "custom", listOf(track), existing = existing)
-            } else {
-                addTrackLocked(checkNotNull(dao.getById(sameTitle.id)), track, allowDuplicate = false)
+            when {
+                sameTitle != null -> addTrackLocked(checkNotNull(dao.getById(sameTitle.id)), track, allowDuplicate = false)
+                cleanTitle.equals(LIKED_SONGS_TITLE, ignoreCase = true) -> saveLikedSongsLocked(existing, track)
+                else -> saveLocked(cleanTitle, "Custom playlist", "custom", listOf(track), existing = existing)
             }
         }
     }
@@ -601,48 +597,43 @@ class PlaylistRepository @Inject constructor(
     }
 
     /** Creates the built-in local playlist only when it is genuinely absent. */
-    suspend fun ensureLikedSongs(): SavedPlaylist = ensureLikedSongs(initialTrack = null)
+    suspend fun ensureLikedSongs(): SavedPlaylist {
+        getLikedSongs()?.takeIf { it.title.equals(LIKED_SONGS_TITLE, ignoreCase = true) }?.let { return it }
+        awaitStartupSync()
+        return saveMutex.withLock { saveLikedSongsLocked(getAll(), initialTrack = null) }
+    }
 
-    private suspend fun ensureLikedSongs(initialTrack: GeneratedTrack?): SavedPlaylist = likedSongsMutex.withLock {
-        val liked = getLikedSongs()?.let { existing ->
-            // The list was renamed so it cannot be mistaken for YouTube Music's. An older
-            // build called it "Liked Songs": rename that one in place rather than
-            // leaving a second list behind.
-            if (existing.title.equals(LIKED_SONGS_TITLE, ignoreCase = true)) {
-                existing
-            } else {
-                saveMutex.withLock {
-                    val entity = dao.getById(existing.id) ?: return@withLock existing
-                    if (entity.title.equals(LIKED_SONGS_TITLE, ignoreCase = true)) entity.toDomain()
-                    else persistLocked(entity.copy(title = LIKED_SONGS_TITLE))
-                }
-            }
-        } ?: getAll().firstOrNull { it.title.equals(LEGACY_LIKED_SONGS_TITLE, ignoreCase = true) }?.let { legacy ->
-            saveMutex.withLock {
-                val entity = dao.getById(legacy.id) ?: return@withLock null
-                persistLocked(
-                    entity.copy(
-                        title = LIKED_SONGS_TITLE,
-                        subtitle = "Favorite tracks",
-                        mode = LIKED_SONGS_MODE,
-                        isPinned = true,
-                    ),
-                )
-            }
-        }
-        if (liked != null) {
-            return@withLock if (initialTrack == null) liked else checkNotNull(addTrack(liked.id, initialTrack))
-        }
-        saveMutex.withLock {
-            saveLocked(
+    private suspend fun saveLikedSongsLocked(
+        existing: List<SavedPlaylist>,
+        initialTrack: GeneratedTrack?,
+    ): SavedPlaylist {
+        val liked = existing.firstOrNull { it.mode == LIKED_SONGS_MODE }
+            ?: existing.firstOrNull { it.title.equals(LEGACY_LIKED_SONGS_TITLE, ignoreCase = true) }
+        if (liked == null) {
+            return saveLocked(
                 title = LIKED_SONGS_TITLE,
                 subtitle = "Favorite tracks",
                 mode = LIKED_SONGS_MODE,
                 tracks = listOfNotNull(initialTrack),
-                existing = getAll(),
+                existing = existing,
                 isPinned = true,
             )
         }
+        val entity = checkNotNull(dao.getById(liked.id))
+        val current = when {
+            entity.mode != LIKED_SONGS_MODE -> entity.copy(
+                title = LIKED_SONGS_TITLE,
+                subtitle = "Favorite tracks",
+                mode = LIKED_SONGS_MODE,
+                isPinned = true,
+            )
+            !entity.title.equals(LIKED_SONGS_TITLE, ignoreCase = true) -> entity.copy(title = LIKED_SONGS_TITLE)
+            else -> entity
+        }
+        if (initialTrack != null && liked.tracks.none { it.sameSongAs(initialTrack) }) {
+            return addTrackLocked(current, initialTrack, allowDuplicate = false)
+        }
+        return if (current == entity) liked else persistLocked(current)
     }
 
     /** Internal sync write: unlike normal editing, this also updates generated/imported playlists. */

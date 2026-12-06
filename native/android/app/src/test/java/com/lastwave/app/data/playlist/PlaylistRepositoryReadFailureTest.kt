@@ -2,6 +2,7 @@ package com.lastwave.app.data.playlist
 
 import android.content.Context
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.toStored
 import com.lastwave.app.data.local.db.SavedPlaylistDao
 import com.lastwave.app.data.local.db.SavedPlaylistEntity
 import com.lastwave.app.data.localmusic.videoAudioDirectory
@@ -21,6 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -181,7 +184,6 @@ class PlaylistRepositoryReadFailureTest {
     @Test
     fun firstLikedSongIsSavedAndPinnedInTheSameWrite() = runBlocking {
         val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
-        coEvery { dao.getNewestByMode(LIKED_SONGS_MODE) } returns null
         coEvery { dao.getAll() } returns emptyList()
         coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
         val failure = IllegalStateException("database is read-only")
@@ -194,6 +196,63 @@ class PlaylistRepositoryReadFailureTest {
         assertEquals(track.url, liked.tracks.single().url)
         coVerify(exactly = 2) { dao.upsert(match { it.isPinned && it.tracksJson.contains(track.url) }) }
         coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
+    }
+
+    @Test
+    fun savingFavoritesDuringImportAppendsToTheRestoredPlaylist() = runBlocking {
+        val restoredTrack = GeneratedTrack(name = "Restored", artist = "QA", url = "/music/restored.mp3")
+        val newTrack = GeneratedTrack(name = "New", artist = "QA", url = "/music/new.mp3")
+        val restored = playlistEntity.copy(
+            title = LIKED_SONGS_TITLE,
+            mode = LIKED_SONGS_MODE,
+            tracksJson = Json.encodeToString(listOf(restoredTrack.toStored())),
+            isPinned = true,
+        )
+        val importStarted = CompletableDeferred<Unit>()
+        val finishImport = CompletableDeferred<Unit>()
+        var stored = emptyList<SavedPlaylistEntity>()
+        coEvery { dao.getNewestByMode(LIKED_SONGS_MODE) } returns null
+        coEvery { dao.getAll() } coAnswers { stored }
+        coEvery { dao.getById(restored.id) } returns restored
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.importAndMerge("backup") } coAnswers {
+            importStarted.complete(Unit)
+            finishImport.await()
+            stored = listOf(restored)
+            Result.success(1)
+        }
+
+        withTimeout(10_000) {
+            val importing = async { repository.importPublicMirror("backup").getOrThrow() }
+            importStarted.await()
+            val saving = async(start = CoroutineStart.UNDISPATCHED) {
+                repository.createCustomWithTrack(LIKED_SONGS_TITLE, newTrack)
+            }
+            finishImport.complete(Unit)
+
+            assertEquals(1, importing.await())
+            val liked = saving.await()
+            assertEquals(restored.id, liked.id)
+            assertEquals(listOf(newTrack.url, restoredTrack.url), liked.tracks.map { it.url })
+        }
+        coVerify(exactly = 1) { dao.upsert(match { it.id == restored.id && it.isPinned }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.id != restored.id }) }
+    }
+
+    @Test
+    fun aCustomPlaylistWithTheReservedTitleKeepsItsOwnTrack() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        val custom = playlistEntity.copy(title = LIKED_SONGS_TITLE)
+        coEvery { dao.getAll() } returns listOf(custom)
+        coEvery { dao.getById(custom.id) } returns custom
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+
+        val updated = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track)
+
+        assertEquals(custom.id, updated.id)
+        assertEquals("custom", updated.mode)
+        assertEquals(track.url, updated.tracks.single().url)
+        coVerify(exactly = 0) { dao.upsert(match { it.mode == LIKED_SONGS_MODE }) }
     }
 
     @Test
