@@ -37,6 +37,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,7 +50,6 @@ import com.lastwave.app.ui.theme.LocalLiquidGlassBackdrop
 import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
 import com.lastwave.app.ui.theme.liquidGlassChrome
 import com.lastwave.app.ui.theme.liquidGlassContainerColor
-import kotlin.math.roundToInt
 
 /**
  * Independent in-app playback volume slider for the player.
@@ -60,7 +61,7 @@ import kotlin.math.roundToInt
  *   1. Liquid Glass: Refracting glass chrome, frosted container and luminous accents.
  *   2. Frost Glass: Translucent white capsule tracks matching the player scrim overlay.
  *   3. Compose M3: High-contrast MaterialTheme color tokens for standard non-glass mode.
- * - Interactive left (mute/unmute) and right (max 100%) shortcut buttons.
+ * - Includes a mute shortcut and retains the max-volume shortcut for Cast.
  */
 @Composable
 fun VolumeSlider(
@@ -69,9 +70,11 @@ fun VolumeSlider(
     modifier: Modifier = Modifier,
     isTranslucent: Boolean = false,
     primaryColor: Color = MaterialTheme.colorScheme.primary,
+    isCasting: Boolean = false,
 ) {
-    var savedMuteVolume by remember { mutableFloatStateOf(if (volume > 0.05f) volume else 0.75f) }
+    var savedMuteVolume by remember(isCasting) { mutableFloatStateOf(if (volume > 0f) volume else 0.75f) }
     val displayFraction = volume.coerceIn(0f, 1f)
+    val sliderLabel = stringResource(if (isCasting) R.string.earhaven_cast_volume else R.string.earhaven_app_volume)
     val scrubHaptics = rememberScrubHaptics()
 
     // Visual style arbitration: Liquid Glass vs Frost Glass vs Compose M3
@@ -107,7 +110,7 @@ fun VolumeSlider(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
                 .then(
                     if (isGlassActive) {
                         Modifier.liquidGlassChrome(
@@ -137,7 +140,7 @@ fun VolumeSlider(
             // Mute / Restore shortcut button
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable(
                         onClick = hapticClick {
@@ -145,8 +148,7 @@ fun VolumeSlider(
                                 savedMuteVolume = volume
                                 onVolumeChange(0f)
                             } else {
-                                val target = savedMuteVolume.coerceIn(0.15f, 1f)
-                                onVolumeChange(target)
+                                onVolumeChange(savedMuteVolume)
                             }
                         },
                     ),
@@ -166,7 +168,7 @@ fun VolumeSlider(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp),
+                    .height(48.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
@@ -239,8 +241,9 @@ fun VolumeSlider(
                         scrubHaptics.onRelease()
                     },
                     valueRange = 0f..1f,
+                    steps = if (isCasting) 0 else 99,
                     interactionSource = interactionSource,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().semantics { contentDescription = sliderLabel },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.Transparent,
                         activeTrackColor = Color.Transparent,
@@ -256,20 +259,21 @@ fun VolumeSlider(
                 )
             }
 
-            // Max Volume shortcut button
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = hapticClick { onVolumeChange(1f) }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.VolumeUp,
-                    contentDescription = stringResource(R.string.earhaven_audio_max_volume),
-                    tint = iconColor,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (isCasting) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = hapticClick { onVolumeChange(1f) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VolumeUp,
+                        contentDescription = stringResource(R.string.earhaven_audio_max_volume),
+                        tint = iconColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -285,9 +289,10 @@ fun VolumeSlider(
     val state by player.stateWithoutProgress.collectAsStateWithLifecycle()
     VolumeSlider(
         volume = state.appVolume,
-        onVolumeChange = player::setAppVolume,
+        onVolumeChange = if (state.isCasting) player::setReceiverVolume else player::setAppVolume,
         modifier = modifier,
         isTranslucent = isTranslucent,
         primaryColor = primaryColor,
+        isCasting = state.isCasting,
     )
 }

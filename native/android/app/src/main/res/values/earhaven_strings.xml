@@ -124,6 +124,11 @@
     <string name="earhaven_player_repeat_off">Repeat off</string>
     <string name="earhaven_player_audio_controls">Audio controls</string>
     <string name="earhaven_app_volume">App volume</string>
+    <string name="earhaven_cast_volume">Cast volume</string>
+    <string name="earhaven_audio_volume_percent">%1$d%%</string>
+    <string name="earhaven_audio_volume_decrease">−1%</string>
+    <string name="earhaven_audio_volume_increase">+1%</string>
+    <string name="earhaven_audio_volume_reset">Reset to 100%</string>
     <string name="earhaven_audio_muted">Muted</string>
     <string name="earhaven_audio_mute">Mute</string>
     <string name="earhaven_audio_unmute">Unmute</string>

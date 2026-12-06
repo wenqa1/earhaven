@@ -122,7 +122,12 @@
     <string name="earhaven_player_repeat_all">列表循环</string>
     <string name="earhaven_player_repeat_off">循环播放已关闭</string>
     <string name="earhaven_player_audio_controls">音频控制</string>
-    <string name="earhaven_app_volume">应用音量</string>
+    <string name="earhaven_app_volume">应用内音量</string>
+    <string name="earhaven_cast_volume">投屏音量</string>
+    <string name="earhaven_audio_volume_percent">%1$d%%</string>
+    <string name="earhaven_audio_volume_decrease">−1%</string>
+    <string name="earhaven_audio_volume_increase">+1%</string>
+    <string name="earhaven_audio_volume_reset">恢复 100%</string>
     <string name="earhaven_audio_muted">已静音</string>
     <string name="earhaven_audio_mute">静音</string>
     <string name="earhaven_audio_unmute">取消静音</string>

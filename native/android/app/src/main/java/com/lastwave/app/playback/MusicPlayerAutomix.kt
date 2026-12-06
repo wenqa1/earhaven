@@ -172,7 +172,7 @@ internal fun MusicPlayer.cancelCrossfade(endAutoMix: Boolean = true) {
             standbyQueue = emptyList()
             standbyIndex = C.INDEX_UNSET
         }
-        player.volume = appVolume
+        player.volume = localPlaybackVolume
     }
 
     /**
@@ -277,8 +277,9 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
                 val rawIn = CrossfadeCurve.incomingGain(progress)
                 val rawOut = if (outgoing.playbackState == Player.STATE_ENDED) 0f else CrossfadeCurve.outgoingGain(progress)
                 val trim = CrossfadeCurve.headroom(rawIn, rawOut)
-                val inGain = (rawIn * trim).coerceIn(0f, 1f)
-                val outGain = (rawOut * trim).coerceIn(0f, 1f)
+                val baseVolume = localPlaybackVolume
+                val inGain = (rawIn * trim * baseVolume).coerceIn(0f, 1f)
+                val outGain = (rawOut * trim * baseVolume).coerceIn(0f, 1f)
 
                 player.volume = inGain
                 outgoing.volume = outGain
@@ -443,7 +444,7 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         standby.repeatMode = outgoing.repeatMode
         standby.playbackParameters = outgoing.playbackParameters
         overlapDurationMs = overlapMs
-        outgoing.volume = 1f
+        outgoing.volume = localPlaybackVolume
         standby.volume = 0f
         outgoing.removeListener(listener)
         outgoing.setAudioAttributes(outgoing.audioAttributes, false)

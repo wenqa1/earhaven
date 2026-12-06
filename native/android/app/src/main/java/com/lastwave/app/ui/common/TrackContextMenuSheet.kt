@@ -73,6 +73,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -399,6 +400,7 @@ fun TrackContextMenuSheet(
     artistAlbumViewModel: ArtistAlbumMenuViewModel = hiltViewModel(),
     trackLinkViewModel: TrackLinkViewModel = hiltViewModel(),
     exclusionViewModel: RecommendationExclusionMenuViewModel = hiltViewModel(),
+    onOpenAppVolume: (() -> Unit)? = null,
     onEditLocalCategories: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -549,6 +551,7 @@ fun TrackContextMenuSheet(
                 onRefreshArtwork = onRefreshArtwork,
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
+                onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
@@ -583,6 +586,7 @@ fun TrackContextMenuSheet(
                 onRefreshArtwork = onRefreshArtwork,
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
+                onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
@@ -622,6 +626,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     onRefreshArtwork: (() -> Unit)?,
     onRemoveFromPlaylist: (() -> Unit)?,
     onRemoveFromQueue: (() -> Unit)?,
+    onOpenAppVolume: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
@@ -735,6 +740,14 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     dismissMenu()
                 }
                 val actions = buildList<@Composable () -> Unit> {
+                    if (onOpenAppVolume != null) add {
+                        MenuActionRow(
+                            Icons.AutoMirrored.Filled.VolumeUp,
+                            stringResource(R.string.earhaven_app_volume),
+                            enabled = !dismissing,
+                            onClick = onOpenAppVolume,
+                        )
+                    }
                     add {
                         MenuActionRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.menu_add_queue), enabled = !dismissing) {
                             musicPlayer.addToQueue(playable)
@@ -906,6 +919,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
     onRefreshArtwork: (() -> Unit)?,
     onRemoveFromPlaylist: (() -> Unit)?,
     onRemoveFromQueue: (() -> Unit)?,
+    onOpenAppVolume: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
@@ -979,6 +993,15 @@ private fun ColumnScope.ClassicTrackMenuContent(
                             onClick = openVideo,
                         )
                     }
+                }
+                if (onOpenAppVolume != null) add { pos ->
+                    ClassicMenuActionRow(
+                        Icons.AutoMirrored.Filled.VolumeUp,
+                        stringResource(R.string.earhaven_app_volume),
+                        position = pos,
+                        enabled = !dismissing,
+                        onClick = onOpenAppVolume,
+                    )
                 }
                 if (onEditLocalCategories != null) add { pos ->
                     ClassicMenuActionRow(

@@ -158,6 +158,7 @@ import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -548,9 +549,13 @@ class MusicPlayer @Inject constructor(
     /** Local in-app playback volume (persisted). Never holds the cast level. */
     var appVolume: Float = 1f
         private set
+    internal val localPlaybackVolume: Float
+        get() = if (audioFocusDucked) appVolume * AudioFocusPolicy.DUCK_VOLUME else appVolume
     /** Last volume of the cast receiver; only meaningful while casting. */
     internal var castVolume: Float = 1f
     private var appVolumePersistJob: Job? = null
+    private class StreamSwapVolumeRamp(val deck: ExoPlayer)
+    private var streamSwapVolumeRamp: StreamSwapVolumeRamp? = null
     private var retryMediaId: String? = null
     internal val losslessBypassMediaIds = ConcurrentHashMap.newKeySet<String>()
     // Written by the settings collector, read on the main thread.
@@ -622,8 +627,7 @@ class MusicPlayer @Inject constructor(
     @Volatile private var focusPauseAwaitingRecovery = false
     /** Guard so pause() inside pauseForAudioFocus doesn't drop the restore flag. */
     @Volatile private var pausingForAudioFocus = false
-    /** Volume to re-apply when a duck ends; null when not ducked. */
-    @Volatile private var unduckedVolume: Float? = null
+    private var audioFocusDucked = false
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
         handleAudioFocusChange(change)
     }
@@ -2154,9 +2158,9 @@ class MusicPlayer @Inject constructor(
                         restoredPlayer.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch)
                     }
                 }
-                restoredPlayer.volume = appVolume
-                runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else appVolume) }
-                runCatching { autoMixCoordinator.get().setBaseVolume(appVolume) }
+                restoredPlayer.volume = localPlaybackVolume
+                runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else localPlaybackVolume) }
+                runCatching { autoMixCoordinator.get().setBaseVolume(localPlaybackVolume) }
             }
     }
 
@@ -2562,14 +2566,7 @@ class MusicPlayer @Inject constructor(
                     // Ignore our own (debounced) writes coming back and any
                     // stale value emitted while a newer one is pending.
                     if (appVolumePersistJob?.isActive == true) return@onMain
-                    if (kotlin.math.abs(vol - appVolume) < 1e-4f && _state.value.appVolume == appVolume) return@onMain
-                    appVolume = vol
-                    _state.update { if (it.isCasting) it else it.copy(appVolume = vol) }
-                    if (playerDelegate.isInitialized() && unduckedVolume == null) {
-                        runCatching { player.volume = vol }
-                    }
-                    runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else vol) }
-                    runCatching { autoMixCoordinator.get().setBaseVolume(vol) }
+                    applyAppVolume(vol)
                 }
             }
         }
@@ -3466,12 +3463,15 @@ class MusicPlayer @Inject constructor(
             runCatching { manager.requestAudioFocus(request) }
                 .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         }
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            setDucked(false)
+        } else {
             android.util.Log.w("MusicPlayer", "Audio focus request refused ($result)")
         }
     }
 
     private fun abandonMediaAudioFocus() {
+        setDucked(false)
         val manager = audioManager ?: return
         synchronized(audioFocusLock) {
             runCatching {
@@ -3507,13 +3507,11 @@ class MusicPlayer @Inject constructor(
         // transient one, so this assignment is unconditional.
         focusPauseAwaitingRecovery = autoRestore && playing
         if (playing) pauseInternal(focusInitiated = true)
+        if (!autoRestore) setDucked(false)
     }
 
     private fun restoreAfterAudioFocus() {
-        unduckedVolume?.let { level ->
-            unduckedVolume = null
-            if (playerDelegate.isInitialized()) runCatching { player.volume = level }
-        }
+        setDucked(false)
         if (!focusPauseAwaitingRecovery) return
         focusPauseAwaitingRecovery = false
         // The user paused by hand during the interruption: respect it.
@@ -3525,38 +3523,62 @@ class MusicPlayer @Inject constructor(
 
     /** Keeps playing at a reduced level while the holder asked for a duck. */
     private fun setDucked(ducked: Boolean) {
-        if (isCasting || !playerDelegate.isInitialized()) return
-        if (ducked) {
-            if (unduckedVolume != null) return
-            val current = runCatching { player.volume }.getOrDefault(appVolume)
-            val duckTarget = (AudioFocusPolicy.DUCK_VOLUME * appVolume).coerceIn(0f, 1f)
-            if (current <= duckTarget) return
-            unduckedVolume = current
-            runCatching { player.volume = duckTarget }
-        } else {
-            val level = unduckedVolume ?: appVolume
-            unduckedVolume = null
-            runCatching { player.volume = level }
+        if (audioFocusDucked == ducked || (ducked && isCasting)) return
+        audioFocusDucked = ducked
+        applyLocalPlaybackVolume()
+    }
+
+    private fun applyAppVolume(volume: Float) {
+        if (appVolume == volume) return
+        appVolume = volume
+        _state.update { if (it.isCasting) it else it.copy(appVolume = volume) }
+        applyLocalPlaybackVolume()
+    }
+
+    private fun applyLocalPlaybackVolume() {
+        val volume = localPlaybackVolume
+        runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else volume) }
+        val autoMix = autoMixCoordinator.get()
+        runCatching { autoMix.setBaseVolume(volume) }
+        if (!playerDelegate.isInitialized() || autoMix.isBlending || streamSwapVolumeRamp?.deck === player) return
+        runCatching {
+            if (outgoingPlayer != null) updateCrossfade(player.currentPosition)
+            else player.volume = volume
         }
     }
 
+    private fun finishStreamSwapVolumeRamp(ramp: StreamSwapVolumeRamp) {
+        if (streamSwapVolumeRamp !== ramp) return
+        streamSwapVolumeRamp = null
+        applyLocalPlaybackVolume()
+    }
+
     fun setAppVolume(volume: Float) = onMain {
+        if (!isCasting) setAndPersistLocalVolume(volume)
+    }
+
+    internal fun adjustAppVolume(percent: Int) = onMain {
+        if (isCasting) return@onMain
+        val currentPercent = (appVolume * 100).roundToInt()
+        setAndPersistLocalVolume((currentPercent + percent) / 100f)
+    }
+
+    internal fun setReceiverVolume(volume: Float) = onMain {
+        val receiver = castPlayback?.takeIf { it.active } ?: return@onMain
         val clamped = volume.coerceIn(0f, 1f)
-        if (isCasting) {
-            // Slider / volume keys drive the receiver only; local playback
-            // volume and its saved value stay untouched.
-            castVolume = clamped
-            _state.update { it.copy(appVolume = clamped) }
-            castPlayback?.setVolume(clamped)
-            return@onMain
-        }
-        appVolume = clamped
-        _state.update { it.copy(appVolume = clamped) }
-        if (playerDelegate.isInitialized() && unduckedVolume == null) {
-            runCatching { player.volume = clamped }
-        }
-        runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else clamped) }
-        runCatching { autoMixCoordinator.get().setBaseVolume(clamped) }
+        castVolume = clamped
+        _state.update { if (it.isCasting) it.copy(appVolume = clamped) else it }
+        receiver.setVolume(clamped)
+    }
+
+    internal fun adjustReceiverVolume(delta: Float) = onMain {
+        setReceiverVolume(castVolume + delta)
+    }
+
+    private fun setAndPersistLocalVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        if (appVolume == clamped) return
+        applyAppVolume(clamped)
         // Persist once the slider settles, not on every drag event (60-120/s
         // of DataStore writes). Each write also echoed back through the
         // collector below, snapping the slider/volume to an older value
@@ -8084,47 +8106,47 @@ class MusicPlayer @Inject constructor(
                     stagePendingQuality(updatedMediaItem.mediaId, swapCandidate)
                     stagePendingQuality(track.mediaIdKey(), swapCandidate)
                     track.videoId?.let { stagePendingQuality(it, swapCandidate) }
-                    val prevVolume = runCatching { player.volume }.getOrDefault(1f)
-                    // The output reopens for the new stream; a ramp makes that a dip, not a click.
-                    for (i in HOT_SWAP_INPLACE_FADE_STEPS - 1 downTo 0) {
-                        player.volume = prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS
-                        delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
-                    }
-                    if (!canSwap()) {
-                        if (player === swappedPlayer) player.volume = prevVolume
-                        swappingMediaId = null
-                        switchOutcome = "aborted"
-                        return@withContext
-                    }
-                    replaceMediaItemPreservingShuffle(currentIndex, updatedMediaItem)
-                    lastSeekTargetMs = swapTargetMs
-                    lastSeekAtElapsedMs = SystemClock.elapsedRealtime()
-                    player.seekTo(currentIndex, swapTargetMs)
-                    player.prepare()
-                    if (playWhenReady) {
-                        player.play()
-                    }
-                    applicationScope.launch(Dispatchers.Main.immediate) {
+                    val ramp = StreamSwapVolumeRamp(swappedPlayer)
+                    streamSwapVolumeRamp = ramp
+                    try {
+                        // The output reopens for the new stream; a ramp makes that a dip, not a click.
+                        for (i in HOT_SWAP_INPLACE_FADE_STEPS - 1 downTo 0) {
+                            swappedPlayer.volume = localPlaybackVolume * i / HOT_SWAP_INPLACE_FADE_STEPS
+                            delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
+                        }
+                        if (!canSwap()) {
+                            swappingMediaId = null
+                            switchOutcome = "aborted"
+                            return@withContext
+                        }
+                        replaceMediaItemPreservingShuffle(currentIndex, updatedMediaItem)
+                        lastSeekTargetMs = swapTargetMs
+                        lastSeekAtElapsedMs = SystemClock.elapsedRealtime()
+                        swappedPlayer.seekTo(currentIndex, swapTargetMs)
+                        swappedPlayer.prepare()
+                        if (playWhenReady) {
+                            swappedPlayer.play()
+                        }
+                        // Publish the new audio path promptly; the same upgrade job owns the
+                        // fade until it finishes or the next upgrade cancels it.
+                        publishResolvedQuality(swapCandidate, expectedMediaId = track.mediaIdKey())
+                        cacheCurrentTrackStream(swapCandidate)
+                        applyDacRoutingFor(dacRateFor(swapCandidate), swapCandidate.audioCodec)
+                        updateBitPerfectState()
                         withTimeoutOrNull(HOT_SWAP_READY_TIMEOUT_MS) {
                             while (swappedPlayer.playbackState == Player.STATE_BUFFERING) delay(20L)
                         }
-                        runCatching { swappedPlayer.setSeekParameters(SeekParameters.EXACT) }
                         delay(30L)
                         for (i in 1..HOT_SWAP_INPLACE_FADE_STEPS) {
-                            if (generation != playRequestGeneration.get()) break
-                            runCatching { player.volume = prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS }
+                            if (streamSwapVolumeRamp !== ramp || generation != playRequestGeneration.get() ||
+                                activePlayer !== swappedPlayer
+                            ) break
+                            swappedPlayer.volume = localPlaybackVolume * i / HOT_SWAP_INPLACE_FADE_STEPS
                             delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
                         }
-                        if (generation == playRequestGeneration.get()) {
-                            runCatching { player.volume = prevVolume }
-                        }
+                    } finally {
+                        finishStreamSwapVolumeRamp(ramp)
                     }
-
-                    // Update quality pill and signal path quality teller immediately
-                    publishResolvedQuality(swapCandidate, expectedMediaId = track.mediaIdKey())
-                    cacheCurrentTrackStream(swapCandidate)
-                    applyDacRoutingFor(dacRateFor(swapCandidate), swapCandidate.audioCodec)
-                    updateBitPerfectState()
 
                     logStreamEvent("stream-upgrade-swapped", swapCandidate, retry = 0)
                     android.util.Log.i(
@@ -8597,18 +8619,20 @@ class MusicPlayer @Inject constructor(
             )
 
             applicationScope.launch(Dispatchers.Main.immediate) {
-                val targetVolume = appVolume
+                val ramp = StreamSwapVolumeRamp(standby)
+                streamSwapVolumeRamp = ramp
                 val fadeStartedAtMs = SystemClock.elapsedRealtime()
                 try {
                     // Linear gains: both sides carry the same audio, so they sum to constant level.
                     for (step in 1..HOT_SWAP_FADE_STEPS) {
+                        val targetVolume = localPlaybackVolume
                         val progress = step.toFloat() / HOT_SWAP_FADE_STEPS
                         standby.volume = targetVolume * progress
                         live.volume = targetVolume * (1f - progress)
                         delay(HOT_SWAP_FADE_STEP_MS)
                     }
                 } finally {
-                    if (player === standby) standby.volume = appVolume
+                    finishStreamSwapVolumeRamp(ramp)
                     standby.setSeekParameters(SeekParameters.EXACT)
                     live.stop()
                     live.clearMediaItems()
