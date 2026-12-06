@@ -151,6 +151,51 @@ class ReleaseHistoryTest {
     }
 
     @Test
+    fun openingHistoryCancelsTheDialogTransferEvenWhenTheHistoryRequestFails() = runBlocking {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
+        val app = "earhaven-android-universal.apk"
+        val started = CompletableDeferred<Call>()
+        val finishResponse = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val page = when {
+                request.url.encodedPath.endsWith("/latest") -> updatePage("99.0.0", app)
+                request.url.encodedPath.endsWith("/$app") -> {
+                    started.complete(chain.call())
+                    check(finishResponse.await(15, TimeUnit.SECONDS))
+                    Page(body = "a")
+                }
+                else -> Page(code = 503)
+            }
+            response(request, page)
+        }.build()
+        val manager = AppUpdateManager(application, client)
+        val asset = requireNotNull(withTimeout(5_000) {
+            manager.updateInfo.first { it.showDialog }.downloadAsset
+        })
+
+        try {
+            manager.startUpdate(application, asset)
+            val transfer = withTimeout(15_000) { started.await() }
+
+            manager.showReleaseHistory()
+
+            assertThat(manager.releaseHistoryVisible.value).isTrue()
+            assertThat(manager.updateInfo.value.showDialog).isFalse()
+            assertThat(transfer.isCanceled()).isTrue()
+            assertThat(runCatching { manager.loadReleaseHistory() }.isFailure).isTrue()
+            finishResponse.countDown()
+            val stopped = withTimeout(5_000) { manager.updateDownload.first { !it.isBusy } }
+            assertThat(stopped.error).isNull()
+            assertThat(stopped.readyToInstall).isFalse()
+        } finally {
+            manager.cancelDownload()
+            finishResponse.countDown()
+        }
+    }
+
+    @Test
     fun refreshingAnOpenUpdateCancelsTheTransferForTheReplacedRelease() = runBlocking {
         val application = RuntimeEnvironment.getApplication()
         shadowOf(application.packageManager).setCanRequestPackageInstalls(true)

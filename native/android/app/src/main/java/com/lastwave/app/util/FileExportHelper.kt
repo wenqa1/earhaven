@@ -262,7 +262,7 @@ class FileExportHelper @Inject constructor(
     }
 
     /**
-     * Saves a rendered card bitmap to Pictures/LastWave via MediaStore.Images
+     * Saves a rendered card bitmap to Pictures/EarHaven via MediaStore.Images
      * with IS_PENDING handling for API 29+.
      */
     suspend fun saveImageToGallery(
@@ -273,7 +273,7 @@ class FileExportHelper @Inject constructor(
             val resolver = context.contentResolver
             val sanitized = sanitizeFilename(title)
             val filename = "lyrics_${sanitized}_${System.currentTimeMillis()}.png"
-            val relativePath = "${Environment.DIRECTORY_PICTURES}/LastWave"
+            val relativePath = "${Environment.DIRECTORY_PICTURES}/EarHaven"
 
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)

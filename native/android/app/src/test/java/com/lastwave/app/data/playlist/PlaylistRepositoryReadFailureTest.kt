@@ -163,6 +163,40 @@ class PlaylistRepositoryReadFailureTest {
     }
 
     @Test
+    fun aSameTitleWriteCanBeRetriedWithoutCreatingAnotherPlaylist() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack("chill", track) }.exceptionOrNull())
+        val updated = repository.createCustomWithTrack("chill", track)
+        assertEquals(playlistEntity.id, updated.id)
+        assertEquals(track.url, updated.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.id == playlistEntity.id }) }
+    }
+
+    @Test
+    fun firstLikedSongIsSavedAndPinnedInTheSameWrite() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getNewestByMode(LIKED_SONGS_MODE) } returns null
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack(LIKED_SONGS_TITLE, track) }.exceptionOrNull())
+        val liked = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track)
+        assertEquals(LIKED_SONGS_MODE, liked.mode)
+        assertTrue(liked.isPinned)
+        assertEquals(track.url, liked.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.isPinned && it.tracksJson.contains(track.url) }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
+    }
+
+    @Test
     fun trackReferenceLeasePreventsConcurrentPlaylistAdd() = runBlocking {
         coEvery { dao.getAll() } returns listOf(playlistEntity)
         coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)

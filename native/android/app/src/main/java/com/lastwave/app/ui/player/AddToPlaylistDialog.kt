@@ -616,11 +616,11 @@ internal fun AddToPlaylistDialog(
                     val existingPlaylist = sanitizedPlaylists.firstOrNull {
                         it.mode == "custom" && it.title.equals(cleanName, ignoreCase = true)
                     }
-                    if (existingPlaylist == null) {
-                        onCreate(cleanName)
-                    } else {
+                    if (existingPlaylist != null && containsTrack(existingPlaylist)) {
                         selectedPlaylistIds = setOf(existingPlaylist.id)
                         requestAdd(setOf(existingPlaylist.id))
+                    } else {
+                        onCreate(cleanName)
                     }
                     showCreateDialog = false
                 },

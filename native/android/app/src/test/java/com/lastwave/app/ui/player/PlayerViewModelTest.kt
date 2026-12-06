@@ -1,7 +1,11 @@
 package com.lastwave.app.ui.player
 
+import android.content.Context
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.local.MiscSettings
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.ytmusic.YtConnection
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
@@ -11,15 +15,20 @@ import com.lastwave.app.playback.PlaybackProgressState
 import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.ZeroVolumePlaybackObserver
 import com.lastwave.app.playback.queueRemovalUndo
+import com.lastwave.app.util.AppLocaleManager
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import java.io.FileNotFoundException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -36,7 +45,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class PlayerViewModelQueueUndoTest {
+class PlayerViewModelTest {
     @Test
     fun acceptedUndoOutlivesQueueScreenAndRestoresOriginalPosition() = runTest {
         val selected = PlayableTrack("Selected", "Artist")
@@ -132,7 +141,85 @@ class PlayerViewModelQueueUndoTest {
         }
     }
 
-    private fun createViewModel(player: MusicPlayer): PlayerViewModel {
+    @Test
+    fun submittedPlaylistStillSavesAfterItsFormCloses() = runTest {
+        val player = mockk<MusicPlayer> {
+            every { state } returns MutableStateFlow(MusicPlayerState())
+        }
+        val playlists = mockk<PlaylistRepository> {
+            every { changes } returns MutableSharedFlow()
+        }
+        val finishWrite = CompletableDeferred<Unit>()
+        coEvery { playlists.createCustomWithTrack("Road Trip", any()) } coAnswers {
+            finishWrite.await()
+            mockk()
+        }
+        val context = mockk<Context> {
+            every { getString(R.string.earhaven_playlist_track_added) } returns "Added"
+        }
+        mockkObject(AppLocaleManager.Companion)
+        every { AppLocaleManager.wrap(context) } returns context
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(player, context, playlists)
+        try {
+            val feedback = async { viewModel.toastMessage.first() }
+            val form = launch { viewModel.createPlaylistAndAdd("Road Trip", PlayableTrack("Tone", "Test")) }
+            runCurrent()
+            coVerify(exactly = 1) { playlists.createCustomWithTrack("Road Trip", any()) }
+            form.cancelAndJoin()
+            finishWrite.complete(Unit)
+
+            assertEquals("Added", feedback.await())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+            unmockkObject(AppLocaleManager.Companion)
+        }
+    }
+
+    @Test
+    fun failedOfflinePlaylistSaveReportsTheMissingTrackAfterItsFormCloses() = runTest {
+        val track = PlayableTrack("Tone", "Test", playbackUrl = "content://test/tone")
+        val player = mockk<MusicPlayer> {
+            every { state } returns MutableStateFlow(MusicPlayerState())
+        }
+        val offline = mockk<LocalOfflineRepository> {
+            every { playlists } returns MutableStateFlow(emptyList())
+        }
+        val finishWrite = CompletableDeferred<Unit>()
+        coEvery { offline.createPlaylist("Road Trip", listOf("content://test/tone")) } coAnswers {
+            finishWrite.await()
+            throw FileNotFoundException()
+        }
+        val context = mockk<Context> {
+            every { getString(R.string.local_unavailable_track) } returns "Track unavailable"
+        }
+        mockkObject(AppLocaleManager.Companion)
+        every { AppLocaleManager.wrap(context) } returns context
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(player, context, offline = offline)
+        try {
+            val feedback = async { viewModel.toastMessage.first() }
+            val form = launch { viewModel.createOfflinePlaylistAndAdd("Road Trip", track) }
+            runCurrent()
+            coVerify(exactly = 1) { offline.createPlaylist("Road Trip", listOf("content://test/tone")) }
+            form.cancelAndJoin()
+            finishWrite.complete(Unit)
+
+            assertEquals("Track unavailable", feedback.await())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+            unmockkObject(AppLocaleManager.Companion)
+        }
+    }
+
+    private fun createViewModel(
+        player: MusicPlayer,
+        context: Context = mockk(),
+        repository: PlaylistRepository = mockk { every { changes } returns MutableSharedFlow() },
+        offline: LocalOfflineRepository = mockk { every { playlists } returns MutableStateFlow(emptyList()) },
+    ): PlayerViewModel {
         every { player.chromeState } returns MutableStateFlow(PlaybackChromeState())
         every { player.progressState } returns MutableStateFlow(PlaybackProgressState())
         every { player.restoreSessionIfNeeded() } returns false
@@ -140,9 +227,9 @@ class PlayerViewModelQueueUndoTest {
         every { volumeObserver.snackbarEvent } returns MutableSharedFlow()
         every { player.zeroVolumePlaybackObserver } returns volumeObserver
         return PlayerViewModel(
-            context = mockk(),
+            context = context,
             player = player,
-            playlistRepository = mockk { every { changes } returns MutableSharedFlow() },
+            playlistRepository = repository,
             lyricsRepository = mockk(),
             canvasRepository = mockk(),
             settingsPreferences = mockk { every { settings } returns MutableStateFlow(MiscSettings()) },
@@ -157,7 +244,7 @@ class PlayerViewModelQueueUndoTest {
             downloadManager = mockk { every { downloads } returns MutableStateFlow(emptyMap()) },
             routeNavigator = mockk(),
             localMusicLibrary = mockk(),
-            localOfflineRepository = mockk { every { playlists } returns MutableStateFlow(emptyList()) },
+            localOfflineRepository = offline,
         )
     }
 }
