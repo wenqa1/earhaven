@@ -56,6 +56,7 @@ import com.lastwave.app.R
 import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -94,7 +95,7 @@ internal fun CreatePlaylistSheet(
             saving = true
             errorRes = null
             keyboardController?.hide()
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     onCreate(cleanName)
                 } catch (cancellation: CancellationException) {

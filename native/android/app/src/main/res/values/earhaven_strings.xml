@@ -118,6 +118,9 @@
     <string name="earhaven_player_pause">Pause</string>
     <string name="earhaven_player_unlike">Remove from favorites</string>
     <string name="earhaven_player_like">Add to favorites</string>
+    <string name="earhaven_player_liked">Added to favorites</string>
+    <string name="earhaven_player_unliked">Removed from favorites</string>
+    <string name="earhaven_player_like_failed">Couldn’t update favorites. Try again.</string>
     <string name="earhaven_player_shuffle_on">Shuffle on</string>
     <string name="earhaven_player_shuffle_off">Shuffle off</string>
     <string name="earhaven_player_repeat_one">Repeat one</string>

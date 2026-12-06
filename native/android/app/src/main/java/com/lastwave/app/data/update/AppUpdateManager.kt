@@ -274,6 +274,11 @@ class AppUpdateManager @Inject constructor(
 
     @Synchronized
     fun showReleaseHistory() {
+        val info = _updateInfo.value
+        val download = _updateDownload.value
+        if (info.showDialog && download.isBusy && download.asset == info.downloadAsset) {
+            cancelDownload()
+        }
         _releaseHistoryVisible.value = true
         _updateInfo.update { it.copy(showDialog = false) }
     }

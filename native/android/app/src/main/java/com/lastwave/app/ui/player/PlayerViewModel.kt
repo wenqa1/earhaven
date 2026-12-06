@@ -238,6 +238,7 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -928,8 +929,9 @@ class PlayerViewModel @Inject constructor(
 
     suspend fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
         if (title.isBlank()) return
-        playlistRepository.createCustomWithTrack(title, track.toGeneratedTrack())
-        _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
+        savePlaylistFromPlayer {
+            playlistRepository.createCustomWithTrack(title, track.toGeneratedTrack())
+        }
     }
 
     fun addToOfflinePlaylists(playlistIds: Set<String>, track: PlayableTrack) {
@@ -952,9 +954,42 @@ class PlayerViewModel @Inject constructor(
     suspend fun createOfflinePlaylistAndAdd(title: String, track: PlayableTrack) {
         val clean = title.trim()
         if (clean.isBlank()) return
-        val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: throw FileNotFoundException()
-        localOfflineRepository.createPlaylist(clean, listOf(url))
-        _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
+        savePlaylistFromPlayer {
+            val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: throw FileNotFoundException()
+            localOfflineRepository.createPlaylist(clean, listOf(url))
+        }
+    }
+
+    private suspend fun savePlaylistFromPlayer(write: suspend () -> Unit) {
+        // The form can disappear when the player opens a different route.
+        // Its await can be cancelled independently of the submitted write.
+        val save = viewModelScope.async {
+            try {
+                write()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return@async Result.failure<Unit>(error)
+            }
+            _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
+            Result.success(Unit)
+        }
+        val result = try {
+            save.await()
+        } catch (cancelled: CancellationException) {
+            // With the form gone, report an eventual failure through the player host.
+            viewModelScope.launch {
+                val error = save.await().exceptionOrNull() ?: return@launch
+                val message = if (error is FileNotFoundException) {
+                    R.string.local_unavailable_track
+                } else {
+                    R.string.earhaven_playlist_create_failed
+                }
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
+            }
+            throw cancelled
+        }
+        result.getOrThrow()
     }
 
     private suspend fun reportUnavailableTrack(error: Throwable) {
@@ -967,13 +1002,14 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val liked = trackLikeController.toggle(track)
-                _toastMessage.emit(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
+                val message = if (liked) R.string.earhaven_player_liked else R.string.earhaven_player_unliked
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like toggle failed", error)
                 // emit, not tryEmit: this flow has no buffer, so tryEmit was always dropped.
-                _toastMessage.emit("Couldn't update Liked Songs")
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }
@@ -986,7 +1022,7 @@ class PlayerViewModel @Inject constructor(
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like failed", error)
-                _toastMessage.emit("Couldn't update Liked Songs")
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }

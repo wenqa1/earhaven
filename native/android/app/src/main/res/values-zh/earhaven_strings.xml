@@ -117,6 +117,9 @@
     <string name="earhaven_player_pause">暂停</string>
     <string name="earhaven_player_unlike">取消收藏</string>
     <string name="earhaven_player_like">收藏曲目</string>
+    <string name="earhaven_player_liked">已收藏</string>
+    <string name="earhaven_player_unliked">已取消收藏</string>
+    <string name="earhaven_player_like_failed">收藏更新失败，请重试</string>
     <string name="earhaven_player_shuffle_on">随机播放已开启</string>
     <string name="earhaven_player_shuffle_off">随机播放已关闭</string>
     <string name="earhaven_player_repeat_one">单曲循环</string>
