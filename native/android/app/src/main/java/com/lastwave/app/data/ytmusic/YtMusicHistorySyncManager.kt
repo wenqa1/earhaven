@@ -7,7 +7,7 @@ import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlayableTrack
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
@@ -123,7 +123,7 @@ class YtMusicHistorySyncManager @Inject constructor(
         val advancing = s.isPlaying && !s.isBuffering
         val previouslyPlaying = wasPlaying
         wasPlaying = advancing
-        val track = s.current?.takeUnless(PlayableTrack::isWebDavTrack)
+        val track = s.current?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
         val key = track?.let { "${s.currentIndex}|${it.title}|${it.artist}|${it.album}" }
         val restarted = s.positionMs < RESTART_POSITION_MS && lastPositionMs > RESTART_FLOOR_MS
         val delta = s.positionMs - lastPositionMs

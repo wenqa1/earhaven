@@ -291,7 +291,7 @@ import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.isLocalTrack
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.playback.mediaIdKey
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
@@ -552,7 +552,7 @@ class PlayerViewModel @Inject constructor(
                 if (key != currentCanvasTrackKey) {
                     currentCanvasTrackKey = key
                     canvasJob?.cancel()
-                    if (track != null && enabled && !track.isWebDavTrack() && track.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE) {
+                    if (track != null && enabled && !track.isPrivateRemoteTrack() && track.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE) {
                         _canvasState.value = canvasRepository.cached(track)
                         canvasJob = viewModelScope.launch {
                             waitUntilAudible(track)
@@ -585,7 +585,7 @@ class PlayerViewModel @Inject constructor(
                                     snapshot.queue.getOrNull(snapshot.currentIndex + 1)
                                 }
                             }?.takeIf {
-                                !it.isWebDavTrack() && (it.videoId != track.videoId || it.title != track.title || it.artist != track.artist)
+                                !it.isPrivateRemoteTrack() && (it.videoId != track.videoId || it.title != track.title || it.artist != track.artist)
                             } ?: return@launch
                             delay(CANVAS_PREFETCH_DELAY_MS)
                             if (currentCanvasTrackKey != key) return@launch
@@ -662,7 +662,7 @@ class PlayerViewModel @Inject constructor(
 
     fun probeLyricsProviders() {
         val track = player.state.value.current ?: return
-        if (track.isWebDavTrack()) return
+        if (track.isPrivateRemoteTrack()) return
         probeLyricsJob?.cancel()
         val durationSeconds = if (player.state.value.durationMs > 0) {
             (player.state.value.durationMs / 1000).toInt()
@@ -691,7 +691,7 @@ class PlayerViewModel @Inject constructor(
         overrideProvider: com.lastwave.app.data.local.LyricsProvider? = spotLyricsOverride.first,
         excludedProviders: Set<com.lastwave.app.data.local.LyricsProvider> = spotLyricsOverride.second,
     ) {
-        if (track.isWebDavTrack()) {
+        if (track.isPrivateRemoteTrack()) {
             lyricsJob?.cancel()
             lyricsJob = null
             _lyricsState.value = LyricsUiState.Idle

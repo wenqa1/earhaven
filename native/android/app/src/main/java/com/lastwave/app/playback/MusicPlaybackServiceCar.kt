@@ -168,7 +168,7 @@ internal fun MusicPlaybackService.publishOriginOsLyrics(state: MusicPlayerState)
      * return another cut (one with only half the song, for example).
      */
 private suspend fun MusicPlaybackService.fetchOriginOsLrc(track: PlayableTrack): String? {
-        if (track.isWebDavTrack()) return null
+        if (track.isPrivateRemoteTrack()) return null
         val durationMs = withTimeoutOrNull(ORIGIN_OS_DURATION_WAIT_MS) {
             musicPlayer.state.first { state ->
                 state.current?.let(OriginOsMusicCard::trackKeyOf) == OriginOsMusicCard.trackKeyOf(track) &&

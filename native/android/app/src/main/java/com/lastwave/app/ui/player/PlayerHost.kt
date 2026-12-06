@@ -277,7 +277,7 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
@@ -951,7 +951,7 @@ internal fun PlayerArtwork(
     // the canvas is transparent.
     var sleeveCover by remember(canvas) { mutableFloatStateOf(0f) }
     Box(modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-        if (track.isWebDavTrack()) {
+        if (track.isPrivateRemoteTrack()) {
             Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Box
         }

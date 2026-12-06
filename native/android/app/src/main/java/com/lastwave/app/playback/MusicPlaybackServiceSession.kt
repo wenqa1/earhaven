@@ -120,9 +120,9 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
             !track.showId.isNullOrBlank() ||
             track.artist.equals("Podcast", ignoreCase = true)
         val (cleanTitle, cleanArtist) = cleanTrackMetadata(track.title, track.artist)
-        val privateTrack = track.isWebDavTrack()
+        val privateTrack = track.isPrivateRemoteTrack()
         val key = when {
-            privateTrack -> "webdav"
+            privateTrack -> "private-remote"
             isEpisode -> "podcast:${track.videoId.orEmpty()}"
             else -> "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
         }
@@ -170,7 +170,7 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
 
 internal fun MusicPlaybackService.announceNowPlaying(state: MusicPlayerState) {
         val track = state.current ?: return
-        if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
+        if (track.isPrivateRemoteTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
             !track.showId.isNullOrBlank() ||
             track.artist.equals("Podcast", ignoreCase = true)
         ) return
@@ -225,7 +225,7 @@ internal fun MusicPlaybackService.startDetector() {
                     continue
                 }
 
-                if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
+                if (track.isPrivateRemoteTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
                     !track.showId.isNullOrBlank() ||
                     track.artist.equals("Podcast", ignoreCase = true)
                 ) {
@@ -338,8 +338,12 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         val session = mediaSession ?: return
         updateMediaSessionVolumeRouting(state.isCasting, state.appVolume)
         publishSessionQueue(session, state)
-        val isLiked = track != null && trackLikeController.isLiked(track)
+        val isPrivate = track?.isPrivateRemoteTrack() == true
+        val publicTrack = track?.asExternalMediaMetadata(this)
+        val isLiked = !isPrivate && track != null && trackLikeController.isLiked(track)
         val signature = buildString {
+            append(isPrivate).append('|')
+            append(state.currentIndex).append('|')
             append(track?.title).append('|')
             append(track?.artist).append('|')
             append(track?.album).append('|')
@@ -357,7 +361,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         if (signature == systemStateSignature) return
         systemStateSignature = signature
 
-        val artUri = artworkUrl ?: track?.artworkUrl.orEmpty()
+        val artUri = if (isPrivate) "" else artworkUrl ?: track?.artworkUrl.orEmpty()
         runCatching {
             session.setMetadata(
                 MediaMetadataCompat.Builder()
@@ -367,9 +371,9 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         MediaMetadataCompat.METADATA_KEY_MEDIA_ID,
                         track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) } ?: state.currentIndex.toString(),
                     )
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track?.title.orEmpty())
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, track?.artist.orEmpty())
-                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track?.album.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, publicTrack?.title.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, publicTrack?.artist.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, publicTrack?.album.orEmpty())
                     .apply {
                         // Same artwork keys Media3 (and SimpMusic) publish: the
                         // cover URL in the three URI keys, only when there is one.
@@ -390,7 +394,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         // Media3 / SimpMusic style: one bitmap in DISPLAY_ICON and
                         // ALBUM_ART, capped at the platform's own metadata artwork
                         // limit so MediaSession never rescales (or recycles) it.
-                        val rawArt = artworkBitmap?.takeIf { !it.isRecycled }
+                        val rawArt = artworkBitmap?.takeIf { !isPrivate && !it.isRecycled }
                         val limit = sessionArtworkLimitPx
                         val art = if (rawArt != null && (rawArt.width > limit || rawArt.height > limit)) {
                             val scale = limit.toFloat() / maxOf(rawArt.width, rawArt.height)
@@ -495,15 +499,15 @@ internal fun MusicPlaybackService.updateMediaSessionVolumeRouting(isCasting: Boo
     }
 
 internal fun MusicPlaybackService.publishSessionQueue(session: MediaSessionCompat, state: MusicPlayerState) {
-        val signature = state.queue.joinToString(separator = "|") {
-            "${it.videoId.orEmpty()}:${it.title}:${it.artist}"
+        val signature = state.sourceLabel + "|" + state.queue.joinToString(separator = "|") {
+            "${it.isPrivateRemoteTrack()}:${it.videoId.orEmpty()}:${it.title}:${it.artist}"
         }
         if (signature == sessionQueueSignature) return
         sessionQueueSignature = signature
         val start = (state.currentIndex - MAX_CAR_QUEUE_BEFORE_CURRENT).coerceAtLeast(0)
         val end = (start + MAX_CAR_QUEUE_ITEMS).coerceAtMost(state.queue.size)
         val queue = (start until end).map { index ->
-            val track = state.queue[index]
+            val track = state.queue[index].asExternalMediaMetadata(this)
             MediaSessionCompat.QueueItem(
                 MediaDescriptionCompat.Builder()
                     .setMediaId("queue:$index")

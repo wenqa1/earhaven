@@ -293,7 +293,7 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.toGeneratedTrack
@@ -401,7 +401,7 @@ internal fun FullPlayer(
     onTryAnotherLyricsSource: (() -> Unit)? = null,
 ) {
     val track = state.current ?: return
-    val privateTrack = track.isWebDavTrack()
+    val privateTrack = track.isPrivateRemoteTrack()
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
     val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm) { if (!privateTrack) onDoubleTapLike() }

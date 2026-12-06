@@ -88,10 +88,11 @@ internal fun MusicPlaybackService.publishWidget(state: MusicPlayerState) {
         val otherAppIsPlaying = active?.packageName != packageName &&
             active?.playbackState?.state == PlatformPlaybackState.STATE_PLAYING
         if (!state.isPlaying && otherAppIsPlaying) return
-        val privateTrack = track.isWebDavTrack()
-        val title = if (privateTrack) getString(R.string.webdav_title) else track.title
-        val artist = if (privateTrack) "" else track.artist
-        val album = track.album.takeUnless { privateTrack }
+        val privateTrack = track.isPrivateRemoteTrack()
+        val publicTrack = track.asExternalMediaMetadata(this)
+        val title = publicTrack.title
+        val artist = publicTrack.artist
+        val album = publicTrack.album
         val art = artworkBitmap.takeUnless { privateTrack }
         val artUri = artworkUrl.takeUnless { privateTrack }
         val signature = "$title|$artist|${state.isPlaying}|$artUri|${art != null}"
@@ -156,7 +157,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
     }
 
 internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
-        if (track == null || track.isWebDavTrack()) {
+        if (track == null || track.isPrivateRemoteTrack()) {
             artworkRequestKey = ""
             artworkUrl = null
             artworkBitmap = null
@@ -306,8 +307,12 @@ internal fun MusicPlaybackService.toggleNotificationLike() {
     }
 }
 
-internal fun MusicPlaybackService.buildNotification(state: MusicPlayerState, art: Bitmap?): Notification {
-        val isLiked = state.current?.let { trackLikeController.isLiked(it) } == true
+internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, artwork: Bitmap?): Notification {
+        val current = playback.current
+        val isPrivate = current?.isPrivateRemoteTrack() == true
+        val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(this)) else playback
+        val art = artwork.takeUnless { isPrivate }
+        val isLiked = !isPrivate && current?.let { trackLikeController.isLiked(it) } == true
         val likeIcon = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite
         val likeLabel = if (isLiked) "Unlike song" else "Like song"
         val repeatState = NotificationRepeatAction.resolveRepeatState(state.repeatMode)
@@ -338,7 +343,7 @@ internal fun MusicPlaybackService.buildNotification(state: MusicPlayerState, art
             val playPauseLabel = if (state.isPlaying) "Pause" else "Play"
             return builder
                 .setSmallIcon(R.drawable.ic_launcher_logo)
-                .setContentTitle(state.current?.title ?: "LastWave")
+                .setContentTitle(state.current?.title ?: getString(R.string.app_name))
                 .setContentText(state.current?.artist ?: "Music player")
                 .setSubText(state.current?.album)
                 .setContentIntent(openAppPendingIntent())
@@ -404,7 +409,7 @@ internal fun MusicPlaybackService.buildNotification(state: MusicPlayerState, art
 
         return builder
             .setSmallIcon(R.drawable.ic_launcher_logo)
-            .setContentTitle(state.current?.title ?: "LastWave")
+            .setContentTitle(state.current?.title ?: getString(R.string.app_name))
             .setContentText(state.current?.artist ?: "Music player")
             .setSubText(state.current?.album)
             .setContentIntent(openAppPendingIntent())

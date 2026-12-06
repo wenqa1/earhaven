@@ -396,6 +396,7 @@ fun SettingsScreen(
     onOpenDownloads: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
     onOpenWebDav: () -> Unit = {},
+    onOpenFnMusic: () -> Unit = {},
     onOpenModules: () -> Unit = {},
     onOpenHomeSections: () -> Unit = {},
     onOpenExcludedSongs: () -> Unit = {},
@@ -2098,16 +2099,39 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_storage))
-                                SettingsGroup(rowCount = 2) { index, position ->
-                                    SettingsActionCard(
-                                        icon = if (index == 0) Icons.Filled.FolderOpen else Icons.Filled.CloudSync,
-                                        iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        title = stringResource(if (index == 0) R.string.settings_storage_title else R.string.webdav_title),
-                                        subtitle = stringResource(if (index == 0) R.string.settings_storage_sub else R.string.webdav_settings_description),
-                                        onClick = if (index == 0) onOpenStorage else onOpenWebDav,
-                                        position = position,
-                                    )
+                                SettingsGroup(rowCount = 3) { index, position ->
+                                    when (index) {
+                                        0 -> SettingsActionCard(
+                                            icon = Icons.Filled.FolderOpen,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.settings_storage_title),
+                                            subtitle = stringResource(R.string.settings_storage_sub),
+                                            onClick = onOpenStorage,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "storage.media",
+                                        )
+                                        1 -> SettingsActionCard(
+                                            icon = Icons.Filled.CloudSync,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.webdav_title),
+                                            subtitle = stringResource(R.string.webdav_settings_description),
+                                            onClick = onOpenWebDav,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "storage.webdav",
+                                        )
+                                        else -> SettingsActionCard(
+                                            icon = Icons.Filled.Album,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.fn_music_title),
+                                            subtitle = stringResource(R.string.fn_music_settings_description),
+                                            onClick = onOpenFnMusic,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "storage.fn_music",
+                                        )
+                                    }
                                 }
                             }
                         }

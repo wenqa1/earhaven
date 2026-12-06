@@ -3,7 +3,7 @@ package com.lastwave.app.widget.wave
 import android.content.Context
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlayableTrack
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -96,7 +96,7 @@ data class WaveWidgetState(
             playlists: List<WavePlaylistShortcut> = defaultShortcuts(),
             nowEpochMs: Long = System.currentTimeMillis(),
         ): WaveWidgetState {
-            val current = playerState.current?.takeUnless(PlayableTrack::isWebDavTrack)
+            val current = playerState.current?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
                 ?: return WaveWidgetState(
                     playlists = playlists.withDefaults(),
                     updatedAtEpochMs = nowEpochMs,
@@ -105,7 +105,7 @@ data class WaveWidgetState(
                 ?: playerState.queue.indexOf(current)
             val next = if (currentIndex >= 0) {
                 (currentIndex + 1..currentIndex + 4).mapNotNull { index ->
-                    playerState.queue.getOrNull(index)?.takeUnless(PlayableTrack::isWebDavTrack)
+                    playerState.queue.getOrNull(index)?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
                         ?.toWaveQueueTrack(index)
                 }
             } else {
