@@ -132,6 +132,7 @@ class SettingsViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val localMusicLibrary: LocalMusicLibrary,
     private val webDavRepository: com.lastwave.app.data.webdav.WebDavRepository,
+    private val fnMusicRepository: com.lastwave.app.data.fnmusic.FnMusicRepository,
     private val musicPlayer: MusicPlayer,
     private val downloadManager: TrackDownloadManager,
     private val directDownloads: com.lastwave.app.data.download.DirectDownloadRepository,
@@ -1005,6 +1006,7 @@ class SettingsViewModel @Inject constructor(
             }
             videoAudioConversion.get().clearSavedData {
                 webDavRepository.clearAllSavedData()
+                fnMusicRepository.clear()
                 downloadManager.clearAllDownloads()
                 directDownloads.clearAll()
                 discoverRepository.clearRecommendationExclusions()

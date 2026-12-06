@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fn_music_playback_auth">Your fnOS Music session expired. Sign in again.</string>
+    <string name="fn_music_playback_error">Could not play this track. Check your fnOS Music connection and try again.</string>
+</resources>

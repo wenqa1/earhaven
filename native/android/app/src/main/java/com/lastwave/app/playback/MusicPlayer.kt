@@ -99,6 +99,10 @@ import com.lastwave.app.data.lossless.LosslessAudioStream
 import com.lastwave.app.data.lossless.LosslessMusicApi
 import com.lastwave.app.data.network.NetworkMonitor
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.fnmusic.FN_MUSIC_SCHEME
+import com.lastwave.app.data.fnmusic.FnMusicException
+import com.lastwave.app.data.fnmusic.FnMusicProblem
+import com.lastwave.app.data.fnmusic.FnMusicRepository
 import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.webdav.WebDavRepository
 import com.lastwave.app.data.plugin.ModuleDrmFactory
@@ -189,6 +193,7 @@ class MusicPlayer @Inject constructor(
     private val discoverRepository: DiscoverRepository,
     private val playlistRepository: PlaylistRepository,
     private val webDavRepository: WebDavRepository,
+    private val fnMusicRepository: FnMusicRepository,
     internal val nativeAudioEngine: dagger.Lazy<NativeAudioEngine>,
     internal val audioEffectsEngine: AudioEffectsEngine,
     internal val applicationScope: CoroutineScope,
@@ -874,7 +879,7 @@ class MusicPlayer @Inject constructor(
      */
     private fun autoMixAnalysisInput(item: MediaItem): com.lastwave.app.playback.automix.analysis.AnalysisInput? {
         val uri = item.localConfiguration?.uri ?: return null
-        if (uri.scheme == "lastwave" || uri.scheme == WEBDAV_SCHEME) return null
+        if (uri.scheme == "lastwave" || uri.scheme == WEBDAV_SCHEME || uri.scheme == FN_MUSIC_SCHEME) return null
         val key = item.localConfiguration?.customCacheKey
         val spec = DataSpec.Builder().setUri(uri).setKey(key).build()
         if (uri.scheme != "http" && uri.scheme != "https") {
@@ -947,7 +952,7 @@ class MusicPlayer @Inject constructor(
 
     private fun recordLocalListenSignal(reason: Int, stopped: Boolean = false) {
         val previousTrack = _state.value.current ?: return
-        if (previousTrack.isWebDavTrack() || previousTrack.isLocalVideo()) return
+        if (previousTrack.isPrivateRemoteTrack() || previousTrack.isLocalVideo()) return
         val previousPositionMs = _state.value.positionMs
         val previousDurationMs = _state.value.durationMs
         if (previousTrack.mediaType == MediaType.PODCAST_EPISODE ||
@@ -1337,9 +1342,15 @@ class MusicPlayer @Inject constructor(
             cancelCrossfade()
             resolutionRequests.clear()
             val currentTrack = _state.value.current
-            if (currentTrack?.isWebDavTrack() == true) {
+            if (currentTrack != null && currentTrack.isPrivateRemoteTrack()) {
+                val problem = (error.cause as? FnMusicException)?.problem
+                val message = when {
+                    currentTrack.isWebDavTrack() -> R.string.webdav_playback_error
+                    problem == FnMusicProblem.AUTH -> R.string.fn_music_playback_auth
+                    else -> R.string.fn_music_playback_error
+                }
                 _state.update { it.copy(
-                    error = AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.webdav_playback_error),
+                    error = AppLocaleManager.wrap(appContext).getString(message),
                     isPlaying = false,
                     isBuffering = false,
                 ) }
@@ -1646,11 +1657,13 @@ class MusicPlayer @Inject constructor(
 
         val webDavFactory = ProgressiveMediaSource.Factory(webDavRepository.mediaDataSourceFactory(), extractorsFactory)
         val localVideoFactory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(appContext), extractorsFactory)
+        val fnMusicFactory = ProgressiveMediaSource.Factory(fnMusicRepository.mediaDataSourceFactory(), extractorsFactory)
         return object : MediaSource.Factory {
             override fun createMediaSource(mediaItem: MediaItem): MediaSource {
                 val config = mediaItem.localConfiguration
-                if (config?.uri?.scheme == WEBDAV_SCHEME) {
-                    return webDavFactory.createMediaSource(mediaItem)
+                when (config?.uri?.scheme) {
+                    WEBDAV_SCHEME -> return webDavFactory.createMediaSource(mediaItem)
+                    FN_MUSIC_SCHEME -> return fnMusicFactory.createMediaSource(mediaItem)
                 }
                 val scheme = config?.uri?.scheme
                 if ((scheme == ContentResolver.SCHEME_CONTENT || scheme == ContentResolver.SCHEME_FILE) &&
@@ -1693,6 +1706,7 @@ class MusicPlayer @Inject constructor(
                 defaultFactory.setLoadErrorHandlingPolicy(policy)
                 dashFactory.setLoadErrorHandlingPolicy(policy)
                 webDavFactory.setLoadErrorHandlingPolicy(policy)
+                fnMusicFactory.setLoadErrorHandlingPolicy(policy)
                 return this
             }
         }
@@ -2885,7 +2899,7 @@ class MusicPlayer @Inject constructor(
         latePreloadKey = null
         lastPreloadRetryMs = 0L
         // A podcast episode never seeds a music radio.
-        val radioAllowed = !track.isWebDavTrack() && startRadio && autoplaySimilarEnabled && track.mediaType == MediaType.SONG
+        val radioAllowed = !track.isPrivateRemoteTrack() && startRadio && autoplaySimilarEnabled && track.mediaType == MediaType.SONG
         radioQueueActive = radioAllowed
         startResolvedQueuePlayback(
             tracks = listOf(track),
@@ -5292,8 +5306,8 @@ class MusicPlayer @Inject constructor(
     }
 
     private fun startRadioQueue(seed: PlayableTrack, resumePlaybackImmediately: Boolean = false) {
-        // Podcast and private WebDAV queues are finite lists the user picked.
-        if (!canContinueQueueAutomatically || seed.mediaType != MediaType.SONG || seed.isWebDavTrack()) return
+        // Podcast and private server queues are finite lists the user picked.
+        if (!canContinueQueueAutomatically || seed.mediaType != MediaType.SONG || seed.isPrivateRemoteTrack()) return
         radioQueueLoadJob?.cancel()
         radioUsedSeeds.clear()
         currentRadioContinuationToken = null
@@ -5701,7 +5715,7 @@ class MusicPlayer @Inject constructor(
             } else {
                 val currentTrack = player.currentMediaItem?.toPlayableTrack()
                 if (autoplaySimilarEnabled && currentTrack != null && !isRepeatOne &&
-                    currentTrack.mediaType == MediaType.SONG && !currentTrack.isWebDavTrack()
+                    currentTrack.mediaType == MediaType.SONG && !currentTrack.isPrivateRemoteTrack()
                 ) {
                     radioQueueActive = true
                     _state.update { it.copy(isEndlessQueue = true) }
@@ -5893,7 +5907,7 @@ class MusicPlayer @Inject constructor(
         val hasNonPlaceholderUri = item.localConfiguration?.uri?.scheme?.let { it != "lastwave" } == true
         val windowResolved = hasNonPlaceholderUri && (isLocal || (prepared == null || !prepared.isExpired()))
         val positionMs = player.currentPosition.coerceAtLeast(0L)
-        val loggedTitle = _state.value.current?.let { if (it.isWebDavTrack()) "WebDAV" else it.title }
+        val loggedTitle = _state.value.current?.playbackLogTitle()
         android.util.Log.w(
             "MusicPlayer",
             "Silent window '$loggedTitle' (attempt $attempt): " +
@@ -7556,8 +7570,10 @@ class MusicPlayer @Inject constructor(
                 current?.videoId == expectedMediaId ||
                 (playerDelegate.isInitialized() && player.currentMediaItem?.mediaId == expectedMediaId)
             if (current != null && !matches) {
-                val expectedForLog = if (expectedMediaId.startsWith("local:$WEBDAV_SCHEME://")) "WebDAV" else expectedMediaId
-                val currentForLog = if (current.isWebDavTrack()) "WebDAV" else currentMediaId
+                val expectedForLog = if (expectedMediaId.startsWith("local:$WEBDAV_SCHEME://") ||
+                    expectedMediaId.startsWith("local:$FN_MUSIC_SCHEME://")
+                ) PRIVATE_PLAYBACK_LOG_LABEL else expectedMediaId
+                val currentForLog = if (current.isPrivateRemoteTrack()) PRIVATE_PLAYBACK_LOG_LABEL else currentMediaId
                 android.util.Log.d(
                     "MusicPlayer",
                     "Quality Pill: ignoring publishResolvedQuality for non-current track (expected=$expectedForLog, current=$currentForLog)",
@@ -9395,7 +9411,7 @@ class MusicPlayer @Inject constructor(
     }
 
     private fun publishLocalTrackQuality(track: PlayableTrack) {
-        if (track.isWebDavTrack() || track.isLocalVideo()) return
+        if (track.isPrivateRemoteTrack() || track.isLocalVideo()) return
         val url = track.playbackUrl ?: return
         val inspected = AudioHeaderInspector.inspectLocalTrackQuality(
             context = appContext,

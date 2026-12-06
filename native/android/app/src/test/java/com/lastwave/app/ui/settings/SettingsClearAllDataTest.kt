@@ -100,6 +100,7 @@ class SettingsClearAllDataTest {
 
     private lateinit var viewModel: SettingsViewModel
     private val localMusicLibrary = mockk<LocalMusicLibrary>()
+    private val fnMusicRepository = mockk<com.lastwave.app.data.fnmusic.FnMusicRepository>(relaxed = true)
     private val order = mutableListOf<String>()
 
     @Before
@@ -177,6 +178,7 @@ class SettingsClearAllDataTest {
             spotifyPreferences = spotifyPreferences,
             autoMixPreferences = autoMixPreferences,
             webDavRepository = mockk(relaxed = true),
+            fnMusicRepository = fnMusicRepository,
             context = RuntimeEnvironment.getApplication(),
         )
     }

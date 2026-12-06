@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fn_music_playback_auth">飞牛音乐登录已过期，请重新登录。</string>
+    <string name="fn_music_playback_error">暂时无法播放，请检查飞牛音乐连接后重试。</string>
+</resources>
