@@ -5,6 +5,10 @@ import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class ZeroVolumePlaybackObserverTest {
@@ -42,25 +46,19 @@ class ZeroVolumePlaybackObserverTest {
     }
 
     @Test
-    fun `attempting to press Play while volume is zero and pauseOnZeroVolume enabled blocks playback and emits snackbar event`() {
-        var enabled = true
-        val currentVolume = 0
-
+    fun `pressing play at zero sends a reminder only to the current observer`() = runTest {
         val observer = ZeroVolumePlaybackObserver(
-            context = null,
-            audioManager = null,
-            isPauseOnZeroVolumeEnabled = { enabled },
+            isPauseOnZeroVolumeEnabled = { true },
             isPlaying = { false },
             onPausePlayback = {},
             onResumePlayback = {},
-            initialVolume = currentVolume,
+            initialVolume = 0,
         )
+        val reminder = async(start = CoroutineStart.UNDISPATCHED) { observer.playBlockedAtZeroVolume.first() }
 
-        val shouldBlock = observer.shouldBlockPlayAction()
-
-        assertThat(shouldBlock).isTrue()
-        val emitted = observer.snackbarEvent.replayCache.firstOrNull()
-        assertThat(emitted).isEqualTo("Increase volume idiot !")
+        assertThat(observer.shouldBlockPlayAction()).isTrue()
+        reminder.await()
+        assertThat(observer.playBlockedAtZeroVolume.replayCache).isEmpty()
     }
 
     @Test
@@ -128,23 +126,21 @@ class ZeroVolumePlaybackObserverTest {
     }
 
     @Test
-    fun `when disabled pressing Play at zero volume works normally without blocking or snackbar`() {
-        var enabled = false
-
+    fun `when disabled pressing play at zero volume neither blocks nor signals`() = runTest {
         val observer = ZeroVolumePlaybackObserver(
-            context = null,
-            audioManager = null,
-            isPauseOnZeroVolumeEnabled = { enabled },
+            isPauseOnZeroVolumeEnabled = { false },
             isPlaying = { false },
             onPausePlayback = {},
             onResumePlayback = {},
             initialVolume = 0,
         )
+        val reminder = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
+            observer.playBlockedAtZeroVolume.first()
+        }
 
-        val shouldBlock = observer.shouldBlockPlayAction()
-
-        assertThat(shouldBlock).isFalse()
-        assertThat(observer.snackbarEvent.replayCache).isEmpty()
+        assertThat(observer.shouldBlockPlayAction()).isFalse()
+        testScheduler.runCurrent()
+        assertThat(reminder.isCompleted).isFalse()
     }
 
     @Test
@@ -195,9 +191,9 @@ class ZeroVolumePlaybackObserverTest {
     }
 
     @Test
-    fun `volume increase from zero jumps to 10 percent floor and resumes when pausedByZeroVolume is true`() {
+    fun `volume increase from zero to one resumes at the chosen system volume`() {
         val audioManager = mockk<AudioManager>(relaxed = true)
-        every { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 100
+        every { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 15
 
         var resumeCalled = false
         var isPlaying = true
@@ -219,53 +215,17 @@ class ZeroVolumePlaybackObserverTest {
         observer.onVolumeChanged(currentVolume = 0, isMuted = false)
         assertThat(observer.pausedByZeroVolume).isTrue()
 
-        // Volume increases from 0 to 1 (below 10% floor of 10)
         observer.onVolumeChanged(currentVolume = 1, isMuted = false)
-
-        verify(exactly = 1) { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 10, 0) }
-        assertThat(resumeCalled).isTrue()
-        assertThat(observer.pausedByZeroVolume).isFalse()
-        assertThat(observer.lastKnownVolume).isEqualTo(10)
-    }
-
-    @Test
-    fun `volume increase from zero at or above 10 percent preserves volume and resumes without setStreamVolume`() {
-        val audioManager = mockk<AudioManager>(relaxed = true)
-        every { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 100
-
-        var resumeCalled = false
-        var isPlaying = true
-
-        val observer = ZeroVolumePlaybackObserver(
-            context = null,
-            audioManager = audioManager,
-            isPauseOnZeroVolumeEnabled = { true },
-            isPlaying = { isPlaying },
-            onPausePlayback = { isPlaying = false },
-            onResumePlayback = {
-                resumeCalled = true
-                isPlaying = true
-            },
-            initialVolume = 15,
-        )
-
-        // Drop to 0 -> auto-pause
-        observer.onVolumeChanged(currentVolume = 0, isMuted = false)
-        assertThat(observer.pausedByZeroVolume).isTrue()
-
-        // Volume increases from 0 to 25 (above 10% floor)
-        observer.onVolumeChanged(currentVolume = 25, isMuted = false)
 
         verify(exactly = 0) { audioManager.setStreamVolume(any(), any(), any()) }
         assertThat(resumeCalled).isTrue()
         assertThat(observer.pausedByZeroVolume).isFalse()
-        assertThat(observer.lastKnownVolume).isEqualTo(25)
+        assertThat(observer.lastKnownVolume).isEqualTo(1)
     }
 
     @Test
-    fun `volume increase from zero when not pausedByZeroVolume does not jump to 10 percent or resume`() {
+    fun `raising volume leaves manually paused playback and system volume alone`() {
         val audioManager = mockk<AudioManager>(relaxed = true)
-        every { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 100
 
         var resumeCalled = false
 
