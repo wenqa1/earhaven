@@ -24,6 +24,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URI
@@ -398,7 +399,11 @@ class LocalOfflineRepository @Inject constructor(
                 createdAtMs = now,
                 updatedAtMs = now,
             )
-            commitLocked(snapshot.copy(playlists = listOf(created) + snapshot.playlists))
+            try {
+                commitLocked(snapshot.copy(playlists = listOf(created) + snapshot.playlists), reportFailure = true)
+            } catch (error: FileNotFoundException) {
+                throw IOException("Could not save offline playlist", error)
+            }
             created
         }
     }

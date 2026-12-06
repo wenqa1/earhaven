@@ -83,11 +83,7 @@ fun AppUpdateDialogHost(viewModel: AppUpdateDialogViewModel = hiltViewModel()) {
         onUpdate = { manager.startUpdate(context, asset) },
         onCancelDownload = manager::cancelDownload,
         onViewHistory = manager::showReleaseHistory,
-        onClose = { skipThisVersion ->
-            if (download.asset == asset) manager.cancelDownload()
-            if (skipThisVersion) manager.dismissUpdate(info.latestVersion)
-            manager.hideDialog()
-        },
+        onClose = { skipThisVersion -> manager.closeUpdateDialog(info.latestVersion, asset, skipThisVersion) },
     )
 }
 
@@ -103,7 +99,7 @@ private fun AppUpdateDialog(
     onViewHistory: () -> Unit,
     onClose: (skipThisVersion: Boolean) -> Unit,
 ) {
-    var skipThisVersion by rememberSaveable { mutableStateOf(false) }
+    var skipThisVersion by rememberSaveable(info.latestVersion) { mutableStateOf(false) }
     Dialog(
         onDismissRequest = { onClose(skipThisVersion) },
         properties = DialogProperties(usePlatformDefaultWidth = false),

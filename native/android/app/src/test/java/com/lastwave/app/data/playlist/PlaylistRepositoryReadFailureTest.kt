@@ -145,6 +145,35 @@ class PlaylistRepositoryReadFailureTest {
     }
 
     @Test
+    fun createCustomReportsAnUpsertFailureAndCanBeRetried() = runTest {
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val writeFailure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws writeFailure andThen Unit
+
+        assertEquals(writeFailure, runCatching { repository.createCustom("Road Trip") }.exceptionOrNull())
+        assertEquals("Road Trip", repository.createCustom("Road Trip").title)
+        coVerify(exactly = 2) { dao.upsert(match { it.title == "Road Trip" }) }
+    }
+
+    @Test
+    fun createCustomWithTrackOnlyCommitsAPlaylistThatIncludesTheTrack() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack("Road Trip", track) }.exceptionOrNull())
+        val playlist = repository.createCustomWithTrack("Road Trip", track)
+        assertEquals(track.url, playlist.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.tracksJson.contains(track.url) }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
+    }
+
+    @Test
     fun trackReferenceLeasePreventsConcurrentPlaylistAdd() = runBlocking {
         coEvery { dao.getAll() } returns listOf(playlistEntity)
         coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)

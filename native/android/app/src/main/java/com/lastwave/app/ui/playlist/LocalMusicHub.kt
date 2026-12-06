@@ -318,7 +318,7 @@ class LocalMusicHubViewModel @Inject constructor(
         offlineRepository.setAllLiked(tracks.map(GeneratedTrack::url), liked)
     }
 
-    fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack> = emptyList()) = editOfflineLibrary {
+    suspend fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack>) {
         offlineRepository.createPlaylist(name, initialTracks.map(GeneratedTrack::url))
     }
 

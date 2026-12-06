@@ -432,23 +432,17 @@ class PlaylistViewModel @Inject constructor(
     fun openCreateDialog() = _uiState.update { it.copy(createDialogVisible = true) }
     fun dismissCreateDialog() = _uiState.update { it.copy(createDialogVisible = false) }
 
-    internal fun createCustomPlaylist(title: String, createdMessage: String, failureMessage: String) {
+    internal suspend fun createCustomPlaylist(title: String, createdMessage: String) {
         if (title.isBlank() || !_uiState.value.createDialogVisible) return
-        _uiState.update { it.copy(createDialogVisible = false, toastMessage = null) }
-        viewModelScope.launch {
-            val playlist = try {
-                playlistRepository.createCustom(title)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                _uiState.update { it.copy(toastMessage = failureMessage) }
-                return@launch
-            }
-            _uiState.update {
-                it.copy(expandedIds = it.expandedIds + playlist.id, toastMessage = createdMessage)
-            }
-            load()
+        val playlist = playlistRepository.createCustom(title)
+        _uiState.update {
+            it.copy(
+                createDialogVisible = false,
+                expandedIds = it.expandedIds + playlist.id,
+                toastMessage = createdMessage,
+            )
         }
+        load()
     }
 
     fun requestRename(id: Long) = _uiState.update { it.copy(renamePlaylistId = id) }

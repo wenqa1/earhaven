@@ -926,15 +926,10 @@ class PlayerViewModel @Inject constructor(
         return ytMusicLibraryManager.findCachedDuplicatePlaylistIds(remoteIds, generatedTrack)
     }
 
-    fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
+    suspend fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
         if (title.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                val playlist = playlistRepository.createCustom(title)
-                checkNotNull(playlistRepository.addTrack(playlist.id, track.toGeneratedTrack()))
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
-            }.onFailure { reportUnavailableTrack(it) }
-        }
+        playlistRepository.createCustomWithTrack(title, track.toGeneratedTrack())
+        _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
     }
 
     fun addToOfflinePlaylists(playlistIds: Set<String>, track: PlayableTrack) {
@@ -954,16 +949,12 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun createOfflinePlaylistAndAdd(title: String, track: PlayableTrack) {
+    suspend fun createOfflinePlaylistAndAdd(title: String, track: PlayableTrack) {
         val clean = title.trim()
-        val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: return
         if (clean.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                localOfflineRepository.createPlaylist(clean, listOf(url))
-                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
-            }.onFailure { reportUnavailableTrack(it) }
-        }
+        val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: throw FileNotFoundException()
+        localOfflineRepository.createPlaylist(clean, listOf(url))
+        _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
     }
 
     private suspend fun reportUnavailableTrack(error: Throwable) {

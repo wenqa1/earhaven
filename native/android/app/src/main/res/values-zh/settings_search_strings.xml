@@ -22,8 +22,8 @@
     <string name="settings_search_software_volume_sub">在应用内调节音量，无需调节 USB DAC 的硬件音量</string>
     <string name="settings_search_loudness_sub">使用 ReplayGain 平衡歌曲或专辑之间的音量</string>
     <string name="settings_search_autoeq_sub">用 AutoEQ 耳机配置和参数均衡器校正声音</string>
-    <string name="settings_search_volume_panel_eq">在音量面板显示 AutoEQ</string>
-    <string name="settings_search_volume_panel_eq_sub">在播放器的音频控制面板显示 AutoEQ 和参数均衡器</string>
+    <string name="settings_search_volume_panel_eq">在音量面板显示耳机校准</string>
+    <string name="settings_search_volume_panel_eq_sub">从播放器的音频面板打开耳机校准和参数均衡</string>
     <string name="settings_search_accent_sub">选择预设或自定义主题颜色</string>
     <string name="settings_search_lyrics_animation_sub">选择播放时歌词的动画和高亮效果</string>
     <string name="settings_search_word_by_word_sub">在逐字歌词和逐行歌词之间切换</string>

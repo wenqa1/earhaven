@@ -155,6 +155,7 @@ import com.lastwave.app.data.model.RecentTrack
 import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.music.HomeChip
 import com.lastwave.app.data.music.HomeShelf
+import com.lastwave.app.data.playlist.LOCAL_SONGS_TITLE
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveShuffleButton
@@ -1022,7 +1023,12 @@ fun FeedScreen(
                                                         contentType = { "preview_queue" },
                                                     ) { pq ->
                                                         FeedMediaCard(
-                                                            title = pq.title,
+                                                            title = when (pq.title) {
+                                                                LOCAL_SONGS_TITLE -> stringResource(R.string.earhaven_local_songs)
+                                                                "My Mix" -> stringResource(R.string.earhaven_home_my_mix)
+                                                                "New Releases" -> stringResource(R.string.earhaven_home_new_releases)
+                                                                else -> pq.title
+                                                            },
                                                             subtitle = stringResource(R.string.pd_track_count, pq.tracks.size),
                                                             artworkUrl = pq.artworkUrl,
                                                             fallbackIcon = Icons.AutoMirrored.Filled.QueueMusic,

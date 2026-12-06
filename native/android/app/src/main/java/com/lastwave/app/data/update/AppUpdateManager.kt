@@ -158,11 +158,13 @@ class AppUpdateManager @Inject constructor(
                     }
                 }
                 if (release == null) {
-                    _updateInfo.update {
-                        UpdateInfo(
-                            currentVersion = it.currentVersion,
-                            message = if (isSilent) null else strings.getString(R.string.update_no_release),
-                        )
+                    synchronized(this@AppUpdateManager) {
+                        _updateInfo.update {
+                            UpdateInfo(
+                                currentVersion = it.currentVersion,
+                                message = if (isSilent) null else strings.getString(R.string.update_no_release),
+                            )
+                        }
                     }
                     return@launch
                 }
@@ -171,32 +173,30 @@ class AppUpdateManager @Inject constructor(
                 val bestAsset = installableAsset(release, currentVersion)
                 val hasNewer = bestAsset != null
                 val cleanTag = release.tag.removePrefix("v").removePrefix("V")
-                val dismissedVersion = prefs.getString("dismissed_version", null)
-                val isDismissed = dismissedVersion == cleanTag
-
-                // Like the desktop app: a new, not-dismissed release opens the
-                // update dialog by itself once per launch.
-                val autoOpen = isSilent && hasNewer && !isDismissed && !autoDialogShown
-                if (autoOpen) autoDialogShown = true
-                _updateInfo.update {
-                    it.copy(
-                        isChecking = false,
-                        isUpdateAvailable = hasNewer,
-                        latestVersion = cleanTag,
-                        currentVersion = currentVersion,
-                        releaseNotes = release.notes,
-                        releaseTitle = release.title,
-                        publishedAt = release.publishedAt,
-                        showDialog = it.showDialog || autoOpen,
-                        downloadAsset = bestAsset,
-                        isDismissed = isDismissed,
-                        message = when {
-                            isSilent -> null
-                            hasNewer -> strings.getString(R.string.earhaven_update_latest, cleanTag)
-                            versionIsNewer -> strings.getString(R.string.earhaven_update_no_compatible_apk, cleanTag)
-                            else -> strings.getString(R.string.earhaven_update_latest_installed, currentVersion)
-                        },
-                    )
+                synchronized(this@AppUpdateManager) {
+                    val isDismissed = prefs.getString("dismissed_version", null) == cleanTag
+                    val autoOpen = isSilent && hasNewer && !isDismissed && !autoDialogShown
+                    if (autoOpen) autoDialogShown = true
+                    _updateInfo.update {
+                        it.copy(
+                            isChecking = false,
+                            isUpdateAvailable = hasNewer,
+                            latestVersion = cleanTag,
+                            currentVersion = currentVersion,
+                            releaseNotes = release.notes,
+                            releaseTitle = release.title,
+                            publishedAt = release.publishedAt,
+                            showDialog = it.showDialog || autoOpen,
+                            downloadAsset = bestAsset,
+                            isDismissed = isDismissed,
+                            message = when {
+                                isSilent -> null
+                                hasNewer -> strings.getString(R.string.earhaven_update_latest, cleanTag)
+                                versionIsNewer -> strings.getString(R.string.earhaven_update_no_compatible_apk, cleanTag)
+                                else -> strings.getString(R.string.earhaven_update_latest_installed, currentVersion)
+                            },
+                        )
+                    }
                 }
             } catch (_: Exception) {
                 _updateInfo.update {
@@ -239,10 +239,11 @@ class AppUpdateManager @Inject constructor(
         )
     }
 
+    @Synchronized
     fun dismissUpdate(version: String) {
         val clean = version.removePrefix("v").removePrefix("V")
         prefs.edit().putString("dismissed_version", clean).apply()
-        _updateInfo.update { it.copy(isDismissed = true) }
+        _updateInfo.update { if (it.latestVersion == clean) it.copy(isDismissed = true) else it }
     }
 
     /** Settings' "Update Ready" and the banner open the in-app dialog, not the browser. */
@@ -252,12 +253,18 @@ class AppUpdateManager @Inject constructor(
     fun showDialog() = _updateInfo.update { it.copy(showDialog = true) }
 
     @Synchronized
-    fun hideDialog() = _updateInfo.update { it.copy(showDialog = false) }
+    internal fun closeUpdateDialog(version: String, asset: ReleaseAsset, skipVersion: Boolean) {
+        val info = _updateInfo.value
+        if (!info.showDialog || info.latestVersion != version || info.downloadAsset != asset) return
+        if (_updateDownload.value.asset == asset) cancelDownload()
+        if (skipVersion) dismissUpdate(version)
+        _updateInfo.update { it.copy(showDialog = false) }
+    }
 
     @Synchronized
     fun showReleaseHistory() {
         _releaseHistoryVisible.value = true
-        hideDialog()
+        _updateInfo.update { it.copy(showDialog = false) }
     }
 
     @Synchronized
@@ -483,12 +490,10 @@ class AppUpdateManager @Inject constructor(
 
     fun isNewerVersion(remote: String, local: String): Boolean {
         if (remote.isBlank() || local.isBlank()) return false
-        val cleanRemote = remote.removePrefix("v").removePrefix("V").substringBefore("-")
-        val cleanLocal = local.removePrefix("v").removePrefix("V").substringBefore("-")
-        if (cleanRemote == cleanLocal) return false
-
-        val rParts = cleanRemote.split(".").mapNotNull { it.toIntOrNull() }
-        val cParts = cleanLocal.split(".").mapNotNull { it.toIntOrNull() }
+        val cleanRemote = remote.removePrefix("v").removePrefix("V").substringBefore('+')
+        val cleanLocal = local.removePrefix("v").removePrefix("V").substringBefore('+')
+        val rParts = cleanRemote.substringBefore('-').split('.').map { it.toIntOrNull() ?: return false }
+        val cParts = cleanLocal.substringBefore('-').split('.').map { it.toIntOrNull() ?: return false }
 
         val maxLen = maxOf(rParts.size, cParts.size)
         for (i in 0 until maxLen) {
@@ -497,7 +502,7 @@ class AppUpdateManager @Inject constructor(
             if (r > c) return true
             if (r < c) return false
         }
-        return false
+        return '-' !in cleanRemote && '-' in cleanLocal
     }
 
     companion object {

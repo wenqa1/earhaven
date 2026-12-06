@@ -641,6 +641,8 @@ internal fun QuickTileCard(
                     text = when {
                         isYtLikedTile -> stringResource(R.string.earhaven_liked_online)
                         isLocalLikedTile -> stringResource(R.string.earhaven_liked_songs)
+                        isNewReleasesTile -> stringResource(R.string.earhaven_home_new_releases)
+                        isMyMixTile -> stringResource(R.string.earhaven_home_my_mix)
                         tile.collection == "discover_mix" && tile.title == "Discover Mix" -> stringResource(R.string.earhaven_home_mix)
                         isDiscoverTile && tile.title == "Discover" -> stringResource(R.string.earhaven_home_discover)
                         else -> tile.title
@@ -655,13 +657,14 @@ internal fun QuickTileCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val finalSubtitle = when {
-                    isNewReleasesTile -> stringResource(R.string.earhaven_home_new_releases)
+                    isNewReleasesTile -> null
+                    isMyMixTile && tile.subtitle == "Endless radio" -> stringResource(R.string.home_section_infinite_radio_title)
                     isLikedTile && tile.subtitle == "Your collection" -> stringResource(R.string.earhaven_home_collection)
                     isDiscoverTile && tile.subtitle == "Made for you" -> stringResource(R.string.earhaven_home_for_you)
                     isMixTile && tile.subtitle == "New discoveries" -> stringResource(R.string.earhaven_home_new_discoveries)
                     else -> tile.subtitle ?: stringResource(if (tile.actionVideoId != null) R.string.earhaven_home_track else R.string.earhaven_home_playlist)
                 }
-                if (finalSubtitle.isNotEmpty()) {
+                if (!finalSubtitle.isNullOrEmpty()) {
                     Text(
                         text = finalSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(

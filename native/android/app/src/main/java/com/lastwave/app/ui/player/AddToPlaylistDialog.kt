@@ -350,7 +350,7 @@ internal fun AddToPlaylistDialogHost(
     onAdd: (Set<Long>, Set<Long>) -> Unit,
     onFindDuplicates: suspend (Set<Long>) -> Set<Long>,
     onFindCachedDuplicates: suspend (Set<Long>) -> Set<Long>,
-    onCreate: (String) -> Unit,
+    onCreate: suspend (String) -> Unit,
 ) {
     if (track.videoId.isNullOrBlank() && track.isLocalTrack()) {
         val offlinePlaylists by viewModel.offlinePlaylists.collectAsStateWithLifecycle()
@@ -390,7 +390,7 @@ internal fun AddToPlaylistDialog(
     onAdd: (Set<Long>, Set<Long>) -> Unit,
     onFindDuplicates: suspend (Set<Long>) -> Set<Long>,
     onFindCachedDuplicates: suspend (Set<Long>) -> Set<Long>,
-    onCreate: (String) -> Unit,
+    onCreate: suspend (String) -> Unit,
 ) {
     val generatedTrack = remember(track) { track.toGeneratedTrack() }
     val videoId = remember(generatedTrack) { generatedTrack.youtubeVideoIdOrNull() }
@@ -406,6 +406,8 @@ internal fun AddToPlaylistDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val selectedPlaylists = sanitizedPlaylists.filter { it.id in selectedPlaylistIds }
+    val likedPlaylistTitle = stringResource(com.lastwave.app.R.string.earhaven_liked_songs)
+    fun titleFor(playlist: SavedPlaylist) = if (playlist.mode == LIKED_SONGS_MODE) likedPlaylistTitle else playlist.title
     val playlistListMaxHeight = (LocalConfiguration.current.screenHeightDp.dp - 360.dp)
         .coerceIn(180.dp, 410.dp)
 
@@ -467,7 +469,7 @@ internal fun AddToPlaylistDialog(
                 title = { Text(stringResource(com.lastwave.app.R.string.add_dup_single_title)) },
                 text = {
                     Text(
-                        stringResource(com.lastwave.app.R.string.add_dup_single_text, track.title, track.artist, playlist.title),
+                        stringResource(com.lastwave.app.R.string.add_dup_single_text, track.title, track.artist, titleFor(playlist)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 },
@@ -535,7 +537,7 @@ internal fun AddToPlaylistDialog(
                                 ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            playlist.title,
+                                            titleFor(playlist),
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -754,7 +756,7 @@ internal fun AddToPlaylistDialog(
                                 )
                                 Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
                                     Text(
-                                        playlist.title,
+                                        titleFor(playlist),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -824,7 +826,7 @@ private fun AddToOfflinePlaylistDialog(
     playlists: List<LocalOfflineRepository.OfflinePlaylist>,
     onDismiss: () -> Unit,
     onAdd: (Set<String>) -> Unit,
-    onCreate: (String) -> Unit,
+    onCreate: suspend (String) -> Unit,
 ) {
     var selectedIds by remember(track) { mutableStateOf(emptySet<String>()) }
     var showCreateDialog by remember { mutableStateOf(false) }

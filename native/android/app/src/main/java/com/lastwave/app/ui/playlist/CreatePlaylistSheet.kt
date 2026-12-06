@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -43,7 +44,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -51,7 +54,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.lastwave.app.R
 import com.lastwave.app.ui.common.LiquidGlassBottomSheet
+import java.io.FileNotFoundException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -62,12 +68,16 @@ internal fun CreatePlaylistSheet(
     nameLabel: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
+    onCreate: suspend (String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var saving by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { value -> value != SheetValue.Hidden || !saving },
+    )
 
     LiquidGlassBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         contentWindowInsets = { WindowInsets.safeDrawing },
@@ -75,14 +85,28 @@ internal fun CreatePlaylistSheet(
         val colors = MaterialTheme.colorScheme
         val focusRequester = remember { FocusRequester() }
         val keyboardController = LocalSoftwareKeyboardController.current
+        val scope = rememberCoroutineScope()
         val cleanName = name.trim()
-        var submitted by remember { mutableStateOf(false) }
+        var errorRes by remember { mutableStateOf<Int?>(null) }
 
         fun submit() {
-            if (submitted || cleanName.isEmpty()) return
-            submitted = true
+            if (saving || cleanName.isEmpty()) return
+            saving = true
+            errorRes = null
             keyboardController?.hide()
-            onCreate(cleanName)
+            scope.launch {
+                try {
+                    onCreate(cleanName)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: FileNotFoundException) {
+                    errorRes = R.string.local_unavailable_track
+                } catch (_: Exception) {
+                    errorRes = R.string.earhaven_playlist_create_failed
+                } finally {
+                    saving = false
+                }
+            }
         }
 
         LaunchedEffect(sheetState) {
@@ -123,9 +147,22 @@ internal fun CreatePlaylistSheet(
 
             OutlinedTextField(
                 value = name,
-                onValueChange = onNameChange,
+                onValueChange = {
+                    errorRes = null
+                    onNameChange(it)
+                },
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                enabled = !saving,
+                isError = errorRes != null,
                 label = { Text(nameLabel) },
+                supportingText = errorRes?.let { message ->
+                    {
+                        Text(
+                            text = stringResource(message),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                },
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = colors.surfaceContainerLowest,
@@ -143,10 +180,10 @@ internal fun CreatePlaylistSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(onClick = onDismiss, enabled = !saving) {
                     Text(stringResource(R.string.common_cancel))
                 }
-                Button(onClick = { submit() }, enabled = !submitted && cleanName.isNotEmpty()) {
+                Button(onClick = { submit() }, enabled = !saving && cleanName.isNotEmpty()) {
                     Text(confirmLabel)
                 }
             }

@@ -2,7 +2,13 @@ package com.lastwave.app.data.update
 
 import android.app.Application
 import com.google.common.truth.Truth.assertThat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -12,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +86,8 @@ class ReleaseHistoryTest {
         assertThat(asset.digest).isEqualTo(validDigest)
         assertThat(manager.installableAsset(current, "5.3.0")).isEqualTo(asset)
         assertThat(manager.installableAsset(current, "6.2.0")).isNull()
+        assertThat(manager.installableAsset(current, "6.2.0-preview.1")).isEqualTo(asset)
+        assertThat(manager.installableAsset(current.copy(tag = "v6.2.0-preview.1"), "6.2.0")).isNull()
         assertThat(manager.installableAsset(current.copy(isPrerelease = true), "5.3.0")).isNull()
         assertThat(manager.installableAsset(releases.last(), "5.3.0")).isNull()
     }
@@ -92,6 +101,64 @@ class ReleaseHistoryTest {
         assertThat(runCatching { unavailable.loadReleaseHistory() }.isFailure).isTrue()
     }
 
+    @Test
+    fun closingUpdateCancelsTheCurrentTransferBeforeTheDialogRerenders() = runBlocking {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
+        val started = CompletableDeferred<Call>()
+        val finishResponse = CountDownLatch(1)
+        val app = "earhaven-android-universal.apk"
+        val update = Page(
+            body = """{
+                "tag_name":"v99.0.0",
+                "assets":[{
+                    "name":"$app",
+                    "browser_download_url":"https://github.com/wenqa1/earhaven/releases/download/v99.0.0/$app",
+                    "size":1,
+                    "digest":"sha256:${"a".repeat(64)}"
+                }]
+            }""".trimIndent(),
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val page = when {
+                request.url.encodedPath.endsWith("/latest") -> update
+                request.url.encodedPath.endsWith("/$app") -> {
+                    started.complete(chain.call())
+                    check(finishResponse.await(15, TimeUnit.SECONDS))
+                    Page(body = "a")
+                }
+                else -> error("Unexpected request")
+            }
+            response(request, page)
+        }.build()
+        val manager = AppUpdateManager(application, client)
+        val asset = requireNotNull(withTimeout(5_000) {
+            manager.updateInfo.first { it.showDialog && it.isUpdateAvailable }.downloadAsset
+        })
+
+        try {
+            manager.startUpdate(application, asset)
+            assertThat(manager.updateDownload.value.progress).isEqualTo(0)
+            val transfer = withTimeout(15_000) { started.await() }
+            manager.closeUpdateDialog("98.0.0", asset, skipVersion = true)
+            assertThat(manager.updateInfo.value.showDialog).isTrue()
+            assertThat(transfer.isCanceled()).isFalse()
+            manager.closeUpdateDialog("99.0.0", asset, skipVersion = false)
+
+            assertThat(manager.updateInfo.value.showDialog).isFalse()
+            assertThat(transfer.isCanceled()).isTrue()
+            finishResponse.countDown()
+            withTimeout(15_000) {
+                manager.updateDownload.first { !it.isBusy }
+            }
+            assertThat(manager.updateDownload.value.error).isNull()
+            assertThat(manager.updateDownload.value.readyToInstall).isFalse()
+        } finally {
+            finishResponse.countDown()
+        }
+    }
+
     private fun manager(responsePage: (String?) -> Page): AppUpdateManager {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
@@ -101,18 +168,20 @@ class ReleaseHistoryTest {
                 } else {
                     responsePage(request.url.queryParameter("page"))
                 }
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(page.code)
-                    .message("Test response")
-                    .body(page.body.toResponseBody("application/json".toMediaType()))
-                    .apply { if (page.hasNext) header("Link", "<${request.url}>; rel=\"next\"") }
-                    .build()
+                response(request, page)
             }
             .build()
         return AppUpdateManager(RuntimeEnvironment.getApplication(), client)
     }
+
+    private fun response(request: okhttp3.Request, page: Page) = Response.Builder()
+        .request(request)
+        .protocol(Protocol.HTTP_1_1)
+        .code(page.code)
+        .message("Test response")
+        .body(page.body.toResponseBody("application/json".toMediaType()))
+        .apply { if (page.hasNext) header("Link", "<${request.url}>; rel=\"next\"") }
+        .build()
 
     private data class Page(val body: String = "", val code: Int = 200, val hasNext: Boolean = false)
 }

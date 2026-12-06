@@ -92,6 +92,7 @@
     <string name="earhaven_home_discover">Discover</string>
     <string name="earhaven_home_for_you">For you</string>
     <string name="earhaven_home_mix">Explore mixes</string>
+    <string name="earhaven_home_my_mix">My mix</string>
     <string name="earhaven_home_new_discoveries">Discover new music</string>
     <string name="earhaven_home_new_releases">New releases</string>
     <string name="earhaven_home_track">Track</string>
@@ -267,4 +268,7 @@
     <string name="earhaven_playlist_add_failed">Could not add the track. Try again.</string>
     <string name="earhaven_home_sections_hidden">All home sections are hidden</string>
     <string name="earhaven_home_sections_hidden_hint">Open Settings → Library → Home sections to show them again.</string>
+    <string name="earhaven_notification_stop">Stop playback</string>
+    <string name="earhaven_notification_channel">Music playback</string>
+    <string name="earhaven_notification_channel_description">EarHaven playback controls</string>
 </resources>

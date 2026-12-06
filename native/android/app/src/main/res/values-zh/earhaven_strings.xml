@@ -91,6 +91,7 @@
     <string name="earhaven_home_discover">探索</string>
     <string name="earhaven_home_for_you">为你推荐</string>
     <string name="earhaven_home_mix">探索推荐歌单</string>
+    <string name="earhaven_home_my_mix">我的混合电台</string>
     <string name="earhaven_home_new_discoveries">发现新音乐</string>
     <string name="earhaven_home_new_releases">新发行</string>
     <string name="earhaven_home_track">曲目</string>
@@ -213,15 +214,15 @@
     <string name="earhaven_playback_start_quality_sub">最多等待 8 秒，所选音质未就绪时使用 Opus</string>
     <string name="earhaven_playback_start_keep">保持初始音质</string>
     <string name="earhaven_playback_start_keep_sub">保持每首歌开始播放时的音质</string>
-    <string name="earhaven_audio_quality_wifi">Wi-Fi 串流音质</string>
-    <string name="earhaven_audio_quality_cellular">移动数据串流音质</string>
+    <string name="earhaven_audio_quality_wifi">无线网络播放音质</string>
+    <string name="earhaven_audio_quality_cellular">移动网络播放音质</string>
     <string name="earhaven_audio_quality_auto">自动</string>
-    <string name="earhaven_audio_quality_auto_sub">随网络状况调整，最高使用 Wi-Fi 设置的音质</string>
-    <string name="earhaven_audio_quality_hires">高解析度无损</string>
+    <string name="earhaven_audio_quality_auto_sub">随网络状况调整，最高使用无线网络设定的音质</string>
+    <string name="earhaven_audio_quality_hires">高解析无损</string>
     <string name="earhaven_audio_quality_standard">标准（320 kbps）</string>
-    <string name="earhaven_audio_quality_youtube">YouTube Music</string>
-    <string name="earhaven_audio_quality_192">高解析度（24 位 / 192 kHz FLAC）</string>
-    <string name="earhaven_audio_quality_96">高解析度（24 位 / 96 kHz FLAC）</string>
+    <string name="earhaven_audio_quality_youtube">油管音乐</string>
+    <string name="earhaven_audio_quality_192">高解析无损（24 位 / 192 kHz）</string>
+    <string name="earhaven_audio_quality_96">高解析无损（24 位 / 96 kHz）</string>
     <string name="earhaven_audio_quality_atmos_sub">沉浸式空间音频</string>
     <string name="earhaven_audio_quality_192_sub">最高 24 位 / 192 kHz · 无损 FLAC</string>
     <string name="earhaven_audio_quality_96_sub">24 位 / 96 kHz · 无损 FLAC</string>
@@ -230,8 +231,8 @@
     <string name="earhaven_audio_quality_saver_sub">96 kbps · HE-AAC</string>
     <string name="earhaven_audio_quality_stream_saver_sub">减少移动数据用量</string>
     <string name="earhaven_audio_quality_youtube_sub">128–256 kbps · AAC 或 Opus</string>
-    <string name="earhaven_audio_quality_download_fallback">选择 Dolby Atmos 时会优先下载该音质。不可用时依次尝试高解析度、CD 无损、320 kbps 和 YouTube Music。选用 YouTube Music 时直接下载该平台提供的音频。</string>
-    <string name="earhaven_audio_quality_stream_fallback">选择 Dolby Atmos 时会优先播放该音质。不可用时依次尝试高解析度、CD 无损、320 kbps 和 YouTube Music。选用 YouTube Music 时直接播放该平台提供的音频。</string>
+    <string name="earhaven_audio_quality_download_fallback">优先下载所选音质。杜比全景声不可用时，依次尝试高解析无损、唱片级无损、标准音质和油管音乐音源。选中油管音乐时，直接下载该平台提供的音频。</string>
+    <string name="earhaven_audio_quality_stream_fallback">优先播放所选音质。杜比全景声不可用时，依次尝试高解析无损、唱片级无损、标准音质和油管音乐音源。选中油管音乐时，直接播放该平台提供的音频。</string>
     <string name="earhaven_feed_discover_badge">发现</string>
     <string name="earhaven_feed_new_badge">新内容</string>
     <string name="earhaven_player_quality_audio">音频</string>
@@ -266,4 +267,7 @@
     <string name="earhaven_playlist_add_failed">没能添加曲目，请重试。</string>
     <string name="earhaven_home_sections_hidden">首页栏目已全部隐藏</string>
     <string name="earhaven_home_sections_hidden_hint">你可以在「设置 → 资料库 → 首页栏目」重新开启。</string>
+    <string name="earhaven_notification_stop">停止播放</string>
+    <string name="earhaven_notification_channel">音乐播放</string>
+    <string name="earhaven_notification_channel_description">静听的播放控制</string>
 </resources>

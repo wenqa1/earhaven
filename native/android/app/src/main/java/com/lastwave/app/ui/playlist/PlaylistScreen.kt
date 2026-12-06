@@ -95,6 +95,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.lastwave.app.R
@@ -727,7 +728,7 @@ fun PlaylistScreen(
 
     if (state.createDialogVisible) {
         var name by rememberSaveable { mutableStateOf("") }
-        val playlistCreateFailed = stringResource(R.string.earhaven_playlist_create_failed)
+        val resources = LocalResources.current
         CreatePlaylistSheet(
             title = stringResource(R.string.pl_create_title),
             name = name,
@@ -738,8 +739,7 @@ fun PlaylistScreen(
             onCreate = { cleanName ->
                 viewModel.createCustomPlaylist(
                     cleanName,
-                    context.getString(R.string.earhaven_playlist_created, cleanName),
-                    playlistCreateFailed,
+                    resources.getString(R.string.earhaven_playlist_created, cleanName),
                 )
             },
         )
