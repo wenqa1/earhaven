@@ -279,6 +279,7 @@ import com.lastwave.app.R
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
+import com.lastwave.app.data.playlist.containsSong
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlaybackChromeState
@@ -861,6 +862,7 @@ class PlayerViewModel @Inject constructor(
                 val generatedTrack = track.toGeneratedTrack()
                 var remoteChanged = false
                 var anyAdded = false
+                var alreadyPresent = false
                 var unavailable = false
                 playlistIds.forEach { playlistId ->
                     val allowDuplicate = playlistId in duplicatePlaylistIds
@@ -870,12 +872,15 @@ class PlayerViewModel @Inject constructor(
                             remoteChanged = remoteChanged || added
                             anyAdded = anyAdded || added
                         } else {
-                            val res = playlistRepository.addTrack(
+                            val result = playlistRepository.addTrackWithResult(
                                 id = playlistId,
                                 track = generatedTrack,
                                 allowDuplicate = allowDuplicate,
                             )
-                            anyAdded = res != null || anyAdded
+                            if (result != null) {
+                                anyAdded = anyAdded || result.added
+                                alreadyPresent = alreadyPresent || (!result.added && result.playlist.containsSong(generatedTrack))
+                            }
                         }
                     } catch (_: FileNotFoundException) {
                         unavailable = true
@@ -892,6 +897,7 @@ class PlayerViewModel @Inject constructor(
                 _toastMessage.send(AppLocaleManager.wrap(context).getString(when {
                     anyAdded -> R.string.earhaven_playlist_track_added
                     unavailable -> R.string.local_unavailable_track
+                    alreadyPresent -> R.string.earhaven_playlist_already_added
                     else -> R.string.earhaven_playlist_add_failed
                 }))
             } catch (error: CancellationException) {
@@ -909,10 +915,7 @@ class PlayerViewModel @Inject constructor(
             .filter { playlist ->
                 playlist.id in playlistIds &&
                     playlist.remotePlaylistId == null &&
-                    playlist.tracks.any {
-                        it.key == generatedTrack.key ||
-                            (it.name.equals(generatedTrack.name, ignoreCase = true) && it.artist.equals(generatedTrack.artist, ignoreCase = true))
-                    }
+                    playlist.containsSong(generatedTrack)
             }
             .mapTo(mutableSetOf(), SavedPlaylist::id)
         val remoteIds = playlistIds.filterTo(mutableSetOf()) { it < 0L }
@@ -934,11 +937,13 @@ class PlayerViewModel @Inject constructor(
         if (title.isBlank()) return
         savePlaylistFromPlayer {
             val generatedTrack = track.toGeneratedTrack()
-            if (existingPlaylistId == null) {
+            val result = if (existingPlaylistId == null) {
                 playlistRepository.createCustomWithTrack(title, generatedTrack)
             } else {
-                checkNotNull(playlistRepository.addTrack(existingPlaylistId, generatedTrack, allowDuplicate))
+                checkNotNull(playlistRepository.addTrackWithResult(existingPlaylistId, generatedTrack, allowDuplicate))
             }
+            check(result.added || result.playlist.containsSong(generatedTrack))
+            result.added
         }
     }
 
@@ -965,21 +970,23 @@ class PlayerViewModel @Inject constructor(
         savePlaylistFromPlayer {
             val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: throw FileNotFoundException()
             localOfflineRepository.createPlaylist(clean, listOf(url))
+            true
         }
     }
 
-    private suspend fun savePlaylistFromPlayer(write: suspend () -> Unit) {
+    private suspend fun savePlaylistFromPlayer(write: suspend () -> Boolean) {
         // The form can disappear when the player opens a different route.
         // Its await can be cancelled independently of the submitted write.
         val save = viewModelScope.async {
-            try {
+            val added = try {
                 write()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 return@async Result.failure<Unit>(error)
             }
-            _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
+            val message = if (added) R.string.earhaven_playlist_track_added else R.string.earhaven_playlist_already_added
+            _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             Result.success(Unit)
         }
         val result = try {

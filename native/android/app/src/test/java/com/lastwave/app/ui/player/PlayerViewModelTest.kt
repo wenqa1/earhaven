@@ -6,6 +6,7 @@ import com.lastwave.app.R
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.playlist.PlaylistTrackWrite
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.ytmusic.YtConnection
 import com.lastwave.app.playback.MusicPlayer
@@ -16,6 +17,7 @@ import com.lastwave.app.playback.PlaybackProgressState
 import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.ZeroVolumePlaybackObserver
 import com.lastwave.app.playback.queueRemovalUndo
+import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.util.AppLocaleManager
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -153,7 +155,7 @@ class PlayerViewModelTest {
         val finishWrite = CompletableDeferred<Unit>()
         coEvery { playlists.createCustomWithTrack("Road Trip", any()) } coAnswers {
             finishWrite.await()
-            mockk()
+            PlaylistTrackWrite(mockk(), added = true)
         }
         val context = mockk<Context> {
             every { getString(R.string.earhaven_playlist_track_added) } returns "Added"
@@ -224,7 +226,8 @@ class PlayerViewModelTest {
             every { changes } returns MutableSharedFlow()
         }
         val failure = IllegalStateException("database is read-only")
-        coEvery { playlists.addTrack(42L, any(), allowDuplicate = true) } throws failure andThen mockk<SavedPlaylist>()
+        coEvery { playlists.addTrackWithResult(42L, any(), allowDuplicate = true) } throws failure andThen
+            PlaylistTrackWrite(mockk(), added = true)
         val context = mockk<Context> {
             every { getString(R.string.earhaven_playlist_track_added) } returns "Added"
         }
@@ -235,17 +238,49 @@ class PlayerViewModelTest {
         try {
             val track = PlayableTrack("Tone", "Test")
             val failedWrite = runCatching {
-                viewModel.createPlaylistAndAdd("Liked Songs", track, 42L, allowDuplicate = true)
+                viewModel.createPlaylistAndAdd("Road Trip", track, 42L, allowDuplicate = true)
             }
             assertEquals(failure, failedWrite.exceptionOrNull())
 
-            viewModel.createPlaylistAndAdd("Liked Songs", track, 42L, allowDuplicate = true)
+            viewModel.createPlaylistAndAdd("Road Trip", track, 42L, allowDuplicate = true)
 
             assertEquals("Added", viewModel.toastMessage.first())
-            coVerify(exactly = 2) { playlists.addTrack(42L, any(), allowDuplicate = true) }
+            coVerify(exactly = 2) { playlists.addTrackWithResult(42L, any(), allowDuplicate = true) }
             coVerify(exactly = 0) { playlists.createCustomWithTrack(any(), any()) }
         } finally {
             viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+            unmockkObject(AppLocaleManager.Companion)
+        }
+    }
+
+    @Test
+    fun alreadyPresentTrackIsNotReportedAsAdded() = runTest {
+        val track = PlayableTrack("Tone", "Test")
+        val player = mockk<MusicPlayer> {
+            every { state } returns MutableStateFlow(MusicPlayerState())
+        }
+        val existingPlaylist = mockk<SavedPlaylist> {
+            every { tracks } returns listOf(track.toGeneratedTrack())
+        }
+        val playlists = mockk<PlaylistRepository> {
+            every { changes } returns MutableSharedFlow()
+        }
+        coEvery { playlists.addTrackWithResult(42L, any(), allowDuplicate = false) } returns
+            PlaylistTrackWrite(existingPlaylist, added = false)
+        val context = mockk<Context> {
+            every { getString(R.string.earhaven_playlist_already_added) } returns "Already added"
+        }
+        mockkObject(AppLocaleManager.Companion)
+        every { AppLocaleManager.wrap(context) } returns context
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(player, context, playlists)
+        try {
+            viewModel.createPlaylistAndAdd("Road Trip", track, 42L)
+            assertEquals("Already added", viewModel.toastMessage.first())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            runCurrent()
             Dispatchers.resetMain()
             unmockkObject(AppLocaleManager.Companion)
         }

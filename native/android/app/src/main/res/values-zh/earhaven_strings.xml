@@ -86,7 +86,7 @@
     <string name="earhaven_unknown_artist">未知艺人</string>
     <string name="earhaven_playlist_add">添加</string>
     <string name="earhaven_playlist_add_count">添加到 %1$d 个歌单</string>
-    <string name="earhaven_playlist_already_added">已添加</string>
+    <string name="earhaven_playlist_already_added">已在歌单中</string>
     <string name="earhaven_home_collection">你的收藏</string>
     <string name="earhaven_home_discover">探索</string>
     <string name="earhaven_home_for_you">为你推荐</string>

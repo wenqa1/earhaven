@@ -87,7 +87,7 @@
     <string name="earhaven_unknown_artist">Unknown artist</string>
     <string name="earhaven_playlist_add">Add</string>
     <string name="earhaven_playlist_add_count">Add to selected playlists (%1$d)</string>
-    <string name="earhaven_playlist_already_added">Added</string>
+    <string name="earhaven_playlist_already_added">Already in playlist</string>
     <string name="earhaven_home_collection">Your collection</string>
     <string name="earhaven_home_discover">Discover</string>
     <string name="earhaven_home_for_you">For you</string>
