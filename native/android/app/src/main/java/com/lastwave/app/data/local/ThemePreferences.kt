@@ -46,7 +46,7 @@ data class ThemePrefs(
     val hideNavTabs: Boolean = false,
     /** Haptic feedback on taps, buttons, toggles and gestures across the app. */
     val uiHaptics: Boolean = true,
-    /** Dedicated LastWave Signature Theme inspired by the app logo icon (#C9FB00 & #012226). */
+    /** EarHaven's classic palette. Existing preference keys are kept for upgrades. */
     val lastWaveTheme: Boolean = false,
     val useLegacyColors: Boolean = false,
     val appIcon: AppIcon = AppIcon.DEFAULT,
@@ -140,8 +140,8 @@ class ThemePreferences @Inject constructor(
         dataStore.edit {
             it[Keys.LASTWAVE_THEME] = enabled
             if (enabled) {
-                it[Keys.ACCENT_COLOR] = "#C9FB00"
-                it[Keys.ACCENT_LIGHT] = "#C9FB00"
+                it[Keys.ACCENT_COLOR] = EARHAVEN_CLASSIC_ACCENT
+                it[Keys.ACCENT_LIGHT] = EARHAVEN_CLASSIC_ACCENT
                 it[Keys.ACCENT_MODE] = AccentMode.MANUAL.storageValue
             }
         }
@@ -151,3 +151,5 @@ class ThemePreferences @Inject constructor(
         dataStore.edit { it[Keys.APP_ICON] = icon.id }
     }
 }
+
+internal const val EARHAVEN_CLASSIC_ACCENT = "#91B7AB"

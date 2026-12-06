@@ -1,17 +1,21 @@
 package com.lastwave.app.ui.auth
 
+import android.content.Context
 import android.net.Uri
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.backup.BackupCheck
 import com.lastwave.app.data.backup.BackupRepository
 import com.lastwave.app.data.backup.RestoreResult
 import com.lastwave.app.data.model.AuthState
 import com.lastwave.app.data.repository.LastFmAuthCallbackCoordinator
 import com.lastwave.app.data.repository.AuthRepository
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.util.FileExportHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +39,10 @@ class AuthViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val fileExportHelper: FileExportHelper,
     private val sessionPreferences: com.lastwave.app.data.local.SessionPreferences,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
+
+    private val strings get() = AppLocaleManager.wrap(context)
 
     val authState: StateFlow<AuthState> = authRepository.authState
 
@@ -97,10 +104,10 @@ class AuthViewModel @Inject constructor(
                 _webAuthState.value = WebAuthState.AwaitingApproval(url)
             }
             BackupCheck.UnsupportedSchema -> {
-                _webAuthState.value = WebAuthState.Error("This backup was created by a newer LastWave version")
+                _webAuthState.value = WebAuthState.Error(strings.getString(R.string.toast_newer_backup))
             }
             BackupCheck.Invalid -> {
-                _webAuthState.value = WebAuthState.Error("That file is not a valid LastWave backup")
+                _webAuthState.value = WebAuthState.Error(strings.getString(R.string.toast_not_backup))
             }
         }
     }
@@ -134,10 +141,10 @@ class AuthViewModel @Inject constructor(
             ) {
                 is RestoreResult.Success -> WebAuthState.Idle
                 RestoreResult.UnsupportedSchema -> WebAuthState.Error(
-                    "This backup was created by a newer LastWave version",
+                    strings.getString(R.string.toast_newer_backup),
                 )
                 RestoreResult.InvalidFile -> WebAuthState.Error(
-                    "That file is not a valid LastWave backup",
+                    strings.getString(R.string.toast_not_backup),
                 )
                 is RestoreResult.Failed -> WebAuthState.Error(restoreResult.message)
             }
@@ -172,10 +179,10 @@ class AuthViewModel @Inject constructor(
                     ) {
                         is RestoreResult.Success -> WebAuthState.Idle
                         RestoreResult.UnsupportedSchema -> WebAuthState.Error(
-                            "This backup was created by a newer LastWave version",
+                            strings.getString(R.string.toast_newer_backup),
                         )
                         RestoreResult.InvalidFile -> WebAuthState.Error(
-                            "That file is not a valid LastWave backup",
+                            strings.getString(R.string.toast_not_backup),
                         )
                         is RestoreResult.Failed -> WebAuthState.Error(restoreResult.message)
                     }

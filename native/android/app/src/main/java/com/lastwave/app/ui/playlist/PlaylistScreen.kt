@@ -725,24 +725,23 @@ fun PlaylistScreen(
         )
     }
 
-    // ── Delete-scrobble authorization-required dialog ──
     if (state.createDialogVisible) {
-        var title by remember(state.createDialogVisible) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = viewModel::dismissCreateDialog,
-            title = { Text(stringResource(R.string.pl_create_title)) },
-            text = {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.pl_name_label)) },
-                    singleLine = true,
+        var name by rememberSaveable { mutableStateOf("") }
+        val playlistCreateFailed = stringResource(R.string.earhaven_playlist_create_failed)
+        CreatePlaylistSheet(
+            title = stringResource(R.string.pl_create_title),
+            name = name,
+            onNameChange = { name = it },
+            nameLabel = stringResource(R.string.pl_name_label),
+            confirmLabel = stringResource(R.string.common_create),
+            onDismiss = viewModel::dismissCreateDialog,
+            onCreate = { cleanName ->
+                viewModel.createCustomPlaylist(
+                    cleanName,
+                    context.getString(R.string.earhaven_playlist_created, cleanName),
+                    playlistCreateFailed,
                 )
             },
-            confirmButton = {
-                TextButton(onClick = { viewModel.createCustomPlaylist(title) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.common_create)) }
-            },
-            dismissButton = { TextButton(onClick = viewModel::dismissCreateDialog) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 

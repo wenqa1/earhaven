@@ -164,6 +164,7 @@ class SettingsViewModel @Inject constructor(
 
     fun checkForUpdates() = appUpdateManager.checkForUpdate(isSilent = false)
     fun openUpdate(context: android.content.Context) = appUpdateManager.openUpdate(context)
+    fun showReleaseHistory() = appUpdateManager.showReleaseHistory()
 
     val spotifyConnected: StateFlow<Boolean> = spotifyPreferences.isConnected
         .withSettingsFallback("Spotify connection", false)
@@ -1264,7 +1265,7 @@ class SettingsViewModel @Inject constructor(
 
     private suspend fun buildDiagnosticsReport(): String = withContext(Dispatchers.IO) {
         val sb = StringBuilder()
-        sb.appendLine("LastWave diagnostics")
+        sb.appendLine("EarHaven diagnostics")
         sb.appendLine("time=${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
         val versionName = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName

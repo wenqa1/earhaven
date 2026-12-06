@@ -4,6 +4,7 @@
     <string name="webdav_header_title">WebDAV</string>
     <string name="webdav_settings_description">连接飞牛 NAS 或其他 WebDAV 服务</string>
     <string name="webdav_connect_description">连接 WebDAV 目录后，资料库会自动添加歌单，可以播放目录里的音频。</string>
+    <string name="webdav_fnos_folder_hint">用飞牛 NAS 时，填写存放音乐文件的共享目录 WebDAV 地址。</string>
     <string name="webdav_connect">添加连接</string>
     <string name="webdav_edit">连接设置</string>
     <string name="webdav_remove">移除连接</string>

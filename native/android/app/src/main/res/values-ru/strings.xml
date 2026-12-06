@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">О приложении</string>
     <string name="settings_updates_support">Обновления и поддержка</string>
-    <string name="settings_more_from_us">Больше от нас</string>
     <string name="settings_diagnostics">Экспорт диагностики</string>
     <string name="settings_diagnostics_sub">Поделиться журналами для решения проблем</string>
     <string name="settings_check_updates">Проверить обновления</string>
@@ -1053,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">Текст</string>
     <string name="lyshare_action_share">Поделиться</string>
     <string name="lyshare_action_save">Сохранить</string>
-    <string name="lyshare_saved_to_gallery">Сохранено в Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Сохранено в Pictures/EarHaven</string>
     <string name="lyshare_save_failed">Не удалось сохранить изображение</string>
     <string name="lyshare_share_failed">Не удалось поделиться изображением</string>
     <string name="lyshare_button_cd">Поделиться текстом</string>
@@ -1090,6 +1089,4 @@
     <string name="earhaven_releases_sub">История версий и загрузки</string>
     <string name="earhaven_feedback">Сообщить о проблеме</string>
     <string name="earhaven_feedback_sub">Ошибки и предложения на GitHub</string>
-    <string name="earhaven_upstream_community">Сообщество LastWave</string>
-    <string name="earhaven_upstream_community_sub">Общение и обсуждения в Discord</string>
 </resources>

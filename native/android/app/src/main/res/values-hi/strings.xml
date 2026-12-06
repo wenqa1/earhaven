@@ -95,7 +95,6 @@
 
     <string name="settings_section_about">परिचय</string>
     <string name="settings_updates_support">अपडेट व सहायता</string>
-    <string name="settings_more_from_us">हमारी ओर से और</string>
     <string name="settings_diagnostics">डायग्नोस्टिक्स निर्यात करें</string>
     <string name="settings_diagnostics_sub">समस्या-निवारण हेतु लॉग साझा करें</string>
     <string name="settings_check_updates">अपडेट जाँचें</string>
@@ -1057,7 +1056,7 @@
     <string name="lyshare_mode_lyrics">बोल</string>
     <string name="lyshare_action_share">साझा करें</string>
     <string name="lyshare_action_save">सहेजें</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave में सहेजा गया</string>
+    <string name="lyshare_saved_to_gallery">Pictures/EarHaven में सहेजा गया</string>
     <string name="lyshare_save_failed">छवि सहेजी नहीं जा सकी</string>
     <string name="lyshare_share_failed">छवि साझा नहीं की जा सकी</string>
     <string name="lyshare_button_cd">बोल साझा करें</string>
@@ -1094,6 +1093,4 @@
     <string name="earhaven_releases_sub">संस्करण इतिहास और डाउनलोड</string>
     <string name="earhaven_feedback">समस्या की रिपोर्ट करें</string>
     <string name="earhaven_feedback_sub">GitHub पर बग और फ़ीचर सुझाव</string>
-    <string name="earhaven_upstream_community">LastWave समुदाय</string>
-    <string name="earhaven_upstream_community_sub">Discord पर बातचीत और चर्चा</string>
 </resources>

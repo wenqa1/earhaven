@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="earhaven_releases_view_history">版本记录</string>
+    <string name="earhaven_releases_loading">正在加载版本记录…</string>
+    <string name="earhaven_releases_empty">静听暂未发布版本。</string>
+    <string name="earhaven_releases_error">无法加载版本记录。</string>
+    <string name="earhaven_releases_retry">重试</string>
+    <string name="earhaven_releases_prerelease">预发布版本</string>
+    <string name="earhaven_releases_download_install">下载并安装</string>
+    <string name="earhaven_releases_no_verified_apk">当前设备暂无可验证的安装包。</string>
+</resources>

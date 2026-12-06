@@ -10,6 +10,7 @@ import com.lastwave.app.data.artwork.ArtworkRepository
 import com.lastwave.app.data.artwork.DeferredArtworkLookup
 import com.lastwave.app.data.local.AccentMode
 import com.lastwave.app.data.local.AppIcon
+import com.lastwave.app.data.local.EARHAVEN_CLASSIC_ACCENT
 import com.lastwave.app.data.local.AppIconManager
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.local.SettingsPreferences
@@ -63,7 +64,7 @@ data class ThemeUiState(
      *  (wallpaper) only takes over when no now-playing color is active:
      *  now-playing wins, wallpaper-dynamic is next, manual/mono last. */
     val isNowPlayingThemed: Boolean = false,
-    /** Dedicated LastWave Signature Theme inspired by the app logo icon (#C9FB00 & #012226). */
+    /** EarHaven's classic palette. */
     val isLastWaveTheme: Boolean = false,
     val useLegacyColors: Boolean = false,
     val appIcon: AppIcon = AppIcon.DEFAULT,
@@ -251,8 +252,8 @@ class ThemeRepository @Inject constructor(
         val systemDynamic = if (prefs.accentMode == AccentMode.DYNAMIC && !isLastWave) systemDynamicSchemes(isAmoled, useLegacy) else null
         val (baseDark, baseLight) = when {
             isLastWave -> {
-                val dark = Md3SchemeBuilder.buildLastWaveDarkScheme(isAmoled, isGlass, useLegacy)
-                val light = Md3SchemeBuilder.buildLastWaveLightScheme(isGlass)
+                val dark = Md3SchemeBuilder.buildEarHavenClassicDarkScheme(isAmoled)
+                val light = Md3SchemeBuilder.buildEarHavenClassicLightScheme()
                 dark to light
             }
             systemDynamic != null -> systemDynamic
@@ -292,7 +293,7 @@ class ThemeRepository @Inject constructor(
             colorScheme = darkScheme,
             amoled = isAmoled,
             mode = prefs.accentMode,
-            accentColorHex = if (isLastWave) "#C9FB00" else prefs.accentColor,
+            accentColorHex = if (isLastWave) EARHAVEN_CLASSIC_ACCENT else prefs.accentColor,
             useCustomFont = misc.useCustomFont,
             useBoldFont = misc.useBoldFont,
             liquidGlass = isGlass,

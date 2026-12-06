@@ -244,13 +244,10 @@
 
     <string name="settings_section_about">Giới thiệu</string>
     <string name="settings_updates_support">Cập nhật &amp; Hỗ trợ</string>
-    <string name="settings_more_from_us">Thêm từ chúng tôi</string>
     <string name="settings_diagnostics">Xuất dữ liệu chẩn đoán</string>
     <string name="settings_diagnostics_sub">Chia sẻ nhật ký để khắc phục sự cố</string>
     <string name="settings_check_updates">Kiểm tra cập nhật</string>
     <string name="settings_source_code">Mã nguồn</string>
-    <string name="settings_desktop_app">Tải ứng dụng Desktop</string>
-    <string name="about_made_by">Dựa trên LastWave Native 5.3.0</string>
 
     <!-- Common dialog buttons -->
     <string name="common_cancel">Hủy</string>
@@ -1250,7 +1247,7 @@
     <string name="lyshare_mode_lyrics">Lời bài hát</string>
     <string name="lyshare_action_share">Chia sẻ</string>
     <string name="lyshare_action_save">Lưu</string>
-    <string name="lyshare_saved_to_gallery">Đã lưu vào Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Đã lưu vào Pictures/EarHaven</string>
     <string name="lyshare_save_failed">Không thể lưu ảnh</string>
     <string name="lyshare_share_failed">Không thể chia sẻ ảnh</string>
     <string name="lyshare_button_cd">Chia sẻ lời bài hát</string>
@@ -1404,6 +1401,4 @@
     <string name="earhaven_releases_sub">Lịch sử phiên bản và tải xuống</string>
     <string name="earhaven_feedback">Báo cáo sự cố</string>
     <string name="earhaven_feedback_sub">Báo lỗi và đề xuất tính năng trên GitHub</string>
-    <string name="earhaven_upstream_community">Cộng đồng LastWave</string>
-    <string name="earhaven_upstream_community_sub">Trao đổi và thảo luận trên Discord</string>
 </resources>

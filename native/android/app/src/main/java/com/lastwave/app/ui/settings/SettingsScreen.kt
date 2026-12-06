@@ -33,7 +33,6 @@ import com.lastwave.app.playback.haptics.MusicHapticsIntensity
 import com.lastwave.app.playback.haptics.MusicHapticsMode
 import com.lastwave.app.ui.player.QualityGlyphs
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.FolderOpen
@@ -114,7 +113,6 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterTiltShift
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -136,7 +134,6 @@ import com.lastwave.app.data.local.RecommendationSource
 import com.lastwave.app.ui.player.LyricsOffsetDialog
 import com.lastwave.app.ui.player.LyricsSizeDialog
 import androidx.compose.material.icons.filled.FormatSize
-import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Logout
@@ -432,7 +429,6 @@ fun SettingsScreen(
     val internalDirectAvailability by viewModel.internalDirectAvailability.collectAsStateWithLifecycle()
     val loudness by viewModel.loudness.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
-    val discordPresenceEnabled by viewModel.discordPresenceEnabled.collectAsStateWithLifecycle()
     val isLastFmConnected by viewModel.isLastFmConnected.collectAsStateWithLifecycle()
     val listenBrainzAccount by viewModel.listenBrainzAccount.collectAsStateWithLifecycle()
     val libreFmAccount by viewModel.libreFmAccount.collectAsStateWithLifecycle()
@@ -510,7 +506,7 @@ fun SettingsScreen(
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), viewModel::savePreparedBackup)
     LaunchedEffect(state.backupExport) {
         if (state.backupExport == BackupExportState.ChooseLocation) {
-            viewModel.openBackupLocation { backupLauncher.launch("lastwave-backup-${System.currentTimeMillis()}.json") }
+            viewModel.openBackupLocation { backupLauncher.launch("earhaven-backup-${System.currentTimeMillis()}.json") }
         }
     }
 
@@ -783,7 +779,7 @@ fun SettingsScreen(
                                             subtitle = if (updateInfo.isUpdateAvailable) {
                                                 stringResource(R.string.earhaven_update_latest, updateInfo.latestVersion)
                                             } else {
-                                                stringResource(R.string.earhaven_update_current, appVersionName(context))
+                                                stringResource(R.string.earhaven_update_current, updateInfo.currentVersion)
                                             },
                                             onClick = { activeTab = SettingsTab.ABOUT },
                                             position = position,
@@ -892,19 +888,20 @@ fun SettingsScreen(
                                 icon = QualityGlyphs.AutoMix,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = "AutoMix",
+                                title = stringResource(R.string.settings_search_automix),
                                 subtitle = if (hfSettings.autoMixEnabled) {
                                     if (hfSettings.durationMode == com.lastwave.app.playback.automix.api.TransitionDurationMode.AUTO) {
-                                        "Active \u2022 Phrase-matched transition (Auto)"
+                                        stringResource(R.string.earhaven_settings_mix_auto)
                                     } else {
-                                        "Active \u2022 Custom DJ blend (${hfSettings.targetDurationSeconds}s)"
+                                        stringResource(R.string.earhaven_settings_mix_manual, hfSettings.targetDurationSeconds)
                                     }
                                 } else {
-                                    "Beat-matched mixes when the songs allow, clean fades when not"
+                                    stringResource(R.string.settings_search_automix_sub)
                                 },
                                 checked = hfSettings.autoMixEnabled,
                                 onCheckedChange = viewModel::setAutoMixEnabled,
                                 position = position,
+                                isHighlighted = highlightedSettingId == "audio.automix",
                             )
                         }
                         if (hfSettings.autoMixEnabled) {
@@ -923,12 +920,8 @@ fun SettingsScreen(
                                 icon = QualityGlyphs.MusicHaptics,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = "Music Haptics",
-                                subtitle = if (misc.musicHapticsEnabled) {
-                                    "Physical rhythm synchronization via phone's haptic motor (Active)"
-                                } else {
-                                    "Physical rhythm synchronization via phone's haptic motor"
-                                },
+                                title = stringResource(R.string.earhaven_audio_haptics),
+                                subtitle = stringResource(R.string.settings_search_music_haptics_sub),
                                 checked = misc.musicHapticsEnabled,
                                 onCheckedChange = viewModel::setMusicHapticsEnabled,
                                 position = position,
@@ -940,12 +933,12 @@ fun SettingsScreen(
                                 icon = Icons.Filled.QueuePlayNext,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = "Autoplay similar songs",
+                                title = stringResource(R.string.earhaven_settings_autoplay_similar),
                                 subtitle = if (misc.autoplaySimilarEnabled) {
-                                    "When the queue ends, keep playing similar songs"
+                                    stringResource(R.string.earhaven_settings_autoplay_similar_on)
                                 } else {
-                                    "Stop when the queue ends; nothing is added automatically"
-                                } ,
+                                    stringResource(R.string.earhaven_settings_autoplay_similar_off)
+                                },
                                 checked = misc.autoplaySimilarEnabled,
                                 onCheckedChange = viewModel::setAutoplaySimilarEnabled,
                                 position = position,
@@ -958,16 +951,17 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 title = stringResource(R.string.settings_crossfade),
                                 subtitle = if (misc.crossfadeEnabled && misc.isBitPerfectEnabled) {
-                                    "Paused while Bit-Perfect is enabled"
+                                    stringResource(R.string.earhaven_settings_crossfade_bypass)
                                 } else if (misc.crossfadeEnabled) {
-                                    "Smooth transition between tracks \u2022 ${misc.crossfadeSeconds} sec"
+                                    stringResource(R.string.earhaven_settings_crossfade_on, misc.crossfadeSeconds)
                                 } else {
-                                    "Blend the end of a track into the next one"
+                                    stringResource(R.string.settings_crossfade_sub)
                                 },
                                 checked = misc.crossfadeEnabled,
                                 onCheckedChange = viewModel::setCrossfadeEnabled,
                                 position = position,
-                                isHighlighted = (highlightedSettingId == "audio.crossfade"),
+                                isHighlighted = highlightedSettingId == "audio.crossfade" ||
+                                    (highlightedSettingId == "audio.crossfade_duration" && !misc.crossfadeEnabled),
                             )
                         }
                         if (misc.crossfadeEnabled) {
@@ -1030,9 +1024,9 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 title = stringResource(R.string.settings_download_lyrics),
                                 subtitle = if (misc.downloadLyrics) {
-                                    "Save .lrc companion files & embed lyrics in downloads"
+                                    stringResource(R.string.settings_download_lyrics_on)
                                 } else {
-                                    "Do not fetch or save lyrics when downloading"
+                                    stringResource(R.string.settings_download_lyrics_off)
                                 },
                                 checked = misc.downloadLyrics,
                                 onCheckedChange = viewModel::setDownloadLyrics,
@@ -1063,11 +1057,11 @@ fun SettingsScreen(
 
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionLabel("Output & Loudness")
+                    SectionLabel(stringResource(R.string.settings_search_output))
                     val loudnessSubtitle = when (loudness.mode) {
-                        LoudnessMode.TRACK -> "Track \u2022 Match every track to -14 LUFS"
-                        LoudnessMode.ALBUM -> "Album \u2022 Keep intentional album dynamics"
-                        else -> "Off \u2022 Play tagged tracks at original level"
+                        LoudnessMode.TRACK -> stringResource(R.string.set_loud_row_track)
+                        LoudnessMode.ALBUM -> stringResource(R.string.set_loud_row_album)
+                        else -> stringResource(R.string.set_loud_row_off)
                     }
                     SettingsGroup(rowCount = 9) { index, position ->
                         when (index) {
@@ -1146,11 +1140,11 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 title = stringResource(R.string.settings_equalizer),
                                 subtitle = if (misc.isBitPerfectEnabled && eq.enabled) {
-                                    stringResource(R.string.set_eq_on_preset, eq.presetName)
+                                    stringResource(R.string.set_eq_on_preset, equalizerPresetLabel(eq.presetName))
                                 } else if (eq.enabled) {
-                                    stringResource(R.string.set_eq_on_band, eq.presetName)
+                                    stringResource(R.string.set_eq_on_band, equalizerPresetLabel(eq.presetName))
                                 } else {
-                                    "Shape your sound across 15 frequencies"
+                                    stringResource(R.string.settings_equalizer_sub)
                                 },
                                 onClick = { showEqSheet = true },
                                 position = position,
@@ -1200,8 +1194,8 @@ fun SettingsScreen(
                                 icon = Icons.Filled.LinearScale,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = "Show Auto EQ in volume panel",
-                                subtitle = "Show AutoEQ and Parametric EQ shortcut in Now Playing audio controls sheet",
+                                title = stringResource(R.string.settings_search_volume_panel_eq),
+                                subtitle = stringResource(R.string.settings_search_volume_panel_eq_sub),
                                 checked = misc.showAutoEqInVolumePanel,
                                 onCheckedChange = viewModel::setShowAutoEqInVolumePanel,
                                 position = position,
@@ -1315,18 +1309,22 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.hide_nav_tabs"),
                             )
-                            6 -> SettingsToggleCard(
+                            9 -> SettingsToggleCard(
                                 icon = Icons.Filled.ColorLens,
                                 iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 title = stringResource(R.string.settings_dynamic_now_playing),
-                                subtitle = stringResource(R.string.settings_dynamic_now_playing_sub),
-                                checked = misc.dynamicNowPlayingEnabled,
+                                subtitle = stringResource(
+                                    if (theme?.isLastWaveTheme == true) R.string.earhaven_settings_cover_colors_classic
+                                    else R.string.settings_dynamic_now_playing_sub,
+                                ),
+                                checked = misc.dynamicNowPlayingEnabled && theme?.isLastWaveTheme != true,
+                                enabled = theme?.isLastWaveTheme != true,
                                 onCheckedChange = viewModel::setDynamicNowPlaying,
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.dynamic_now_playing"),
                             )
-                            7 -> SettingsToggleCard(
+                            10 -> SettingsToggleCard(
                                 icon = Icons.Filled.TextFields,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1337,7 +1335,7 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.app_font"),
                             )
-                            8 -> SettingsToggleCard(
+                            11 -> SettingsToggleCard(
                                 icon = Icons.Filled.FormatBold,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1347,7 +1345,7 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setUseBoldFont,
                                 position = position,
                             )
-                            9 -> SettingsToggleCard(
+                            12 -> SettingsToggleCard(
                                 icon = Icons.Filled.Vibration,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1434,12 +1432,11 @@ fun SettingsScreen(
                                 icon = Icons.Filled.Subtitles,
                                 iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                title = "Word-by-word lyrics",
-                                subtitle = if (misc.wordByWordLyrics) {
-                                    "Real-time syllable sync & karaoke highlight"
-                                } else {
-                                    "Line-by-line synced lyrics"
-                                },
+                                title = stringResource(R.string.set_lyrics_wbw),
+                                subtitle = stringResource(
+                                    if (misc.wordByWordLyrics) R.string.earhaven_lyrics_word_sync
+                                    else R.string.earhaven_lyrics_line_sync,
+                                ),
                                 checked = misc.wordByWordLyrics,
                                 onCheckedChange = viewModel::setWordByWordLyrics,
                                 position = position,
@@ -1551,12 +1548,11 @@ fun SettingsScreen(
                                 icon = Icons.Filled.PlayCircle,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = "Button Now playing",
-                                subtitle = if (misc.buttonNowPlayingEnabled) {
-                                    "Floating button mode active • Card hidden"
-                                } else {
-                                    "Classic bottom now playing card"
-                                },
+                                title = stringResource(R.string.settings_search_floating_player),
+                                subtitle = stringResource(
+                                    if (misc.buttonNowPlayingEnabled) R.string.earhaven_float_player_enabled
+                                    else R.string.earhaven_float_player_disabled,
+                                ),
                                 checked = misc.buttonNowPlayingEnabled,
                                 onCheckedChange = viewModel::setButtonNowPlayingEnabled,
                                 position = position,
@@ -1639,7 +1635,7 @@ fun SettingsScreen(
                         else ->
                             if (!ytConnected) "Connect an account first"
                             else if (ytSyncEnabled) "Selected playlists mirror to your account, 24/7" + lastSyncSuffix(ytLastSyncAt)
-                            else "Keep your YT Music library in sync with LastWave"
+                            else stringResource(R.string.earhaven_settings_youtube_sync)
                     }
                     // Display name of the active channel: the picked entry when
                     // the channel list was loaded, otherwise the stored name.
@@ -1900,7 +1896,7 @@ fun SettingsScreen(
 
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel("Session Token")
+                                SectionLabel(stringResource(R.string.settings_search_session_token))
                                 SettingsGroup(rowCount = 1) { _, position ->
                                     SettingsActionCard(
                                         icon = Icons.Filled.Key,
@@ -1967,20 +1963,6 @@ fun SettingsScreen(
                             }
                         },
                     )
-                    SettingsToggleCard(
-                        icon = Icons.Filled.Public,
-                        iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        title = stringResource(R.string.set_discord_title),
-                        subtitle = if (discordPresenceEnabled) {
-                            stringResource(R.string.set_discord_on)
-                        } else {
-                            stringResource(R.string.set_discord_off)
-                        },
-                        checked = discordPresenceEnabled,
-                        onCheckedChange = viewModel::setDiscordPresenceEnabled,
-                        isHighlighted = (highlightedSettingId == "discord.presence"),
-                    )
                 }
             }
                     }
@@ -1990,7 +1972,7 @@ fun SettingsScreen(
                     SettingsTab.LIBRARY -> {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel("Home & Organization")
+                                SectionLabel(stringResource(R.string.earhaven_settings_home_organization))
                                 SettingsGroup(rowCount = 2) { index, position ->
                                     when (index) {
                                         0 -> SettingsActionCard(
@@ -2170,6 +2152,13 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.ABOUT -> {
+                        item {
+                            AboutCard(
+                                versionName = updateInfo.currentVersion,
+                                appIcon = theme?.appIcon ?: AppIcon.DEFAULT,
+                            )
+                        }
+
                         if (AppLanguage.SELECTABLE.size > 1) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2195,191 +2184,83 @@ fun SettingsScreen(
                         }
 
                         item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionLabel(stringResource(R.string.settings_section_about))
-                    SettingsGroup(rowCount = 4) { index, position ->
-                        when (index) {
-                            0, 1 -> {
-                                val releases = index == 0
-                                SettingsActionCard(
-                                    icon = if (releases) Icons.Filled.Refresh else Icons.AutoMirrored.Filled.Send,
-                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    title = stringResource(if (releases) R.string.earhaven_releases else R.string.earhaven_feedback),
-                                    subtitle = stringResource(if (releases) R.string.earhaven_releases_sub else R.string.earhaven_feedback_sub),
-                                    onClick = {
-                                        val url = if (releases) EarHavenLinks.RELEASES else EarHavenLinks.ISSUES
-                                        if (!startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
-                                            viewModel.showToast(noBrowserMessage)
-                                        }
-                                    },
-                                    position = position,
-                                    isHighlighted = highlightedSettingId == if (releases) "about.earhaven_releases" else "about.earhaven_feedback",
-                                )
-                            }
-                            2 -> SettingsActionCard(
-                                icon = Icons.Filled.AutoAwesome,
-                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = stringResource(R.string.settings_more_from_us),
-                                subtitle = stringResource(R.string.set_more_apps_sub),
-                                onClick = {
-                                    if (!openTelegramChannel(context, "MaterialYouApp")) {
-                                        viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SectionLabel(stringResource(R.string.settings_updates_support))
+                                SettingsGroup(rowCount = 5) { index, position ->
+                                    when (index) {
+                                        0 -> SettingsActionCard(
+                                            icon = Icons.Filled.CloudDownload,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(if (updateInfo.isUpdateAvailable) R.string.update_available else R.string.earhaven_update_check),
+                                            subtitle = when {
+                                                updateInfo.isChecking -> stringResource(R.string.earhaven_update_checking)
+                                                updateInfo.isUpdateAvailable -> stringResource(R.string.earhaven_update_latest, updateInfo.latestVersion)
+                                                !updateInfo.message.isNullOrBlank() -> updateInfo.message.orEmpty()
+                                                else -> stringResource(R.string.earhaven_update_current, updateInfo.currentVersion)
+                                            },
+                                            onClick = {
+                                                if (updateInfo.isUpdateAvailable) {
+                                                    viewModel.openUpdate(context)
+                                                } else if (!updateInfo.isChecking) {
+                                                    viewModel.checkForUpdates()
+                                                }
+                                            },
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "about.check_updates",
+                                        )
+                                        1 -> SettingsActionCard(
+                                            icon = Icons.Filled.History,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.earhaven_releases),
+                                            subtitle = stringResource(R.string.earhaven_releases_sub),
+                                            onClick = viewModel::showReleaseHistory,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "about.earhaven_releases",
+                                        )
+                                        2 -> SettingsActionCard(
+                                            icon = Icons.AutoMirrored.Filled.Send,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.earhaven_feedback),
+                                            subtitle = stringResource(R.string.earhaven_feedback_sub),
+                                            onClick = {
+                                                if (!startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(EarHavenLinks.ISSUES)))) {
+                                                    viewModel.showToast(noBrowserMessage)
+                                                }
+                                            },
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "about.earhaven_feedback",
+                                        )
+                                        3 -> SettingsActionCard(
+                                            icon = Icons.Filled.Code,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.settings_diagnostics),
+                                            subtitle = stringResource(R.string.settings_diagnostics_sub),
+                                            onClick = viewModel::exportDiagnostics,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "about.diagnostics",
+                                        )
+                                        else -> SettingsActionCard(
+                                            icon = Icons.Filled.Code,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.settings_source_code),
+                                            subtitle = EarHavenLinks.REPOSITORY.removePrefix("https://"),
+                                            onClick = {
+                                                if (!startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(EarHavenLinks.REPOSITORY)))) {
+                                                    viewModel.showToast(noBrowserMessage)
+                                                }
+                                            },
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "about.source_code",
+                                        )
                                     }
-                                },
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "about.more_apps"),
-                            )
-                            3 -> SettingsActionCard(
-                                icon = Icons.Filled.Code,
-                                iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = stringResource(R.string.settings_diagnostics),
-                                subtitle = stringResource(R.string.settings_diagnostics_sub),
-                                onClick = { viewModel.exportDiagnostics() },
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "about.diagnostics"),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-
-                    // Prominent Update Available Banner Card (if newer version detected)
-                    if (updateInfo.isUpdateAvailable) {
-                        Surface(
-                            shape = CardOuterShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(CardOuterShape)
-                                .clickable { viewModel.openUpdate(context) },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CloudDownload,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.update_available),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.update_ready_to_install, updateInfo.latestVersion),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.earhaven_update_now),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    AboutCard(
-                        versionName = appVersionName(context),
-                        appIcon = theme?.appIcon ?: AppIcon.DEFAULT,
-                    )
-
-                    SettingsGroup(rowCount = 3) { index, position ->
-                        when (index) {
-                            0 -> SettingsActionCard(
-                                icon = Icons.Filled.CloudDownload,
-                                iconContainer = if (updateInfo.isUpdateAvailable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = if (updateInfo.isUpdateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = stringResource(if (updateInfo.isUpdateAvailable) R.string.update_available else R.string.earhaven_update_check),
-                                subtitle = when {
-                                    updateInfo.isChecking -> stringResource(R.string.earhaven_update_checking)
-                                    updateInfo.isUpdateAvailable -> stringResource(R.string.earhaven_update_acquire)
-                                    !updateInfo.message.isNullOrBlank() -> updateInfo.message.orEmpty()
-                                    else -> stringResource(R.string.earhaven_update_current, appVersionName(context))
-                                },
-                                onClick = {
-                                    if (updateInfo.isUpdateAvailable) {
-                                        viewModel.openUpdate(context)
-                                    } else {
-                                        viewModel.checkForUpdates()
-                                    }
-                                },
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "about.check_updates"),
-                            )
-                            1 -> SettingsActionCard(
-                                icon = Icons.Filled.Code,
-                                iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = stringResource(R.string.settings_source_code),
-                                subtitle = EarHavenLinks.REPOSITORY.removePrefix("https://"),
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(EarHavenLinks.REPOSITORY))
-                                    if (!startActivitySafely(context, intent)) {
-                                        viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
-                                    }
-                                },
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "about.source_code"),
-                            )
-                            else -> SettingsActionCard(
-                                icon = Icons.Filled.Download,
-                                iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                title = stringResource(R.string.settings_desktop_app),
-                                subtitle = "github.com/Clash-Projects/LastWave-Desktop",
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Clash-Projects/LastWave-Desktop"))
-                                    if (!startActivitySafely(context, intent)) {
-                                        viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
-                                    }
-                                },
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "about.desktop_app"),
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    SectionLabel("More from us")
-                    Spacer(Modifier.height(8.dp))
-                    MoreFromUsCard(
-                        onOpenUrl = { url ->
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            if (!startActivitySafely(context, intent)) {
-                                viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
-                            }
-                        }
-                    )
-                }
-            }
                     }
                 }
             }

@@ -274,6 +274,7 @@ import com.lastwave.app.data.lyrics.LyricsRepository
 import com.lastwave.app.data.lyrics.LyricsResult
 import com.lastwave.app.data.lyrics.LyricsSyncType
 import kotlinx.coroutines.flow.update
+import com.lastwave.app.R
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
@@ -340,6 +341,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
 import kotlin.time.Duration.Companion.seconds
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileNotFoundException
@@ -888,16 +890,16 @@ class PlayerViewModel @Inject constructor(
                     ytMusicLibraryManager.refresh()
                     refreshCustomPlaylists()
                 }
-                _toastMessage.emit(when {
-                    anyAdded -> "Added to playlist"
-                    unavailable -> context.getString(com.lastwave.app.R.string.local_unavailable_track)
-                    else -> "Couldn't add to playlist"
-                })
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(when {
+                    anyAdded -> R.string.earhaven_playlist_track_added
+                    unavailable -> R.string.local_unavailable_track
+                    else -> R.string.earhaven_playlist_add_failed
+                }))
             } catch (error: CancellationException) {
                 throw error
             } catch (e: Exception) {
                 android.util.Log.e("PlayerViewModel", "Error adding track to playlists", e)
-                _toastMessage.emit("Couldn't add to playlist")
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_add_failed))
             }
         }
     }
@@ -929,8 +931,8 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val playlist = playlistRepository.createCustom(title)
-                playlistRepository.addTrack(playlist.id, track.toGeneratedTrack())
-                _toastMessage.emit("Added to playlist")
+                checkNotNull(playlistRepository.addTrack(playlist.id, track.toGeneratedTrack()))
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
             }.onFailure { reportUnavailableTrack(it) }
         }
     }
@@ -946,7 +948,8 @@ class PlayerViewModel @Inject constructor(
                         added = true
                     }
                 }
-                _toastMessage.emit(if (added) "Added to offline playlist" else "Already in offline playlist")
+                val message = if (added) R.string.earhaven_playlist_track_added else R.string.earhaven_playlist_already_added
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
             }.onFailure { reportUnavailableTrack(it) }
         }
     }
@@ -958,16 +961,15 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 localOfflineRepository.createPlaylist(clean, listOf(url))
-                _toastMessage.emit("Added to offline playlist")
+                _toastMessage.emit(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_track_added))
             }.onFailure { reportUnavailableTrack(it) }
         }
     }
 
     private suspend fun reportUnavailableTrack(error: Throwable) {
         if (error is CancellationException) throw error
-        if (error is FileNotFoundException) {
-            _toastMessage.emit(context.getString(com.lastwave.app.R.string.local_unavailable_track))
-        }
+        val message = if (error is FileNotFoundException) R.string.local_unavailable_track else R.string.earhaven_playlist_add_failed
+        _toastMessage.emit(AppLocaleManager.wrap(context).getString(message))
     }
 
     fun toggleLiked(track: PlayableTrack) {

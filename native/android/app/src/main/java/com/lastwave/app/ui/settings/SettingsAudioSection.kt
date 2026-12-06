@@ -286,12 +286,7 @@ internal fun CrossfadeDurationRow(
     }
     val shape = groupShape(position)
 
-    val blendStyle = when (sliderValue.roundToInt()) {
-        in 1..2 -> "Quick DJ overlap"
-        in 3..5 -> "Standard smooth blend"
-        in 6..8 -> "Long musical transition"
-        else -> "Extended cinematic crossfade"
-    }
+    val duration = stringResource(R.string.earhaven_settings_seconds, sliderValue.roundToInt())
 
     Card(
         shape = shape,
@@ -313,18 +308,13 @@ internal fun CrossfadeDurationRow(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.set_xfade_dur), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    Text(
-                        "${sliderValue.roundToInt()}s \u2022 $blendStyle",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        "${sliderValue.roundToInt()}s",
+                        duration,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -391,12 +381,10 @@ internal fun AutoMixControlsCard(
     }
 
     val isAuto = sliderValue.roundToInt() <= 11
-    val displayValue = if (isAuto) "Auto" else "${sliderValue.roundToInt()}s"
-    val durationDesc = if (isAuto) {
-        "Auto \u2022 Phrase-matched transition"
-    } else {
-        "${sliderValue.roundToInt()}s \u2022 Custom DJ blend"
-    }
+    val displayValue = if (isAuto) stringResource(R.string.earhaven_settings_auto)
+    else stringResource(R.string.earhaven_settings_seconds, sliderValue.roundToInt())
+    val durationDesc = if (isAuto) stringResource(R.string.earhaven_settings_mix_auto)
+    else stringResource(R.string.earhaven_settings_mix_manual, sliderValue.roundToInt())
 
     Card(
         shape = shape,
@@ -416,7 +404,7 @@ internal fun AutoMixControlsCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Transition Duration",
+                        stringResource(R.string.earhaven_settings_mix_duration),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                     )
@@ -445,7 +433,9 @@ internal fun AutoMixControlsCard(
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "Collapse transition duration" else "Expand transition duration",
+                        contentDescription = stringResource(
+                            if (isExpanded) R.string.earhaven_settings_mix_collapse else R.string.earhaven_settings_mix_expand,
+                        ),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -498,9 +488,9 @@ internal fun AutoMixControlsCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Auto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                        Text("20s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                        Text("30s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        Text(stringResource(R.string.earhaven_settings_auto), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        Text(stringResource(R.string.earhaven_settings_seconds, 20), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        Text(stringResource(R.string.earhaven_settings_seconds, 30), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                     }
                 }
             }
@@ -526,14 +516,14 @@ internal fun AutoMixControlsCard(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Bass swap",
+                        stringResource(R.string.earhaven_settings_mix_bass),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "Hands the low end over on the beat so basslines never stack",
+                        stringResource(R.string.earhaven_settings_mix_bass_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

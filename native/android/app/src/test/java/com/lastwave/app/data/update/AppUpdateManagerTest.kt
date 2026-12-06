@@ -83,6 +83,25 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun selectBestAsset_legacyAndroidDoesNotFallBackToAndroid10Apks() {
+        val android10Assets = sampleAssets.filterNot { it.name.contains("android7") }
+        val selected = AppUpdateManager.selectBestAsset(
+            assets = android10Assets,
+            isUncompressed = false,
+            sdkInt = 28,
+        )
+        assertThat(selected).isNull()
+        assertThat(
+            AppUpdateManager.selectBestAsset(
+                assets = assetsWithVivo,
+                isUncompressed = false,
+                sdkInt = 28,
+                isVivoOrigin = true,
+            ),
+        ).isNull()
+    }
+
+    @Test
     fun selectBestAsset_ignoresNonApkAssets() {
         val nonApkOnly = listOf(
             ReleaseAsset(name = "SHA256SUMS.txt", downloadUrl = "https://example.com/sha"),

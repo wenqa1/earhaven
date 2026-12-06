@@ -296,6 +296,7 @@ private fun WebDavConnectionDialog(
                     value = address,
                     onValueChange = { address = it },
                     label = { Text(stringResource(R.string.webdav_address)) },
+                    supportingText = { Text(stringResource(R.string.webdav_fnos_folder_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     singleLine = true,
                     enabled = !state.busy,

@@ -2,6 +2,8 @@ package com.lastwave.app.ui.update
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.lastwave.app.R
@@ -41,6 +44,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.update.AppUpdateManager
+import com.lastwave.app.data.update.ReleaseAsset
+import com.lastwave.app.data.update.UpdateDownload
 import com.lastwave.app.data.update.UpdateInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -56,36 +61,46 @@ class AppUpdateDialogViewModel @Inject constructor(
     val info = manager.updateInfo
 }
 
-/**
- * The in-app update dialog, as on desktop: opens by itself when a new release
- * is found on launch, and from Settings' "Update Ready". Update now downloads
- * and installs the APK inside the app, as in Metrolist. Hosted once at the app root.
- */
 @Composable
 fun AppUpdateDialogHost(viewModel: AppUpdateDialogViewModel = hiltViewModel()) {
     val info by viewModel.info.collectAsStateWithLifecycle()
+    val manager = viewModel.manager
+    val showReleaseHistory by manager.releaseHistoryVisible.collectAsStateWithLifecycle()
+    val download by manager.updateDownload.collectAsStateWithLifecycle()
+    if (showReleaseHistory) {
+        ReleaseHistorySheet(manager, info.currentVersion, download, manager::hideReleaseHistory)
+        return
+    }
+
+    val asset = info.downloadAsset ?: return
     if (!info.showDialog || !info.isUpdateAvailable) return
     val context = LocalContext.current
-    val manager = viewModel.manager
     AppUpdateDialog(
         info = info,
-        onUpdate = { manager.startUpdate(context) },
+        asset = asset,
+        download = download.takeIf { it.asset == asset } ?: UpdateDownload(),
+        canStartDownload = !download.isBusy || (download.asset == asset && download.progress != null),
+        onUpdate = { manager.startUpdate(context, asset) },
         onCancelDownload = manager::cancelDownload,
-        onOpenGitHub = { manager.openReleasePage(context) },
+        onViewHistory = manager::showReleaseHistory,
         onClose = { skipThisVersion ->
-            manager.cancelDownload()
+            if (download.asset == asset) manager.cancelDownload()
             if (skipThisVersion) manager.dismissUpdate(info.latestVersion)
             manager.hideDialog()
         },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppUpdateDialog(
     info: UpdateInfo,
+    asset: ReleaseAsset,
+    download: UpdateDownload,
+    canStartDownload: Boolean,
     onUpdate: () -> Unit,
     onCancelDownload: () -> Unit,
-    onOpenGitHub: () -> Unit,
+    onViewHistory: () -> Unit,
     onClose: (skipThisVersion: Boolean) -> Unit,
 ) {
     var skipThisVersion by rememberSaveable { mutableStateOf(false) }
@@ -123,10 +138,9 @@ private fun AppUpdateDialog(
                     Text(info.releaseTitle, style = MaterialTheme.typography.titleSmall)
                 }
 
-                val linkColor = MaterialTheme.colorScheme.primary
                 val fallbackNotes = stringResource(R.string.earhaven_update_no_notes)
-                val notes = remember(info.releaseNotes, linkColor, fallbackNotes) {
-                    releaseNotesText(info.releaseNotes.ifBlank { fallbackNotes }, linkColor)
+                val notes = remember(info.releaseNotes, fallbackNotes) {
+                    releaseNotesText(info.releaseNotes.ifBlank { fallbackNotes }, enableLinks = false)
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -143,50 +157,68 @@ private fun AppUpdateDialog(
                     )
                 }
 
-                info.downloadFileName?.let { name ->
-                    Text(
-                        if (info.downloadSizeBytes > 0) "$name  •  ${formatBytes(info.downloadSizeBytes)}" else name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                info.downloadProgress?.let { progress ->
-                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                }
-                info.installError?.let { error ->
-                    Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
+                UpdateDownloadDetails(asset, download)
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = skipThisVersion, onCheckedChange = { skipThisVersion = it })
                     Text(stringResource(R.string.earhaven_update_skip_version), style = MaterialTheme.typography.bodyMedium)
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onOpenGitHub) { Text(stringResource(R.string.earhaven_update_view_release)) }
+                    TextButton(onClick = onViewHistory) { Text(stringResource(R.string.earhaven_releases_view_history)) }
                     TextButton(onClick = { onClose(skipThisVersion) }) { Text(stringResource(R.string.earhaven_update_later)) }
-                    val downloading = info.downloadProgress != null
-                    Button(
-                        onClick = if (downloading) onCancelDownload else onUpdate,
-                        enabled = !info.isInstalling,
-                    ) {
-                        Text(
-                            when {
-                                downloading -> stringResource(R.string.earhaven_update_cancel_download, info.downloadProgress ?: 0)
-                                info.isInstalling -> stringResource(R.string.earhaven_update_installing)
-                                info.readyToInstall -> stringResource(R.string.earhaven_update_install)
-                                else -> stringResource(R.string.earhaven_update_now)
-                            },
-                        )
-                    }
+                    UpdateActionButton(
+                        download = download,
+                        enabled = canStartDownload,
+                        onStart = onUpdate,
+                        onCancel = onCancelDownload,
+                        idleLabel = stringResource(R.string.earhaven_update_now),
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun UpdateDownloadDetails(asset: ReleaseAsset, download: UpdateDownload) {
+    Text(
+        if (asset.sizeBytes > 0) "${asset.name}  •  ${formatBytes(asset.sizeBytes)}" else asset.name,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    download.progress?.let { progress ->
+        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+    }
+    download.error?.let { error ->
+        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+internal fun UpdateActionButton(
+    download: UpdateDownload,
+    enabled: Boolean,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    idleLabel: String,
+) {
+    val progress = download.progress
+    Button(
+        onClick = if (progress != null) onCancel else onStart,
+        enabled = enabled && !download.isInstalling,
+    ) {
+        Text(
+            when {
+                progress != null -> stringResource(R.string.earhaven_update_cancel_download, progress)
+                download.isInstalling -> stringResource(R.string.earhaven_update_installing)
+                download.readyToInstall -> stringResource(R.string.earhaven_update_install)
+                else -> idleLabel
+            },
+        )
     }
 }
 
@@ -196,8 +228,14 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private fun formatReleaseDate(isoInstant: String): String? = runCatching {
-    Instant.parse(isoInstant)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-}.getOrNull()
+@Composable
+internal fun formatReleaseDate(isoInstant: String): String? {
+    val locale = LocalLocale.current.platformLocale
+    return remember(isoInstant, locale) {
+        runCatching {
+            Instant.parse(isoInstant)
+                .atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+        }.getOrNull()
+    }
+}

@@ -21,7 +21,11 @@ import androidx.compose.ui.unit.sp
  * horizontal rules. Images are dropped; anything else stays as plain text, so
  * an unknown construct degrades to readable words rather than disappearing.
  */
-internal fun releaseNotesText(markdown: String, linkColor: Color = Color.Unspecified): AnnotatedString =
+internal fun releaseNotesText(
+    markdown: String,
+    linkColor: Color = Color.Unspecified,
+    enableLinks: Boolean = true,
+): AnnotatedString =
     buildAnnotatedString {
         val lines = markdown.replace("\r\n", "\n").lines()
             .dropWhile { it.isBlank() }
@@ -48,21 +52,21 @@ internal fun releaseNotesText(markdown: String, linkColor: Color = Color.Unspeci
                             fontSize = if (level <= 2) 17.sp else 15.sp,
                         ),
                     ) {
-                        appendInline(trimmed.drop(level).trim(), linkColor)
+                        appendInline(trimmed.drop(level).trim(), linkColor, enableLinks)
                     }
                 }
                 BULLET.containsMatchIn(trimmed) -> {
                     val depth = (line.length - trimmed.length) / 2
                     append("    ".repeat(depth.coerceAtMost(3)))
                     append("•  ")
-                    appendInline(trimmed.drop(2).trim(), linkColor)
+                    appendInline(trimmed.drop(2).trim(), linkColor, enableLinks)
                 }
-                else -> appendInline(trimmed, linkColor)
+                else -> appendInline(trimmed, linkColor, enableLinks)
             }
         }
     }
 
-private fun AnnotatedString.Builder.appendInline(text: String, linkColor: Color) {
+private fun AnnotatedString.Builder.appendInline(text: String, linkColor: Color, enableLinks: Boolean) {
     var cursor = 0
     for (match in INLINE.findAll(text)) {
         append(text.substring(cursor, match.range.first))
@@ -73,13 +77,14 @@ private fun AnnotatedString.Builder.appendInline(text: String, linkColor: Color)
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(bold.ifEmpty { boldAlt }) }
             code.isNotEmpty() ->
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(code) }
-            label.isNotEmpty() ->
+            label.isNotEmpty() && enableLinks ->
                 withLink(
                     LinkAnnotation.Url(
                         url,
                         TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
                     ),
                 ) { append(label) }
+            label.isNotEmpty() -> append(label)
             else -> append(match.value)
         }
         cursor = match.range.last + 1

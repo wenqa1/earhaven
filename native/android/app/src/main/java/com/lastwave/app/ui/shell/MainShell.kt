@@ -297,6 +297,7 @@ fun MainShell(
 
     if (shouldShowJoinSupport) {
         JoinSupportDialog(
+            onShowReleases = mainShellViewModel.appUpdateManager::showReleaseHistory,
             onDismiss = {
                 mainShellViewModel.setDismissedJoinSupportPrompt(true)
                 joinSupportDismissedThisSession = true
@@ -1044,6 +1045,7 @@ private fun MainTab.icon(): ImageVector = when (this) {
 
 @Composable
 private fun JoinSupportDialog(
+    onShowReleases: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1121,8 +1123,8 @@ private fun JoinSupportDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            openBrandSupportLink(context, EarHavenLinks.RELEASES)
                             onDismiss()
+                            onShowReleases()
                         },
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.70f),
                     shape = RoundedCornerShape(14.dp),

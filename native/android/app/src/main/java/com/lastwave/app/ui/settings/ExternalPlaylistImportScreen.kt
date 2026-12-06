@@ -467,7 +467,7 @@ fun ExternalPlaylistImportScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    "Paste any public Spotify or Apple Music playlist link. LastWave reads the tracks and matches them into your library.",
+                                    stringResource(R.string.earhaven_import_external_playlist_help),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
