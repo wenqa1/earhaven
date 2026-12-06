@@ -2060,6 +2060,7 @@ internal fun FullPlayer(
             onPlayInLastWave = { player.play(track, sourceLabel = state.sourceLabel) },
             canWatchVideo = canWatchVideo,
             onWatchVideo = onToggleSyncedVideo,
+            onOpenAppVolume = if (state.isCasting) null else { { showAudioControls = true } },
         )
     }
 

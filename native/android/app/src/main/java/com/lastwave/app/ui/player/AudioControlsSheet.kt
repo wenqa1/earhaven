@@ -361,6 +361,7 @@ internal fun AudioControlsSheet(
     val haptics = LocalHapticFeedback.current
     val musicHapticsTitle = stringResource(R.string.earhaven_audio_haptics)
     val hapticsBatterySaver = stringResource(R.string.earhaven_audio_haptics_battery)
+    val volumePercent = (state.appVolume * 100).roundToInt().coerceIn(0, 100)
     var isLocked by remember { mutableStateOf(true) }
     var currentSpeed by remember(state.speed) { mutableFloatStateOf(state.speed) }
     var currentPitch by remember(state.pitch) { mutableFloatStateOf(state.pitch) }
@@ -452,7 +453,9 @@ internal fun AudioControlsSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = stringResource(R.string.earhaven_app_volume),
+                                text = stringResource(
+                                    if (state.isCasting) R.string.earhaven_cast_volume else R.string.earhaven_app_volume,
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -463,8 +466,8 @@ internal fun AudioControlsSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         ) {
                             Text(
-                                text = if (state.appVolume <= 0.001f) stringResource(R.string.earhaven_audio_muted)
-                                else "${(state.appVolume * 100).roundToInt()}%",
+                                text = if (state.appVolume == 0f) stringResource(R.string.earhaven_audio_muted)
+                                else stringResource(R.string.earhaven_audio_volume_percent, volumePercent),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -474,10 +477,33 @@ internal fun AudioControlsSheet(
                     }
                     VolumeSlider(
                         volume = state.appVolume,
-                        onVolumeChange = player::setAppVolume,
+                        onVolumeChange = if (state.isCasting) player::setReceiverVolume else player::setAppVolume,
                         isTranslucent = false,
                         primaryColor = MaterialTheme.colorScheme.primary,
+                        isCasting = state.isCasting,
                     )
+                    if (!state.isCasting) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = state.appVolume > 0f,
+                                onClick = { player.adjustAppVolume(-1) },
+                            ) {
+                                Text(stringResource(R.string.earhaven_audio_volume_decrease))
+                            }
+                            OutlinedButton(
+                                enabled = volumePercent < 100,
+                                onClick = { player.adjustAppVolume(1) },
+                            ) {
+                                Text(stringResource(R.string.earhaven_audio_volume_increase))
+                            }
+                            TextButton(
+                                enabled = state.appVolume < 1f,
+                                onClick = { player.setAppVolume(1f) },
+                            ) {
+                                Text(stringResource(R.string.earhaven_audio_volume_reset))
+                            }
+                        }
+                    }
                 }
             }
 

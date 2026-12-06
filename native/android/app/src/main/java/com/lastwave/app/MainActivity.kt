@@ -397,13 +397,11 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             if (player != null && player.state.value.isCasting) {
                 when (event.keyCode) {
                     android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
-                        val current = player.state.value.appVolume
-                        player.setAppVolume((current + 0.05f).coerceIn(0f, 1f))
+                        player.adjustReceiverVolume(0.05f)
                         return true
                     }
                     android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        val current = player.state.value.appVolume
-                        player.setAppVolume((current - 0.05f).coerceIn(0f, 1f))
+                        player.adjustReceiverVolume(-0.05f)
                         return true
                     }
                 }

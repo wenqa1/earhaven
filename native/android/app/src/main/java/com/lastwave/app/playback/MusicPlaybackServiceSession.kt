@@ -469,7 +469,7 @@ internal fun MusicPlaybackService.updateMediaSessionVolumeRouting(isCasting: Boo
                 ) {
                     override fun onSetVolumeTo(volume: Int) {
                         val target = volume.toFloat() / maxVolume
-                        musicPlayer.setAppVolume(target)
+                        musicPlayer.setReceiverVolume(target)
                     }
 
                     override fun onAdjustVolume(direction: Int) {
@@ -479,8 +479,7 @@ internal fun MusicPlaybackService.updateMediaSessionVolumeRouting(isCasting: Boo
                             else -> 0f
                         }
                         if (step != 0f) {
-                            val currentVol = musicPlayer.state.value.appVolume
-                            musicPlayer.setAppVolume((currentVol + step).coerceIn(0f, 1f))
+                            musicPlayer.adjustReceiverVolume(step)
                         }
                     }
                 }

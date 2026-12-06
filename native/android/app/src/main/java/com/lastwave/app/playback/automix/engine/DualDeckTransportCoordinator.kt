@@ -74,6 +74,8 @@ class DualDeckTransportCoordinator @Inject constructor(
     ) {
         var handedOver = false
         var job: Job? = null
+        var outgoingGain = 1f
+        var incomingGain = 0f
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -130,6 +132,12 @@ class DualDeckTransportCoordinator @Inject constructor(
 
     fun setBaseVolume(volume: Float) {
         baseVolume = volume.coerceIn(0f, 1f)
+        session?.let(::applyDeckVolumes)
+    }
+
+    private fun applyDeckVolumes(active: Session) {
+        active.outgoing.volume = (active.outgoingGain * baseVolume).coerceAtMost(1f)
+        active.incoming.volume = (active.incomingGain * baseVolume).coerceAtMost(1f)
     }
 
     /** Pause/resume from the transport: a blend holds still instead of finishing unheard. */
@@ -343,8 +351,9 @@ class DualDeckTransportCoordinator @Inject constructor(
             lock?.update(outgoing, incoming, progress)
             val (outGain, inGain) = MixCurve.gains(progress, active.plan.shape)
             val trim = level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
-            outgoing.volume = if (outgoingDone) 0f else (outGain * trim * baseVolume).coerceAtMost(1f)
-            incoming.volume = (inGain * trim * baseVolume).coerceAtMost(1f)
+            active.outgoingGain = if (outgoingDone) 0f else outGain * trim
+            active.incomingGain = inGain * trim
+            applyDeckVolumes(active)
             _telemetry.update { it.copy(blendProgress = progress) }
             if (!active.handedOver && (progress >= MixCurve.handOverPoint(active.plan.shape) || outgoingDone)) {
                 handOver(active)
