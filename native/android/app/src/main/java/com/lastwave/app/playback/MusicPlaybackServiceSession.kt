@@ -50,6 +50,7 @@ import com.lastwave.app.data.playlist.TrackLikeController
 import com.lastwave.app.data.repository.ScrobbleRepository
 import com.lastwave.app.data.repository.ThemeRepository
 import com.lastwave.app.playback.resolve.MetadataLog
+import com.lastwave.app.util.AppLocaleManager
 
 import com.lastwave.app.widget.ActiveMediaSessionHolder
 import com.lastwave.app.widget.WidgetUpdater
@@ -340,10 +341,13 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         publishSessionQueue(session, state)
         val isPrivate = track?.isPrivateRemoteTrack() == true
         val publicTrack = track?.asExternalMediaMetadata(this)
+        val mediaId = track?.let {
+            OriginOsMusicCard.mediaIdOf(state.currentIndex, it, state.queueEntryIds.getOrNull(state.currentIndex))
+        } ?: state.currentIndex.toString()
         val isLiked = !isPrivate && track != null && trackLikeController.isLiked(track)
         val signature = buildString {
             append(isPrivate).append('|')
-            append(state.currentIndex).append('|')
+            append(mediaId).append('|')
             append(track?.title).append('|')
             append(track?.artist).append('|')
             append(track?.album).append('|')
@@ -367,10 +371,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                 MediaMetadataCompat.Builder()
                     // Unique per track: the OriginOS music card ignores a new
                     // track whose media id is the same as the one before.
-                    .putString(
-                        MediaMetadataCompat.METADATA_KEY_MEDIA_ID,
-                        track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) } ?: state.currentIndex.toString(),
-                    )
+                    .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaId)
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, publicTrack?.title.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, publicTrack?.artist.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, publicTrack?.album.orEmpty())
@@ -427,9 +428,10 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         // Android 13+ takes the two outer buttons from session custom actions.
                         // Places Favorite on the far left and Repeat on the far right (replacing Shuffle).
                         if (track != null) {
+                            val strings = AppLocaleManager.wrap(this@publishSystemState)
                             val customActions = NotificationRepeatAction.buildCustomLayout(isLiked, state.repeatMode)
                             for (ca in customActions) {
-                                addCustomAction(ca.action, ca.name, ca.iconRes)
+                                addCustomAction(ca.action, strings.getString(ca.labelRes), ca.iconRes)
                             }
                         }
                     }

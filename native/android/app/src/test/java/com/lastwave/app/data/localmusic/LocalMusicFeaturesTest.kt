@@ -16,6 +16,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 
 class LocalMusicFeaturesTest {
@@ -339,6 +340,27 @@ class LocalMusicFeaturesTest {
 
             reloaded.deletePlaylist(pl.id)
             assertThat(reloaded.playlists.value).isEmpty()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun offlinePlaylistCreationCanBeRetriedAfterWriteFailure() = runTest {
+        val dir = Files.createTempDirectory("playlist_write_test").toFile()
+        try {
+            val context = mockk<Context> { every { filesDir } returns dir }
+            val repository = LocalOfflineRepository(context)
+            val blockedFolder = File(dir, "local_music")
+            blockedFolder.writeText("a file prevents creating the library directory")
+
+            val result = runCatching { repository.createPlaylist("Road Trip", listOf("/music/test.mp3")) }
+
+            assertThat(result.exceptionOrNull()).isInstanceOf(IOException::class.java)
+            assertThat(repository.playlists.value).isEmpty()
+            assertThat(blockedFolder.delete()).isTrue()
+            val created = repository.createPlaylist("Road Trip", listOf("/music/test.mp3"))
+            assertThat(LocalOfflineRepository(context).playlists.value).containsExactly(created)
         } finally {
             dir.deleteRecursively()
         }

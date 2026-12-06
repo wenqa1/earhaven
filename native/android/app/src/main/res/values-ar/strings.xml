@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">حول</string>
     <string name="settings_updates_support">التحديثات والدعم</string>
-    <string name="settings_more_from_us">المزيد منا</string>
     <string name="settings_diagnostics">تصدير التشخيص</string>
     <string name="settings_diagnostics_sub">مشاركة السجلات لاستكشاف الأخطاء</string>
     <string name="settings_check_updates">التحقق من التحديثات</string>
@@ -1053,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">كلمات</string>
     <string name="lyshare_action_share">مشاركة</string>
     <string name="lyshare_action_save">حفظ</string>
-    <string name="lyshare_saved_to_gallery">تم الحفظ في Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">تم الحفظ في Pictures/EarHaven</string>
     <string name="lyshare_save_failed">تعذر حفظ الصورة</string>
     <string name="lyshare_share_failed">تعذر مشاركة الصورة</string>
     <string name="lyshare_button_cd">مشاركة الكلمات</string>
@@ -1090,6 +1089,4 @@
     <string name="earhaven_releases_sub">سجل الإصدارات والتنزيلات</string>
     <string name="earhaven_feedback">الإبلاغ عن مشكلة</string>
     <string name="earhaven_feedback_sub">الأخطاء واقتراحات الميزات على GitHub</string>
-    <string name="earhaven_upstream_community">مجتمع LastWave</string>
-    <string name="earhaven_upstream_community_sub">محادثات ونقاشات على Discord</string>
 </resources>

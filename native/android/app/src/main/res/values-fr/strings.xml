@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">À propos</string>
     <string name="settings_updates_support">Mises à jour et assistance</string>
-    <string name="settings_more_from_us">Plus de notre part</string>
     <string name="settings_diagnostics">Exporter le diagnostic</string>
     <string name="settings_diagnostics_sub">Partage les journaux pour le dépannage</string>
     <string name="settings_check_updates">Vérifier les mises à jour</string>
@@ -1143,6 +1142,4 @@
     <string name="earhaven_releases_sub">Historique des versions et téléchargements</string>
     <string name="earhaven_feedback">Signaler un problème</string>
     <string name="earhaven_feedback_sub">Bogues et suggestions sur GitHub</string>
-    <string name="earhaven_upstream_community">Communauté LastWave</string>
-    <string name="earhaven_upstream_community_sub">Échanges et discussions sur Discord</string>
 </resources>

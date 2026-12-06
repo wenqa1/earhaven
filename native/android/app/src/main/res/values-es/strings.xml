@@ -157,13 +157,10 @@
 
     <string name="settings_section_about">Acerca de</string>
     <string name="settings_updates_support">Actualizaciones y soporte</string>
-    <string name="settings_more_from_us">Más de nosotros</string>
     <string name="settings_diagnostics">Exportar diagnóstico</string>
     <string name="settings_diagnostics_sub">Comparte registros para solucionar problemas</string>
     <string name="settings_check_updates">Buscar actualizaciones</string>
     <string name="settings_source_code">Código fuente</string>
-    <string name="settings_desktop_app">Descargar la app de escritorio</string>
-    <string name="about_made_by">Basado en LastWave Native 5.3.0</string>
 
     <string name="common_cancel">Cancelar</string>
     <string name="common_done">Listo</string>
@@ -1457,6 +1454,4 @@
     <string name="earhaven_releases_sub">Historial de versiones y descargas</string>
     <string name="earhaven_feedback">Informar de un problema</string>
     <string name="earhaven_feedback_sub">Errores y sugerencias en GitHub</string>
-    <string name="earhaven_upstream_community">Comunidad de LastWave</string>
-    <string name="earhaven_upstream_community_sub">Conversaciones y debates en Discord</string>
 </resources>

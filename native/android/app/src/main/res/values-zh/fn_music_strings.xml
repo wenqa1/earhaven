@@ -17,6 +17,7 @@
     <string name="fn_music_no_tracks">这里还没有歌曲。</string>
     <string name="fn_music_no_playlists">此账号还没有个人歌单。</string>
     <string name="fn_music_load_more">加载更多歌曲</string>
+    <string name="fn_music_cue_unavailable">分轨音频暂不可播放。</string>
     <string name="fn_music_refresh">刷新音乐库</string>
     <string name="fn_music_retry">重试</string>
     <string name="fn_music_error_address">请输入有效的飞牛服务器 HTTPS 地址。</string>

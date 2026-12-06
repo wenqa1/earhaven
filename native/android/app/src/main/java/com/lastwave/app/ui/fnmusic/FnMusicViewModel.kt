@@ -140,12 +140,12 @@ internal class FnMusicViewModel @Inject constructor(
     fun play(index: Int, track: FnMusicTrack, sourceLabel: String, unknownArtist: String) {
         val current = _state.value
         val connection = current.connection ?: return
-        if (!current.signedIn || current.busy || current.tracks.getOrNull(index) != track) return
+        if (!current.signedIn || current.busy || track.isCue || current.tracks.getOrNull(index) != track) return
         if (player.isCasting) {
             _castUnsupported.tryEmit(Unit)
             return
         }
-        val queue = current.tracks.map {
+        val queue = current.tracks.filterNot(FnMusicTrack::isCue).map {
             PlayableTrack(
                 title = it.title,
                 artist = it.artist.ifBlank { unknownArtist },
@@ -154,7 +154,8 @@ internal class FnMusicViewModel @Inject constructor(
                 durationMs = it.durationMs,
             )
         }
-        player.playQueue(queue, startIndex = index, sourceLabel = sourceLabel, enableRadioContinuation = false)
+        val startIndex = current.tracks.subList(0, index).count { !it.isCue }
+        player.playQueue(queue, startIndex = startIndex, sourceLabel = sourceLabel, enableRadioContinuation = false)
     }
 
     private suspend fun loadContent() {

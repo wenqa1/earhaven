@@ -193,10 +193,14 @@ internal fun MediaItem.playbackLogTitle(): CharSequence? = when (localConfigurat
     else -> mediaMetadata.title
 }
 
-internal fun PlayableTrack.asExternalMediaMetadata(context: Context): PlayableTrack = when {
-    isFnMusicTrack() -> PlayableTrack(title = context.getString(R.string.fn_music_title), artist = "", durationMs = durationMs)
-    isWebDavTrack() -> PlayableTrack(title = context.getString(R.string.webdav_title), artist = "", durationMs = durationMs)
-    else -> this
+internal fun PlayableTrack.asExternalMediaMetadata(context: Context): PlayableTrack {
+    val sourceLabel = when {
+        isFnMusicTrack() -> R.string.fn_music_title
+        isWebDavTrack() -> R.string.webdav_title
+        else -> return this
+    }
+    val strings = com.lastwave.app.util.AppLocaleManager.wrap(context)
+    return PlayableTrack(title = strings.getString(sourceLabel), artist = "", durationMs = durationMs)
 }
 
 internal fun PlayableTrack.privateRemoteCastError(): Int =

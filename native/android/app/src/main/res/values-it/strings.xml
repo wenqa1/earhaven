@@ -141,7 +141,6 @@
 
     <string name="settings_section_about">Informazioni</string>
     <string name="settings_updates_support">Aggiornamenti e supporto</string>
-    <string name="settings_more_from_us">Altro da noi</string>
     <string name="settings_diagnostics">Esporta diagnostica</string>
     <string name="settings_diagnostics_sub">Condividi i log per la risoluzione dei problemi</string>
     <string name="settings_check_updates">Cerca aggiornamenti</string>
@@ -1119,7 +1118,7 @@
     <string name="lyshare_mode_lyrics">Testi</string>
     <string name="lyshare_action_share">Condividi</string>
     <string name="lyshare_action_save">Salva</string>
-    <string name="lyshare_saved_to_gallery">Salvato in Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Salvato in Pictures/EarHaven</string>
     <string name="lyshare_save_failed">Impossibile salvare l\'immagine</string>
     <string name="lyshare_share_failed">Impossibile condividere l\'immagine</string>
     <string name="lyshare_button_cd">Condividi testi</string>
@@ -1258,8 +1257,6 @@
     <string name="storage_cache_cleared">Cache svuotata</string>
     <string name="storage_downloads_deleted">Musica scaricata eliminata</string>
     <string name="storage_operation_failed">Impossibile completare l\'operazione di archiviazione</string>
-    <string name="settings_desktop_app">Scarica l\'app desktop</string>
-    <string name="about_made_by">Basato su LastWave Native 5.3.0</string>
 
     <string name="home_section_greeting_title">Intestazione di saluto</string>
     <string name="home_section_greeting_sub">Saluto del giorno e data</string>
@@ -1454,7 +1451,5 @@
     <string name="earhaven_releases_sub">Cronologia delle versioni e download</string>
     <string name="earhaven_feedback">Segnala un problema</string>
     <string name="earhaven_feedback_sub">Errori e richieste di funzionalità su GitHub</string>
-    <string name="earhaven_upstream_community">Comunità di LastWave</string>
-    <string name="earhaven_upstream_community_sub">Conversazioni e discussioni su Discord</string>
 </resources>
 

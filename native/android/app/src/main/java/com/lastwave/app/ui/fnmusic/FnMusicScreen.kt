@@ -234,9 +234,13 @@ internal fun FnMusicScreen(onBack: () -> Unit, viewModel: FnMusicViewModel = hil
                                         val artist = track.artist.ifBlank { unknownArtist }
                                         FnMusicListRow(
                                             title = track.title,
-                                            subtitle = listOfNotNull(artist, track.album).joinToString(" · "),
+                                            subtitle = if (track.isCue) {
+                                                stringResource(R.string.fn_music_cue_unavailable)
+                                            } else {
+                                                listOfNotNull(artist, track.album).joinToString(" · ")
+                                            },
                                             icon = Icons.Filled.MusicNote,
-                                            enabled = !state.busy,
+                                            enabled = !state.busy && !track.isCue,
                                             onClick = { viewModel.play(index, track, title, unknownArtist) },
                                             trailing = {
                                                 val duration = track.durationMs

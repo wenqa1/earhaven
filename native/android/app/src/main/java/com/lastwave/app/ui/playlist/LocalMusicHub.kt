@@ -318,7 +318,7 @@ class LocalMusicHubViewModel @Inject constructor(
         offlineRepository.setAllLiked(tracks.map(GeneratedTrack::url), liked)
     }
 
-    fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack> = emptyList()) = editOfflineLibrary {
+    suspend fun createOfflinePlaylist(name: String, initialTracks: List<GeneratedTrack>) {
         offlineRepository.createPlaylist(name, initialTracks.map(GeneratedTrack::url))
     }
 
@@ -1919,46 +1919,25 @@ fun LocalMusicHub(
         )
     }
 
-    // Create Offline Playlist Dialog
     if (showCreatePlaylistDialog) {
-        var nameInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {
+        var name by remember { mutableStateOf("") }
+        CreatePlaylistSheet(
+            title = stringResource(R.string.local_new_playlist),
+            name = name,
+            onNameChange = { name = it },
+            nameLabel = stringResource(R.string.local_playlist_name_hint),
+            confirmLabel = stringResource(
+                if (createPlaylistSeedTracks.isEmpty()) R.string.common_create else R.string.add_create_and_add,
+            ),
+            onDismiss = {
                 showCreatePlaylistDialog = false
                 createPlaylistSeedTracks = emptyList()
             },
-            title = { Text(stringResource(R.string.local_new_playlist)) },
-            text = {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text(stringResource(R.string.local_playlist_name_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = nameInput.isNotBlank(),
-                    onClick = {
-                        viewModel.createOfflinePlaylist(nameInput.trim(), createPlaylistSeedTracks)
-                        showCreatePlaylistDialog = false
-                        createPlaylistSeedTracks = emptyList()
-                        selectedUrls = emptySet()
-                    },
-                ) {
-                    Text(stringResource(R.string.common_save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showCreatePlaylistDialog = false
-                        createPlaylistSeedTracks = emptyList()
-                    },
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
+            onCreate = { cleanName ->
+                viewModel.createOfflinePlaylist(cleanName, createPlaylistSeedTracks)
+                showCreatePlaylistDialog = false
+                createPlaylistSeedTracks = emptyList()
+                selectedUrls = emptySet()
             },
         )
     }

@@ -36,6 +36,7 @@ internal data class FnMusicTrack(
     val artist: String,
     val album: String?,
     val durationMs: Long?,
+    val isCue: Boolean = false,
 )
 internal data class FnMusicPage(val tracks: List<FnMusicTrack>, val total: Int)
 

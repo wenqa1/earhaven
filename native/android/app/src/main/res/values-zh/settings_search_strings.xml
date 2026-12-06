@@ -11,19 +11,19 @@
     <string name="settings_search_cellular_sub">选择使用移动数据时的播放音质</string>
     <string name="settings_search_download_quality_sub">选择离线下载的音频格式和比特率</string>
     <string name="settings_search_playback_start_sub">选择快速播放、等待所选音质或保持初始音质</string>
-    <string name="settings_search_automix">AutoMix 自动混音</string>
+    <string name="settings_search_automix">自动混音</string>
     <string name="settings_search_automix_sub">匹配相邻歌曲的节拍及调性，平滑衔接</string>
     <string name="settings_search_music_haptics_sub">让手机随音乐节奏振动</string>
     <string name="settings_search_crossfade_duration">淡入淡出时长</string>
-    <string name="settings_search_crossfade_duration_sub">设置切歌时两首歌重叠多久</string>
+    <string name="settings_search_crossfade_duration_sub">开启淡入淡出后，可以调整两首歌交叠的时长</string>
     <string name="settings_search_battery_sub">调整电池优化设置，允许音乐在后台播放</string>
     <string name="settings_search_usb_sub">在 Android 10 或更新版本上直接连接外置 USB DAC</string>
     <string name="settings_search_internal_direct_sub">无需外置 USB DAC 即可绕过 Android 混音器</string>
     <string name="settings_search_software_volume_sub">在应用内调节音量，无需调节 USB DAC 的硬件音量</string>
     <string name="settings_search_loudness_sub">使用 ReplayGain 平衡歌曲或专辑之间的音量</string>
     <string name="settings_search_autoeq_sub">用 AutoEQ 耳机配置和参数均衡器校正声音</string>
-    <string name="settings_search_volume_panel_eq">在音量面板显示 AutoEQ</string>
-    <string name="settings_search_volume_panel_eq_sub">在播放器的音频控制面板显示 AutoEQ 和参数均衡器</string>
+    <string name="settings_search_volume_panel_eq">在音量面板显示耳机校准</string>
+    <string name="settings_search_volume_panel_eq_sub">从播放器的音频面板打开耳机校准和参数均衡</string>
     <string name="settings_search_accent_sub">选择预设或自定义主题颜色</string>
     <string name="settings_search_lyrics_animation_sub">选择播放时歌词的动画和高亮效果</string>
     <string name="settings_search_word_by_word_sub">在逐字歌词和逐行歌词之间切换</string>
@@ -57,7 +57,6 @@
     <string name="settings_search_excluded_sub">管理在推荐和混合歌单中排除的歌曲</string>
     <string name="settings_search_backup_sub">将设置、歌单和账号数据导出到备份文件</string>
     <string name="settings_search_app_language_sub">选择简体中文、英语或跟随系统</string>
-    <string name="settings_search_more_apps_sub">浏览 LastWave 上游团队的其他作品</string>
     <string name="settings_search_diagnostics_sub">导出诊断报告和崩溃日志</string>
     <string name="settings_search_updates_sub">查找新版本和更新说明</string>
 </resources>

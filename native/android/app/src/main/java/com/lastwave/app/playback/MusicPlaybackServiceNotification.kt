@@ -41,6 +41,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.lastwave.app.MainShellActivity
 import com.lastwave.app.R
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.data.local.ScrobblerPreferences
 import com.lastwave.app.data.local.ScrobblerSettings
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
@@ -308,16 +309,18 @@ internal fun MusicPlaybackService.toggleNotificationLike() {
 }
 
 internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, artwork: Bitmap?): Notification {
+        val strings = AppLocaleManager.wrap(this)
         val current = playback.current
         val isPrivate = current?.isPrivateRemoteTrack() == true
-        val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(this)) else playback
+        val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(strings)) else playback
         val art = artwork.takeUnless { isPrivate }
         val isLiked = !isPrivate && current?.let { trackLikeController.isLiked(it) } == true
         val likeIcon = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite
-        val likeLabel = if (isLiked) "Unlike song" else "Like song"
+        val likeLabel = strings.getString(if (isLiked) R.string.earhaven_player_unlike else R.string.earhaven_player_like)
+        val playPauseLabel = strings.getString(if (state.isPlaying) R.string.earhaven_player_pause else R.string.feed_play_cd)
         val repeatState = NotificationRepeatAction.resolveRepeatState(state.repeatMode)
         val repeatIcon = repeatState.iconRes
-        val repeatLabel = repeatState.contentDescription
+        val repeatLabel = strings.getString(repeatState.labelRes)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -340,11 +343,10 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
             // Hosts that can't render custom views (cars, watches, DeX text
             // rows) show these titles verbatim — "Play or pause" looked broken,
             // so the play action always reads the actual current state.
-            val playPauseLabel = if (state.isPlaying) "Pause" else "Play"
             return builder
                 .setSmallIcon(R.drawable.ic_launcher_logo)
-                .setContentTitle(state.current?.title ?: getString(R.string.app_name))
-                .setContentText(state.current?.artist ?: "Music player")
+                .setContentTitle(state.current?.title ?: strings.getString(R.string.app_name))
+                .setContentText(state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
                 .setSubText(state.current?.album)
                 .setContentIntent(openAppPendingIntent())
                 .setLargeIcon(scaledBitmap(art, 384))
@@ -356,11 +358,11 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setStyle(mediaStyle)
                 .addAction(Notification.Action.Builder(likeIcon, likeLabel, serviceAction(ACTION_LIKE, 7)).build())
-                .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_previous, "Previous", serviceAction(ACTION_PREVIOUS, 1)).build())
+                .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_previous, strings.getString(R.string.earhaven_player_previous), serviceAction(ACTION_PREVIOUS, 1)).build())
                 .addAction(Notification.Action.Builder(if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play, playPauseLabel, serviceAction(ACTION_TOGGLE, 2)).build())
-                .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_next, "Next", serviceAction(ACTION_NEXT, 3)).build())
+                .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_next, strings.getString(R.string.earhaven_player_next), serviceAction(ACTION_NEXT, 3)).build())
                 .addAction(Notification.Action.Builder(repeatIcon, repeatLabel, serviceAction(ACTION_TOGGLE_REPEAT, 6)).build())
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceAction(ACTION_STOP, 4)).build())
+                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, strings.getString(R.string.earhaven_notification_stop), serviceAction(ACTION_STOP, 4)).build())
                 .apply {
                     // setColorized is API 26+; calling it on Android 7.x throws
                     // NoSuchMethodError the moment playback posts its notification.
@@ -409,8 +411,8 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
 
         return builder
             .setSmallIcon(R.drawable.ic_launcher_logo)
-            .setContentTitle(state.current?.title ?: getString(R.string.app_name))
-            .setContentText(state.current?.artist ?: "Music player")
+            .setContentTitle(state.current?.title ?: strings.getString(R.string.app_name))
+            .setContentText(state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
             .setSubText(state.current?.album)
             .setContentIntent(openAppPendingIntent())
             .setLargeIcon(scaledBitmap(art, 384))
@@ -425,11 +427,11 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
             .setCustomBigContentView(expanded)
             .setCustomHeadsUpContentView(compact)
             .addAction(Notification.Action.Builder(likeIcon, likeLabel, serviceAction(ACTION_LIKE, 7)).build())
-            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_previous, "Previous", serviceAction(ACTION_PREVIOUS, 1)).build())
-            .addAction(Notification.Action.Builder(if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play, if (state.isPlaying) "Pause" else "Play", serviceAction(ACTION_TOGGLE, 2)).build())
-            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_next, "Next", serviceAction(ACTION_NEXT, 3)).build())
+            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_previous, strings.getString(R.string.earhaven_player_previous), serviceAction(ACTION_PREVIOUS, 1)).build())
+            .addAction(Notification.Action.Builder(if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play, playPauseLabel, serviceAction(ACTION_TOGGLE, 2)).build())
+            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_next, strings.getString(R.string.earhaven_player_next), serviceAction(ACTION_NEXT, 3)).build())
             .addAction(Notification.Action.Builder(repeatIcon, repeatLabel, serviceAction(ACTION_TOGGLE_REPEAT, 6)).build())
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceAction(ACTION_STOP, 4)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, strings.getString(R.string.earhaven_notification_stop), serviceAction(ACTION_STOP, 4)).build())
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setColorized(true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -447,14 +449,15 @@ internal fun MusicPlaybackService.notificationRemoteViews(
         art: Bitmap?,
         expanded: Boolean,
     ): RemoteViews = RemoteViews(packageName, layout).apply {
+        val strings = AppLocaleManager.wrap(this@notificationRemoteViews)
         val palette = notificationPalette
         setImageViewBitmap(R.id.notification_background, glassBackground(widthDp, heightDp, palette))
         // Expanded art is shown at 96dp (288px @3x); compact at 54dp where
         // 192px is already sharp. Two sizes keep the Binder parcel small.
         if (art != null) setImageViewBitmap(R.id.notification_artwork, scaledBitmap(art, if (expanded) 288 else 192))
         else setImageViewResource(R.id.notification_artwork, R.mipmap.ic_launcher)
-        setTextViewText(R.id.notification_title, state.current?.title ?: "LastWave")
-        setTextViewText(R.id.notification_artist, state.current?.artist ?: "Music player")
+        setTextViewText(R.id.notification_title, state.current?.title ?: strings.getString(R.string.app_name))
+        setTextViewText(R.id.notification_artist, state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
         setTextColor(R.id.notification_title, palette.onSurface)
         setTextColor(R.id.notification_artist, palette.onSurfaceVariant)
         setImageViewResource(
@@ -474,11 +477,11 @@ internal fun MusicPlaybackService.notificationRemoteViews(
             val liked = state.current?.let { trackLikeController.isLiked(it) } == true
             setImageViewResource(R.id.notification_like,
                 if (liked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite)
-            setContentDescription(R.id.notification_like, if (liked) "Unlike song" else "Like song")
+            setContentDescription(R.id.notification_like, strings.getString(if (liked) R.string.earhaven_player_unlike else R.string.earhaven_player_like))
             setInt(R.id.notification_like, "setColorFilter", if (liked) palette.primary else palette.onSurface)
             val repeatState = NotificationRepeatAction.resolveRepeatState(state.repeatMode)
             setImageViewResource(R.id.notification_repeat, repeatState.iconRes)
-            setContentDescription(R.id.notification_repeat, repeatState.contentDescription)
+            setContentDescription(R.id.notification_repeat, strings.getString(repeatState.labelRes))
             val isRepeatActive = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
             setInt(R.id.notification_repeat, "setColorFilter", if (isRepeatActive) palette.primary else palette.onSurface)
             setOnClickPendingIntent(R.id.notification_like, serviceAction(ACTION_LIKE, 7))
@@ -493,6 +496,7 @@ internal fun MusicPlaybackService.notificationRemoteViews(
         setOnClickPendingIntent(R.id.notification_play_pause, serviceAction(ACTION_TOGGLE, 2))
         setOnClickPendingIntent(R.id.notification_next, serviceAction(ACTION_NEXT, 3))
         if (expanded) {
+            setTextViewText(R.id.notification_brand, strings.getString(R.string.app_name))
             setTextColor(R.id.notification_brand, palette.primary)
             setTextViewText(R.id.notification_album, state.current?.album.orEmpty())
             setTextColor(R.id.notification_album, palette.onSurfaceVariant)
@@ -578,11 +582,16 @@ internal fun MusicPlaybackService.createNotificationChannel() {
             // Lockscreen media cards on Vivo/Chinese ROMs are suppressed on
             // LOW importance. Importance is immutable once created, so v3
             // (DEFAULT without sound/vibration) replaces earlier channels outright.
+            val strings = AppLocaleManager.wrap(this)
             runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID_V1) }
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Music playback", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Native LastWave playback controls"
+                NotificationChannel(
+                    CHANNEL_ID,
+                    strings.getString(R.string.earhaven_notification_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = strings.getString(R.string.earhaven_notification_channel_description)
                     setShowBadge(false)
                     setSound(null, null)
                     enableVibration(false)

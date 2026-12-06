@@ -68,9 +68,8 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -198,40 +197,6 @@ internal fun relativeTime(context: android.content.Context, uts: String?): Strin
 }
 
 @Composable
-internal fun ExpressiveGreetingHeader(
-    greeting: String,
-    formattedDate: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = greeting,
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 32.sp,
-                lineHeight = 38.sp,
-                letterSpacing = (-0.5).sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-
-        if (formattedDate.isNotBlank()) {
-            Text(
-                text = formattedDate.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.3.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun InfiniteRadioLoadingSkeleton() {
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -239,14 +204,17 @@ internal fun InfiniteRadioLoadingSkeleton() {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 3.dp),
     ) {
         val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        Column(
-            modifier = Modifier.fillMaxWidth().height(224.dp).padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.size(96.dp, 24.dp).background(placeholderColor, CircleShape))
-            Box(Modifier.size(160.dp, 24.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
-            Box(Modifier.size(224.dp, 14.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
-            Box(Modifier.size(96.dp, 48.dp).background(placeholderColor, CircleShape))
+            Box(Modifier.size(52.dp).background(placeholderColor, RoundedCornerShape(14.dp)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.fillMaxWidth(0.55f).height(16.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
+                Box(Modifier.fillMaxWidth(0.8f).height(10.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
+            }
+            Box(Modifier.size(48.dp).background(placeholderColor, CircleShape))
         }
     }
 }
@@ -285,124 +253,51 @@ internal fun InfiniteRadioHero(
     quickPicks: List<YouTubeMusicTrack>,
     onPlay: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val heroArt = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-    val heroShape = RoundedCornerShape(
-        topStart = 28.dp,
-        topEnd = 28.dp,
-        bottomStart = 0.dp,
-        bottomEnd = 0.dp,
-    )
+    val cover = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
+    val coverShape = RoundedCornerShape(14.dp)
     Surface(
-        shape = heroShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-        tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .padding(bottom = 3.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = colors.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 3.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (!heroArt.isNullOrBlank()) {
-                AsyncImage(
-                    model = heroArt,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(224.dp)
-                        .alpha(0.32f),
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(224.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-                                MaterialTheme.colorScheme.surfaceContainer,
-                            ),
-                        ),
-                    ),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.size(52.dp).clip(coverShape).background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                stringResource(R.string.earhaven_home_for_you),
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
+                Icon(Icons.Filled.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
+                if (cover != null) {
+                    AsyncImage(cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = stringResource(R.string.home_section_infinite_radio_title),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, letterSpacing = (-0.4).sp),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    stringResource(R.string.home_section_infinite_radio_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = stringResource(R.string.home_section_infinite_radio_sub),
+                    stringResource(R.string.earhaven_home_radio_summary),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    color = colors.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onPlay()
-                        },
-                        enabled = quickPicks.isNotEmpty(),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                        modifier = Modifier.height(44.dp),
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.feed_play_cd), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
+            }
+            FilledIconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onPlay()
+                },
+                enabled = quickPicks.isNotEmpty(),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.earhaven_home_radio_play))
             }
         }
     }
@@ -746,6 +641,8 @@ internal fun QuickTileCard(
                     text = when {
                         isYtLikedTile -> stringResource(R.string.earhaven_liked_online)
                         isLocalLikedTile -> stringResource(R.string.earhaven_liked_songs)
+                        isNewReleasesTile -> stringResource(R.string.earhaven_home_new_releases)
+                        isMyMixTile -> stringResource(R.string.earhaven_home_my_mix)
                         tile.collection == "discover_mix" && tile.title == "Discover Mix" -> stringResource(R.string.earhaven_home_mix)
                         isDiscoverTile && tile.title == "Discover" -> stringResource(R.string.earhaven_home_discover)
                         else -> tile.title
@@ -760,13 +657,14 @@ internal fun QuickTileCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val finalSubtitle = when {
-                    isNewReleasesTile -> stringResource(R.string.earhaven_home_new_releases)
+                    isNewReleasesTile -> null
+                    isMyMixTile && tile.subtitle == "Endless radio" -> stringResource(R.string.home_section_infinite_radio_title)
                     isLikedTile && tile.subtitle == "Your collection" -> stringResource(R.string.earhaven_home_collection)
                     isDiscoverTile && tile.subtitle == "Made for you" -> stringResource(R.string.earhaven_home_for_you)
                     isMixTile && tile.subtitle == "New discoveries" -> stringResource(R.string.earhaven_home_new_discoveries)
                     else -> tile.subtitle ?: stringResource(if (tile.actionVideoId != null) R.string.earhaven_home_track else R.string.earhaven_home_playlist)
                 }
-                if (finalSubtitle.isNotEmpty()) {
+                if (!finalSubtitle.isNullOrEmpty()) {
                     Text(
                         text = finalSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(

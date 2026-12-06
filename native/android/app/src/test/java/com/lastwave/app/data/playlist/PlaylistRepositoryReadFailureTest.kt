@@ -14,17 +14,13 @@ import io.mockk.mockk
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,7 +56,6 @@ class PlaylistRepositoryReadFailureTest {
 
     @get:Rule val files = TemporaryFolder()
 
-    private lateinit var scope: CoroutineScope
     private lateinit var dao: SavedPlaylistDao
     private lateinit var fileExportHelper: FileExportHelper
     private lateinit var publicMirror: PlaylistPublicMirror
@@ -77,7 +72,6 @@ class PlaylistRepositoryReadFailureTest {
 
     @Before
     fun setUp() {
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         dao = mockk(relaxed = true)
         fileExportHelper = mockk(relaxed = true)
         publicMirror = mockk(relaxed = true)
@@ -93,11 +87,6 @@ class PlaylistRepositoryReadFailureTest {
             innerTube = mockk<InnerTubeMusicApi>(relaxed = true),
             context = mockk<Context> { every { filesDir } returns files.root },
         )
-
-    @After
-    fun tearDown() {
-        scope.cancel()
-    }
 
     /** Transient failure (e.g. the locked database a sync write leaves behind)
      *  must surface as the real failure — never as a stale mirror snapshot. */
@@ -142,6 +131,35 @@ class PlaylistRepositoryReadFailureTest {
 
         assertTrue("save must not proceed without a trustworthy read", failure is IllegalStateException)
         coVerify(exactly = 0) { dao.upsert(any()) }
+    }
+
+    @Test
+    fun createCustomReportsAnUpsertFailureAndCanBeRetried() = runTest {
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val writeFailure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws writeFailure andThen Unit
+
+        assertEquals(writeFailure, runCatching { repository.createCustom("Road Trip") }.exceptionOrNull())
+        assertEquals("Road Trip", repository.createCustom("Road Trip").title)
+        coVerify(exactly = 2) { dao.upsert(match { it.title == "Road Trip" }) }
+    }
+
+    @Test
+    fun createCustomWithTrackOnlyCommitsAPlaylistThatIncludesTheTrack() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack("Road Trip", track) }.exceptionOrNull())
+        val playlist = repository.createCustomWithTrack("Road Trip", track)
+        assertEquals(track.url, playlist.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.tracksJson.contains(track.url) }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
     }
 
     @Test
@@ -295,25 +313,38 @@ class PlaylistRepositoryReadFailureTest {
     /** A failed re-read must not tear down the playlists flow (UI + the YT
      *  library projection collect it): keep serving the last good list. */
     @Test
-    fun playlistsFlowKeepsLastGoodListWhenReReadFails() = runTest {
+    fun playlistsFlowKeepsLastGoodListWhenReReadFails() = runBlocking {
         coEvery { dao.getAll() } returns listOf(playlistEntity)
         coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
         coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
 
         val emissions = mutableListOf<List<SavedPlaylist>>()
-        val collector = scope.launch { repository.playlists.collect { emissions += it } }
-        withTimeout(10_000) { while (emissions.isEmpty()) kotlinx.coroutines.delay(10) }
-        assertEquals(1, emissions.size)
-        assertEquals("Chill", emissions.single().single().title)
+        val initialRead = CompletableDeferred<Unit>()
+        val failedRead = CompletableDeferred<Unit>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.playlists.collect {
+                emissions += it
+                initialRead.complete(Unit)
+            }
+        }
+        try {
+            withTimeout(10_000) { initialRead.await() }
+            assertEquals("Chill", emissions.single().single().title)
 
-        // Next mutation emits a change; the collector's re-read now fails.
-        coEvery { dao.getAll() } throws IllegalStateException("database locked")
-        repository.setPinned(playlistEntity.id, pinned = true)
-        kotlinx.coroutines.delay(100)
+            var readFailures = 0
+            coEvery { dao.getAll() } coAnswers {
+                if (++readFailures == 2) failedRead.complete(Unit)
+                throw IllegalStateException("database locked")
+            }
+            repository.setPinned(playlistEntity.id, pinned = true)
+            withTimeout(10_000) { failedRead.await() }
+            coVerify(exactly = 3) { dao.getAll() }
 
-        assertTrue("collector must survive a failed re-read", collector.isActive)
-        assertEquals("no partial/empty list may be emitted", 1, emissions.size)
-        collector.cancel()
+            assertTrue("collector must survive a failed re-read", collector.isActive)
+            assertEquals("no partial/empty list may be emitted", 1, emissions.size)
+        } finally {
+            collector.cancel()
+        }
     }
 
     private companion object {

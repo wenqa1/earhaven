@@ -65,7 +65,6 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Public
@@ -76,7 +75,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -123,7 +121,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -158,11 +155,10 @@ import com.lastwave.app.data.model.RecentTrack
 import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.music.HomeChip
 import com.lastwave.app.data.music.HomeShelf
+import com.lastwave.app.data.playlist.LOCAL_SONGS_TITLE
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.ui.common.ArtworkImage
-import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.ExpressiveShuffleButton
-import com.lastwave.app.ui.common.HeaderActionIcon
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMiniTrayData
 import com.lastwave.app.ui.common.TrackMiniTraySheet
@@ -307,20 +303,6 @@ fun FeedScreen(
         if (shouldLoadMore && !state.isLoading && !state.isLoadingMore && !state.isRefreshing && !state.isChipLoading) {
             viewModel.loadMoreHomeShelves()
         }
-    }
-    val greeting = remember {
-        when (java.time.LocalTime.now().hour) {
-            in 5..11 -> context.getString(R.string.feed_greeting_morning)
-            in 12..16 -> context.getString(R.string.feed_greeting_afternoon)
-            in 17..21 -> context.getString(R.string.feed_greeting_evening)
-            else -> context.getString(R.string.feed_greeting_night)
-        }
-    }
-    val locale = LocalConfiguration.current.locales[0]
-    val today = java.time.LocalDate.now()
-    val formattedDate = remember(locale, today) {
-        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMMEEEEd")
-        today.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
     }
     LaunchedEffect(state.error, hasFeedContent) {
         val error = state.error ?: return@LaunchedEffect
@@ -866,15 +848,6 @@ fun FeedScreen(
                             }
                         }
                     } else {
-                        if (showSynthetic) {
-                            item(key = "hero_greeting", contentType = "hero_greeting") {
-                                ExpressiveGreetingHeader(
-                                    greeting = greeting,
-                                    formattedDate = formattedDate,
-                                )
-                            }
-                        }
-
                         if (isInfiniteRadioVisible) {
                             feedSectionItem(key = "infinite_radio", contentType = "infinite_radio") {
                                 if (combinedQuickPicks.isEmpty()) {
@@ -1050,7 +1023,12 @@ fun FeedScreen(
                                                         contentType = { "preview_queue" },
                                                     ) { pq ->
                                                         FeedMediaCard(
-                                                            title = pq.title,
+                                                            title = when (pq.title) {
+                                                                LOCAL_SONGS_TITLE -> stringResource(R.string.earhaven_local_songs)
+                                                                "My Mix" -> stringResource(R.string.earhaven_home_my_mix)
+                                                                "New Releases" -> stringResource(R.string.earhaven_home_new_releases)
+                                                                else -> pq.title
+                                                            },
                                                             subtitle = stringResource(R.string.pd_track_count, pq.tracks.size),
                                                             artworkUrl = pq.artworkUrl,
                                                             fallbackIcon = Icons.AutoMirrored.Filled.QueueMusic,
@@ -1601,13 +1579,13 @@ fun FeedScreen(
                                             }
                                         }
                                         Text(
-                                            text = "All home sections are hidden",
+                                            text = stringResource(R.string.earhaven_home_sections_hidden),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = "Customize and re-enable sections in Settings → Library & Content → Home sections.",
+                                            text = stringResource(R.string.earhaven_home_sections_hidden_hint),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1640,41 +1618,33 @@ fun FeedScreen(
             }
         }
 
-            // Glass header on top of the feed, with the pinned YTM chip row
-            // under it in its original opaque style (not part of the glass).
-            val chipStripColor = MaterialTheme.colorScheme.background
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .onSizeChanged { if (it.height != topBarHeightPx) topBarHeightPx = it.height },
             ) {
-            ExpressiveHeader(
-                title = stringResource(R.string.feed_home),
-                containerColor = if (isPodcastsActive) Color.Transparent else Color.Unspecified,
-                backdrop = if (useFeedGlass) feedBackdrop else null,
-                actions = {
-                    HeaderActionIcon(Icons.Filled.Search, stringResource(R.string.search_cd), onOpenSearch)
-                    IconButton(onClick = onOpenSettings) {
-                        com.lastwave.app.ui.home.ProfileAvatar(avatarUrl = state.avatarUrl, modifier = Modifier.size(38.dp))
+                FeedHeader(
+                    avatarUrl = state.avatarUrl,
+                    showGreeting = showSynthetic,
+                    transparent = isPodcastsActive,
+                    backdrop = if (useFeedGlass) feedBackdrop else null,
+                    onOpenSearch = onOpenSearch,
+                    onOpenSettings = onOpenSettings,
+                )
+                if (state.homeChips.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (useFeedGlass) Modifier.background(feedBackgroundColor) else Modifier),
+                    ) {
+                        PinnedChipsBar(
+                            chips = state.homeChips,
+                            selectedChip = state.selectedChip,
+                            onChipClick = viewModel::onHomeChipSelected,
+                        )
                     }
-                },
-            )
-            if (state.homeChips.isNotEmpty()) {
-                // Page-coloured strip so the feed scrolling under the glass
-                // never shows through around the chips (looks as before).
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (useFeedGlass) Modifier.background(chipStripColor) else Modifier),
-                ) {
-                    PinnedChipsBar(
-                        chips = state.homeChips,
-                        selectedChip = state.selectedChip,
-                        onChipClick = viewModel::onHomeChipSelected,
-                    )
                 }
-            }
             }
     }
         SnackbarHost(
@@ -1782,7 +1752,7 @@ fun FeedScreen(
             },
             confirmButton = {
                 TextButton(onClick = { sectionMenuTarget = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )

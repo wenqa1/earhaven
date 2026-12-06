@@ -1,6 +1,7 @@
 package com.lastwave.app.playback
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.media3.common.Player
 import com.lastwave.app.R
 
@@ -15,12 +16,12 @@ object NotificationRepeatAction {
 
     data class RepeatState(
         @DrawableRes val iconRes: Int,
-        val contentDescription: String,
+        @StringRes val labelRes: Int,
     )
 
     data class NotificationCustomAction(
         val action: String,
-        val name: String,
+        @StringRes val labelRes: Int,
         @DrawableRes val iconRes: Int,
     )
 
@@ -33,15 +34,15 @@ object NotificationRepeatAction {
     fun resolveRepeatState(repeatMode: Int): RepeatState = when (repeatMode) {
         Player.REPEAT_MODE_ONE -> RepeatState(
             iconRes = R.drawable.ic_repeat_one_on,
-            contentDescription = "Repeat one",
+            labelRes = R.string.earhaven_player_repeat_one,
         )
         Player.REPEAT_MODE_ALL -> RepeatState(
             iconRes = R.drawable.ic_repeat_on,
-            contentDescription = "Repeat all",
+            labelRes = R.string.earhaven_player_repeat_all,
         )
         else -> RepeatState(
             iconRes = R.drawable.ic_repeat,
-            contentDescription = "Repeat off",
+            labelRes = R.string.earhaven_player_repeat_off,
         )
     }
 
@@ -62,13 +63,13 @@ object NotificationRepeatAction {
     fun buildCustomLayout(isLiked: Boolean, repeatMode: Int): List<NotificationCustomAction> {
         val likeAction = NotificationCustomAction(
             action = ACTION_LIKE,
-            name = if (isLiked) "Unlike song" else "Like song",
+            labelRes = if (isLiked) R.string.earhaven_player_unlike else R.string.earhaven_player_like,
             iconRes = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite,
         )
         val repeatState = resolveRepeatState(repeatMode)
         val repeatAction = NotificationCustomAction(
             action = ACTION_TOGGLE_REPEAT,
-            name = repeatState.contentDescription,
+            labelRes = repeatState.labelRes,
             iconRes = repeatState.iconRes,
         )
         return listOf(likeAction, repeatAction)

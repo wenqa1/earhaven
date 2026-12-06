@@ -4,6 +4,7 @@
     <string name="webdav_header_title">WebDAV</string>
     <string name="webdav_settings_description">Connect to a NAS or other WebDAV server</string>
     <string name="webdav_connect_description">Connect a WebDAV folder to add its audio as a playlist in your library.</string>
+    <string name="webdav_fnos_folder_hint">For a fnOS NAS, enter the WebDAV address of the shared folder that holds your music.</string>
     <string name="webdav_connect">Add connection</string>
     <string name="webdav_edit">Connection settings</string>
     <string name="webdav_remove">Remove connection</string>

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -135,6 +136,7 @@ internal class FnMusicClient(transport: OkHttpClient) {
                 artist = artists,
                 album = (item["album"] as? JsonObject)?.text("name")?.trim()?.take(512)?.takeIf(String::isNotEmpty),
                 durationMs = (item["duration"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
+                isCue = (item["isCue"] as? JsonPrimitive)?.booleanOrNull == true,
             )
         }
         val total = (data["total"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }

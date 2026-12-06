@@ -248,8 +248,8 @@ android {
         buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 34
-        versionName = "5.3.0"
+        versionCode = 35
+        versionName = "0.9.0-preview.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep packaging and Lint on the same supported locales.
         resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))

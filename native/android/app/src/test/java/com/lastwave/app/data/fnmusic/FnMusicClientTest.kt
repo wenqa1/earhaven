@@ -82,7 +82,13 @@ class FnMusicClientTest {
                     assertThat(request.url.queryParameter("playlistGUID")).isEqualTo(if (isPlaylist) "playlist-one" else null)
                     assertThat(request.url.queryParameter("sort"))
                         .isEqualTo(if (isPlaylist) "trackAddedAt,desc" else "createdAt,desc")
-                    """{"code":0,"data":{"total":51,"list":[{"guid":"track-one","title":"Rain","artists":[{"name":"Listener"}],"album":{"name":"Evening"},"duration":74000}]}}"""
+                    """{
+                        "code":0,
+                        "data":{"total":52,"list":[
+                            {"guid":"track-one","title":"Rain","artists":[{"name":"Listener"}],"album":{"name":"Evening"},"duration":74000},
+                            {"guid":"cue-one","title":"Suite","isCue":true}
+                        ]}
+                    }""".trimIndent()
                 }
                 else -> error("Unexpected fixture endpoint: ${request.url.encodedPath}")
             }
@@ -95,8 +101,11 @@ class FnMusicClientTest {
         assertThat(client.playlists(session)).containsExactly(FnMusicPlaylist("playlist-one", "Rain"))
         for (playlistId in listOf(null, "playlist-one")) {
             val page = client.tracks(session, playlistId, page = 2)
-            assertThat(page.total).isEqualTo(51)
-            assertThat(page.tracks).containsExactly(FnMusicTrack("track-one", "Rain", "Listener", "Evening", 74000))
+            assertThat(page.total).isEqualTo(52)
+            assertThat(page.tracks).containsExactly(
+                FnMusicTrack("track-one", "Rain", "Listener", "Evening", 74000),
+                FnMusicTrack("cue-one", "Suite", "", null, null, isCue = true),
+            ).inOrder()
         }
     }
 

@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">정보</string>
     <string name="settings_updates_support">업데이트 및 지원</string>
-    <string name="settings_more_from_us">개발자의 다른 앱</string>
     <string name="settings_diagnostics">진단 내보내기</string>
     <string name="settings_diagnostics_sub">문제 해결을 위해 로그 공유</string>
     <string name="settings_check_updates">업데이트 확인</string>
@@ -1053,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">가사</string>
     <string name="lyshare_action_share">공유</string>
     <string name="lyshare_action_save">저장</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave에 저장되었습니다</string>
+    <string name="lyshare_saved_to_gallery">Pictures/EarHaven에 저장되었습니다</string>
     <string name="lyshare_save_failed">이미지를 저장하지 못했습니다</string>
     <string name="lyshare_share_failed">이미지를 공유하지 못했습니다</string>
     <string name="lyshare_button_cd">가사 공유</string>
@@ -1090,6 +1089,4 @@
     <string name="earhaven_releases_sub">버전 기록 및 다운로드</string>
     <string name="earhaven_feedback">문제 신고</string>
     <string name="earhaven_feedback_sub">GitHub에서 버그 신고 및 기능 제안</string>
-    <string name="earhaven_upstream_community">LastWave 커뮤니티</string>
-    <string name="earhaven_upstream_community_sub">Discord에서 소통 및 토론</string>
 </resources>
