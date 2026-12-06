@@ -159,6 +159,7 @@ class AppUpdateManager @Inject constructor(
                 }
                 if (release == null) {
                     synchronized(this@AppUpdateManager) {
+                        cancelReplacedDialogDownload(nextAsset = null)
                         _updateInfo.update {
                             UpdateInfo(
                                 currentVersion = it.currentVersion,
@@ -174,8 +175,9 @@ class AppUpdateManager @Inject constructor(
                 val hasNewer = bestAsset != null
                 val cleanTag = release.tag.removePrefix("v").removePrefix("V")
                 synchronized(this@AppUpdateManager) {
+                    cancelReplacedDialogDownload(bestAsset)
                     val isDismissed = prefs.getString("dismissed_version", null) == cleanTag
-                    val autoOpen = isSilent && hasNewer && !isDismissed && !autoDialogShown
+                    val autoOpen = isSilent && hasNewer && !isDismissed && !autoDialogShown && !_releaseHistoryVisible.value
                     if (autoOpen) autoDialogShown = true
                     _updateInfo.update {
                         it.copy(
@@ -248,6 +250,15 @@ class AppUpdateManager @Inject constructor(
 
     /** Settings' "Update Ready" and the banner open the in-app dialog, not the browser. */
     fun openUpdate(context: Context) = showDialog()
+
+    private fun cancelReplacedDialogDownload(nextAsset: ReleaseAsset?) {
+        val info = _updateInfo.value
+        val dialogAsset = info.downloadAsset ?: return
+        val download = _updateDownload.value
+        if (info.showDialog && download.isBusy && download.asset == dialogAsset && dialogAsset != nextAsset) {
+            cancelDownload()
+        }
+    }
 
     @Synchronized
     fun showDialog() = _updateInfo.update { it.copy(showDialog = true) }

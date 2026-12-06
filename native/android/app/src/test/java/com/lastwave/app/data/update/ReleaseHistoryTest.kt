@@ -4,6 +4,7 @@ import android.app.Application
 import com.google.common.truth.Truth.assertThat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -108,17 +109,7 @@ class ReleaseHistoryTest {
         val started = CompletableDeferred<Call>()
         val finishResponse = CountDownLatch(1)
         val app = "earhaven-android-universal.apk"
-        val update = Page(
-            body = """{
-                "tag_name":"v99.0.0",
-                "assets":[{
-                    "name":"$app",
-                    "browser_download_url":"https://github.com/wenqa1/earhaven/releases/download/v99.0.0/$app",
-                    "size":1,
-                    "digest":"sha256:${"a".repeat(64)}"
-                }]
-            }""".trimIndent(),
-        )
+        val update = updatePage("99.0.0", app)
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val page = when {
@@ -158,6 +149,68 @@ class ReleaseHistoryTest {
             finishResponse.countDown()
         }
     }
+
+    @Test
+    fun refreshingAnOpenUpdateCancelsTheTransferForTheReplacedRelease() = runBlocking {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
+        val app = "earhaven-android-universal.apk"
+        val latest = AtomicReference(updatePage("99.0.0", app))
+        val started = CompletableDeferred<Call>()
+        val finishResponse = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val page = when {
+                request.url.encodedPath.endsWith("/latest") -> latest.get()
+                request.url.encodedPath.endsWith("/$app") -> {
+                    started.complete(chain.call())
+                    check(finishResponse.await(15, TimeUnit.SECONDS))
+                    Page(body = "a")
+                }
+                else -> error("Unexpected request")
+            }
+            response(request, page)
+        }.build()
+        val manager = AppUpdateManager(application, client)
+        val original = withTimeout(5_000) { manager.updateInfo.first { it.showDialog } }
+        val asset = requireNotNull(original.downloadAsset)
+
+        try {
+            manager.startUpdate(application, asset)
+            val transfer = withTimeout(15_000) { started.await() }
+
+            assertThat(transfer.isCanceled()).isFalse()
+
+            latest.set(updatePage("99.1.0", app))
+            manager.checkForUpdate(isSilent = true)
+            val replacement = withTimeout(5_000) {
+                manager.updateInfo.first { !it.isChecking && it.latestVersion == "99.1.0" }
+            }
+            assertThat(replacement.showDialog).isTrue()
+            assertThat(replacement.downloadAsset).isNotEqualTo(asset)
+            assertThat(transfer.isCanceled()).isTrue()
+
+            finishResponse.countDown()
+            val stopped = withTimeout(5_000) { manager.updateDownload.first { !it.isBusy } }
+            assertThat(stopped.error).isNull()
+            assertThat(stopped.readyToInstall).isFalse()
+        } finally {
+            manager.cancelDownload()
+            finishResponse.countDown()
+        }
+    }
+
+    private fun updatePage(version: String, app: String) = Page(
+        body = """{
+            "tag_name":"v$version",
+            "assets":[{
+                "name":"$app",
+                "browser_download_url":"https://github.com/wenqa1/earhaven/releases/download/v$version/$app",
+                "size":1,
+                "digest":"sha256:${"a".repeat(64)}"
+            }]
+        }""".trimIndent(),
+    )
 
     private fun manager(responsePage: (String?) -> Page): AppUpdateManager {
         val client = OkHttpClient.Builder()
