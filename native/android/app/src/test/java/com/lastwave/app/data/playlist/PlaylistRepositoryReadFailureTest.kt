@@ -159,7 +159,7 @@ class PlaylistRepositoryReadFailureTest {
         coEvery { dao.upsert(any()) } throws failure andThen Unit
 
         assertEquals(failure, runCatching { repository.createCustomWithTrack("Road Trip", track) }.exceptionOrNull())
-        val playlist = repository.createCustomWithTrack("Road Trip", track)
+        val playlist = repository.createCustomWithTrack("Road Trip", track).playlist
         assertEquals(track.url, playlist.tracks.single().url)
         coVerify(exactly = 2) { dao.upsert(match { it.tracksJson.contains(track.url) }) }
         coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
@@ -175,10 +175,31 @@ class PlaylistRepositoryReadFailureTest {
         coEvery { dao.upsert(any()) } throws failure andThen Unit
 
         assertEquals(failure, runCatching { repository.createCustomWithTrack("chill", track) }.exceptionOrNull())
-        val updated = repository.createCustomWithTrack("chill", track)
+        val updated = repository.createCustomWithTrack("chill", track).playlist
         assertEquals(playlistEntity.id, updated.id)
         assertEquals(track.url, updated.tracks.single().url)
         coVerify(exactly = 2) { dao.upsert(match { it.id == playlistEntity.id }) }
+    }
+
+    @Test
+    fun sameVideoWithNewMetadataIsOnlyAppendedAfterConfirmation() = runBlocking {
+        val original = GeneratedTrack(name = "Original title", artist = "Old artist", url = "QaTone12345")
+        val renamed = original.copy(name = "New title", artist = "New artist")
+        val existing = playlistEntity.copy(tracksJson = Json.encodeToString(listOf(original.toStored())))
+        coEvery { dao.getAll() } returns listOf(existing)
+        coEvery { dao.getById(existing.id) } returns existing
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+
+        val skipped = repository.createCustomWithTrack("Chill", renamed)
+        assertTrue(skipped.playlist.containsSong(renamed))
+        assertFalse(skipped.added)
+        assertEquals(listOf(original.name), skipped.playlist.tracks.map { it.name })
+        coVerify(exactly = 0) { dao.upsert(any()) }
+
+        val confirmed = checkNotNull(repository.addTrackWithResult(existing.id, renamed, allowDuplicate = true))
+        assertTrue(confirmed.added)
+        assertEquals(listOf(original.name, renamed.name), confirmed.playlist.tracks.map { it.name })
+        coVerify(exactly = 1) { dao.upsert(match { it.id == existing.id }) }
     }
 
     @Test
@@ -190,7 +211,7 @@ class PlaylistRepositoryReadFailureTest {
         coEvery { dao.upsert(any()) } throws failure andThen Unit
 
         assertEquals(failure, runCatching { repository.createCustomWithTrack(LIKED_SONGS_TITLE, track) }.exceptionOrNull())
-        val liked = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track)
+        val liked = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track).playlist
         assertEquals(LIKED_SONGS_MODE, liked.mode)
         assertTrue(liked.isPinned)
         assertEquals(track.url, liked.tracks.single().url)
@@ -231,7 +252,7 @@ class PlaylistRepositoryReadFailureTest {
             finishImport.complete(Unit)
 
             assertEquals(1, importing.await())
-            val liked = saving.await()
+            val liked = saving.await().playlist
             assertEquals(restored.id, liked.id)
             assertEquals(listOf(newTrack.url, restoredTrack.url), liked.tracks.map { it.url })
         }
@@ -247,7 +268,7 @@ class PlaylistRepositoryReadFailureTest {
         coEvery { dao.getById(custom.id) } returns custom
         coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
 
-        val updated = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track)
+        val updated = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track).playlist
 
         assertEquals(custom.id, updated.id)
         assertEquals("custom", updated.mode)

@@ -276,6 +276,7 @@ import kotlinx.coroutines.flow.update
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
+import com.lastwave.app.data.playlist.containsSong
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlaybackChromeState
@@ -426,10 +427,10 @@ internal fun AddToPlaylistDialog(
         }
     }
 
-    fun containsTrack(playlist: SavedPlaylist): Boolean = playlist.tracks.any {
-        if (playlist.remotePlaylistId != null) videoId != null && it.youtubeVideoIdOrNull() == videoId
-        else it.key == generatedTrack.key ||
-            (it.name.equals(track.title, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true))
+    fun containsTrack(playlist: SavedPlaylist): Boolean = if (playlist.remotePlaylistId == null) {
+        playlist.containsSong(generatedTrack)
+    } else {
+        videoId != null && playlist.tracks.any { it.youtubeVideoIdOrNull() == videoId }
     }
 
     fun requestAdd(playlistIds: Set<Long>) {
