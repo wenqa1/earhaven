@@ -350,7 +350,6 @@ internal fun AddToPlaylistDialogHost(
     onAdd: (Set<Long>, Set<Long>) -> Unit,
     onFindDuplicates: suspend (Set<Long>) -> Set<Long>,
     onFindCachedDuplicates: suspend (Set<Long>) -> Set<Long>,
-    onCreate: suspend (String) -> Unit,
 ) {
     if (track.videoId.isNullOrBlank() && track.isLocalTrack()) {
         val offlinePlaylists by viewModel.offlinePlaylists.collectAsStateWithLifecycle()
@@ -377,7 +376,10 @@ internal fun AddToPlaylistDialogHost(
         onAdd = onAdd,
         onFindDuplicates = onFindDuplicates,
         onFindCachedDuplicates = onFindCachedDuplicates,
-        onCreate = onCreate,
+        onCreate = { name, existingPlaylistId, allowDuplicate ->
+            viewModel.createPlaylistAndAdd(name, track, existingPlaylistId, allowDuplicate)
+            onDismiss()
+        },
     )
 }
 
@@ -390,7 +392,7 @@ internal fun AddToPlaylistDialog(
     onAdd: (Set<Long>, Set<Long>) -> Unit,
     onFindDuplicates: suspend (Set<Long>) -> Set<Long>,
     onFindCachedDuplicates: suspend (Set<Long>) -> Set<Long>,
-    onCreate: suspend (String) -> Unit,
+    onCreate: suspend (String, Long?, Boolean) -> Unit,
 ) {
     val generatedTrack = remember(track) { track.toGeneratedTrack() }
     val videoId = remember(generatedTrack) { generatedTrack.youtubeVideoIdOrNull() }
@@ -605,24 +607,35 @@ internal fun AddToPlaylistDialog(
         var showCreateDialog by remember { mutableStateOf(false) }
 
         if (showCreateDialog) {
+            var duplicateTargetId by remember { mutableStateOf<Long?>(null) }
+            val duplicateTarget = sanitizedPlaylists.firstOrNull { it.id == duplicateTargetId }
             CreatePlaylistSheet(
                 title = stringResource(com.lastwave.app.R.string.add_create_title),
                 name = newPlaylistName,
-                onNameChange = { newPlaylistName = it },
+                onNameChange = {
+                    newPlaylistName = it
+                    duplicateTargetId = null
+                },
                 nameLabel = stringResource(com.lastwave.app.R.string.pl_name_label),
-                confirmLabel = stringResource(com.lastwave.app.R.string.add_create_and_add),
+                confirmLabel = stringResource(
+                    if (duplicateTarget == null) com.lastwave.app.R.string.add_create_and_add
+                    else com.lastwave.app.R.string.earhaven_playlist_add_copy,
+                ),
+                confirmationMessage = duplicateTarget?.let {
+                    stringResource(com.lastwave.app.R.string.add_dup_single_text, track.title, track.artist, titleFor(it))
+                },
                 onDismiss = { showCreateDialog = false },
                 onCreate = { cleanName ->
                     val existingPlaylist = sanitizedPlaylists.firstOrNull {
-                        it.mode == "custom" && it.title.equals(cleanName, ignoreCase = true)
+                        it.mode == "custom" && it.remotePlaylistId == null && it.title.equals(cleanName, ignoreCase = true)
                     }
-                    if (existingPlaylist != null && containsTrack(existingPlaylist)) {
-                        selectedPlaylistIds = setOf(existingPlaylist.id)
-                        requestAdd(setOf(existingPlaylist.id))
+                    val allowDuplicate = existingPlaylist != null && existingPlaylist.id == duplicateTargetId
+                    if (existingPlaylist != null && containsTrack(existingPlaylist) && !allowDuplicate) {
+                        duplicateTargetId = existingPlaylist.id
                     } else {
-                        onCreate(cleanName)
+                        onCreate(cleanName, existingPlaylist?.id, allowDuplicate)
+                        showCreateDialog = false
                     }
-                    showCreateDialog = false
                 },
             )
         }

@@ -162,14 +162,14 @@ class PlayerViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel(player, context, playlists)
         try {
-            val feedback = async { viewModel.toastMessage.first() }
             val form = launch { viewModel.createPlaylistAndAdd("Road Trip", PlayableTrack("Tone", "Test")) }
             runCurrent()
             coVerify(exactly = 1) { playlists.createCustomWithTrack("Road Trip", any()) }
             form.cancelAndJoin()
             finishWrite.complete(Unit)
+            runCurrent()
 
-            assertEquals("Added", feedback.await())
+            assertEquals("Added", viewModel.toastMessage.first())
         } finally {
             viewModel.viewModelScope.cancel()
             Dispatchers.resetMain()
@@ -199,14 +199,50 @@ class PlayerViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModel = createViewModel(player, context, offline = offline)
         try {
-            val feedback = async { viewModel.toastMessage.first() }
             val form = launch { viewModel.createOfflinePlaylistAndAdd("Road Trip", track) }
             runCurrent()
             coVerify(exactly = 1) { offline.createPlaylist("Road Trip", listOf("content://test/tone")) }
             form.cancelAndJoin()
             finishWrite.complete(Unit)
+            runCurrent()
 
-            assertEquals("Track unavailable", feedback.await())
+            assertEquals("Track unavailable", viewModel.toastMessage.first())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+            unmockkObject(AppLocaleManager.Companion)
+        }
+    }
+
+    @Test
+    fun confirmedDuplicateWritesToTheSelectedPlaylistAndSurfacesFailureForRetry() = runTest {
+        val player = mockk<MusicPlayer> {
+            every { state } returns MutableStateFlow(MusicPlayerState())
+        }
+        val playlists = mockk<PlaylistRepository> {
+            every { changes } returns MutableSharedFlow()
+        }
+        val failure = IllegalStateException("database is read-only")
+        coEvery { playlists.addTrack(42L, any(), allowDuplicate = true) } throws failure andThen mockk()
+        val context = mockk<Context> {
+            every { getString(R.string.earhaven_playlist_track_added) } returns "Added"
+        }
+        mockkObject(AppLocaleManager.Companion)
+        every { AppLocaleManager.wrap(context) } returns context
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(player, context, playlists)
+        try {
+            val track = PlayableTrack("Tone", "Test")
+            val failedWrite = runCatching {
+                viewModel.createPlaylistAndAdd("Liked Songs", track, 42L, allowDuplicate = true)
+            }
+            assertEquals(failure, failedWrite.exceptionOrNull())
+
+            viewModel.createPlaylistAndAdd("Liked Songs", track, 42L, allowDuplicate = true)
+
+            assertEquals("Added", viewModel.toastMessage.first())
+            coVerify(exactly = 2) { playlists.addTrack(42L, any(), allowDuplicate = true) }
+            coVerify(exactly = 0) { playlists.createCustomWithTrack(any(), any()) }
         } finally {
             viewModel.viewModelScope.cancel()
             Dispatchers.resetMain()

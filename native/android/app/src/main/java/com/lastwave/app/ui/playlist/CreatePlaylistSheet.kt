@@ -68,6 +68,7 @@ internal fun CreatePlaylistSheet(
     onNameChange: (String) -> Unit,
     nameLabel: String,
     confirmLabel: String,
+    confirmationMessage: String? = null,
     onDismiss: () -> Unit,
     onCreate: suspend (String) -> Unit,
 ) {
@@ -176,6 +177,14 @@ internal fun CreatePlaylistSheet(
                 ),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )
+
+            confirmationMessage?.let { message ->
+                Text(
+                    text = message,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
