@@ -1444,7 +1444,8 @@
     <string name="settings_legacy_colors_sub">使用 Material You 的背景和面板色，关闭深黑配色</string>
     <string name="settings_lyrics_settings_sub">歌词来源、同步偏移、字号和按钮显示</string>
     <string name="settings_pause_on_zero_volume">音量为零时暂停</string>
-    <string name="settings_pause_on_zero_volume_desc">媒体音量调到零时自动暂停播放</string>
+    <string name="settings_pause_on_zero_volume_desc">系统媒体音量降到零时暂停，调高后续播</string>
+    <string name="earhaven_playback_raise_system_volume">请调高系统媒体音量后再播放。</string>
     <string name="artist_sort_most_played">播放最多</string>
     <string name="artist_sort_recent">最近播放</string>
     <string name="artist_sort_known">我听过的歌曲</string>

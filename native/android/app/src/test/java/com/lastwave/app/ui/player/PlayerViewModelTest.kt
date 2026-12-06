@@ -296,7 +296,7 @@ class PlayerViewModelTest {
         every { player.progressState } returns MutableStateFlow(PlaybackProgressState())
         every { player.restoreSessionIfNeeded() } returns false
         val volumeObserver = mockk<ZeroVolumePlaybackObserver>()
-        every { volumeObserver.snackbarEvent } returns MutableSharedFlow()
+        every { volumeObserver.playBlockedAtZeroVolume } returns MutableSharedFlow()
         every { player.zeroVolumePlaybackObserver } returns volumeObserver
         return PlayerViewModel(
             context = context,

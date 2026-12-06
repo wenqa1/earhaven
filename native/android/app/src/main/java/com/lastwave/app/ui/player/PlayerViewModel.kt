@@ -417,7 +417,7 @@ class PlayerViewModel @Inject constructor(
     private val _toastMessage = Channel<String>(Channel.BUFFERED)
     val toastMessage = _toastMessage.receiveAsFlow()
 
-    val snackbarEvent = player.zeroVolumePlaybackObserver.snackbarEvent
+    val playBlockedAtZeroVolume = player.zeroVolumePlaybackObserver.playBlockedAtZeroVolume
 
     private val _restoringQueueRemoval = MutableStateFlow<QueueRemovalUndo?>(null)
     internal val restoringQueueRemoval = _restoringQueueRemoval.asStateFlow()

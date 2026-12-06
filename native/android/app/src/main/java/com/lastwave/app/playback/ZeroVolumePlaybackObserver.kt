@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import kotlin.math.ceil
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,8 +27,7 @@ import kotlinx.coroutines.flow.asSharedFlow
  *   automatically resumes playback and resets pausedByZeroVolume = false.
  * - Manual Action Reset: Immediately resets pausedByZeroVolume = false on any manual or external
  *   action (manual pause, play, stop, skip, audio focus loss, headphone disconnect).
- * - Intercepts user Play / Resume actions when volume is 0 and pauseOnZeroVolume is true,
- *   blocking playback and emitting the easter egg snackbar event: "Increase volume idiot !".
+ * - Signals the player UI when a Play or Resume action is blocked at zero volume.
  */
 class ZeroVolumePlaybackObserver(
     private val context: Context? = null,
@@ -40,10 +38,6 @@ class ZeroVolumePlaybackObserver(
     private val onResumePlayback: () -> Unit,
     initialVolume: Int? = null,
 ) {
-    companion object {
-        const val EASTER_EGG_SNACKBAR_TEXT = "Increase volume idiot !"
-    }
-
     var lastKnownVolume: Int = initialVolume ?: audioManager?.let {
         runCatching { it.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
     } ?: 0
@@ -52,12 +46,11 @@ class ZeroVolumePlaybackObserver(
     var pausedByZeroVolume: Boolean = false
         internal set
 
-    private val _snackbarEvent = MutableSharedFlow<String>(
-        replay = 1,
-        extraBufferCapacity = 64,
+    private val _playBlockedAtZeroVolume = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val snackbarEvent = _snackbarEvent.asSharedFlow()
+    val playBlockedAtZeroVolume = _playBlockedAtZeroVolume.asSharedFlow()
 
     internal fun getCurrentStreamVolume(): Int {
         return audioManager?.let {
@@ -76,9 +69,7 @@ class ZeroVolumePlaybackObserver(
     }
 
     /**
-     * Checks volume changes and handles auto-pause and auto-resume transitions.
-     * When auto-resuming from zero volume, enforces a minimum 10% volume floor
-     * so playback does not resume inaudibly.
+     * Pauses and resumes playback while preserving the chosen system volume.
      */
     fun onVolumeChanged(
         currentVolume: Int = getCurrentStreamVolume(),
@@ -86,37 +77,20 @@ class ZeroVolumePlaybackObserver(
     ) {
         val isZero = currentVolume <= 0 || isMuted
         val wasPositive = lastKnownVolume > 0
-        var effectiveVolume = if (isZero) 0 else currentVolume
+        lastKnownVolume = if (isZero) 0 else currentVolume
 
-        if (isPauseOnZeroVolumeEnabled()) {
-            if (wasPositive && isZero) {
-                if (isPlaying()) {
-                    pausedByZeroVolume = true
-                    onPausePlayback()
-                }
-            } else if (lastKnownVolume <= 0 && !isZero) {
-                if (pausedByZeroVolume) {
-                    audioManager?.let { am ->
-                        val maxVolume = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
-                        if (maxVolume > 0) {
-                            val tenPercentVolume = ceil(maxVolume * 0.10).toInt().coerceIn(1, maxVolume)
-                            if (currentVolume < tenPercentVolume) {
-                                runCatching {
-                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, tenPercentVolume, 0)
-                                }
-                                effectiveVolume = tenPercentVolume
-                            }
-                        }
-                    }
-                    pausedByZeroVolume = false
-                    onResumePlayback()
-                }
-            }
-        } else {
+        if (!isPauseOnZeroVolumeEnabled()) {
             pausedByZeroVolume = false
+            return
         }
 
-        lastKnownVolume = effectiveVolume
+        if (wasPositive && isZero && isPlaying()) {
+            pausedByZeroVolume = true
+            onPausePlayback()
+        } else if (!wasPositive && !isZero && pausedByZeroVolume) {
+            pausedByZeroVolume = false
+            onResumePlayback()
+        }
     }
 
     /**
@@ -128,7 +102,7 @@ class ZeroVolumePlaybackObserver(
         val currentVolume = getCurrentStreamVolume()
         val isMuted = isStreamMuted()
         if (currentVolume <= 0 || isMuted) {
-            _snackbarEvent.tryEmit(EASTER_EGG_SNACKBAR_TEXT)
+            _playBlockedAtZeroVolume.tryEmit(Unit)
             return true
         }
         return false
