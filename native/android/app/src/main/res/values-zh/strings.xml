@@ -847,8 +847,8 @@
     <string name="toast_lfm_need_key">首先将您的 API 密钥粘贴到下面 — 然后连接</string>
     <string name="toast_lfm_off">Last.fm 已断开连接 — 使用本地统计数据</string>
     <string name="toast_scrobble_on">启用乱码</string>
-    <string name="toast_sync_fail">播放列表同步失败：%1$s</string>
-    <string name="toast_synced">从本地 JSON 同步了 %1$d 播放列表</string>
+    <string name="toast_sync_fail">歌单导入失败：%1$s</string>
+    <string name="toast_synced">已导入 %1$d 个歌单</string>
     <string name="toast_restored">已恢复 %1$d 播放列表%2$s</string>
     <string name="toast_newer_backup">此备份是使用较新版本的 静听 制作的</string>
     <string name="toast_not_backup">该文件看起来不像 静听 备份</string>
