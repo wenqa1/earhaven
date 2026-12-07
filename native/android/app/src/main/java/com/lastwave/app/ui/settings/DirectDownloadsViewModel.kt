@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 internal data class DirectDownloadsState(
     val tasks: List<DirectDownloadTask> = emptyList(),
     val busyId: String? = null,
+    val retryBlockedId: String? = null,
     val submitting: Boolean = false,
     val error: Int? = null,
     val message: Int? = null,
@@ -90,7 +91,7 @@ internal class DirectDownloadsViewModel @Inject constructor(
             feedback(R.string.direct_download_invalid_url)
             return
         }
-        _state.update { it.copy(submitting = true, error = null, message = null) }
+        _state.update { it.copy(submitting = true, retryBlockedId = null, error = null, message = null) }
         viewModelScope.launch {
             try {
                 repository.enqueue(url, name)
@@ -107,7 +108,12 @@ internal class DirectDownloadsViewModel @Inject constructor(
     }
 
     fun cancel(id: String) = action(id) { repository.cancel(id) }
-    fun retry(id: String) = action(id) { repository.retry(id) }
+    fun retry(id: String) = action(id) {
+        val taskId = repository.retry(id)
+        if (taskId != null && taskId != id) {
+            _state.update { it.copy(retryBlockedId = id) }
+        }
+    }
     fun remove(id: String) = action(id) { repository.remove(id) }
 
     fun importAudio(id: String, play: Boolean = false) = action(id) {
@@ -175,7 +181,7 @@ internal class DirectDownloadsViewModel @Inject constructor(
 
     private fun action(id: String, block: suspend () -> Unit) {
         if (_state.value.busyId != null) return
-        _state.update { it.copy(busyId = id, error = null, message = null) }
+        _state.update { it.copy(busyId = id, retryBlockedId = null, error = null, message = null) }
         viewModelScope.launch {
             try {
                 block()

@@ -162,7 +162,8 @@ internal fun DirectDownloadsScreen(
                     }
                     items(state.tasks, key = { it.id }) { task ->
                         DirectDownloadCard(task, busy = state.busyId != null,
-                            working = state.busyId == task.id, onCancel = { viewModel.cancel(task.id) },
+                            working = state.busyId == task.id, retryBlocked = state.retryBlockedId == task.id,
+                            onCancel = { viewModel.cancel(task.id) },
                             onRetry = { viewModel.retry(task.id) }, onImport = { viewModel.importAudio(task.id) },
                             onPlay = { viewModel.importAudio(task.id, play = true) }, onOpen = { viewModel.open(task.id) },
                             onConvert = { viewModel.convert(task.id) }, onSave = { viewModel.prepareSave(task.id) },
@@ -186,7 +187,7 @@ internal fun DirectDownloadsScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DirectDownloadCard(
-    task: DirectDownloadTask, busy: Boolean, working: Boolean,
+    task: DirectDownloadTask, busy: Boolean, working: Boolean, retryBlocked: Boolean,
     onCancel: () -> Unit, onRetry: () -> Unit, onImport: () -> Unit, onPlay: () -> Unit,
     onOpen: () -> Unit, onConvert: () -> Unit, onSave: () -> Unit, onDelete: () -> Unit,
 ) {
@@ -221,6 +222,14 @@ private fun DirectDownloadCard(
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             task.error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            if (retryBlocked) {
+                Text(
+                    stringResource(R.string.direct_download_retry_already_active),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (task.status) {
                     DirectDownloadStatus.QUEUED, DirectDownloadStatus.RUNNING, DirectDownloadStatus.WAITING ->
