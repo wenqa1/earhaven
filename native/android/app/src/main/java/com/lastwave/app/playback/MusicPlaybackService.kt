@@ -473,6 +473,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             val firstPage = options.getInt(OriginOsMusicCard.KEY_PAGE) == 0
             val children = if (!firstPage) emptyList() else runCatching {
                 val state = musicPlayer.state.value
+                val strings = com.lastwave.app.util.AppLocaleManager.wrap(this@MusicPlaybackService)
                 when (parentId) {
                     OriginOsMusicCard.LIST_CURRENT -> state.queue.mapIndexed { index, track ->
                         MediaBrowserCompat.MediaItem(
@@ -484,20 +485,26 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                                 .build(),
                             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,
                         )
-                    }.let { OriginOsMusicCard.singlePage(it, "Nothing playing", "Play something in LastWave") }
+                    }.let {
+                        OriginOsMusicCard.singlePage(
+                            it,
+                            strings.getString(R.string.earhaven_card_no_playback),
+                            strings.getString(R.string.earhaven_card_playback_hint),
+                        )
+                    }
                     OriginOsMusicCard.LIST_FAVORITE -> OriginOsMusicCard.singlePage(
                         withContext(Dispatchers.IO) {
                             androidAutoLibrary.loadChildren(AndroidAutoMediaLibrary.PLAYLISTS_ID, state)
                         },
-                        "No playlists",
-                        "Your playlists show here",
+                        strings.getString(R.string.pl_empty),
+                        strings.getString(R.string.earhaven_card_playlists_hint),
                     )
                     else -> OriginOsMusicCard.singlePage(
                         withContext(Dispatchers.IO) {
                             androidAutoLibrary.loadChildren(AndroidAutoMediaLibrary.DOWNLOADS_ID, state)
                         },
-                        "No downloads",
-                        "Music downloaded in LastWave shows here",
+                        strings.getString(R.string.dl_empty_title),
+                        strings.getString(R.string.earhaven_card_downloads_hint),
                     )
                 }
             }.onFailure { error ->
@@ -618,13 +625,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         }.onFailure { firstError ->
             android.util.Log.w("MusicPlaybackService", "Rich startup notification rejected; retrying minimal", firstError)
         }.recoverCatching {
+            val strings = com.lastwave.app.util.AppLocaleManager.wrap(this)
             val minimal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, CHANNEL_ID)
             } else {
                 @Suppress("DEPRECATION") Notification.Builder(this)
             }.setSmallIcon(R.drawable.ic_launcher_logo)
-             .setContentTitle(musicPlayer.state.value.current?.title ?: "LastWave")
-             .setContentText(musicPlayer.state.value.current?.artist ?: "Music player")
+             .setContentTitle(musicPlayer.state.value.current?.title ?: strings.getString(R.string.app_name))
+             .setContentText(musicPlayer.state.value.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
              .setOnlyAlertOnce(true)
              .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

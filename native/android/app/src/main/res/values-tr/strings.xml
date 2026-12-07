@@ -128,7 +128,6 @@
 
     <string name="settings_section_about">Hakkında</string>
     <string name="settings_updates_support">Güncellemeler ve Destek</string>
-    <string name="settings_more_from_us">Bizden Daha Fazlası</string>
     <string name="settings_diagnostics">Tanılama verisini dışa aktar</string>
     <string name="settings_diagnostics_sub">Sorun giderme için günlükleri paylaşın</string>
     <string name="settings_check_updates">Güncellemeleri Denetle</string>
@@ -1109,7 +1108,7 @@
     <string name="lyshare_mode_lyrics">Sözler</string>
     <string name="lyshare_action_share">Paylaş</string>
     <string name="lyshare_action_save">Kaydet</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave klasörüne kaydedildi</string>
+    <string name="lyshare_saved_to_gallery">Pictures/EarHaven klasörüne kaydedildi</string>
     <string name="lyshare_save_failed">Görsel kaydedilemedi</string>
     <string name="lyshare_share_failed">Görsel paylaşılamadı</string>
     <string name="lyshare_button_cd">Şarkı sözü paylaş</string>
@@ -1201,6 +1200,4 @@
     <string name="earhaven_releases_sub">Sürüm geçmişi ve indirmeler</string>
     <string name="earhaven_feedback">Sorun bildir</string>
     <string name="earhaven_feedback_sub">GitHub üzerinden hata bildirimi ve özellik önerileri</string>
-    <string name="earhaven_upstream_community">LastWave topluluğu</string>
-    <string name="earhaven_upstream_community_sub">Discord üzerinden sohbet ve tartışmalar</string>
 </resources>

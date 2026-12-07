@@ -50,6 +50,7 @@ import com.lastwave.app.data.playlist.TrackLikeController
 import com.lastwave.app.data.repository.ScrobbleRepository
 import com.lastwave.app.data.repository.ThemeRepository
 import com.lastwave.app.playback.resolve.MetadataLog
+import com.lastwave.app.util.AppLocaleManager
 
 import com.lastwave.app.widget.ActiveMediaSessionHolder
 import com.lastwave.app.widget.WidgetUpdater
@@ -423,9 +424,10 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         // Android 13+ takes the two outer buttons from session custom actions.
                         // Places Favorite on the far left and Repeat on the far right (replacing Shuffle).
                         if (track != null) {
+                            val strings = AppLocaleManager.wrap(this@publishSystemState)
                             val customActions = NotificationRepeatAction.buildCustomLayout(isLiked, state.repeatMode)
                             for (ca in customActions) {
-                                addCustomAction(ca.action, ca.name, ca.iconRes)
+                                addCustomAction(ca.action, strings.getString(ca.labelRes), ca.iconRes)
                             }
                         }
                     }

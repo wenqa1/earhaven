@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">このアプリについて</string>
     <string name="settings_updates_support">アップデートとサポート</string>
-    <string name="settings_more_from_us">開発者の他のアプリ</string>
     <string name="settings_diagnostics">診断情報をエクスポート</string>
     <string name="settings_diagnostics_sub">トラブルシューティング用にログを共有</string>
     <string name="settings_check_updates">アップデートを確認</string>
@@ -1053,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">歌詞</string>
     <string name="lyshare_action_share">共有</string>
     <string name="lyshare_action_save">保存</string>
-    <string name="lyshare_saved_to_gallery">Pictures/LastWave に保存しました</string>
+    <string name="lyshare_saved_to_gallery">Pictures/EarHaven に保存しました</string>
     <string name="lyshare_save_failed">画像を保存できませんでした</string>
     <string name="lyshare_share_failed">画像を共有できませんでした</string>
     <string name="lyshare_button_cd">歌詞を共有</string>
@@ -1090,6 +1089,4 @@
     <string name="earhaven_releases_sub">バージョン履歴とダウンロード</string>
     <string name="earhaven_feedback">問題を報告</string>
     <string name="earhaven_feedback_sub">GitHub で不具合報告や機能提案</string>
-    <string name="earhaven_upstream_community">LastWave コミュニティ</string>
-    <string name="earhaven_upstream_community_sub">Discord での交流とディスカッション</string>
 </resources>

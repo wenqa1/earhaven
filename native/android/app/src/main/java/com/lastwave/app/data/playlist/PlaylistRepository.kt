@@ -67,6 +67,11 @@ data class SavedPlaylist(
 val SavedPlaylist.isYouTubeOnly: Boolean
     get() = remotePlaylistId != null
 
+internal fun SavedPlaylist.containsSong(track: GeneratedTrack): Boolean =
+    tracks.any { it.sameSongAs(track) }
+
+internal data class PlaylistTrackWrite(val playlist: SavedPlaylist, val added: Boolean)
+
 private const val MAX_SAVED_PLAYLISTS = 20
 private const val STARTUP_SYNC_WAIT_MS = 2_000L
 private const val TAG = "PlaylistRepository"
@@ -324,9 +329,26 @@ class PlaylistRepository @Inject constructor(
      * playlist has the same title and complete ordered track identity.
      * Returns the saved playlist, or the pre-existing duplicate if skipped.
      */
-    suspend fun save(title: String, subtitle: String, mode: String, tracks: List<GeneratedTrack>, discoverSignature: String? = null): SavedPlaylist = saveMutex.withLock {
+    suspend fun save(
+        title: String,
+        subtitle: String,
+        mode: String,
+        tracks: List<GeneratedTrack>,
+        discoverSignature: String? = null,
+    ): SavedPlaylist = saveMutex.withLock {
+        saveLocked(title, subtitle, mode, tracks, existing = getAll(), discoverSignature = discoverSignature)
+    }
+
+    private suspend fun saveLocked(
+        title: String,
+        subtitle: String,
+        mode: String,
+        tracks: List<GeneratedTrack>,
+        existing: List<SavedPlaylist>,
+        discoverSignature: String? = null,
+        isPinned: Boolean = false,
+    ): SavedPlaylist {
         tracks.forEach { requireExistingVideoAudio(context.filesDir, it.url) }
-        val existing = getAll()
         val rawTracks = if (mode == LIKED_SONGS_MODE) {
             val seen = mutableListOf<GeneratedTrack>()
             tracks.forEach { t -> if (seen.none { it.sameSongAs(t) }) seen.add(t) }
@@ -338,7 +360,7 @@ class PlaylistRepository @Inject constructor(
                 it.title.equals(title, ignoreCase = true) &&
                 (sameOrderedTrackIdentity(it.tracks, playableTracks) || playableTracks.isEmpty())
         }
-            ?.let { return@withLock it }
+            ?.let { return it }
 
         // Same title+mode but different content (double-tap generate race,
         // re-import, progressive album save): suffix instead of stacking an
@@ -357,20 +379,23 @@ class PlaylistRepository @Inject constructor(
             tracksJson = json.encodeToString(playableTracks.map { it.toStored() }),
             createdAtMillis = System.currentTimeMillis(),
             discoverSignature = discoverSignature,
+            isPinned = isPinned,
         )
-        try {
-            dao.upsert(entity)
-            dao.trimGeneratedToNewest(MAX_SAVED_PLAYLISTS)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to upsert playlist entity in Room", e)
+        dao.upsert(entity)
+        if (mode != "custom" && mode != LIKED_SONGS_MODE && mode != LOCAL_SONGS_MODE) {
+            try {
+                dao.trimGeneratedToNewest(MAX_SAVED_PLAYLISTS)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not trim older generated playlists", error)
+            }
         }
-        val saved = entity.toDomain()
-        syncPublicMirrorInBackground()
-        _changes.tryEmit(Unit)
 
         // No automatic copy to public Downloads: files there are only
         // created by an explicit export (see exportPublicMirror).
-        saved
+        notifyChanged()
+        return entity.toDomain()
     }
 
     private fun sameOrderedTrackIdentity(
@@ -394,17 +419,31 @@ class PlaylistRepository @Inject constructor(
 
     suspend fun createCustom(title: String): SavedPlaylist {
         val cleanTitle = title.trim()
+        awaitStartupSync()
         if (cleanTitle.equals(LIKED_SONGS_TITLE, ignoreCase = true)) return ensureLikedSongs()
-        runCatching { getAll() }.getOrDefault(emptyList()).firstOrNull {
-            it.mode == "custom" && it.title.equals(cleanTitle, ignoreCase = true)
-        }
-            ?.let { return it }
         return save(
             title = cleanTitle,
             subtitle = "Custom playlist",
             mode = "custom",
             tracks = emptyList(),
         )
+    }
+
+    internal suspend fun createCustomWithTrack(title: String, track: GeneratedTrack): PlaylistTrackWrite {
+        val cleanTitle = title.trim()
+        awaitStartupSync()
+        return saveMutex.withLock {
+            val existing = getAll()
+            val sameTitle = existing.firstOrNull { it.mode == "custom" && it.title.equals(cleanTitle, ignoreCase = true) }
+            when {
+                sameTitle != null -> addTrackLocked(checkNotNull(dao.getById(sameTitle.id)), track, allowDuplicate = false)
+                cleanTitle.equals(LIKED_SONGS_TITLE, ignoreCase = true) -> saveLikedSongsLocked(existing, track)
+                else -> PlaylistTrackWrite(
+                    saveLocked(cleanTitle, "Custom playlist", "custom", listOf(track), existing = existing),
+                    added = true,
+                )
+            }
+        }
     }
 
     suspend fun rename(id: Long, title: String): SavedPlaylist? {
@@ -447,37 +486,40 @@ class PlaylistRepository @Inject constructor(
         id: Long,
         track: GeneratedTrack,
         allowDuplicate: Boolean = false,
-    ): SavedPlaylist? {
+    ): SavedPlaylist? = addTrackWithResult(id, track, allowDuplicate)?.playlist
+
+    internal suspend fun addTrackWithResult(
+        id: Long,
+        track: GeneratedTrack,
+        allowDuplicate: Boolean = false,
+    ): PlaylistTrackWrite? {
         awaitStartupSync()
         return saveMutex.withLock {
             val entity = dao.getById(id) ?: return@withLock null
-            val playlist = entity.toDomain()
-            if (playlist.mode != "custom" && playlist.mode != LIKED_SONGS_MODE) return@withLock playlist
-            if ((playlist.mode == LIKED_SONGS_MODE || !allowDuplicate) && playlist.tracks.any { it.sameSongAs(track) }) return@withLock playlist
-            requireExistingVideoAudio(context.filesDir, track.url)
-            // An imported file is playable by definition (it is on disk). If unpinned, try to resolve YouTube ID, but always keep the track.
-            val trackToAdd = if (!track.isLocalFile() && track.youtubeVideoIdOrNull() == null) {
-                runCatching {
-                    innerTube.findBestMatchOrNull(track.name, track.artist, prefetchStreams = false)?.let { match ->
-                        track.copy(
-                            name = track.name.ifBlank { match.title },
-                            artist = track.artist.ifBlank { match.artist },
-                            album = track.album ?: match.album,
-                            artworkUrl = track.artworkUrl ?: match.artworkUrl,
-                            url = "https://music.youtube.com/watch?v=${match.videoId}",
-                        )
-                    }
-                }.getOrNull() ?: track
-            } else {
-                track
-            }
-            val updatedTracks = if (playlist.mode == LIKED_SONGS_MODE) {
-                listOf(trackToAdd) + playlist.tracks
-            } else {
-                playlist.tracks + trackToAdd
-            }
-            persistLocked(entity.withTracks(updatedTracks))
+            addTrackLocked(entity, track, allowDuplicate)
         }
+    }
+
+    private suspend fun addTrackLocked(
+        entity: SavedPlaylistEntity,
+        track: GeneratedTrack,
+        allowDuplicate: Boolean,
+    ): PlaylistTrackWrite {
+        val playlist = entity.toDomain()
+        if (playlist.mode != "custom" && playlist.mode != LIKED_SONGS_MODE) {
+            return PlaylistTrackWrite(playlist, added = false)
+        }
+        if ((playlist.mode == LIKED_SONGS_MODE || !allowDuplicate) && playlist.containsSong(track)) {
+            return PlaylistTrackWrite(playlist, added = false)
+        }
+        requireExistingVideoAudio(context.filesDir, track.url)
+        val trackToAdd = filterPlayable(listOf(track)).single()
+        val updatedTracks = if (playlist.mode == LIKED_SONGS_MODE) {
+            listOf(trackToAdd) + playlist.tracks
+        } else {
+            playlist.tracks + trackToAdd
+        }
+        return PlaylistTrackWrite(persistLocked(entity.withTracks(updatedTracks)), added = true)
     }
 
     suspend fun removeTrack(id: Long, index: Int): SavedPlaylist? {
@@ -573,40 +615,45 @@ class PlaylistRepository @Inject constructor(
     }
 
     /** Creates the built-in local playlist only when it is genuinely absent. */
-    suspend fun ensureLikedSongs(): SavedPlaylist = likedSongsMutex.withLock {
-        getLikedSongs()?.let { existing ->
-            // The list was renamed so it cannot be mistaken for YouTube Music's. An older
-            // build called it "Liked Songs": rename that one in place rather than
-            // leaving a second list behind.
-            if (existing.title.equals(LIKED_SONGS_TITLE, ignoreCase = true)) return@withLock existing
-            val renamed = saveMutex.withLock {
-                val entity = dao.getById(existing.id) ?: return@withLock existing
-                if (entity.title.equals(LIKED_SONGS_TITLE, ignoreCase = true)) entity.toDomain()
-                else persistLocked(entity.copy(title = LIKED_SONGS_TITLE))
-            }
-            return@withLock renamed
+    suspend fun ensureLikedSongs(): SavedPlaylist {
+        getLikedSongs()?.takeIf { it.title.equals(LIKED_SONGS_TITLE, ignoreCase = true) }?.let { return it }
+        awaitStartupSync()
+        return saveMutex.withLock { saveLikedSongsLocked(getAll(), initialTrack = null).playlist }
+    }
+
+    private suspend fun saveLikedSongsLocked(
+        existing: List<SavedPlaylist>,
+        initialTrack: GeneratedTrack?,
+    ): PlaylistTrackWrite {
+        val liked = existing.firstOrNull { it.mode == LIKED_SONGS_MODE }
+            ?: existing.firstOrNull { it.title.equals(LEGACY_LIKED_SONGS_TITLE, ignoreCase = true) }
+        if (liked == null) {
+            val created = saveLocked(
+                title = LIKED_SONGS_TITLE,
+                subtitle = "Favorite tracks",
+                mode = LIKED_SONGS_MODE,
+                tracks = listOfNotNull(initialTrack),
+                existing = existing,
+                isPinned = true,
+            )
+            return PlaylistTrackWrite(created, added = initialTrack != null)
         }
-        getAll().firstOrNull { it.title.equals(LEGACY_LIKED_SONGS_TITLE, ignoreCase = true) }?.let { legacy ->
-            val migrated = saveMutex.withLock {
-                val entity = dao.getById(legacy.id) ?: return@withLock null
-                persistLocked(
-                    entity.copy(
-                        title = LIKED_SONGS_TITLE,
-                        subtitle = "Songs you like in LastWave",
-                        mode = LIKED_SONGS_MODE,
-                        isPinned = true,
-                    ),
-                )
-            }
-            if (migrated != null) return@withLock migrated
+        val entity = checkNotNull(dao.getById(liked.id))
+        val current = when {
+            entity.mode != LIKED_SONGS_MODE -> entity.copy(
+                title = LIKED_SONGS_TITLE,
+                subtitle = "Favorite tracks",
+                mode = LIKED_SONGS_MODE,
+                isPinned = true,
+            )
+            !entity.title.equals(LIKED_SONGS_TITLE, ignoreCase = true) -> entity.copy(title = LIKED_SONGS_TITLE)
+            else -> entity
         }
-        val created = save(
-            title = LIKED_SONGS_TITLE,
-            subtitle = "Songs you like in LastWave",
-            mode = LIKED_SONGS_MODE,
-            tracks = emptyList(),
-        )
-        setPinned(created.id, true) ?: created.copy(isPinned = true)
+        if (initialTrack != null && !liked.containsSong(initialTrack)) {
+            return addTrackLocked(current, initialTrack, allowDuplicate = false)
+        }
+        val saved = if (current == entity) liked else persistLocked(current)
+        return PlaylistTrackWrite(saved, added = false)
     }
 
     /** Internal sync write: unlike normal editing, this also updates generated/imported playlists. */

@@ -6,7 +6,6 @@ import com.lastwave.app.R
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.util.EarHavenLinks
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.filled.Album
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.FormatSize
@@ -343,7 +341,7 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "audio.stop_on_recents",
                     title = "Stop Playback When Swiped Away",
-                    subtitle = "Stop music when LastWave is removed from Recents",
+                    subtitle = "Stop music when EarHaven is removed from Recents",
                     titleRes = R.string.settings_stop_on_recents,
                     subtitleRes = R.string.settings_stop_on_recents_on,
                     keywords = listOf(
@@ -613,7 +611,7 @@ object SettingsSearchIndex {
                     titleRes = R.string.settings_section_app_icon,
                     subtitleRes = R.string.settings_app_icon_sub,
                     keywords = listOf(
-                        "app icon", "logo", "desktop logo", "white logo", "black logo", "launcher", "icon", "theme"
+                        "app icon", "logo", "white logo", "black logo", "launcher", "icon", "theme"
                     ),
                     icon = Icons.Filled.Apps,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -626,13 +624,13 @@ object SettingsSearchIndex {
             add(
                 SettingsEntry(
                     id = "appearance.lastwave_theme",
-                    title = "LastWave Signature Theme",
-                    subtitle = "Bespoke logo palette with Electric Lime and Obsidian Teal",
+                    title = "EarHaven Theme",
+                    subtitle = "Use the EarHaven light and dark palette",
                     titleRes = R.string.settings_lastwave_theme,
                     subtitleRes = R.string.settings_lastwave_theme_sub,
                     keywords = listOf(
-                        "lastwave theme", "brand theme", "special theme", "logo theme", "lime",
-                        "teal", "obsidian", "electric lime", "iconic theme", "brand colors"
+                        "earhaven theme", "brand theme", "light theme", "dark theme", "静听主题",
+                        "brand colors"
                     ),
                     icon = Icons.Filled.AutoAwesome,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -1285,7 +1283,7 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "youtube.shown_playlists",
                     title = "Show / Hide Account Playlists",
-                    subtitle = "Control which playlists from your YouTube account appear in LastWave",
+                    subtitle = "Control which playlists from your YouTube account appear in EarHaven",
                     titleRes = R.string.settings_yt_shown,
                     subtitleRes = R.string.settings_search_youtube_shown_sub,
                     keywords = listOf(
@@ -1528,25 +1526,6 @@ object SettingsSearchIndex {
                     type = EntryType.ACTION,
                 )
             )
-            add(
-                SettingsEntry(
-                    id = "discord.presence",
-                    title = "Discord Rich Presence",
-                    subtitle = "Show the playing track, quality and cover on your Discord profile",
-                    titleRes = R.string.set_discord_title,
-                    subtitleRes = R.string.set_discord_on,
-                    keywords = listOf(
-                        "discord", "rich presence", "discord rpc", "now playing discord",
-                        "discord status", "listening to", "presence", "show what im playing"
-                    ),
-                    icon = Icons.Filled.Public,
-                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
-                    parentTab = SettingsTab.SCROBBLERS,
-                    section = "Scrobblers",
-                    type = EntryType.TOGGLE,
-                )
-            )
 
             // ==========================================
             // TAB: NOTIFICATION SCROBBLER
@@ -1640,8 +1619,8 @@ object SettingsSearchIndex {
                     titleRes = R.string.set_import_spotify,
                     subtitleRes = R.string.set_import_spotify_sub,
                     keywords = listOf(
-                        "import spotify", "import apple music", "transfer playlist", "spotify to lastwave",
-                        "apple to lastwave", "playlist converter", "public link"
+                        "import spotify", "import apple music", "transfer playlist", "spotify to earhaven",
+                        "apple to earhaven", "playlist converter", "public link"
                     ),
                     icon = Icons.Filled.QueueMusic,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
@@ -1745,7 +1724,7 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "backup.restore",
                     title = "Restore from Backup",
-                    subtitle = "Import a previously saved LastWave backup file to restore settings & playlists",
+                    subtitle = "Import a previously saved EarHaven backup to restore settings and playlists",
                     titleRes = R.string.settings_restore,
                     subtitleRes = R.string.settings_restore_sub,
                     keywords = listOf(
@@ -1812,7 +1791,7 @@ object SettingsSearchIndex {
                     titleRes = R.string.earhaven_releases,
                     subtitleRes = R.string.earhaven_releases_sub,
                     keywords = listOf("静听", "版本", "更新", "下载"),
-                    icon = Icons.Filled.Refresh,
+                    icon = Icons.Filled.History,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
                     parentTab = SettingsTab.ABOUT,
@@ -1829,24 +1808,6 @@ object SettingsSearchIndex {
                     subtitleRes = R.string.earhaven_feedback_sub,
                     keywords = listOf("静听", "反馈", "问题", "建议"),
                     icon = Icons.AutoMirrored.Filled.Send,
-                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
-                    parentTab = SettingsTab.ABOUT,
-                    section = "About & Community",
-                    type = EntryType.ACTION,
-                )
-            )
-            add(
-                SettingsEntry(
-                    id = "about.more_apps",
-                    title = "More Apps from Clash Projects",
-                    subtitle = "Discover projects from the upstream LastWave team",
-                    titleRes = R.string.settings_more_from_us,
-                    subtitleRes = R.string.settings_search_more_apps_sub,
-                    keywords = listOf(
-                        "more apps", "material you app", "other apps", "clash projects", "developer"
-                    ),
-                    icon = Icons.Filled.AutoAwesome,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
                     parentTab = SettingsTab.ABOUT,
@@ -1903,24 +1864,6 @@ object SettingsSearchIndex {
                         "contribute", "git"
                     ),
                     icon = Icons.Filled.Code,
-                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
-                    parentTab = SettingsTab.ABOUT,
-                    section = "About & Community",
-                    type = EntryType.ACTION,
-                )
-            )
-            add(
-                SettingsEntry(
-                    id = "about.desktop_app",
-                    title = "Download Desktop App",
-                    subtitle = "github.com/Clash-Projects/LastWave-Desktop",
-                    titleRes = R.string.settings_desktop_app,
-                    keywords = listOf(
-                        "desktop", "pc", "windows", "mac", "linux", "electron", "github", "clash-projects",
-                        "download"
-                    ),
-                    icon = Icons.Filled.Download,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.ABOUT,

@@ -297,7 +297,7 @@ internal fun getTargetSectionIndex(settingId: String?): Int {
             "Data Management" -> 2
             else -> 0
         }
-        SettingsTab.ABOUT -> if (entry.section == "About & Community") 1 else 0
+        SettingsTab.ABOUT -> if (entry.id == "about.language" || AppLanguage.SELECTABLE.size <= 1) 1 else 2
         else -> 0
     }
 }

@@ -93,6 +93,7 @@ class ShareIntentTest {
         assertThat(output.size()).isGreaterThan(0)
         val insert = resolver.insertStatements.single()
         assertThat(insert.uri).isEqualTo(collection)
+        assertThat(insert.contentValues.getAsString(MediaStore.Images.Media.RELATIVE_PATH)).isEqualTo("Pictures/EarHaven")
         assertThat(insert.contentValues.getAsString(MediaStore.Images.Media.MIME_TYPE)).isEqualTo("image/png")
         assertThat(insert.contentValues.getAsInteger(MediaStore.Images.Media.IS_PENDING)).isEqualTo(1)
         val update = resolver.updateStatements.single()

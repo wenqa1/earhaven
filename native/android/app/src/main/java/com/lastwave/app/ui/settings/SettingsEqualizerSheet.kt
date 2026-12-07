@@ -270,14 +270,38 @@ import kotlin.math.roundToLong
 
 internal const val EQ_MAX_DB = EQ_MAX_GAIN_DB
 
-internal fun eqBandCategory(hz: Int): String = when {
-    hz <= 40 -> "SUB"
-    hz <= 100 -> "BASS"
-    hz <= 250 -> "LOW-MID"
-    hz <= 1000 -> "MID"
-    hz <= 2500 -> "HIGH-MID"
-    hz <= 6300 -> "PRES"
-    else -> "AIR"
+@Composable
+private fun eqBandCategory(hz: Int): String = stringResource(
+    when {
+        hz <= 40 -> R.string.earhaven_eq_sub_bass
+        hz <= 100 -> R.string.earhaven_eq_bass
+        hz <= 250 -> R.string.earhaven_eq_low_mid
+        hz <= 1000 -> R.string.earhaven_eq_mid
+        hz <= 2500 -> R.string.earhaven_eq_high_mid
+        hz <= 6300 -> R.string.earhaven_eq_presence
+        else -> R.string.earhaven_eq_air
+    },
+)
+
+@Composable
+internal fun equalizerPresetLabel(name: String): String {
+    val label = when (EqualizerPresets.byName(name)?.name ?: name) {
+        "Default" -> R.string.earhaven_eq_default
+        "Studio Master" -> R.string.earhaven_eq_studio_master
+        "Acoustic" -> R.string.earhaven_eq_acoustic
+        "Vocal Clarity" -> R.string.earhaven_eq_vocal_clarity
+        "Classical" -> R.string.earhaven_eq_classical
+        "Jazz" -> R.string.earhaven_eq_jazz
+        "Rock" -> R.string.earhaven_eq_rock
+        "Pop" -> R.string.earhaven_eq_pop
+        "Treble Air" -> R.string.earhaven_eq_treble_air
+        "Deep Bass Clean" -> R.string.earhaven_eq_deep_bass
+        "Electronic" -> R.string.earhaven_eq_electronic
+        "R&B" -> R.string.earhaven_eq_rnb
+        EqualizerPresets.CUSTOM_NAME -> R.string.set_eq_custom
+        else -> return name
+    }
+    return stringResource(label)
 }
 
 @Composable
@@ -509,12 +533,12 @@ internal fun EqualizerSheet(
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(
-                            "Equalizer",
+                            stringResource(R.string.settings_equalizer),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "15-band hardware acoustic tuning",
+                            stringResource(R.string.settings_equalizer_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -565,7 +589,7 @@ internal fun EqualizerSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "15-Band Graphic",
+                                stringResource(R.string.earhaven_eq_graphic),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -596,7 +620,7 @@ internal fun EqualizerSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "AutoEQ / PEQ",
+                                stringResource(R.string.earhaven_eq_auto_parametric),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -620,7 +644,9 @@ internal fun EqualizerSheet(
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.set_eq_enable), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         Text(
-                            if (eq.enabled) "Shaping your music in real-time" else "Off \u2014 original audio passes through",
+                            stringResource(
+                                if (eq.enabled) R.string.earhaven_eq_enabled else R.string.earhaven_eq_disabled,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -643,7 +669,7 @@ internal fun EqualizerSheet(
             )
 
             // Presets Horizontal Flow
-            SectionLabel("Presets")
+            SectionLabel(stringResource(R.string.earhaven_eq_presets))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -656,7 +682,7 @@ internal fun EqualizerSheet(
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
                             onPickPreset(preset.name)
                         },
-                        label = { Text(preset.name, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(equalizerPresetLabel(preset.name), style = MaterialTheme.typography.labelMedium) },
                     )
                 }
                 if (eq.presetName == EqualizerPresets.CUSTOM_NAME) {
@@ -666,7 +692,9 @@ internal fun EqualizerSheet(
 
             // The listener's own named presets, usable on any output.
             val canSaveMore = eq.userPresets.size < com.lastwave.app.data.local.MAX_USER_EQ_PRESETS
-            SectionLabel("My presets  ${eq.userPresets.size}/${com.lastwave.app.data.local.MAX_USER_EQ_PRESETS}")
+            SectionLabel(stringResource(
+                R.string.earhaven_eq_my_presets, eq.userPresets.size, com.lastwave.app.data.local.MAX_USER_EQ_PRESETS,
+            ))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -694,7 +722,8 @@ internal fun EqualizerSheet(
                     },
                     label = {
                         Text(
-                            if (canSaveMore) "Save as preset" else "Limit of ${com.lastwave.app.data.local.MAX_USER_EQ_PRESETS} reached",
+                            if (canSaveMore) stringResource(R.string.earhaven_eq_save_preset)
+                            else stringResource(R.string.earhaven_eq_preset_limit, com.lastwave.app.data.local.MAX_USER_EQ_PRESETS),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     },
@@ -703,14 +732,14 @@ internal fun EqualizerSheet(
             if (eq.isUserPreset(eq.presetName)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Edits save into “${eq.presetName}” automatically",
+                        stringResource(R.string.earhaven_eq_preset_autosave, eq.presetName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(onClick = { nameDialogFor = eq.presetName }) { Text("Rename") }
+                    androidx.compose.material3.TextButton(onClick = { nameDialogFor = eq.presetName }) { Text(stringResource(R.string.common_rename)) }
                     androidx.compose.material3.TextButton(onClick = { deleteConfirmFor = eq.presetName }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -729,16 +758,16 @@ internal fun EqualizerSheet(
             deleteConfirmFor?.let { name ->
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { deleteConfirmFor = null },
-                    title = { Text("Delete “$name”?") },
-                    text = { Text("The sound keeps playing as Custom until you pick another preset.") },
+                    title = { Text(stringResource(R.string.earhaven_eq_delete_preset, name)) },
+                    text = { Text(stringResource(R.string.earhaven_eq_delete_preset_sub)) },
                     confirmButton = {
                         androidx.compose.material3.TextButton(onClick = {
                             onDeletePreset(name)
                             deleteConfirmFor = null
-                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
                     },
                     dismissButton = {
-                        androidx.compose.material3.TextButton(onClick = { deleteConfirmFor = null }) { Text("Cancel") }
+                        androidx.compose.material3.TextButton(onClick = { deleteConfirmFor = null }) { Text(stringResource(R.string.common_cancel)) }
                     },
                 )
             }
@@ -771,13 +800,13 @@ internal fun EqualizerSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "+8 dB (Boost)",
+                            stringResource(R.string.earhaven_eq_boost),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            "-8 dB (Cut)",
+                            stringResource(R.string.earhaven_eq_cut),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -813,9 +842,9 @@ internal fun EqualizerSheet(
 
             Text(
                 text = when {
-                    !eq.enabled -> "Turn on to apply equalization live"
-                    eq.presetName == EqualizerPresets.CUSTOM_NAME -> "Custom profile \u2022 touch and drag any bar up/down"
-                    else -> "${eq.presetName} preset active \u2022 touch any bar to customize"
+                    !eq.enabled -> stringResource(R.string.earhaven_eq_enable_hint)
+                    eq.presetName == EqualizerPresets.CUSTOM_NAME -> stringResource(R.string.earhaven_eq_adjust_hint)
+                    else -> stringResource(R.string.earhaven_eq_preset_active, equalizerPresetLabel(eq.presetName))
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -847,13 +876,13 @@ private fun EqPresetNameDialog(
     val problem = com.lastwave.app.data.local.eqPresetNameProblem(name, eq, renaming)
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (renaming == null) "Save preset" else "Rename preset") },
+        title = { Text(stringResource(if (renaming == null) R.string.earhaven_eq_save_preset else R.string.earhaven_eq_rename_preset)) },
         text = {
             androidx.compose.material3.OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(com.lastwave.app.data.local.MAX_EQ_PRESET_NAME_LENGTH + 5) },
                 singleLine = true,
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.earhaven_eq_preset_name)) },
                 isError = problem != null,
                 supportingText = { problem?.let { Text(it) } },
             )
@@ -862,10 +891,10 @@ private fun EqPresetNameDialog(
             androidx.compose.material3.TextButton(
                 enabled = problem == null,
                 onClick = { onConfirm(com.lastwave.app.data.local.cleanEqPresetName(name)) },
-            ) { Text(if (renaming == null) "Save" else "Rename") }
+            ) { Text(stringResource(if (renaming == null) R.string.common_save else R.string.common_rename)) }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         },
     )
 }

@@ -104,7 +104,7 @@ class DiscordPresenceManager @Inject constructor(
 
     @Synchronized
     fun start() {
-        if (started) return
+        if (started || !DiscordPresence.isConfigured()) return
         started = true
         observer = applicationScope.launch(Dispatchers.Default) {
             try {

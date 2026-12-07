@@ -93,7 +93,6 @@
 
     <string name="settings_section_about">Tentang</string>
     <string name="settings_updates_support">Pembaruan &amp; Dukungan</string>
-    <string name="settings_more_from_us">Lainnya dari kami</string>
     <string name="settings_diagnostics">Ekspor diagnostik</string>
     <string name="settings_diagnostics_sub">Bagikan log untuk pemecahan masalah</string>
     <string name="settings_check_updates">Periksa pembaruan</string>
@@ -1053,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">Lirik</string>
     <string name="lyshare_action_share">Bagikan</string>
     <string name="lyshare_action_save">Simpan</string>
-    <string name="lyshare_saved_to_gallery">Disimpan ke Pictures/LastWave</string>
+    <string name="lyshare_saved_to_gallery">Disimpan ke Pictures/EarHaven</string>
     <string name="lyshare_save_failed">Gagal menyimpan gambar</string>
     <string name="lyshare_share_failed">Gagal membagikan gambar</string>
     <string name="lyshare_button_cd">Bagikan lirik</string>
@@ -1090,6 +1089,4 @@
     <string name="earhaven_releases_sub">Riwayat versi dan unduhan</string>
     <string name="earhaven_feedback">Laporkan masalah</string>
     <string name="earhaven_feedback_sub">Laporan bug dan usulan fitur di GitHub</string>
-    <string name="earhaven_upstream_community">Komunitas LastWave</string>
-    <string name="earhaven_upstream_community_sub">Percakapan dan diskusi di Discord</string>
 </resources>

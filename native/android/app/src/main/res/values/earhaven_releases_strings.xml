@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="earhaven_releases_view_history">Version history</string>
+    <string name="earhaven_releases_loading">Loading releases…</string>
+    <string name="earhaven_releases_empty">EarHaven has no published releases yet.</string>
+    <string name="earhaven_releases_error">Could not load releases.</string>
+    <string name="earhaven_releases_retry">Try again</string>
+    <string name="earhaven_releases_prerelease">Pre-release</string>
+    <string name="earhaven_releases_download_install">Download &amp; install</string>
+    <string name="earhaven_releases_no_verified_apk">No verified APK is available for this device.</string>
+</resources>

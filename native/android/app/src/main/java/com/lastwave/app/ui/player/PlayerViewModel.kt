@@ -238,6 +238,7 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -274,9 +275,11 @@ import com.lastwave.app.data.lyrics.LyricsRepository
 import com.lastwave.app.data.lyrics.LyricsResult
 import com.lastwave.app.data.lyrics.LyricsSyncType
 import kotlinx.coroutines.flow.update
+import com.lastwave.app.R
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
+import com.lastwave.app.data.playlist.containsSong
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlaybackChromeState
@@ -300,9 +303,7 @@ import com.lastwave.app.ui.common.ArtworkViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
@@ -340,6 +341,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
 import kotlin.time.Duration.Companion.seconds
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileNotFoundException
@@ -412,10 +414,10 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleYouTubeLike(track: PlayableTrack) = toggleLiked(track)
 
-    private val _toastMessage = MutableSharedFlow<String>()
-    val toastMessage = _toastMessage.asSharedFlow()
+    private val _toastMessage = Channel<String>(Channel.BUFFERED)
+    val toastMessage = _toastMessage.receiveAsFlow()
 
-    val snackbarEvent = player.zeroVolumePlaybackObserver.snackbarEvent
+    val playBlockedAtZeroVolume = player.zeroVolumePlaybackObserver.playBlockedAtZeroVolume
 
     private val _restoringQueueRemoval = MutableStateFlow<QueueRemovalUndo?>(null)
     internal val restoringQueueRemoval = _restoringQueueRemoval.asStateFlow()
@@ -860,6 +862,7 @@ class PlayerViewModel @Inject constructor(
                 val generatedTrack = track.toGeneratedTrack()
                 var remoteChanged = false
                 var anyAdded = false
+                var alreadyPresent = false
                 var unavailable = false
                 playlistIds.forEach { playlistId ->
                     val allowDuplicate = playlistId in duplicatePlaylistIds
@@ -869,12 +872,15 @@ class PlayerViewModel @Inject constructor(
                             remoteChanged = remoteChanged || added
                             anyAdded = anyAdded || added
                         } else {
-                            val res = playlistRepository.addTrack(
+                            val result = playlistRepository.addTrackWithResult(
                                 id = playlistId,
                                 track = generatedTrack,
                                 allowDuplicate = allowDuplicate,
                             )
-                            anyAdded = res != null || anyAdded
+                            if (result != null) {
+                                anyAdded = anyAdded || result.added
+                                alreadyPresent = alreadyPresent || (!result.added && result.playlist.containsSong(generatedTrack))
+                            }
                         }
                     } catch (_: FileNotFoundException) {
                         unavailable = true
@@ -888,16 +894,17 @@ class PlayerViewModel @Inject constructor(
                     ytMusicLibraryManager.refresh()
                     refreshCustomPlaylists()
                 }
-                _toastMessage.emit(when {
-                    anyAdded -> "Added to playlist"
-                    unavailable -> context.getString(com.lastwave.app.R.string.local_unavailable_track)
-                    else -> "Couldn't add to playlist"
-                })
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(when {
+                    anyAdded -> R.string.earhaven_playlist_track_added
+                    unavailable -> R.string.local_unavailable_track
+                    alreadyPresent -> R.string.earhaven_playlist_already_added
+                    else -> R.string.earhaven_playlist_add_failed
+                }))
             } catch (error: CancellationException) {
                 throw error
             } catch (e: Exception) {
                 android.util.Log.e("PlayerViewModel", "Error adding track to playlists", e)
-                _toastMessage.emit("Couldn't add to playlist")
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_playlist_add_failed))
             }
         }
     }
@@ -908,10 +915,7 @@ class PlayerViewModel @Inject constructor(
             .filter { playlist ->
                 playlist.id in playlistIds &&
                     playlist.remotePlaylistId == null &&
-                    playlist.tracks.any {
-                        it.key == generatedTrack.key ||
-                            (it.name.equals(generatedTrack.name, ignoreCase = true) && it.artist.equals(generatedTrack.artist, ignoreCase = true))
-                    }
+                    playlist.containsSong(generatedTrack)
             }
             .mapTo(mutableSetOf(), SavedPlaylist::id)
         val remoteIds = playlistIds.filterTo(mutableSetOf()) { it < 0L }
@@ -924,14 +928,22 @@ class PlayerViewModel @Inject constructor(
         return ytMusicLibraryManager.findCachedDuplicatePlaylistIds(remoteIds, generatedTrack)
     }
 
-    fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
+    internal suspend fun createPlaylistAndAdd(
+        title: String,
+        track: PlayableTrack,
+        existingPlaylistId: Long? = null,
+        allowDuplicate: Boolean = false,
+    ) {
         if (title.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                val playlist = playlistRepository.createCustom(title)
-                playlistRepository.addTrack(playlist.id, track.toGeneratedTrack())
-                _toastMessage.emit("Added to playlist")
-            }.onFailure { reportUnavailableTrack(it) }
+        savePlaylistFromPlayer {
+            val generatedTrack = track.toGeneratedTrack()
+            val result = if (existingPlaylistId == null) {
+                playlistRepository.createCustomWithTrack(title, generatedTrack)
+            } else {
+                checkNotNull(playlistRepository.addTrackWithResult(existingPlaylistId, generatedTrack, allowDuplicate))
+            }
+            check(result.added || result.playlist.containsSong(generatedTrack))
+            result.added
         }
     }
 
@@ -946,41 +958,72 @@ class PlayerViewModel @Inject constructor(
                         added = true
                     }
                 }
-                _toastMessage.emit(if (added) "Added to offline playlist" else "Already in offline playlist")
+                val message = if (added) R.string.earhaven_playlist_track_added else R.string.earhaven_playlist_already_added
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             }.onFailure { reportUnavailableTrack(it) }
         }
     }
 
-    fun createOfflinePlaylistAndAdd(title: String, track: PlayableTrack) {
+    suspend fun createOfflinePlaylistAndAdd(title: String, track: PlayableTrack) {
         val clean = title.trim()
-        val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: return
         if (clean.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                localOfflineRepository.createPlaylist(clean, listOf(url))
-                _toastMessage.emit("Added to offline playlist")
-            }.onFailure { reportUnavailableTrack(it) }
+        savePlaylistFromPlayer {
+            val url = track.playbackUrl?.takeIf { it.isNotBlank() } ?: throw FileNotFoundException()
+            localOfflineRepository.createPlaylist(clean, listOf(url))
+            true
         }
+    }
+
+    private suspend fun savePlaylistFromPlayer(write: suspend () -> Boolean) {
+        // The form can disappear when the player opens a different route.
+        // Its await can be cancelled independently of the submitted write.
+        val save = viewModelScope.async {
+            val added = try {
+                write()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return@async Result.failure<Unit>(error)
+            }
+            val message = if (added) R.string.earhaven_playlist_track_added else R.string.earhaven_playlist_already_added
+            _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
+            Result.success(Unit)
+        }
+        val result = try {
+            save.await()
+        } catch (cancelled: CancellationException) {
+            // With the form gone, report an eventual failure through the player host.
+            viewModelScope.launch {
+                val error = save.await().exceptionOrNull() ?: return@launch
+                val message = if (error is FileNotFoundException) {
+                    R.string.local_unavailable_track
+                } else {
+                    R.string.earhaven_playlist_create_failed
+                }
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
+            }
+            throw cancelled
+        }
+        result.getOrThrow()
     }
 
     private suspend fun reportUnavailableTrack(error: Throwable) {
         if (error is CancellationException) throw error
-        if (error is FileNotFoundException) {
-            _toastMessage.emit(context.getString(com.lastwave.app.R.string.local_unavailable_track))
-        }
+        val message = if (error is FileNotFoundException) R.string.local_unavailable_track else R.string.earhaven_playlist_add_failed
+        _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
     }
 
     fun toggleLiked(track: PlayableTrack) {
         viewModelScope.launch {
             try {
                 val liked = trackLikeController.toggle(track)
-                _toastMessage.emit(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
+                val message = if (liked) R.string.earhaven_player_liked else R.string.earhaven_player_unliked
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(message))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like toggle failed", error)
-                // emit, not tryEmit: this flow has no buffer, so tryEmit was always dropped.
-                _toastMessage.emit("Couldn't update Liked Songs")
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }
@@ -993,7 +1036,7 @@ class PlayerViewModel @Inject constructor(
                 throw cancellation
             } catch (error: Exception) {
                 android.util.Log.e("PlayerViewModel", "Like failed", error)
-                _toastMessage.emit("Couldn't update Liked Songs")
+                _toastMessage.send(AppLocaleManager.wrap(context).getString(R.string.earhaven_player_like_failed))
             }
         }
     }

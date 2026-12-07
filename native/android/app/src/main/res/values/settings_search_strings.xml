@@ -16,7 +16,7 @@
     <string name="settings_search_automix_sub">Mix consecutive songs to match their beats and keys</string>
     <string name="settings_search_music_haptics_sub">Vibrate along with the music</string>
     <string name="settings_search_crossfade_duration">Crossfade duration</string>
-    <string name="settings_search_crossfade_duration_sub">Set how long two songs overlap during a transition</string>
+    <string name="settings_search_crossfade_duration_sub">Turn on Crossfade, then set how long songs overlap</string>
     <string name="settings_search_battery_sub">Allow background playback by changing device battery restrictions</string>
     <string name="settings_search_usb_sub">Connect directly to an external USB DAC on Android 10 or later</string>
     <string name="settings_search_internal_direct_sub">Bypass the Android mixer without an external USB DAC</string>
@@ -58,7 +58,6 @@
     <string name="settings_search_excluded_sub">Manage songs hidden from recommendations and mixes</string>
     <string name="settings_search_backup_sub">Export settings, playlists, and account data to a backup file</string>
     <string name="settings_search_app_language_sub">Choose Simplified Chinese, English, or the device language</string>
-    <string name="settings_search_more_apps_sub">Browse projects from the upstream LastWave team</string>
     <string name="settings_search_diagnostics_sub">Export a diagnostic report and crash logs</string>
     <string name="settings_search_updates_sub">Find new releases and release notes</string>
 </resources>

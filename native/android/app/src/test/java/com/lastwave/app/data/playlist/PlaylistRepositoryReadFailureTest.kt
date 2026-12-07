@@ -2,6 +2,7 @@ package com.lastwave.app.data.playlist
 
 import android.content.Context
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.toStored
 import com.lastwave.app.data.local.db.SavedPlaylistDao
 import com.lastwave.app.data.local.db.SavedPlaylistEntity
 import com.lastwave.app.data.localmusic.videoAudioDirectory
@@ -14,17 +15,15 @@ import io.mockk.mockk
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,7 +59,6 @@ class PlaylistRepositoryReadFailureTest {
 
     @get:Rule val files = TemporaryFolder()
 
-    private lateinit var scope: CoroutineScope
     private lateinit var dao: SavedPlaylistDao
     private lateinit var fileExportHelper: FileExportHelper
     private lateinit var publicMirror: PlaylistPublicMirror
@@ -77,7 +75,6 @@ class PlaylistRepositoryReadFailureTest {
 
     @Before
     fun setUp() {
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         dao = mockk(relaxed = true)
         fileExportHelper = mockk(relaxed = true)
         publicMirror = mockk(relaxed = true)
@@ -93,11 +90,6 @@ class PlaylistRepositoryReadFailureTest {
             innerTube = mockk<InnerTubeMusicApi>(relaxed = true),
             context = mockk<Context> { every { filesDir } returns files.root },
         )
-
-    @After
-    fun tearDown() {
-        scope.cancel()
-    }
 
     /** Transient failure (e.g. the locked database a sync write leaves behind)
      *  must surface as the real failure — never as a stale mirror snapshot. */
@@ -142,6 +134,146 @@ class PlaylistRepositoryReadFailureTest {
 
         assertTrue("save must not proceed without a trustworthy read", failure is IllegalStateException)
         coVerify(exactly = 0) { dao.upsert(any()) }
+    }
+
+    @Test
+    fun createCustomReportsAnUpsertFailureAndCanBeRetried() = runTest {
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val writeFailure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws writeFailure andThen Unit
+
+        assertEquals(writeFailure, runCatching { repository.createCustom("Road Trip") }.exceptionOrNull())
+        assertEquals("Road Trip", repository.createCustom("Road Trip").title)
+        coVerify(exactly = 2) { dao.upsert(match { it.title == "Road Trip" }) }
+    }
+
+    @Test
+    fun createCustomWithTrackOnlyCommitsAPlaylistThatIncludesTheTrack() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack("Road Trip", track) }.exceptionOrNull())
+        val playlist = repository.createCustomWithTrack("Road Trip", track).playlist
+        assertEquals(track.url, playlist.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.tracksJson.contains(track.url) }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
+    }
+
+    @Test
+    fun aSameTitleWriteCanBeRetriedWithoutCreatingAnotherPlaylist() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns listOf(playlistEntity)
+        coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack("chill", track) }.exceptionOrNull())
+        val updated = repository.createCustomWithTrack("chill", track).playlist
+        assertEquals(playlistEntity.id, updated.id)
+        assertEquals(track.url, updated.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.id == playlistEntity.id }) }
+    }
+
+    @Test
+    fun sameVideoWithNewMetadataIsOnlyAppendedAfterConfirmation() = runBlocking {
+        val original = GeneratedTrack(name = "Original title", artist = "Old artist", url = "QaTone12345")
+        val renamed = original.copy(name = "New title", artist = "New artist")
+        val existing = playlistEntity.copy(tracksJson = Json.encodeToString(listOf(original.toStored())))
+        coEvery { dao.getAll() } returns listOf(existing)
+        coEvery { dao.getById(existing.id) } returns existing
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+
+        val skipped = repository.createCustomWithTrack("Chill", renamed)
+        assertTrue(skipped.playlist.containsSong(renamed))
+        assertFalse(skipped.added)
+        assertEquals(listOf(original.name), skipped.playlist.tracks.map { it.name })
+        coVerify(exactly = 0) { dao.upsert(any()) }
+
+        val confirmed = checkNotNull(repository.addTrackWithResult(existing.id, renamed, allowDuplicate = true))
+        assertTrue(confirmed.added)
+        assertEquals(listOf(original.name, renamed.name), confirmed.playlist.tracks.map { it.name })
+        coVerify(exactly = 1) { dao.upsert(match { it.id == existing.id }) }
+    }
+
+    @Test
+    fun firstLikedSongIsSavedAndPinnedInTheSameWrite() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        val failure = IllegalStateException("database is read-only")
+        coEvery { dao.upsert(any()) } throws failure andThen Unit
+
+        assertEquals(failure, runCatching { repository.createCustomWithTrack(LIKED_SONGS_TITLE, track) }.exceptionOrNull())
+        val liked = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track).playlist
+        assertEquals(LIKED_SONGS_MODE, liked.mode)
+        assertTrue(liked.isPinned)
+        assertEquals(track.url, liked.tracks.single().url)
+        coVerify(exactly = 2) { dao.upsert(match { it.isPinned && it.tracksJson.contains(track.url) }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.tracksJson == "[]" }) }
+    }
+
+    @Test
+    fun savingFavoritesDuringImportAppendsToTheRestoredPlaylist() = runBlocking {
+        val restoredTrack = GeneratedTrack(name = "Restored", artist = "QA", url = "/music/restored.mp3")
+        val newTrack = GeneratedTrack(name = "New", artist = "QA", url = "/music/new.mp3")
+        val restored = playlistEntity.copy(
+            title = LIKED_SONGS_TITLE,
+            mode = LIKED_SONGS_MODE,
+            tracksJson = Json.encodeToString(listOf(restoredTrack.toStored())),
+            isPinned = true,
+        )
+        val importStarted = CompletableDeferred<Unit>()
+        val finishImport = CompletableDeferred<Unit>()
+        var stored = emptyList<SavedPlaylistEntity>()
+        coEvery { dao.getNewestByMode(LIKED_SONGS_MODE) } returns null
+        coEvery { dao.getAll() } coAnswers { stored }
+        coEvery { dao.getById(restored.id) } returns restored
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+        coEvery { publicMirror.importAndMerge("backup") } coAnswers {
+            importStarted.complete(Unit)
+            finishImport.await()
+            stored = listOf(restored)
+            Result.success(1)
+        }
+
+        withTimeout(10_000) {
+            val importing = async { repository.importPublicMirror("backup").getOrThrow() }
+            importStarted.await()
+            val saving = async(start = CoroutineStart.UNDISPATCHED) {
+                repository.createCustomWithTrack(LIKED_SONGS_TITLE, newTrack)
+            }
+            finishImport.complete(Unit)
+
+            assertEquals(1, importing.await())
+            val liked = saving.await().playlist
+            assertEquals(restored.id, liked.id)
+            assertEquals(listOf(newTrack.url, restoredTrack.url), liked.tracks.map { it.url })
+        }
+        coVerify(exactly = 1) { dao.upsert(match { it.id == restored.id && it.isPinned }) }
+        coVerify(exactly = 0) { dao.upsert(match { it.id != restored.id }) }
+    }
+
+    @Test
+    fun aCustomPlaylistWithTheReservedTitleKeepsItsOwnTrack() = runBlocking {
+        val track = GeneratedTrack(name = "Tone", artist = "QA", url = "/music/tone.mp3")
+        val custom = playlistEntity.copy(title = LIKED_SONGS_TITLE)
+        coEvery { dao.getAll() } returns listOf(custom)
+        coEvery { dao.getById(custom.id) } returns custom
+        coEvery { publicMirror.restoreIfDatabaseEmpty() } returns 0
+
+        val updated = repository.createCustomWithTrack(LIKED_SONGS_TITLE, track).playlist
+
+        assertEquals(custom.id, updated.id)
+        assertEquals("custom", updated.mode)
+        assertEquals(track.url, updated.tracks.single().url)
+        coVerify(exactly = 0) { dao.upsert(match { it.mode == LIKED_SONGS_MODE }) }
     }
 
     @Test
@@ -295,25 +427,38 @@ class PlaylistRepositoryReadFailureTest {
     /** A failed re-read must not tear down the playlists flow (UI + the YT
      *  library projection collect it): keep serving the last good list. */
     @Test
-    fun playlistsFlowKeepsLastGoodListWhenReReadFails() = runTest {
+    fun playlistsFlowKeepsLastGoodListWhenReReadFails() = runBlocking {
         coEvery { dao.getAll() } returns listOf(playlistEntity)
         coEvery { dao.getById(playlistEntity.id) } returns playlistEntity
         coEvery { publicMirror.writeFromDatabase() } returns Result.success(Unit)
 
         val emissions = mutableListOf<List<SavedPlaylist>>()
-        val collector = scope.launch { repository.playlists.collect { emissions += it } }
-        withTimeout(10_000) { while (emissions.isEmpty()) kotlinx.coroutines.delay(10) }
-        assertEquals(1, emissions.size)
-        assertEquals("Chill", emissions.single().single().title)
+        val initialRead = CompletableDeferred<Unit>()
+        val failedRead = CompletableDeferred<Unit>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.playlists.collect {
+                emissions += it
+                initialRead.complete(Unit)
+            }
+        }
+        try {
+            withTimeout(10_000) { initialRead.await() }
+            assertEquals("Chill", emissions.single().single().title)
 
-        // Next mutation emits a change; the collector's re-read now fails.
-        coEvery { dao.getAll() } throws IllegalStateException("database locked")
-        repository.setPinned(playlistEntity.id, pinned = true)
-        kotlinx.coroutines.delay(100)
+            var readFailures = 0
+            coEvery { dao.getAll() } coAnswers {
+                if (++readFailures == 2) failedRead.complete(Unit)
+                throw IllegalStateException("database locked")
+            }
+            repository.setPinned(playlistEntity.id, pinned = true)
+            withTimeout(10_000) { failedRead.await() }
+            coVerify(exactly = 3) { dao.getAll() }
 
-        assertTrue("collector must survive a failed re-read", collector.isActive)
-        assertEquals("no partial/empty list may be emitted", 1, emissions.size)
-        collector.cancel()
+            assertTrue("collector must survive a failed re-read", collector.isActive)
+            assertEquals("no partial/empty list may be emitted", 1, emissions.size)
+        } finally {
+            collector.cancel()
+        }
     }
 
     private companion object {

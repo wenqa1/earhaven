@@ -222,7 +222,7 @@ fun AutoEqScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "AutoEQ / PEQ",
+                                    stringResource(R.string.earhaven_eq_auto_parametric),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -250,7 +250,7 @@ fun AutoEqScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "15-Band Graphic",
+                                    stringResource(R.string.earhaven_eq_graphic),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

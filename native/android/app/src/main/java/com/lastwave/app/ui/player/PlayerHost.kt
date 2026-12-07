@@ -287,6 +287,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
@@ -602,10 +603,13 @@ fun PlayerHost(
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    val zeroVolumeMessage by rememberUpdatedState(
+        stringResource(com.lastwave.app.R.string.earhaven_playback_raise_system_volume)
+    )
     LaunchedEffect(viewModel) {
-        viewModel.snackbarEvent.collect { msg ->
+        viewModel.playBlockedAtZeroVolume.collectLatest {
             snackbarHostState.showSnackbar(
-                message = msg,
+                message = zeroVolumeMessage,
                 duration = androidx.compose.material3.SnackbarDuration.Short,
             )
         }
@@ -824,10 +828,6 @@ fun PlayerHost(
                     },
                     onFindCachedDuplicates = { playlistIds ->
                         viewModel.findCachedDuplicatePlaylistIds(playlistIds, track)
-                    },
-                    onCreate = { title ->
-                        viewModel.createPlaylistAndAdd(title, track)
-                        playlistTrack = null
                     },
                 )
             }
