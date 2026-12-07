@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fn_music_title">FnOS Music</string>
+    <string name="fn_music_settings_description">Connect to FnOS Music to play your songs and playlists.</string>
+    <string name="fn_music_connect_description">Use your FnOS server’s HTTPS address and your FnOS account.</string>
+    <string name="fn_music_server_address">Server HTTPS address</string>
+    <string name="fn_music_username">Username</string>
+    <string name="fn_music_password">Password</string>
+    <string name="fn_music_sign_in">Sign in</string>
+    <string name="fn_music_sign_out">Sign out</string>
+    <string name="fn_music_sign_out_title">Sign out of FnOS Music?</string>
+    <string name="fn_music_sign_out_message">If the current queue contains FnOS Music songs, signing out clears that queue.</string>
+    <string name="fn_music_clear_session">Clear saved connection</string>
+    <string name="fn_music_session_expired">Your session has expired. Sign in again to continue.</string>
+    <string name="fn_music_all_tracks">All songs</string>
+    <string name="fn_music_playlists">My playlists</string>
+    <string name="fn_music_no_tracks">No songs here yet.</string>
+    <string name="fn_music_no_playlists">Your account has no playlists yet.</string>
+    <string name="fn_music_load_more">Load more songs</string>
+    <string name="fn_music_cue_unavailable">CUE tracks are not yet playable.</string>
+    <string name="fn_music_refresh">Refresh library</string>
+    <string name="fn_music_retry">Retry</string>
+    <string name="fn_music_error_address">Enter a valid HTTPS address for your FnOS server.</string>
+    <string name="fn_music_error_auth">Could not sign in. Check your username and password.</string>
+    <string name="fn_music_error_network">Could not reach your FnOS server. Check your connection and try again.</string>
+    <string name="fn_music_error_server">FnOS Music could not complete the request. Try again.</string>
+    <string name="fn_music_error_storage">Could not access the saved connection.</string>
+    <string name="fn_music_cast_unsupported">FnOS Music playback is unavailable while casting.</string>
+</resources>

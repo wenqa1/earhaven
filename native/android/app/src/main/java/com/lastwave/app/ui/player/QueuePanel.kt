@@ -305,7 +305,7 @@ import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TrackContextMenuSheet
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.GroupGap
@@ -888,7 +888,7 @@ internal fun QueuePanel(
                                     }
                                     IconButton(
                                         onClick = { menuSelection = QueueMenuSelection(state.queue, index, queueRevision) },
-                                        enabled = !item.isWebDavTrack() || !isQueueLocked,
+                                        enabled = !item.isPrivateRemoteTrack() || !isQueueLocked,
                                         modifier = Modifier.size(48.dp),
                                         colors = IconButtonDefaults.iconButtonColors(
                                             contentColor = secondaryText,
@@ -1043,7 +1043,7 @@ internal fun QueuePanel(
     menuSelection?.let { (queue, index, revision) ->
         val itemTrack = queue[index]
         val canRemove = !isQueueLocked && state.queue == queue && queueRevision === revision && pendingMove == null
-        if (itemTrack.isWebDavTrack()) {
+        if (itemTrack.isPrivateRemoteTrack()) {
             AlertDialog(
                 onDismissRequest = { menuSelection = null },
                 title = { Text(itemTrack.title, maxLines = 3, overflow = TextOverflow.Ellipsis) },

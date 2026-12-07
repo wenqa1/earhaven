@@ -1703,6 +1703,21 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "storage.fn_music",
+                    title = "fnOS Music",
+                    subtitle = "Connect to fnOS Music and play account playlists",
+                    titleRes = R.string.fn_music_title,
+                    subtitleRes = R.string.fn_music_settings_description,
+                    keywords = listOf("fnos", "fn music", "fin music", "nas", "飞牛", "飞牛音乐", "网络曲库"),
+                    icon = Icons.Filled.Album,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.DATA_BACKUP,
+                    section = "Storage",
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "backup.create",
                     title = "Backup Settings & Playlists",
                     subtitle = "Export your local playlists, credentials, and app preferences to a JSON file",

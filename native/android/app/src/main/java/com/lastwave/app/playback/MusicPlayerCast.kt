@@ -189,7 +189,9 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
 
 internal suspend fun MusicPlayer.resolveCastStream(track: PlayableTrack): ResolvedStream =
         track.playbackUrl?.let { url ->
-            if (track.isWebDavTrack()) throw IOException(appContext.getString(com.lastwave.app.R.string.webdav_cast_error))
+            if (track.isPrivateRemoteTrack()) {
+                throw IOException(com.lastwave.app.util.AppLocaleManager.wrap(appContext).getString(track.privateRemoteCastError()))
+            }
             val mime = track.playbackMimeType ?: withContext(Dispatchers.IO) {
                 if (url.startsWith("content://")) appContext.contentResolver.getType(Uri.parse(url)) else null
             } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(

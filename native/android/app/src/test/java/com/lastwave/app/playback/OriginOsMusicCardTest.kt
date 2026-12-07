@@ -66,6 +66,17 @@ class OriginOsMusicCardTest {
     }
 
     @Test
+    fun aPrivateQueueUsesTheInMemoryEntryIdInsteadOfTrackMetadata() {
+        val remote = song.copy(videoId = null, playbackUrl = "earhaven-fnmusic://fixture/recording")
+        val first = OriginOsMusicCard.mediaIdOf(0, remote, entryId = 41)
+        val second = OriginOsMusicCard.mediaIdOf(0, remote, entryId = 42)
+
+        assertThat(first).isEqualTo("queue:0:p41")
+        assertThat(second).isEqualTo("queue:0:p42")
+        assertThat(OriginOsMusicCard.queueMediaIdOf(second)).isEqualTo("queue:0")
+    }
+
+    @Test
     fun otherMediaIdsArePlayedAsTheyAre() {
         assertThat(OriginOsMusicCard.queueMediaIdOf("queue:3")).isEqualTo("queue:3")
         assertThat(OriginOsMusicCard.queueMediaIdOf("playlist:42")).isEqualTo("playlist:42")

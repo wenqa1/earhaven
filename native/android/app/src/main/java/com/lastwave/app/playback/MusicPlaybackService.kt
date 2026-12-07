@@ -369,13 +369,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     publishWaveWidget(state)
                     publishCarBrowseState(state)
                     detectTransition(state)
-                    val themeTrack = state.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                    val themeTrack = state.current?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
                     themeRepository.updateNowPlayingArtwork(themeTrack?.title, themeTrack?.artist, themeTrack?.artworkUrl)
                 }
         }
         scope.launch {
             artworkRepository.resolved.collect { map ->
-                val current = musicPlayer.state.value.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                val current = musicPlayer.state.value.current?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
                     ?: return@collect
                 val key = com.lastwave.app.data.artwork.ArtworkNormalizer.cacheKey(current.title, current.artist)
                 val resolvedUrl = map[key]
@@ -476,12 +476,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 val strings = com.lastwave.app.util.AppLocaleManager.wrap(this@MusicPlaybackService)
                 when (parentId) {
                     OriginOsMusicCard.LIST_CURRENT -> state.queue.mapIndexed { index, track ->
+                        val publicTrack = track.asExternalMediaMetadata(this@MusicPlaybackService)
                         MediaBrowserCompat.MediaItem(
                             MediaDescriptionCompat.Builder()
                                 // Matches the media id of the metadata, so the card marks what plays.
-                                .setMediaId(OriginOsMusicCard.mediaIdOf(index, track))
-                                .setTitle(track.title)
-                                .setSubtitle(track.artist)
+                                .setMediaId(OriginOsMusicCard.mediaIdOf(index, track, state.queueEntryIds.getOrNull(index)))
+                                .setTitle(publicTrack.title)
+                                .setSubtitle(publicTrack.artist)
                                 .build(),
                             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,
                         )
@@ -543,12 +544,11 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
      * are intentionally NOT rebroadcast.
      */
     internal fun broadcastLegacyState(state: MusicPlayerState) {
-        val track = state.current
+        val track = state.current?.asExternalMediaMetadata(this)
         val playing = state.isPlaying
-        val privateTrack = track?.isWebDavTrack() == true
-        val title = if (privateTrack) getString(R.string.webdav_title) else track?.title.orEmpty()
-        val artist = if (privateTrack) "" else track?.artist.orEmpty()
-        val album = if (privateTrack) "" else track?.album.orEmpty()
+        val title = track?.title.orEmpty()
+        val artist = track?.artist.orEmpty()
+        val album = track?.album.orEmpty()
         val signature = "$title|$artist|$album|$playing"
         if (signature == legacyBroadcastSignature) return
         legacyBroadcastSignature = signature
@@ -626,13 +626,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             android.util.Log.w("MusicPlaybackService", "Rich startup notification rejected; retrying minimal", firstError)
         }.recoverCatching {
             val strings = com.lastwave.app.util.AppLocaleManager.wrap(this)
+            val publicTrack = musicPlayer.state.value.current?.asExternalMediaMetadata(strings)
             val minimal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, CHANNEL_ID)
             } else {
                 @Suppress("DEPRECATION") Notification.Builder(this)
             }.setSmallIcon(R.drawable.ic_launcher_logo)
-             .setContentTitle(musicPlayer.state.value.current?.title ?: strings.getString(R.string.app_name))
-             .setContentText(musicPlayer.state.value.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
+             .setContentTitle(publicTrack?.title ?: strings.getString(R.string.app_name))
+             .setContentText(publicTrack?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
              .setOnlyAlertOnce(true)
              .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

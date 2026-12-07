@@ -129,7 +129,7 @@ internal fun MusicPlaybackService.isAllowedMediaClient(clientPackageName: String
 internal fun MusicPlaybackService.publishOriginOsLyrics(state: MusicPlayerState) {
         if (!OriginOsMusicCard.isSupportedDevice()) return
         val track = state.current
-        val mediaId = track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) }
+        val mediaId = track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it, state.queueEntryIds.getOrNull(state.currentIndex)) }
         if (mediaId == originLyricsMediaId) return
         originLyricsMediaId = mediaId
         originLyricsJob?.cancel()
@@ -168,7 +168,7 @@ internal fun MusicPlaybackService.publishOriginOsLyrics(state: MusicPlayerState)
      * return another cut (one with only half the song, for example).
      */
 private suspend fun MusicPlaybackService.fetchOriginOsLrc(track: PlayableTrack): String? {
-        if (track.isWebDavTrack()) return null
+        if (track.isPrivateRemoteTrack()) return null
         val durationMs = withTimeoutOrNull(ORIGIN_OS_DURATION_WAIT_MS) {
             musicPlayer.state.first { state ->
                 state.current?.let(OriginOsMusicCard::trackKeyOf) == OriginOsMusicCard.trackKeyOf(track) &&
@@ -261,7 +261,7 @@ internal fun MusicPlaybackService.publishCarPlaybackError(message: String) {
     }
 
 internal fun MusicPlaybackService.publishCarBrowseState(state: MusicPlayerState) {
-        val signature = state.queue.joinToString(separator = "|") {
+        val signature = state.queueEntryIds.toString() + "|" + state.queue.joinToString(separator = "|") {
             "${it.videoId.orEmpty()}:${it.title}:${it.artist}"
         }
         if (signature == carBrowseQueueSignature) return

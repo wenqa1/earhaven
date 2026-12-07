@@ -141,7 +141,10 @@ internal object OriginOsMusicCard {
      * media id changes, and the queue index alone stays the same as a new
      * queue starts, so the track is part of it.
      */
-    fun mediaIdOf(index: Int, track: PlayableTrack): String {
+    fun mediaIdOf(index: Int, track: PlayableTrack, entryId: Long? = null): String {
+        if (track.isPrivateRemoteTrack()) {
+            return entryId?.let { "$QUEUE_PREFIX$index:p$it" } ?: "$QUEUE_PREFIX$index"
+        }
         val identity = trackKeyOf(track)
         return "$QUEUE_PREFIX$index:${Integer.toHexString(identity.hashCode())}"
     }

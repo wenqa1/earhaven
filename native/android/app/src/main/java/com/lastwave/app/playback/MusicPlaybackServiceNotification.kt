@@ -89,10 +89,11 @@ internal fun MusicPlaybackService.publishWidget(state: MusicPlayerState) {
         val otherAppIsPlaying = active?.packageName != packageName &&
             active?.playbackState?.state == PlatformPlaybackState.STATE_PLAYING
         if (!state.isPlaying && otherAppIsPlaying) return
-        val privateTrack = track.isWebDavTrack()
-        val title = if (privateTrack) getString(R.string.webdav_title) else track.title
-        val artist = if (privateTrack) "" else track.artist
-        val album = track.album.takeUnless { privateTrack }
+        val privateTrack = track.isPrivateRemoteTrack()
+        val publicTrack = track.asExternalMediaMetadata(this)
+        val title = publicTrack.title
+        val artist = publicTrack.artist
+        val album = publicTrack.album
         val art = artworkBitmap.takeUnless { privateTrack }
         val artUri = artworkUrl.takeUnless { privateTrack }
         val signature = "$title|$artist|${state.isPlaying}|$artUri|${art != null}"
@@ -157,7 +158,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
     }
 
 internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
-        if (track == null || track.isWebDavTrack()) {
+        if (track == null || track.isPrivateRemoteTrack()) {
             artworkRequestKey = ""
             artworkUrl = null
             artworkBitmap = null
@@ -307,9 +308,13 @@ internal fun MusicPlaybackService.toggleNotificationLike() {
     }
 }
 
-internal fun MusicPlaybackService.buildNotification(state: MusicPlayerState, art: Bitmap?): Notification {
+internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, artwork: Bitmap?): Notification {
         val strings = AppLocaleManager.wrap(this)
-        val isLiked = state.current?.let { trackLikeController.isLiked(it) } == true
+        val current = playback.current
+        val isPrivate = current?.isPrivateRemoteTrack() == true
+        val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(strings)) else playback
+        val art = artwork.takeUnless { isPrivate }
+        val isLiked = !isPrivate && current?.let { trackLikeController.isLiked(it) } == true
         val likeIcon = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite
         val likeLabel = strings.getString(if (isLiked) R.string.earhaven_player_unlike else R.string.earhaven_player_like)
         val playPauseLabel = strings.getString(if (state.isPlaying) R.string.earhaven_player_pause else R.string.feed_play_cd)

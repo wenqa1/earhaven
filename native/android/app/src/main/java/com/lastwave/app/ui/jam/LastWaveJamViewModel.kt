@@ -16,7 +16,7 @@ import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.ListPlaybackState
 import com.lastwave.app.playback.PlaybackProgressState
 import com.lastwave.app.playback.PlayableTrack
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -118,7 +118,7 @@ class LastWaveJamViewModel @Inject constructor(
         val name = input.name
         val mode = input.mode
         val playerState = extra.playerState
-        val currentTrack = playerState.current?.takeUnless(PlayableTrack::isWebDavTrack)
+        val currentTrack = playerState.current?.takeUnless(PlayableTrack::isPrivateRemoteTrack)
         val activeSession = session as? JamSessionState.Active
         val title = currentTrack?.title ?: activeSession?.currentTrack?.title.orEmpty()
         val artist = currentTrack?.artist ?: activeSession?.currentTrack?.artist.orEmpty()

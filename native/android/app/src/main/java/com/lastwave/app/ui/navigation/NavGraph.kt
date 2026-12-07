@@ -440,6 +440,7 @@ fun LastWaveNavHost(
                     onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
                     onOpenStorage = { navController.navigate(Screen.Storage.route) },
                     onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
+                    onOpenFnMusic = { navController.navigate(Screen.FnMusic.route) { launchSingleTop = true } },
                     onOpenModules = { navController.navigate(Screen.ProviderModules.route) },
                     onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
                     onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
@@ -458,6 +459,12 @@ fun LastWaveNavHost(
                 onConvertVideo = { reference ->
                     navController.navigate(Screen.VideoAudioImport.createRoute(reference)) { launchSingleTop = true }
                 },
+            )
+        }
+
+        composable(Screen.FnMusic.route) { backStackEntry ->
+            com.lastwave.app.ui.fnmusic.FnMusicScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }
 

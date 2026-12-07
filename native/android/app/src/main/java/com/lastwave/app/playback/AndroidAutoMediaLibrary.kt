@@ -267,7 +267,7 @@ class AndroidAutoMediaLibrary @Inject constructor(
     }
 
     private fun queueTrackItem(index: Int, track: PlayableTrack) =
-        playableItem("$QUEUE_TRACK_PREFIX$index", track)
+        playableItem("$QUEUE_TRACK_PREFIX$index", track.asExternalMediaMetadata(context))
 
     private fun downloadItem(track: DownloadedTrackEntity) =
         playableItem("$DOWNLOAD_PREFIX${track.id}", track.toPlayableTrack())
