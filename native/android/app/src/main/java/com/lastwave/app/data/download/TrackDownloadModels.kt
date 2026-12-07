@@ -171,6 +171,20 @@ internal const val EXTRA_DOWNLOAD_ARTIST = TrackDownloadManager.EXTRA_DOWNLOAD_A
 internal const val EXTRA_NAVIGATE_TO = TrackDownloadManager.EXTRA_NAVIGATE_TO
 internal const val PUBLIC_DIR_NAME = TrackDownloadManager.PUBLIC_DIR_NAME
 internal const val LEGACY_PUBLIC_DIR_NAME = TrackDownloadManager.LEGACY_PUBLIC_DIR_NAME
+
+internal fun downloadFolderCandidates(preferred: String): List<String> =
+    listOf(preferred, PUBLIC_DIR_NAME, LEGACY_PUBLIC_DIR_NAME).distinct()
+
+internal fun downloadFolderSelection(preferred: String): Pair<String, Array<String>> {
+    val folders = downloadFolderCandidates(preferred)
+    val selection = folders.joinToString(" OR ", prefix = "(", postfix = ")") { "relative_path LIKE ? ESCAPE '!'" }
+    val arguments = folders.map { folder ->
+        val escaped = folder.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        "Music/$escaped/%"
+    }.toTypedArray()
+    return selection to arguments
+}
+
 internal const val DOWNLOAD_BUFFER_SIZE = TrackDownloadManager.DOWNLOAD_BUFFER_SIZE
 internal const val PARALLEL_YOUTUBE_PARTS = TrackDownloadManager.PARALLEL_YOUTUBE_PARTS
 internal const val MAX_CONCURRENT_DOWNLOADS = TrackDownloadManager.MAX_CONCURRENT_DOWNLOADS

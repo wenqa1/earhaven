@@ -233,19 +233,9 @@ android {
         return ""
     }
 
-    // vivo Origin Island / music widget build: `-PvivoOrigin=true`.
-    // OriginOS only follows apps whose package name is on vivo's own
-    // allowlist (a system setting no app can write), so this ships the same
-    // app under an allowlisted package. It installs as a separate app, cannot
-    // sit next to that package's real app, and keeps its own data.
-    // The list differs by OriginOS version/region: com.spotify.music is missing
-    // on many phones, while com.tencent.qqmusic is user-confirmed to show on the
-    // island and is almost never already installed outside China.
-    val vivoOrigin = (project.findProperty("vivoOrigin") as? String)?.toBoolean() == true
-
     defaultConfig {
-        applicationId = if (vivoOrigin) "com.tencent.qqmusic" else "com.pcxx.earhaven.lastwave"
-        buildConfigField("boolean", "VIVO_ORIGIN", vivoOrigin.toString())
+        // Keep the installed preview's identity so updates retain its data.
+        applicationId = "com.pcxx.earhaven.lastwave"
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
         versionCode = 35
@@ -260,10 +250,10 @@ android {
             }
         }
 
-        val lastWaveLyricsToken = resolveSecret("LASTWAVE_LYRICS_TOKEN")
-        val lastWaveLyricsUrl = resolveSecret("LASTWAVE_LYRICS_URL")
-        buildConfigField("String", "LASTWAVE_LYRICS_TOKEN", "\"$lastWaveLyricsToken\"")
-        buildConfigField("String", "LASTWAVE_LYRICS_URL", "\"$lastWaveLyricsUrl\"")
+        val customLyricsToken = resolveSecret("EARHAVEN_LYRICS_TOKEN")
+        val customLyricsUrl = resolveSecret("EARHAVEN_LYRICS_URL")
+        buildConfigField("String", "EARHAVEN_LYRICS_TOKEN", "\"$customLyricsToken\"")
+        buildConfigField("String", "EARHAVEN_LYRICS_URL", "\"$customLyricsUrl\"")
 
         listOf(
             "EARHAVEN_TIDAL_CLIENT_TOKEN",
@@ -522,7 +512,7 @@ dependencies {
     // Pinned to the same 1.2.1 line as exoplayer/hls to avoid binary mismatch.
     implementation("androidx.media3:media3-exoplayer-dash:1.2.1")
     // MediaBrowserServiceCompat/MediaSessionCompat bridge used by Android
-    // Auto to browse the LastWave library and control the same player.
+    // Auto to browse the EarHaven library and control the same player.
     implementation("androidx.media:media:1.7.0")
 
     // GPLv3 Media3-matched FFmpeg software decoder (distribution must comply).

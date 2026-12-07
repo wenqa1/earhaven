@@ -3,6 +3,7 @@ package com.lastwave.app.data.scrobbler
 import android.util.Log
 import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.network.LastFmSigner
+import com.lastwave.app.util.EarHavenLinks
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -59,7 +60,7 @@ internal fun normalizeServer(raw: String, fallback: String): String {
 }
 
 private val json = Json { ignoreUnknownKeys = true }
-private val USER_AGENT = "LastWave/${BuildConfig.VERSION_NAME} (https://github.com/Clash-Projects/LastWave-Native)"
+private const val USER_AGENT = "EarHaven/${BuildConfig.VERSION_NAME} (${EarHavenLinks.REPOSITORY})"
 private const val TAG = "ExtraScrobblers"
 
 private data class ApiResponse(val code: Int, val body: JsonObject?, val retryAfterMs: Long = 0L) {
@@ -155,8 +156,8 @@ class ListenBrainzClient @Inject constructor(
                         put("track_name", listen.track)
                         if (!listen.album.isNullOrBlank()) put("release_name", listen.album)
                         put("additional_info", buildJsonObject {
-                            put("media_player", "LastWave")
-                            put("submission_client", "LastWave Android")
+                            put("media_player", "静听")
+                            put("submission_client", "静听 Android")
                             put("submission_client_version", BuildConfig.VERSION_NAME)
                         })
                     })

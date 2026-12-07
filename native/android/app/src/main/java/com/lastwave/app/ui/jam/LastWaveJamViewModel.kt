@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.jam.ChatMessagePayload
 import com.lastwave.app.data.jam.JamProtocolConstants
 import com.lastwave.app.data.jam.JamRepository
@@ -305,11 +306,12 @@ class LastWaveJamViewModel @Inject constructor(
         val inviteLink = jamRepository.inviteLink(roomCode)
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Join my LastWave Jam session")
-            putExtra(Intent.EXTRA_TEXT, "Join my LastWave Jam session! Room code: $roomCode\n$inviteLink")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.settings_jam_title))
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.earhaven_room_invite, roomCode) +
+                inviteLink.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(shareIntent, "Share LastWave Jam Invite").apply {
+        val chooser = Intent.createChooser(shareIntent, context.getString(R.string.common_share)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)

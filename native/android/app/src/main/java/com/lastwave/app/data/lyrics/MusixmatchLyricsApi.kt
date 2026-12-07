@@ -236,7 +236,7 @@ class MusixmatchLyricsApi @Inject constructor(
         return try {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "LastWave-Android/1.0 (https://github.com/clash-projects/lastwave)")
+                .header("User-Agent", LYRICS_USER_AGENT)
                 .header("Accept", "application/json")
                 .get()
                 .build()

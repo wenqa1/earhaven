@@ -5,7 +5,7 @@ description: 巡检静听的 GitHub 社区，分析和复现 Issue，批量或�
 
 # 静听 GitHub 维护
 
-仓库为 `wenqa1/earhaven`。Android 新版位于 `native/android`，使用 LastWave Native 的 Kotlin 和 Jetpack Compose 工程。iOS 新版位于 `native/ios`，使用 SwiftUI，产品最低支持版本为 iOS 和 iPadOS 16.2。根目录 Flutter 工程用于查阅旧实现。先核对当前分支、GitHub 工作流、项目约定和相关实现。
+仓库为 `wenqa1/earhaven`。静听 Android 工程位于 `native/android`，使用 Kotlin 和 Jetpack Compose。iOS 工程位于 `native/ios`，使用 SwiftUI，产品最低支持版本为 iOS 和 iPadOS 16.2。根目录 Flutter 工程用于查阅旧实现。先核对当前分支、GitHub 工作流、项目约定和相关实现。
 
 ## 巡检、Issue 和 PR
 

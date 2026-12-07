@@ -1,6 +1,6 @@
 # 静听文档
 
-当前开发使用两个原生工程：Android 的 Kotlin 与 Jetpack Compose，以及 iOS 的 SwiftUI。Android 以 LastWave Native 为源码基础；根目录 Flutter 工程和早期方案保留作历史参考。
+静听使用 Kotlin 和 Jetpack Compose 开发 Android 客户端，使用 SwiftUI 开发 iOS 客户端。根目录 Flutter 工程和早期方案保留作历史参考。
 
 ## 当前开发
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | Android 已完成什么，下一步做什么？ | [Android 路线图与验收记录](native-android-roadmap.md) |
 | 如何启动、测试和构建原生工程？ | [开发说明](DEVELOPMENT.md) |
-| Android 源码来自哪里，改了什么？ | [源码来源与修改说明](../native/android/EARHAVEN-CHANGES.md) |
+| Android 的修改与发行要求是什么？ | [Android 源码说明](../native/android/EARHAVEN-CHANGES.md) |
 | 当前协议、第三方署名及 iOS 范围是什么？ | [原生客户端与开源说明](ios-and-opensource.md) · [第三方声明](../native/android/THIRD-PARTY-NOTICES.md) |
 | 如何贡献和合并改动？ | [贡献指南](../CONTRIBUTING.md) · [PR 检查与合并规则](github-pr-policy.md) |
 | GitHub 自动检查和 AI 初审如何维护？ | [GitHub 维护手册](github-maintenance.md) |

@@ -46,7 +46,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val SCHEMA_VERSION = 11
-private const val BACKUP_TYPE = "lastwave-backup"
+private const val BACKUP_TYPE = "earhaven-backup"
+private const val LEGACY_BACKUP_TYPE = "lastwave-backup"
 
 /**
  * Preference keys whose on-disk type is Long. Backup schema <= 7 incorrectly
@@ -107,6 +108,7 @@ internal data class BackupFile(
     val localOffline: LocalOfflineRepository.BackupSnapshot? = null,
 ) {
     val playlistCount: Int get() = playlists.size + (localOffline?.library?.playlists?.size ?: 0)
+    val hasSupportedType: Boolean get() = type == BACKUP_TYPE || type == LEGACY_BACKUP_TYPE
 }
 
 sealed interface RestoreResult {
@@ -154,7 +156,7 @@ class BackupRepository @Inject constructor(
         val backup = runCatching { json.decodeFromString<BackupFile>(content) }.getOrNull()
             ?: return@withContext BackupCheck.Invalid
         when {
-            backup.type != BACKUP_TYPE -> BackupCheck.Invalid
+            !backup.hasSupportedType -> BackupCheck.Invalid
             backup.schemaVersion > SCHEMA_VERSION -> BackupCheck.UnsupportedSchema
             else -> BackupCheck.Valid(backup.playlistCount)
         }
@@ -224,7 +226,7 @@ class BackupRepository @Inject constructor(
         } catch (e: Exception) {
             return RestoreResult.InvalidFile
         }
-        if (backup.type != BACKUP_TYPE) return RestoreResult.InvalidFile
+        if (!backup.hasSupportedType) return RestoreResult.InvalidFile
         if (backup.schemaVersion > SCHEMA_VERSION) return RestoreResult.UnsupportedSchema
 
         val currentPrefs: Preferences

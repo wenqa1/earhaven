@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.local.MiscSettings
@@ -149,5 +150,32 @@ class AudioRestoreScanTest {
         val result = manager.restoreDownloadsAfterReinstall()
         assertThat(result).isFalse()
         assertThat(manager.isDownloadsScanned()).isFalse()
+    }
+
+    @Test
+    fun mediaStoreScanMatchesOnlySelectedAndDefaultDirectoryTrees() {
+        val selected = "Mix_100%!"
+        val current = "Music/$selected/"
+        val default = "Music/EarHaven/Artist/"
+        val legacy = "Music/LastWave/Album/"
+        val neighbors = listOf(
+            "Music/${selected}Archive/", "Music/MixX100Y!/", "Music/Mix_100%/",
+            "Music/EarHavenArchive/", "Music/LastWaveArchive/", "Download/EarHaven/",
+        )
+        SQLiteDatabase.create(null).use { db ->
+            db.execSQL("CREATE TABLE audio (relative_path TEXT)")
+            for (path in listOf(current, default, legacy) + neighbors) {
+                db.execSQL("INSERT INTO audio VALUES (?)", arrayOf(path))
+            }
+            val (selection, arguments) = downloadFolderSelection(selected)
+            db.rawQuery("SELECT relative_path FROM audio WHERE $selection", arguments).use { cursor ->
+                val matches = buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+                assertThat(matches).containsExactly(current, default, legacy)
+            }
+        }
+        assertThat(manager.downloadSearchDirs(selected).map { it.name })
+            .containsExactly(selected, "EarHaven", "LastWave").inOrder()
     }
 }

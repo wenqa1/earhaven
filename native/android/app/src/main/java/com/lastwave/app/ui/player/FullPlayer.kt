@@ -1176,7 +1176,7 @@ internal fun FullPlayer(
                                 )
                                 val subtitle = when (currentTab) {
                                     FullPlayerTab.NOW_PLAYING -> when (val sourceLabel = state.sourceLabel) {
-                                        "", "LastWave" -> null
+                                        "", "EarHaven", "LastWave" -> null
                                         LOCAL_SONGS_TITLE -> stringResource(R.string.earhaven_local_songs)
                                         else -> sourceLabel
                                     }

@@ -59,8 +59,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers via the Telegram channel at
-https://t.me/clashprojects or community group at https://t.me/clashdiscussion.
+reported privately to the project maintainer using their GitHub profile contact
+details. [GitHub profile](https://github.com/wenqa1)
 All reports will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
@@ -115,4 +115,4 @@ community.
 ## Attribution
 
 This Code of Conduct is adapted from the Contributor Covenant, version 2.1,
-available at https://www.contributor-covenant.org/version/2/1/code_of_conduct.html.
+available on the [Contributor Covenant website](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).

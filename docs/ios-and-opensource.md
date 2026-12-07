@@ -4,7 +4,7 @@
 
 | 平台 | 工程 | 当前范围 |
 | --- | --- | --- |
-| Android | `native/android`；Kotlin、Jetpack Compose 与 Media3，派生自 LastWave Native 5.3.0 | 本地资料库、分类、歌单、播放、定时、视频转 MP3 和 WebDAV 等功能，验收记录见 [Android 路线图](native-android-roadmap.md)。标准版最低 Android 10。 |
+| Android | `native/android`，Kotlin、Jetpack Compose 与 Media3 | 本地资料库、分类、歌单、播放、定时、视频转 MP3 和 WebDAV 等功能。标准版最低 Android 10。[Android 路线图](native-android-roadmap.md) |
 | iOS 与 iPadOS | `native/ios`；Swift 与 SwiftUI | 最低系统 16.2。当前默认分支是可构建和运行启动测试的基础工程，尚未完成本地播放功能。 |
 | 历史实现 | 根目录 Flutter 工程 | 保留用于查阅和迁移参考，不作为当前功能开发与原生 CI 的入口。 |
 
@@ -12,9 +12,9 @@ iOS 后续使用系统文件导入、AVFoundation 播放与平台媒体控制，
 
 ## 当前开源协议
 
-当前 EarHaven 主项目按 [GNU GPL 第三版（GPL-3.0-only）](../LICENSE)分发。Android 直接使用 LastWave Native 源码，不能将这部分派生作品改标为 Apache 或 MIT。上游版本、提交与修改范围见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
+静听及 Android 派生代码按 GNU GPL 第三版（GPL-3.0-only）分发。[项目许可证](../LICENSE) · [开源与致谢](../README.md#开源与致谢) · [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)
 
-- 保留源文件中的原作者版权、许可说明和[上游贡献者署名](../native/android/docs/releases/5.3.0/CREDITS.md)。
+- 保留源文件中的原作者版权、许可说明和贡献者署名。
 - 第三方代码、字体和原生库继续适用各自许可，见 [Android 第三方声明](../native/android/THIRD-PARTY-NOTICES.md)。
 - 分发应用时，按适用的 GPL 条款提供对应源码、必要的构建和安装材料及许可证；第三方组件所需的材料一并保留。
 - 早期已按 Apache 2.0 发布的版本保留原有授权，[原许可证文本](licenses/apache-2.0-legacy.txt)仅作历史记录，不是当前主项目的许可证。

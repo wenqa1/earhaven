@@ -237,7 +237,6 @@ class AppUpdateManager @Inject constructor(
             assets = release.assets.filter { it.digest?.matches(APK_DIGEST) == true },
             isUncompressed = isUncompressedBuild(),
             sdkInt = Build.VERSION.SDK_INT,
-            isVivoOrigin = BuildConfig.VIVO_ORIGIN,
         )
     }
 

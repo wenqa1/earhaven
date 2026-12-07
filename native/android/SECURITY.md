@@ -1,32 +1,3 @@
-# Security Policy
+# 静听 Android 安全报告
 
-## Supported Versions
-
-Security fixes are provided for the latest stable release of LastWave.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.0.x   | Yes                |
-| < 5.0.0 | No                 |
-
-## Reporting a Vulnerability
-
-If you discover a security vulnerability in LastWave, please report it privately rather than creating a public issue.
-
-### How to Report
-* Reach out privately to the maintainers on Telegram:
-  * Channel: https://t.me/clashprojects
-  * Discussion Group: https://t.me/clashdiscussion
-* Alternatively, submit a private security advisory through the GitHub repository.
-* Include:
-  * Description of the vulnerability
-  * Affected versions and components
-  * Steps to reproduce or proof-of-concept
-  * Potential impact assessment
-
-### Response Timeline
-* **Initial acknowledgment:** Within 48 hours.
-* **Assessment & mitigation plan:** Within 5 business days.
-* **Public disclosure:** Coordinated after a patched release is published.
-
-Thank you for helping keep LastWave secure for all users.
+请通过静听仓库的私密渠道报告凭据、隐私、权限或数据安全问题。报告请附受影响的版本、触发条件、可能影响及脱敏证据。[安全报告说明](../../SECURITY.md)

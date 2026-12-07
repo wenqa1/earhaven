@@ -1,29 +1,29 @@
 # 静听原生 Android 路线图
 
-开发入口是 [`native/android`](../native/android)，基于 LastWave Native `5.3.0` 的 Android 工程。保留上游界面、导航、动画和功能，静听应用名、图标、安装身份、更新和项目反馈使用自己的资源。后续功能通过原有资料库、播放器和设置入口接入。源码来源、许可证和构建步骤见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
+静听 Android 保留既有的界面、导航、动画和播放能力，使用静听自己的应用名、图标、更新和反馈入口。新功能通过资料库、播放器和设置入口接入。[Android 工程](../native/android) · [源码与发行说明](../native/android/EARHAVEN-CHANGES.md)
 
-## 2026-11-30 · LastWave 品牌基线
+## 2026-11-30 · 原生 Android 基线
 
-- 分支 `codex/lastwave-upstream-base` 直接基于 `origin/main` 的 `74273a7`。上游源码基点为 `b34ff3a46d7546df1ceb03b4002e5e05d942bb51`。启动仍走 LastWave 登录或游客流程，原有首页、资料库、迷你条、播放页、队列和设置都在。默认安装 ID 为 `com.pcxx.earhaven.lastwave`，版本 `5.3.0`，标准版最低 API 29。工作区包含调试 APK、Lint 与单测报告。
-- 换入静听的四种图标变体、应用名、应用内标志及项目链接。关于页标明上游来源，保留上游社区和桌面版入口。Android 新工作流执行 Debug 构建、全量 JVM 测试和 Lint 并保存报告，保留仓库原有的凭据扫描和 PR 门禁。
+- 首版原生客户端的开发基线是 `74273a7`。启动支持登录或游客模式，包含首页、资料库、迷你条、播放页、队列和设置。标准版最低 API 29。工作区包含调试 APK、Lint 与单测报告。源码来源与导入记录见[开源与致谢](../README.md#开源与致谢)。
+- 换入静听的四种图标变体、应用名、应用内标志及项目链接。Android 新工作流执行 Debug 构建、全量 JVM 测试和 Lint 并保存报告，继续运行仓库的凭据扫描和 PR 门禁。
 - Android 36 模拟器通过游客进入原版首页，从资料库的「本地歌曲」授权文件夹并导入合成 MP3。实测曲目播放、迷你条暂停和继续、展开全屏、拖进度、上滑队列与返回。最终 APK 覆盖安装后，首页重新显示已导入曲目，设置和关于页可打开。2.0 倍字号与约 1029 dp 平板宽度下验证设置页返回和搜索。模拟器曾出现系统界面无响应，关闭系统弹窗后完成设置检查。
-- 最终 `:app:assembleDebug` 通过，Debug APK 使用调试签名。全量 JVM 单测 1,252 项，1,238 通过、14 失败。失败清单与首个品牌构建一致，未改动上游测试。上游 5.3.0 发布筛选覆盖的 32 类 197 项在此次报告中通过。`lintDebug` 生成报告，含 1,507 条错误级诊断。补齐八条品牌文案在全部已支持语言中的翻译后，这些文案的缺译诊断为零。全量检查仍需修复后才能通过。测试文件和夹具与上游标签逐一核对过，未改写失败断言。
-- 发布前验收 GitHub Release 更新、并装 LastWave 时的 Last.fm 登录回调、第三方在线服务、有账号的同步操作以及发行签名。品牌基线的初次凭据扫描在与上游标签一致的文件中报告 36 处命中，含第三方服务配置和两处测试样例。提交前的处理和复扫记录见下文。Android 真机和实际平板待验。
+- 最终 `:app:assembleDebug` 通过，Debug APK 使用调试签名。全量 JVM 单测 1,252 项，1,238 通过、14 失败。失败清单与首个原生构建一致。导入基线的发布用例覆盖 32 类 197 项，本次全部通过。`lintDebug` 生成报告，含 1,507 条错误级诊断。补齐八条应用文案在全部已支持语言中的翻译后，这些文案的缺译诊断为零。全量检查仍需修复后才能通过。测试文件和夹具已与导入基线逐一核对，失败断言沿用原样。
+- 发布前验收 GitHub Release 更新、并装使用同类回调的客户端时的 Last.fm 登录、第三方在线服务、有账号的同步操作以及发行签名。初次凭据扫描在原生基线文件中报告 36 处命中，含第三方服务配置和两处测试样例。提交前的处理和复扫记录见下文。Android 真机和实际平板待验。
 
 ## 2026-11-30 · 本地博主、标签、歌单与中文首启
 
-- 在 LastWave 原版「资料库 → 本地歌曲」增加「博主」「标签」页签。曲目菜单和长按多选可修改博主、批量打标签。博主支持新建、改名、选图封面和删除，删除后曲目移入「未归类」。标签可新建、改名、删除、合并，并支持匹配任一或全部所选标签。分类详情沿用原版曲目列表、播放与加入歌单入口。
+- 在「资料库 → 本地歌曲」增加「博主」「标签」页签。曲目菜单和长按多选可修改博主、批量打标签。博主支持新建、改名、选图封面和删除，删除后曲目移入「未归类」。标签可新建、改名、删除、合并，并支持匹配任一或全部所选标签。分类详情沿用现有曲目列表、播放与加入歌单入口。
 - 原版设备本地歌单支持拖动和上下移排顺序，播放默认按保存顺序开始。封面取歌单前四首中的已有本地封面。分类沿用离线库的本机存储，旧歌单和收藏可继续读取。重扫换用同一文档的授权地址时，保留分类并更新收藏及歌单引用。
 - 首次进入首页时，「更新与支持」只提供静听版本和问题反馈，分别打开静听仓库的发布页和问题页。移除该弹窗及「关于」页的 Discord 社区入口。后续的「连接油管音乐」提示、应用提供的登录界面及首页、本地资料库和播放器的主要文案改为中文。当前版本在系统语言为英语时也用简体中文，应用内语言切换待后续恢复。
 - `:app:assembleDebug` 成功。全量 JVM 单测 1,260 项，1,246 通过、14 失败，最终失败清单与品牌基线一致。新增本地分类与歌单顺序测试 8 项全部通过，另外 12 项本地媒体和扫描测试、2 项首次支持提示测试、11 项更新工具测试均通过。`:app:lintDebug` 完成并生成报告，仍有 1,502 条错误级诊断。
 - 英文系统的 Android 36 模拟器已使用两首合成音频验证文件夹导入、创建博主、分配两个标签、按全部标签筛选、从分类加入新歌单、加入已有歌单、拖动排序、播放与暂停、拖动进度、打开队列与返回。覆盖安装并重启后，已核对收藏、分类和歌单顺序。另实测自定义博主封面、博主改名、删除博主后归回「未归类」，以及合并标签后保留曲目、收藏和歌单。旧版无分类字段的文件读取由迁移单测覆盖。
 - 同一台英文系统模拟器已验证首次弹窗全中文、普通浏览器收到正确发布页和问题页地址，以及「去登录」打开中文应用登录页。断网时验证中文错误提示和「重试」，网页原始错误码不会进入界面。使用 2.0 倍字号和 823 dp 宽度打开博主和标签列表并完成分类操作。测试时曾遇到模拟器焦点超时，重启应用后完成首启检查。实际在线登录与发布包下载待具备对应账号和发行版本后验收。
-- 检查产物在 E 盘工作区的 `.local/tmp/lastwave-classification/`，含 Debug APK、首启截图、JVM 结果与 Lint 报告。Android 真机、实际平板、在线账号登录、正式更新分发、飞牛 NAS 和 iOS 待验。
+- E 盘工作区的临时检查产物包含 Debug APK、首启截图、JVM 结果与 Lint 报告。Android 真机、实际平板、在线账号登录、正式更新分发、飞牛 NAS 和 iOS 待验。
 
 ## 2026-11-30 · GitHub 公开提交
 
-- 仓库首页按上游的介绍结构重写，包含静听功能、安装流程、源码构建、后续计划与上游署名。
-- 上游源码中的第三方服务凭据改用本机 Gradle 配置，测试采用合成数据。Gitleaks 预扫待提交文件无命中。在线服务按[配置说明](../native/android/EARHAVEN-CHANGES.md#可选在线服务配置)准备授权参数后另行验收。
+- 仓库首页集中介绍静听功能、安装流程、源码构建、后续计划与开源致谢。
+- 第三方服务凭据改用本机 Gradle 配置，测试采用合成数据。Gitleaks 预扫待提交文件无命中。准备授权参数后另行验收在线服务。[可选在线服务配置](../native/android/EARHAVEN-CHANGES.md#可选在线服务配置)
 
 ## 2026-12-01 · Android 底座合并前验证
 
@@ -47,13 +47,13 @@
 
 - 首页图标跟随设置中的应用图标。标题、问候和日期收进同一块玻璃页头，无尽电台缩为一行，使用现有推荐候选和播放回调。保留底部播放器与导航。关闭玻璃时使用主题实色，经典配色改为低饱和灰绿。延续现有 Backdrop 采样和圆角，参考 [AndroidLiquidGlass 的底栏源码](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt)。
 - 资料库、本地歌单和播放器中的两个入口共用玻璃建单表单。支持键盘完成键、取消和重复提交保护。写入失败时保留输入并显示可重试的提示。播放器创建普通歌单时把首曲一起写入，新建失败不会留下空歌单。设置分组、搜索落点、音质、自动混音、淡入淡出、响度和均衡器补齐交互说明与中英文文案。安卓系统媒体卡片的收藏和循环按钮也使用中文资源。
-- 关于页展示静听的更新、反馈和源代码入口。上游推广、桌面版和来源版本提示从界面移除，仓库保留 GPL 许可与署名。版本页在应用内获取发布记录，检查发行 APK 的平台、版本、摘要和包名，并交由 Android 校验安装签名。关闭提醒时取消当前版本的下载。同一个版本号的正式版可覆盖对应预览版。当前预览版本为 `0.9.0-preview.1`，版本代码为 35。 [议题 #37](https://github.com/wenqa1/earhaven/issues/37)
+- 关于页展示静听的更新、反馈和源代码入口。版本页在应用内获取发布记录，检查发行 APK 的平台、版本、摘要和包名，并交由 Android 校验安装签名。关闭提醒时取消当前版本的下载。同一个版本号的正式版可覆盖对应预览版。当前预览版本为 `0.9.0-preview.1`，版本代码为 35。[议题 #37](https://github.com/wenqa1/earhaven/issues/37)
 - Android 36 模拟器检查了浅色实色、深色玻璃、图标重启后保留、首页紧凑电台、资料库键盘建单与取消、播放器建单并添加曲目、设置搜索和版本空状态。无线网络播放音质修改后生效。模拟平板宽度和系统两倍字号检查了首页、设置、音频与播放及建单表单。用同一调试签名从旧预览版本代码 34 覆盖安装到 35，已保存歌单仍可读取。
 - Windows 本机通过 Debug 构建和 1,447 项 JVM 单测。Lint 仍有 1,094 条错误级诊断，较基线减少 9 条，没有新增错误指纹，安全类为零。仓库维护脚本 54 项测试通过。
 - 预览包回测核对了模拟器已安装 APK 的 SHA-256。再次验证资料库建单及取消、关于页、应用内版本空状态，以及无线网络音质、原样输出、自动混音、淡入淡出、响度归一化和均衡器设置的主要交互。版本检查替换或撤下正在提示的发行资产时，取消已经过期的下载。新增回归后重跑 Debug、Lint 和 1,448 项 JVM 单测，全量单测零失败。
 - 「音量为零时暂停」使用系统媒体音量。Android 36 上复现了修订 4 在中文界面弹出英文提示、从零按一次音量加键后跳到两档。修复后提示随应用语言显示，界面重新订阅时不会重放。模拟器确认中文提示和媒体音量归零后暂停，调回一档时原档续播。JVM 回归覆盖手动暂停。Windows 本机的 Debug 构建、签名与 1,457 项 JVM 单测通过，Lint 保留 1,094 条错误级诊断，本轮提示和音量观察器无新增诊断。
 - PR #41 复审后，播放器建单提交交由播放器的 ViewModel 执行。打开其他页面仍会完成保存，界面重建后会收到等待显示的结果。同名歌单写入失败时保留表单，可在原处确认或重试重复添加。首次保存内置收藏歌单时，首曲、歌单和置顶一次写入，与恢复备份共用资料库写入锁。点版本记录会取消更新弹窗中的下载，即使版本记录请求失败也会停止。歌词分享图存入 `Pictures/EarHaven`，收藏操作提示使用应用语言。 [PR #41](https://github.com/wenqa1/earhaven/pull/41)
-- GitHub 公开发行列表当前为空。正式发包前还需使用正式签名验证下载和覆盖升级。旧 `5.3.0` 调试版按旧版本名比较更新，升级到静听预览用同签名 APK 覆盖安装。已有不同签名安装需要先做备份，再走对应的安装和恢复流程。耳机、USB 解码器和真机的实际音效仍需实测。
+- GitHub 公开发行列表当前为空。正式发包前还需使用正式签名验证下载和覆盖升级。版本代码为 34 的旧调试版按版本名比较更新，升级到静听预览用同签名 APK 覆盖安装。已有不同签名安装需要先做备份，再走对应的安装和恢复流程。耳机、USB 解码器和真机的实际音效仍需实测。
 - 下一项为飞牛音乐直连。现有 WebDAV 继续浏览共享目录，飞牛音乐单独处理账号曲库与串流。网易云和 QQ 音乐需确认授权和服务端后再开放应用入口。 [飞牛音乐 #39](https://github.com/wenqa1/earhaven/issues/39) · [网易云与 QQ 音乐 #40](https://github.com/wenqa1/earhaven/issues/40)
 
 ## Android WebDAV 连接与播放
@@ -67,7 +67,7 @@
 ## 2026-12-05 · Android WebDAV 自动歌单
 
 - 保存连接后，资料库的 WebDAV 入口变为一张可搜索的歌单。已有连接也会生成歌单。可以修改名称、刷新目录和播放当前文件夹内的全部音频。子目录按层浏览，刷新耗时较长时可以返回上一级。同一地址和账号重新连接时沿用原歌单和名称。移除连接会撤下歌单，服务端文件继续保留。
-- 在 GitHub 按 Stars 筛选并核对未归档状态与许可。Metrolist 约 15,755 Stars、GPL-3.0，OuterTune 约 5,473 Stars、GPL-3.0，AndroidLiquidGlass 约 4,956 Stars、Apache-2.0，LastWave Native 约 3,606 Stars、GPL-3.0。目录列表参考 OuterTune 的逐层浏览和播放操作层级。静听沿用现有播放器及玻璃页头，长名称在正文换行。 [OuterTune 目录页源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg)
+- 在 GitHub 按 Stars 筛选并核对未归档状态与许可。Metrolist 约 15,755 Stars、GPL-3.0，OuterTune 约 5,473 Stars、GPL-3.0，AndroidLiquidGlass 约 4,956 Stars、Apache-2.0。目录列表参考 OuterTune 的逐层浏览和播放操作层级。静听沿用现有播放器及玻璃页头，长名称在正文换行。[OuterTune 目录页源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg)
 - Debug 构建和签名校验、1,363 项 JVM 单测、Lint、54 项维护脚本测试和工作流语法检查通过。Lint 保留 1,103 条已有错误级诊断，无新增错误指纹，安全类及 WebDAV 文件诊断均为零。回归覆盖返回上级时取消慢请求。
 - 最终 Debug APK 在 Android 36 隔离模拟器用合成 WAV 验证了错误密码提示、自动建歌单、改名搜索、重连、播放暂停、拖动、队列选曲与返回。刷新会显示新增和移除的曲目，返回上一级会取消慢请求，重启后可重试离线目录。中文手机在三键导航、两倍字号下仍能显示长名称，带迷你播放器时可点播列表末项。英文平板宽度在两倍字号下检查了列表和菜单。移除测试连接后恢复添加页，测试环境的语言、字号、尺寸、导航模式和端口映射已恢复。
 - PR #33 复审修复改名后无法回装旧版的问题。歌单名独立加密保存，保留旧版能够读取的连接格式。已安装预览版会先保存名称再恢复连接格式。试迁移失败时仍能继续浏览和播放，改名会提示错误，存储恢复后可重试。 [ORCA 首审](https://github.com/wenqa1/earhaven/pull/33#issuecomment-7430788653)
@@ -80,7 +80,7 @@
 - 目录区分音频、视频和子文件夹。点击「视频 · 转为 MP3」下载到应用私有目录，显示进度并可取消。下载失败可在原页面重试。MP4 和 WebM 缺少明确音频类型时仍提供单文件播放按钮，「播放全部」只收录能确认是音频的条目。服务端明确标为音频的兼容容器沿用音频队列。
 - 下载一次计算 SHA-256，转码服务直接接管已有文件。选帧、自动封面、相册封面、后台通知和导出共用现有转码页面。MP3 加入本地歌曲。同一连接路径及同一内容复用已有成品，源文件内容变化会生成新成品。已接管的快照可用于进程中断后的重新转换。移除连接时停止未完成的下载，已提交的快照继续交给转换服务。
 - 浏览、鉴权与下载使用同一 HTTPS 连接和根目录边界。视频暂存、任务和成品分别由原有预览与资料库流程清理。正式版沿用 HTTPS 要求。
-- 按 Stars 筛选 Android 播放器后，核对了 OuterTune 与 Metrolist 的 GPL-3.0、LastWave Native 的 GPL-3.0、AndroidLiquidGlass 的 Apache-2.0 和仓库活动。参考 OuterTune 按行组织真实媒体、Metrolist 用单独操作取消下载、AndroidLiquidGlass 的背景采样与配色层次。界面沿用静听现有玻璃页头、圆角选帧和播放控件。 [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [OuterTune 播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
+- 按 Stars 筛选 Android 播放器后，核对 OuterTune 与 Metrolist 的 GPL-3.0、AndroidLiquidGlass 的 Apache-2.0 和仓库活动。参考 OuterTune 按行组织真实媒体、Metrolist 用单独操作取消下载、AndroidLiquidGlass 的背景采样与配色层次。界面沿用静听现有玻璃页头、圆角选帧和播放控件。[OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt) · [OuterTune 播放页截图](https://github.com/OuterTune/OuterTune/blob/1b91406d758a95271e53c44ddfd9ce88b50a904e/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
 - 纳入首次入库失败修复的集成版通过 Debug 构建和签名校验、1,411 项 JVM 单测、Lint、54 项维护脚本测试、工作流语法检查和凭据扫描。Lint 的 1,103 条既有错误级诊断与基线一致，安全类为零。回归覆盖混合目录入队、鉴权与路径校验、取消与半文件删除、移除连接与清空数据、快照恢复和重复导入。
 - Android 36 模拟器通过了鉴权浏览、取消下载并删除半文件、模拟断流后重试、自选帧封面、MP3 入库播放、同内容复用和同路径更新。检查了「播放全部」、播放暂停、进度拖动、队列选曲和返回。将模拟器切到桌面并熄屏后，150 秒合成视频完成转换，成品中确认有 MP3 音轨和内嵌封面。中文手机与英文平板宽度的两倍字号检查覆盖了目录、选帧和成品操作。
 - 首个集成包在 Android 36 模拟器使用 600 秒合成视频验证强停恢复。重新打开「资料库 → 本地歌曲 → 视频转 MP3」，从同一任务重试。服务端只收到一次视频下载，原视频校验值与所选帧保持一致，MP3 带内嵌封面，源快照和临时文件已清理。成品可从本地歌曲搜索、播放和暂停。
@@ -90,7 +90,7 @@
 ## 2026-12-03 · Android 视频转 MP3 与封面
 
 - 从「资料库 → 本地歌曲 → 视频转 MP3」调用系统文件选择器。静听在设备上解码视频音轨，生成带标题和封面的 MP3，并加入本地歌曲。支持自动推荐帧、点击候选帧、拖动到指定时间和相册选图。成品可立即播放，也可通过系统保存窗口导出。再次选择已转换的视频可打开原成品。
-- 选帧页沿用 LastWave 的封面主区和圆角风格。参考 OuterTune 截图的封面优先层级与其 `FolderScreen` 的条目组织。新页沿用现有迷你播放条和队列，转换和保存状态在页面顶部显示。复核了 LastWave Native、OuterTune 和 Metrolist 的公开 GPL-3.0 许可与维护状态。本轮落地参考见 [LastWave 本地资料库源码](https://github.com/Clash-Projects/LastWave-Native/blob/main/app/src/main/java/com/lastwave/app/ui/playlist/LocalMusicHub.kt)、[OuterTune 手机截图](https://github.com/OuterTune/OuterTune/blob/lite/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) 和 [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/lite/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt)。
+- 选帧页沿用资料库的封面主区和圆角风格，参考 OuterTune 的封面布局与文件夹列表组织。新页沿用现有迷你播放条和队列，转换和保存状态在页面顶部显示。复核了 OuterTune 和 Metrolist 的公开 GPL-3.0 许可与维护状态。[OuterTune 手机截图](https://github.com/OuterTune/OuterTune/blob/lite/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) · [OuterTune 文件夹源码](https://github.com/OuterTune/OuterTune/blob/lite/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt)
 - 编码使用设备解码器与 Jump3r，支持设备可解码的单声道或双声道音轨。应用内成品随资料库保留，并排除出系统云备份与设备迁移。处理取消或失败时清理临时文件，扫描目录时保留仍存在的成品。第三方许可证和对应源码见 [Android 第三方声明](../native/android/THIRD-PARTY-NOTICES.md)。
 - Windows 本机通过 `:app:assembleDebug`、`:app:testDebugUnitTest` 和 `:app:lintDebug`。1,300 项 JVM 单测全部通过，0 失败、0 错误、0 跳过。Lint 报告仍有 1,502 条既有错误级诊断，安全类和本轮修改文件中的错误级诊断均为 0。54 项维护脚本测试和工作流语法检查通过。
 - 在 Android 36 隔离用户使用合成视频验收三种封面来源、加入本地歌曲和导出。校验三份 MP3 的音频可解码，封面写入文件，导出与资料库内成品的 SHA-256 一致。通过成品入口播放，并从播放器验证暂停、拖进度、上滑队列和返回。2 倍字号下验证了手机与平板尺寸的转换入口、系统选视频和返回。另实测无音轨提示、取消清理和复用已有成品。
@@ -102,14 +102,14 @@
 
 - 播放页顶部的月亮、首页菜单和定时浮标共用一个中文面板。可选择播完队列、10／15／20／30／60 分钟或自定义 1–180 分钟。面板显示当前模式，关闭面板后定时继续。点倒计时浮标可切换预设，长按打开面板。队列浮标可点开面板，两种浮标都可以拖动或取消。
 - 以 Media3 的实际队列顺序判断末尾，支持随机播放。定时期间暂挂循环与自动补歌，触发时暂停，恢复原先的循环选择。取消或改用倒计时也会恢复循环。队列可增删和排序，开启另一条播放队列、切到投屏或启用独占 USB 时会清除队列定时。分钟倒计时仍沿用本机、投屏和独占 USB 共用的暂停路径。
-- 复核了 [Metrolist](https://github.com/MetrolistGroup/Metrolist) 和 [ArchiveTune](https://github.com/rukamori/ArchiveTune) 的 GPL-3.0 许可及近期发布。面板采用滚动内容、明确的当前状态和独立取消操作。月亮入口沿用 LastWave 的控件样式。参考 [Metrolist 定时源码](https://github.com/MetrolistGroup/Metrolist/blob/3dd68c586748e20b0c128bae751f013dbfe53829/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/SleepTimerDialog.kt)、[ArchiveTune 播放页](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_7.jpg) 和 [Spotify 定时交互](https://newsroom.spotify.com/2022-08-02/how-to-make-spotifys-sleep-timer-part-of-any-bedtime-routine/)。
+- 复核了 Metrolist 和 ArchiveTune 的 GPL-3.0 许可及近期发布。面板采用滚动内容、明确的当前状态和独立取消操作。月亮入口沿用现有播放器控件样式。[Metrolist 定时源码](https://github.com/MetrolistGroup/Metrolist/blob/3dd68c586748e20b0c128bae751f013dbfe53829/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/SleepTimerDialog.kt) · [ArchiveTune 播放页](https://github.com/rukamori/ArchiveTune/blob/210a0f430f50981cde5dda262804e7cb3a2939f1/fastlane/metadata/android/en-US/images/phoneScreenshots/screenshot_7.jpg) · [Spotify 定时交互](https://newsroom.spotify.com/2022-08-02/how-to-make-spotifys-sleep-timer-part-of-any-bedtime-routine/)
 - 玻璃改版前，Windows 离线完成 Debug 构建、全量 JVM 单测和 Lint。1,296 项单测通过，0 失败、0 错误、0 跳过。5 项新增回归覆盖倒计时归零、模式切换后的循环、随机队列末尾和状态重建。Lint 保留 1,502 条既有错误级诊断，安全类和本轮变更文件中的错误级诊断均为 0。54 项维护脚本测试与工作流语法检查通过。
 - Android 36 隔离模拟器使用三首合成音频测试玻璃改版前的 Debug 包。锁屏后按顺序播完，在第三首末尾暂停并恢复列表循环选择。随机顺序为第一首、第三首、第二首，播完第二首暂停并恢复单曲循环选择。另实测从队列定时切换到 10 分钟倒计时，取消队列定时后继续按列表循环。2 倍字号下，分别在 393 dp 手机宽度和 1029 dp 模拟平板宽度打开定时面板和自定义分钟页，再返回播放器。红米 K60、小米平板 8 Pro、真实飞牛 NAS、投屏、独占 USB 和 iOS 16.2 留待对应环境验收。
 
 ## 2026-12-04 · 睡眠定时器预览版
 
 - 定时面板和可拖动胶囊延续首页迷你播放条的圆角与玻璃效果。沿用现有 Backdrop 2.0.1 和玻璃开关。全屏播放页在面板打开时柔化背景控件，并提高时长提示与输入框的对比度。关闭玻璃或设备不支持时使用主题底色。参考 [Kyant0 的底栏组件源码](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt)。
-- 预览 APK 使用 `5.3.0`（版本代码 34）、调试签名，最低 Android 10。签名和 SHA-256 校验通过。基于已包含视频转换和引用保护的 `main`，定时器改动在独立分支验收。
+- 当时的预览 APK 版本代码为 34，使用调试签名，最低 Android 10。签名和 SHA-256 校验通过。基于已包含视频转换和引用保护的 `main`，定时器改动在独立分支验收。
 - Windows 离线完成 `:app:assembleDebug`、`:app:testDebugUnitTest` 和 `:app:lintDebug`。1,305 项 JVM 单测通过，零失败、零错误、零跳过。修复一项依赖真实时间延迟的电台队列测试，让两个协程按明确的顺序争用同一把锁。Lint 有 1,502 条既有错误级诊断，安全类和本轮新增或修改行上的错误级诊断均为零。54 项维护脚本测试和工作流语法检查通过。
 - Android 36 隔离模拟器在同一预览 APK 上验证首页菜单、播放页月亮和定时浮标三个入口，以及切换倒计时、移动浮标和取消定时。面板打开后，九个已测的后台控件退出无障碍树，关闭后恢复。冷启动模拟器后核对设备端安装包哈希，三首合成音频在息屏时顺播，停在末首并恢复列表循环。
 - 同一预览 APK 在 2 倍字号下通过了 393 dp 手机和 1029 dp 模拟平板的数字键盘输入。输入 181 分钟时不能保存，输入 15 分钟可保存并取消。
@@ -120,7 +120,7 @@
 - 首次进入首页直接展示内容。更新与支持弹窗仍可单独关闭。设置里可以主动连接 YouTube Music。首页快捷操作、设置、两种歌曲菜单和邀请链接都取消了「一起听」入口，房间、协议和播放同步源码保留。
 - 应用语言默认跟随手机的首选语言。中文使用简体中文，英文保留地区格式，其他语言统一使用英文。可在「设置 → 系统与关于 → 应用语言」手动切换。升级时迁移旧版的固定中文状态，恢复备份时保留接收设备的语言选择。
 - 听歌统计的周期、指标、日期、时长和图表描述随语言变化，统计卡片随字号增高。下载页覆盖分类、搜索、数量、进度、管理操作、空状态和通知。资料库、播放队列、睡眠定时、视频转 MP3 与 WebDAV 的静听文案新增对应资源。真实曲名、文件名、歌词和第三方提供的内容按原文显示。
-- 玻璃快捷操作、音频控制与队列延续迷你播放条的圆角和主题回退。参考 [AndroidLiquidGlass 的 Backdrop 源码与官方截图](https://github.com/Kyant0/AndroidLiquidGlass)，采用同一层背景采样和较清晰的面板底色。核对了 [LastWave 统计页源码](https://github.com/Clash-Projects/LastWave-native/blob/main/app/src/main/java/com/lastwave/app/ui/stats/ListeningStatsScreen.kt)、[Metrolist 下载页源码](https://github.com/MetrolistGroup/Metrolist/blob/main/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) 和 [OuterTune 文件夹页源码](https://github.com/OuterTune/OuterTune/blob/lite/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt)，沿用周期筛选、下载任务优先展示、曲目计数的做法。
+- 玻璃快捷操作、音频控制与队列延续迷你播放条的圆角和主题回退，使用同一层背景采样和较清晰的面板底色。沿用现有统计页的周期筛选，参考下载任务优先展示和文件夹曲目计数的做法。[AndroidLiquidGlass 源码与截图](https://github.com/Kyant0/AndroidLiquidGlass) · [Metrolist 下载页源码](https://github.com/MetrolistGroup/Metrolist/blob/main/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [OuterTune 文件夹页源码](https://github.com/OuterTune/OuterTune/blob/lite/app/src/main/java/com/dd3boh/outertune/ui/screens/library/FolderScreen.kt)
 - 恢复备份后按音频内容找回收藏和歌单，包括改名且文件提供器未报告大小的录音。清空队列后可撤销，点继续时队列保持为空。网络曲目重试失败并跳至下一首时继续队列定时。WebDAV 大目录提高解析容量并单独提示大小限制。同一 URI 的视频按内容判断成品能否复用，视频读取中可返回，保存时中断留下的 MP3 会在重试时走入库流程。目录导入跳过空 MP3。
 - Windows 离线完成 Debug 构建与调试签名校验，1,328 项 JVM 单测和 54 项维护脚本测试通过。Lint 生成报告，1,104 条错误级诊断，安全类为零。工作流语法检查通过。
 - Android 36 模拟器使用预览包 `f052dcefd630` 验证首装和覆盖升级。首装拒绝通知权限、关闭「更新与支持」后进入首页，无需绑定账号。升级保留应用数据及三首合成音频。英文手机和平板在两倍字号下验证首页、快捷操作、统计和下载，统计时长完整可读。系统首选繁体中文、次选英文时显示简体中文，首选法语、次选简体中文时显示英文。同一个预览包通过播放暂停、拖动进度、队列切歌和返回。熄屏后顺播三首并停在末首，列表循环设置恢复。
@@ -137,7 +137,7 @@
 
 - 「下载」新增独立直链任务页。接收 HTTPS 音频或视频文件链接及可选文件名，使用 Android `DownloadManager` 后台传输，显示真实进度、等待、取消与失败重试。下载完成后检查可读取的媒体轨和样本，网页、空文件和损坏内容不会计为可用媒体。界面只显示来源主机名，私有链接不进入错误提示。
 - 音频可播放、加入资料库及另存，原始字节复制到独立的应用托管目录。重扫保留、幂等入库、取消清理、失败回滚、删除引用保护和清空已接入现有资料库。下载重试改变导入身份并重置入库标记，避免同一链接更新录音后继续复用旧文件。视频传入真实的系统下载内容 URI，复用既有封面选择、转 MP3、播放与导出。页面不可见时停止轮询，系统下载继续运行。
-- 页面沿用现有圆角、短反馈与玻璃页头，表单、任务和操作随列表滚动。调研按 Stars 筛选，并核对维护、许可证、截图及下载页源码：LastWave Native 约 3,604 Stars、GPLv3；Metrolist 约 15,736 Stars、GPLv3；AndroidLiquidGlass 约 4,952 Stars、Apache-2.0。参考 [LastWave 下载页](https://github.com/Clash-Projects/LastWave-Native/blob/447792b68f015eda1e0fea0dddd3831855224d2a/app/src/main/java/com/lastwave/app/ui/settings/DownloadsScreen.kt)与 [Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt)的任务层级和取消重试，玻璃效果复用已引入的 [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)。未新增依赖。
+- 页面沿用现有圆角、短反馈与玻璃页头，表单、任务和操作随列表滚动。按 Stars 筛选后核对了 Metrolist（约 15,736 Stars，GPLv3）与 AndroidLiquidGlass（约 4,952 Stars，Apache-2.0）的维护、许可、截图或源码。任务层级和取消重试参考已有下载页和 Metrolist，玻璃效果复用既有 Kyant Backdrop。未新增依赖。[Metrolist 下载页](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/DownloadsScreen.kt) · [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)
 - 根许可证从旧 Apache-2.0 统一为与 Android 一致的 GPL-3.0-only；保留旧版本的 Apache 全文及历史授权说明，不改第三方原有许可和作者署名。更新根 README、Android 介绍、贡献与 PR 指南、文档索引和 iOS 说明，21 份旧 Flutter 方案与任务文档补历史提示，正文保留。新增直链页[实际截图](assets/readme/android-direct-download.webp)。
 - `:app:assembleDebug`、`:app:testDebugUnitTest` 与 `:app:lintDebug` 完成。全量应用 JVM 单测 1,355 项，零失败、零跳过，含本轮 26 项回归；维护脚本 54 项通过。Lint 错误级诊断 1,103 条、安全类零，与上一轮基线逐条比对无新增错误指纹；完整 Lint 清零仍未完成。通用与 Kotlin 评审发现的重试缓存、保存回调和后台轮询问题均已修正并覆盖测试。
 - Android 36 隔离模拟器已实测公开合成 MP3 的 HTTPS 下载、音频入库及播放；视频下载后进入封面选择，转出 45,038 字节 MP3 并入库。视频另存为 101,674 字节文件，SHA-256 与源下载一致。404 失败后重试创建新系统任务、离线取消移除系统任务、断网排队后按 Home 并恢复网络均已通过，后台完成时应用页面未打开。中文手机 1×、2× 字号的表单与任务操作已验收。英文截图已显示对应资源；长页名缩短为 `Downloads` 后，最终包英文冷启动检查未能到达首页，仍待复验。平板尺寸下出现界面读取与截图超时，不计通过。服务器字节范围断点、应用进程被终止后的系统下载续传、Android 10 与真实手机和平板仍待验。
@@ -164,7 +164,7 @@
 - 本地视频和已下载直链视频共用同一个前台转换任务。选好封面并开始后可返回其他页面或锁屏。通知显示进度、提供取消，点通知可回到转换进度或成品。系统终止进程后，重新进入页面可从已保存的视频副本重新转换。若 MP3 已入库，恢复时会找到原成品。
 - 源文件在私有目录中暂存并计算内容指纹。缩短解码器轮询等待，取消时通知文件提供器停止打开，并关闭已打开的输入流。取消、保存和清除数据共享任务状态，清理失败可以重试。完成后移除缓存、临时封面和转换任务持有的 URI 授权。MP3 仍可从本地歌曲播放和导出。
 - 转换与统计页头、歌曲更多、下载选项、音质和歌词面板复用静听现有玻璃组件。正文保持清晰对比，设备或设置关闭玻璃时使用主题实色。补齐首页「全部」「发现」「新曲」、日期、音质、歌词和音乐振动的中英文文案，保留系统语言默认。系统文件选择器跟随系统语言。
-- 继续使用按 Stars 筛选且仍维护的参考。2026-12-05 核对 Metrolist 约 15,742 Stars、GPLv3，AndroidLiquidGlass 约 4,954 Stars、Apache-2.0，LastWave Native 约 3,605 Stars、GPLv3。从 [Kyant 的截图](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/artworks/catalog_app.jpg)与[底栏源码](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt)参考共用背景、形状与文字层级，从 [LastWave 的统计页](https://github.com/Clash-Projects/LastWave-Native/blob/447792b68f015eda1e0fea0dddd3831855224d2a/app/src/main/java/com/lastwave/app/ui/stats/ListeningStatsScreen.kt)与 [Metrolist 的播放器菜单](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/menu/PlayerMenu.kt)参考周期切换、摘要层级及滚动操作区。
+- 继续使用按 Stars 筛选且仍维护的参考。2026-12-05 核对 Metrolist 约 15,742 Stars、GPLv3，AndroidLiquidGlass 约 4,954 Stars、Apache-2.0。共用背景、形状与文字层级参考 Kyant 的截图和底栏实现，周期切换与摘要沿用现有统计页，滚动操作区参考 Metrolist。[Kyant 界面截图](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/artworks/catalog_app.jpg) · [Kyant 底栏源码](https://github.com/Kyant0/AndroidLiquidGlass/blob/e09a0cb02de6d566c9de0070fcd3329d759ea005/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) · [Metrolist 播放器菜单](https://github.com/MetrolistGroup/Metrolist/blob/e62f86ff4508a9b7da4547262d7c7b3ca27561a6/androidApp/src/main/kotlin/com/metrolist/android/ui/menu/PlayerMenu.kt)
 - 设置搜索使用当前应用语言显示标题、说明和分类。中文可搜「毛玻璃」「歌词字号」「飞牛」「导出备份」，也可输入原英文关键词。搜索结果包含 Spotify 歌单同步的连接条件。
 - 打开后台转换通知后可返回原视频预览，并保留已选封面。正在选择保存位置或写入 MP3 时，完成导出后再打开通知对应任务。系统回收进程后恢复保存对话框，仍导出原曲目并在结束后恢复对应的视频。导出提示会显示原曲目名。
 - 底栏「统计」、收听时长、设置搜索、播放器音质、更多菜单和音频详情补齐中文和英文资源。未连接 Spotify 时，实时同步和优先使用动态封面的设置搜索结果说明连接条件，跳转目标是连接入口。此前的 Android 36 预览包通过了手机与两倍字号平板的双语统计、玻璃开关与播放器音频控件检查。

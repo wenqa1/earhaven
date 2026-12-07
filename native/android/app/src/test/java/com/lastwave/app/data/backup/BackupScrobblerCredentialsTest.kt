@@ -450,8 +450,11 @@ class BackupScrobblerCredentialsTest {
         assertThat(target.categories.value.groups.first { it.id == creator }.coverUri).isEqualTo(restoredCover)
 
         val legacy = Json.encodeToString(BackupFile.serializer(), BackupFile(
-            schemaVersion = 9, createdAt = 0, appVersion = "test", prefs = BackupPrefsSnapshot(), playlists = emptyList(),
+            type = "lastwave-backup", schemaVersion = 9, createdAt = 0, appVersion = "test",
+            prefs = BackupPrefsSnapshot(), playlists = emptyList(),
         ))
+        assertThat(backup).contains("\"type\": \"earhaven-backup\"")
+        assertThat(destination.checkBackup(legacy)).isEqualTo(BackupCheck.Valid(0))
         assertThat(destination.restore(legacy)).isEqualTo(RestoreResult.Success(0, 0))
         assertThat(target.playlists.value.single().trackUrls).containsExactly(targetSecond, targetFirst).inOrder()
         assertThat(target.categories.value.groups.first { it.id == creator }.coverUri).isEqualTo(restoredCover)

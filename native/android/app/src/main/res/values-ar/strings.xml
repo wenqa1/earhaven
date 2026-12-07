@@ -115,7 +115,7 @@
     <string name="dialog_clear_all_text">سيؤدي هذا إلى إزالة بيانات الاعتماد والقوائم والبيانات المخزنة. لا يمكن التراجع.</string>
     <string name="dialog_clear_all_confirm">مسح الكل</string>
     <string name="dialog_disconnect_yt_title">قطع اتصال YouTube Music؟</string>
-    <string name="dialog_disconnect_yt_text">القوائم المنعكسة في حسابك تبقى، لكن LastWave يتوقف عن المزامنة وينسى الاتصال.</string>
+    <string name="dialog_disconnect_yt_text">القوائم المنعكسة في حسابك تبقى، لكن EarHaven يتوقف عن المزامنة وينسى الاتصال.</string>
     <string name="dialog_logout_title">تسجيل الخروج من Last.fm؟</string>
     <string name="dialog_logout_text">ستبقى قوائمك وبياناتك المخزنة.</string>
     <string name="common_save">حفظ</string>
@@ -770,7 +770,7 @@
     <string name="set_eq_enable">تمكين المعادل</string>
     <string name="set_eq_custom">مخصص</string>
     <string name="set_yt_channel">قناة يوتيوب</string>
-    <string name="set_yt_channel_sub">اختر مكتبة القناة والإعجابات والسجل الذي يستخدمه LastWave</string>
+    <string name="set_yt_channel_sub">اختر مكتبة القناة والإعجابات والسجل الذي يستخدمه EarHaven</string>
     <string name="set_yt_loading">جارٍ تحميل القنوات…</string>
     <string name="set_yt_empty_title">لم يتم العثور على قنوات</string>
     <string name="set_yt_empty_sub">تحقق من اتصالك، ثم حاول مرة أخرى.</string>
@@ -808,12 +808,12 @@
     <string name="set_usb_old">يتطلب أندرويد 10 أو أحدث</string>
     <string name="set_usb_on">قم بتوجيه usbdevfs إلى DAC • يقوم Bit-Perfect بتشغيل هذا تلقائيًا</string>
     <string name="set_usb_off">متوقف • يحتاج إلى USB DAC وBit-Perfect (أو هذا التبديل)</string>
-    <string name="set_yt_hist_on">في • الأغاني التي تستمع إليها في LastWave، بما في ذلك الأغاني التي لا تفقد البيانات والتنزيلات، تظهر في سجل YouTube Music الخاص بك</string>
-    <string name="set_yt_hist_off">متوقف • يبقى الاستماع في LastWave خارج سجل YouTube Music الخاص بك</string>
+    <string name="set_yt_hist_on">في • الأغاني التي تستمع إليها في EarHaven، بما في ذلك الأغاني التي لا تفقد البيانات والتنزيلات، تظهر في سجل YouTube Music الخاص بك</string>
+    <string name="set_yt_hist_off">متوقف • يبقى الاستماع في EarHaven خارج سجل YouTube Music الخاص بك</string>
     <string name="set_discord_title">وجود الخلاف الغني</string>
     <string name="set_discord_on">على • عرض المسار والجودة والغلاف الخاص بك على ملف تعريف Discord الخاص بك</string>
-    <string name="set_discord_off">متوقف • يظل LastWave خارج ملفك الشخصي على Discord</string>
-    <string name="set_tg_sub">انضم إلى @clashprojects على Telegram</string>
+    <string name="set_discord_off">متوقف • يظل EarHaven خارج ملفك الشخصي على Discord</string>
+
     <string name="set_discord_support">دعم الخلاف</string>
     <string name="set_discord_support_sub">انضم إلى مجتمع Discord الخاص بنا</string>
     <string name="set_more_apps_sub">انضم إلى @MaterialYouApp على Telegram</string>
@@ -838,9 +838,9 @@
     <string name="toast_sync_fail">فشلت مزامنة قائمة التشغيل: %1$s</string>
     <string name="toast_synced">قائمة (قوائم) التشغيل %1$d التي تمت مزامنتها من JSON المحلي</string>
     <string name="toast_restored">تمت استعادة %1$d قائمة (قوائم) التشغيل%2$s</string>
-    <string name="toast_newer_backup">تم إنشاء هذه النسخة الاحتياطية باستخدام إصدار أحدث من LastWave</string>
-    <string name="toast_not_backup">لا يبدو هذا الملف كنسخة احتياطية LastWave</string>
-    <string name="toast_not_json">هذه ليست نسخة احتياطية LastWave أو قائمة تشغيل JSON</string>
+    <string name="toast_newer_backup">تم إنشاء هذه النسخة الاحتياطية باستخدام إصدار أحدث من EarHaven</string>
+    <string name="toast_not_backup">لا يبدو هذا الملف كنسخة احتياطية EarHaven</string>
+    <string name="toast_not_json">هذه ليست نسخة احتياطية EarHaven أو قائمة تشغيل JSON</string>
     <string name="toast_empty_file">الملف المحدد فارغ أو غير قابل للقراءة</string>
     <string name="toast_restore_fail">فشلت الاستعادة: %1$s</string>
     <string name="toast_restore_read">خطأ في استعادة القراءة: %1$s</string>
@@ -1067,7 +1067,7 @@
     <string name="lyshare_color_white">أبيض</string>
     <string name="lyshare_color_black">أسود</string>
     <string name="lyshare_color_accent">لون مميز</string>
-    <string name="lyshare_color_brand">ليموني LastWave</string>
+    <string name="lyshare_color_brand">ليموني EarHaven</string>
     <string name="lyshare_accessibility_line_selected">محدد، السطر %1$d من %2$d</string>
     <string name="lyshare_accessibility_line_unselected">السطر %1$d من %2$d</string>
 
@@ -1084,7 +1084,6 @@
     <string name="toast_spotify_connect_first">قم بربط Spotify أولاً</string>
     <string name="toast_spotify_disconnected">تم فصل حساب Spotify</string>
     <string name="update_no_release">لم تُنشر تحديثات لـ EarHaven بعد</string>
-    <string name="earhaven_support_intro">اطّلع على إصدارات EarHaven، أو أبلغ عن مشكلة على GitHub، أو زُر مجتمع LastWave.</string>
     <string name="earhaven_releases">إصدارات EarHaven</string>
     <string name="earhaven_releases_sub">سجل الإصدارات والتنزيلات</string>
     <string name="earhaven_feedback">الإبلاغ عن مشكلة</string>

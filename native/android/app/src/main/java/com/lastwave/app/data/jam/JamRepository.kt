@@ -84,10 +84,8 @@ class JamRepository @Inject constructor(
     private val settingsPreferences: SettingsPreferences,
 ) {
     companion object {
-        private const val TAG = "LastWaveJam"
-        // Default production sync daemon address
-        const val DEFAULT_JAM_SERVER_WS = "wss://jam.clashgram.org/ws"
-        const val DEFAULT_JAM_SERVER_HTTP = "https://jam.clashgram.org"
+        private const val TAG = "EarHavenJam"
+        const val DEFAULT_JAM_SERVER_WS = ""
     }
 
     private val json = Json {
@@ -127,6 +125,7 @@ class JamRepository @Inject constructor(
      * any failure, so the join screen just omits the counts.
      */
     suspend fun fetchRoomCounts(): Map<String, Int> = withContext(Dispatchers.IO) {
+        if (serverUrl.isBlank()) return@withContext emptyMap()
         try {
             val httpUrl = serverUrl
                 .replaceFirst("wss://", "https://")
@@ -165,10 +164,10 @@ class JamRepository @Inject constructor(
     }
 
     /**
-     * Shareable https link. Opens the web invite page, which launches whichever
-     * LastWave is installed and previews with the room code in chat apps.
+     * Shareable link for a configured server's web invite page.
      */
     fun inviteLink(code: String): String {
+        if (serverUrl.isBlank()) return ""
         val base = serverUrl
             .replaceFirst("wss://", "https://")
             .replaceFirst("ws://", "http://")
@@ -318,16 +317,17 @@ class JamRepository @Inject constructor(
 
     private fun connectAndExecute(targetCode: String? = null, action: () -> Unit) {
         disconnect()
+        val request = runCatching { Request.Builder().url(serverUrl).build() }.getOrNull()
+        if (request == null) {
+            _sessionState.value = JamSessionState.Error("Configure a room server first")
+            return
+        }
         _sessionState.value = JamSessionState.Connecting(targetCode)
         pendingAction = action
 
-        val request = Request.Builder()
-            .url(serverUrl)
-            .build()
-
         activeWebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d(TAG, "Jam WebSocket connected to $serverUrl")
+                Log.d(TAG, "Room WebSocket connected")
                 startPingLoop()
                 pendingAction?.invoke()
                 pendingAction = null

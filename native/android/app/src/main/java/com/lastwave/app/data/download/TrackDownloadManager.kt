@@ -126,9 +126,9 @@ class TrackDownloadManager @Inject constructor(
         const val EXTRA_DOWNLOAD_TITLE = "download_title"
         const val EXTRA_DOWNLOAD_ARTIST = "download_artist"
         const val EXTRA_NAVIGATE_TO = "navigate_to"
-        internal const val PUBLIC_DIR_NAME = "LastWave"
+        internal const val PUBLIC_DIR_NAME = com.lastwave.app.data.local.DEFAULT_DOWNLOAD_FOLDER
         /** Legacy default kept for reading files downloaded before a custom folder was chosen. */
-        internal const val LEGACY_PUBLIC_DIR_NAME = "LastWave"
+        internal const val LEGACY_PUBLIC_DIR_NAME = com.lastwave.app.data.local.LEGACY_DOWNLOAD_FOLDER
         // 128 KB keeps per-connection buffers out of the large-object heap:
         // 512 KB chunks fragmented ART heaps on low-RAM devices and a burst
         // of parallel ranges could OOM the process after a few downloads.
@@ -317,15 +317,10 @@ class TrackDownloadManager @Inject constructor(
         return runCatching { sanitizeDownloadFolderName(folder) }.getOrDefault(PUBLIC_DIR_NAME)
     }
 
-    /** All dirs to search for existing files: active folder first, then the
-     *  legacy default so tracks downloaded before a folder change still resolve. */
+    /** Check the selected directory and both default locations for existing downloads. */
     internal fun downloadSearchDirs(preferred: String): List<File> {
-        val dirs = mutableListOf<File>()
-        dirs.add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), preferred))
-        if (preferred != LEGACY_PUBLIC_DIR_NAME) {
-            dirs.add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), LEGACY_PUBLIC_DIR_NAME))
-        }
-        return dirs
+        val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+        return downloadFolderCandidates(preferred).map { File(music, it) }
     }
 
     /** Strips featured/collaborating artists for folder names:
