@@ -41,6 +41,7 @@ class DirectDownloadsTest {
     private val inspector = mockk<DirectDownloadInspector>()
     private val resolver = mockk<ContentResolver>()
     private var status = DownloadManager.STATUS_RUNNING
+    private val statusesById = mutableMapOf<Long, Int>()
     private var reason = 0
     private var bytes = 128L
     private var total = 1024L
@@ -86,7 +87,7 @@ class DirectDownloadsTest {
             }.apply {
                 if (visible) descriptions.forEach { (id, description) ->
                     if (id !in hiddenDownloads && (ids == null || id in ids)) {
-                        addRow(arrayOf<Any>(status, reason, bytes, total, id, description))
+                        addRow(arrayOf<Any>(statusesById[id] ?: status, reason, bytes, total, id, description))
                     }
                 }
             }.also {
@@ -547,6 +548,44 @@ class DirectDownloadsTest {
     }
 
     @Test
+    fun retryingOldFailureDoesNotDuplicateAnActiveDownloadOfTheSameLink() = runBlocking<Unit> {
+        val url = "https://example.test/song.mp3"
+        val failed = repository.enqueue(url, "First")
+        statusesById[10L] = DownloadManager.STATUS_FAILED
+        val active = repository.enqueue(url, "Second")
+
+        assertThat(repository.retry(failed)).isEqualTo(active)
+
+        verify(exactly = 2) { manager.enqueue(any()) }
+        assertThat(repository.tasks().filter { it.active }.map { it.id }).containsExactly(active)
+        assertThat(repository.tasks().first { it.id == failed }.status).isEqualTo(DirectDownloadStatus.FAILED)
+    }
+
+    @Test
+    fun retryingOldFailureDoesNotDuplicateALaterAttemptThatIsStillBeingRegistered() = runBlocking<Unit> {
+        val failed = repository.enqueue(LATE_DOWNLOAD_URL, "First")
+        statusesById[10L] = DownloadManager.STATUS_FAILED
+        hiddenDownloads += 11L
+        loseRegistrationReply = true
+        try {
+            assertThat(runCatching { repository.enqueue(LATE_DOWNLOAD_URL, "Second") }.exceptionOrNull())
+                .isInstanceOf(IOException::class.java)
+        } finally {
+            loseRegistrationReply = false
+        }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        val pending = repository.tasks().first()
+        assertThat(pending.status).isEqualTo(DirectDownloadStatus.FAILED)
+        assertThat(pending.id).isNotEqualTo(failed)
+
+        assertThat(repository.retry(failed)).isEqualTo(pending.id)
+
+        verify(exactly = 2) { manager.enqueue(any()) }
+        hiddenDownloads.clear()
+        assertThat(repository.tasks().filter { it.active }.map { it.id }).containsExactly(pending.id)
+    }
+
+    @Test
     fun retryOfRemovedDownloadUsesNewImportIdentityAndResetsImportedFlag() = runBlocking<Unit> {
         val id = repository.enqueue("https://example.test/song.mp3", "Song")
         status = DownloadManager.STATUS_SUCCESSFUL
@@ -571,6 +610,8 @@ class DirectDownloadsTest {
         assertThat(repository.tasks().single().error).isEqualTo(R.string.direct_download_denied)
         reason = 404
         assertThat(repository.tasks().single().error).isEqualTo(R.string.direct_download_not_found)
+        reason = DownloadManager.ERROR_CANNOT_RESUME
+        assertThat(repository.tasks().single().error).isEqualTo(R.string.direct_download_cannot_resume)
         reason = DownloadManager.ERROR_INSUFFICIENT_SPACE
         assertThat(repository.tasks().single().error).isEqualTo(R.string.direct_download_no_space)
         visible = false

@@ -231,13 +231,19 @@ class DirectDownloadRepository @Inject constructor(
         }
     }
 
-    internal suspend fun retry(id: String) = withContext(Dispatchers.IO) {
+    internal suspend fun retry(id: String): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val current = entries()
-            val entry = current.firstOrNull { it.id == id } ?: return@withLock
+            val entry = current.firstOrNull { it.id == id } ?: return@withLock null
             val status = readTask(entry).status
-            if (status != DirectDownloadStatus.FAILED && status != DirectDownloadStatus.CANCELLED) return@withLock
+            if (status != DirectDownloadStatus.FAILED && status != DirectDownloadStatus.CANCELLED) return@withLock null
+            // An unconfirmed registration can still appear after the task is shown as failed.
+            val duplicate = current.firstOrNull {
+                it.id != id && it.url == entry.url && (it.pendingAttempt != null || readTask(it).active)
+            }
+            if (duplicate != null) return@withLock duplicate.id
             startDownload(current, entry, DirectDownloadInput.parse(entry.url, entry.filename))
+            id
         }
     }
 
@@ -464,6 +470,7 @@ class DirectDownloadRepository @Inject constructor(
                 else -> {
                     val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                     downloading.copy(error = when (reason) {
+                        DownloadManager.ERROR_CANNOT_RESUME -> R.string.direct_download_cannot_resume
                         DownloadManager.ERROR_INSUFFICIENT_SPACE -> R.string.direct_download_no_space
                         DownloadManager.ERROR_DEVICE_NOT_FOUND -> R.string.direct_download_storage_missing
                         401, 403 -> R.string.direct_download_denied

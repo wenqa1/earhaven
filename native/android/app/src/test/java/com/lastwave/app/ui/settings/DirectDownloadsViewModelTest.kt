@@ -72,6 +72,25 @@ class DirectDownloadsViewModelTest {
     }
 
     @Test
+    fun blockedRetryShowsFeedbackOnTheOriginalCardAndClearsItOnRetry() = runTest(dispatcher) {
+        val failed = task.copy(status = DirectDownloadStatus.FAILED, media = null)
+        val active = failed.copy(id = "replacement", status = DirectDownloadStatus.RUNNING)
+        tasks.value = listOf(active, failed)
+        coEvery { repository.retry(failed.id) } returns active.id
+
+        viewModel.retry(failed.id)
+
+        assertThat(viewModel.state.value.retryBlockedId).isEqualTo(failed.id)
+        assertThat(viewModel.state.value.error).isNull()
+        assertThat(viewModel.state.value.busyId).isNull()
+
+        tasks.value = listOf(failed)
+        coEvery { repository.retry(failed.id) } returns failed.id
+        viewModel.retry(failed.id)
+        assertThat(viewModel.state.value.retryBlockedId).isNull()
+    }
+
+    @Test
     fun savePickerIsPreparedWithoutHoldingAnActionLockOrWaitingForRefresh() = runTest(dispatcher) {
         val blockedRefresh = CompletableDeferred<List<DirectDownloadTask>>()
         coEvery { repository.tasks() } coAnswers { blockedRefresh.await() }

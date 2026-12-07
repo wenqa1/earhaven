@@ -40,4 +40,6 @@
     <string name="direct_download_load_failed">暂时无法读取下载任务，请点重试。</string>
     <string name="direct_download_open_failed">没有可打开这个视频的应用，可以另存文件或转为 MP3。</string>
     <string name="direct_download_working">正在处理…</string>
+    <string name="direct_download_cannot_resume">这条链接无法从断点继续。点「重试」可从头下载。</string>
+    <string name="direct_download_retry_already_active">此链接已有其他下载任务，请在那条任务中查看或重试。</string>
 </resources>

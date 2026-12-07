@@ -40,4 +40,6 @@
     <string name="direct_download_load_failed">Could not load download tasks. Tap Retry.</string>
     <string name="direct_download_open_failed">No app could open this video. You can save a copy or convert it to MP3.</string>
     <string name="direct_download_working">Working…</string>
+    <string name="direct_download_cannot_resume">This download could not resume. Tap Retry to start over.</string>
+    <string name="direct_download_retry_already_active">This link has another download. Open that task to check its status or retry it.</string>
 </resources>
