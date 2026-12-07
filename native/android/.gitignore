@@ -77,10 +77,10 @@ credentials_backup*
 # Isolated git worktrees (never commit their contents)
 .worktrees/
 
-# Standalone Telemetry Repository (separated to Clash-Projects/LastWave-Telemetry)
+# Local telemetry service checkout
 lastwave-live/
 
-# Standalone Jam Sync Repository (separated to Clash-Projects/LastWave-Jam)
+# Local listening-room service checkout
 lastwave-jam/
 
 # Superpowers artifacts and documentation

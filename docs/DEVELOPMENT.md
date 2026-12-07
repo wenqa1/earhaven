@@ -4,10 +4,10 @@
 
 | 平台 | 代码位置 | 实际运行的检查 |
 | --- | --- | --- |
-| Android | `native/android`，基于 LastWave Native 的 Kotlin 与 Jetpack Compose | 调试构建、全量 JVM 单测和 Android Lint |
+| Android | `native/android`，Kotlin 与 Jetpack Compose | 调试构建、全量 JVM 单测和 Android Lint |
 | iOS 与 iPadOS | `native/ios`，SwiftUI 与 Xcode，最低系统 16.2 | 模拟器构建、启动界面测试和产物最低系统版本检查 |
 
-Android 工程以 LastWave Native 5.3.0 为底座，配置和上游授权说明见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。仓库根目录的 Flutter 代码是历史基线，供查阅和迁移参考。
+仓库根目录的 Flutter 代码是历史基线，供查阅和迁移参考。Android 配置与发行要求见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
 
 ## Android
 

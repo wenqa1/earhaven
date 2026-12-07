@@ -21,8 +21,9 @@
     <string name="earhaven_backup_partial_saved">备份已保存，部分曲目缺少音频指纹</string>
     <string name="earhaven_backup_export_interrupted">备份中断，刚选的文件可能为空。请重新导出。</string>
     <string name="earhaven_backup_restoring">正在处理备份</string>
-    <string name="earhaven_backup_confirm_sync">同步歌单文件</string>
-    <string name="earhaven_backup_sync_details">将合并文件中的 %1$d 个歌单，并恢复自动同步。</string>
+    <string name="earhaven_backup_confirm_sync">导入歌单文件</string>
+    <string name="earhaven_backup_import_playlist">导入</string>
+    <string name="earhaven_backup_sync_details">将文件中的 %1$d 个歌单合并到静听。</string>
     <string name="earhaven_backup_restore_details">将从备份恢复 %1$d 个歌单和应用设置。现有的歌单和设置可能被覆盖。</string>
     <string name="earhaven_timer_queue_end">播完队列后停止</string>
     <string name="earhaven_timer_queue_active">已设为播完队列后停止</string>

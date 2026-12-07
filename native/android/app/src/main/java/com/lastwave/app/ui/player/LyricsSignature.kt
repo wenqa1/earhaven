@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lastwave.app.R
 import com.lastwave.app.data.lyrics.providerForSource
+import com.lastwave.app.data.local.LyricsProvider
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.ui.theme.LocalUseBoldFont
 import com.lastwave.app.ui.theme.lyricsLeadFontFamily
@@ -102,9 +103,9 @@ internal fun shouldShowSignatureIntro(introEndMs: Long, positionMs: Long): Boole
  * "Apple Music"), or null when there is no provider to credit: files saved
  * on the device no longer say who wrote them.
  */
-internal fun lyricsProviderLabel(source: String?): String? {
+internal fun lyricsProviderLabel(source: String?, customProviderTitle: String = LyricsProvider.CUSTOM.title): String? {
     if (source.isNullOrBlank()) return null
-    providerForSource(source)?.let { return it.title }
+    providerForSource(source)?.let { return if (it == LyricsProvider.CUSTOM) customProviderTitle else it.title }
     val lower = source.lowercase()
     if (lower.startsWith("local") || lower.startsWith("downloaded")) return null
     return source.substringBefore(" (").trim().ifBlank { null }
@@ -152,12 +153,13 @@ private val LocalSignatureMotion = compositionLocalOf<SignatureMotion?> { null }
 @Composable
 internal fun rememberLyricsSignature(track: PlayableTrack, lyricsState: LyricsUiState, accent: Color): LyricsSignature {
     val source = (lyricsState as? LyricsUiState.Success)?.source
-    return remember(track.videoId, track.title, track.artist, source, accent) {
+    val provider = lyricsProviderLabel(source, stringResource(R.string.settings_lyrics_custom_title))
+    return remember(track.videoId, track.title, track.artist, provider, accent) {
         LyricsSignature(
             trackKey = track.videoId ?: "${track.artist}|${track.title}",
             title = signatureTitle(track.title),
             artist = track.artist,
-            provider = lyricsProviderLabel(source),
+            provider = provider,
             accent = accent,
         )
     }

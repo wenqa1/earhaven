@@ -21,7 +21,7 @@
 
 ## 两端怎么检查
 
-Android 使用 LastWave Native 派生的 Kotlin 和 Jetpack Compose 工程。配置 Android SDK、NDK、CMake 和 JDK 后，从 `native/android` 执行：
+静听 Android 使用 Kotlin 和 Jetpack Compose。配置 Android SDK、NDK、CMake 和 JDK 后，从 `native/android` 运行以下命令。
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug

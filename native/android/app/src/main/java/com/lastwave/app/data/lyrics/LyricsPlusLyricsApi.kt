@@ -114,7 +114,7 @@ class LyricsPlusLyricsApi @Inject constructor(
         if (!isrc.isNullOrBlank()) builder.addQueryParameter("isrc", isrc.trim())
         val request = Request.Builder()
             .url(builder.build())
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", LYRICS_USER_AGENT)
             .header("Accept", "application/json")
             .get()
             .build()
@@ -201,7 +201,6 @@ class LyricsPlusLyricsApi @Inject constructor(
     }
 
     companion object {
-        private const val USER_AGENT = "LastWave-Android/1.0 (https://github.com/clash-projects/lastwave)"
 
         private val MIRRORS = listOf(
             "https://lyricsplus.prjktla.my.id",

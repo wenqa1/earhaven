@@ -115,7 +115,7 @@
     <string name="dialog_clear_all_text">Entfernt Anmeldedaten, Playlists und Cache. Kann nicht rückgängig gemacht werden.</string>
     <string name="dialog_clear_all_confirm">Alles löschen</string>
     <string name="dialog_disconnect_yt_title">YouTube Music trennen?</string>
-    <string name="dialog_disconnect_yt_text">Bereits gespiegelte Playlists bleiben im Konto, aber LastWave stoppt den Sync und vergisst die Verbindung.</string>
+    <string name="dialog_disconnect_yt_text">Bereits gespiegelte Playlists bleiben im Konto, aber EarHaven stoppt den Sync und vergisst die Verbindung.</string>
     <string name="dialog_logout_title">Von Last.fm abmelden?</string>
     <string name="dialog_logout_text">Playlists und Cache bleiben erhalten.</string>
     <string name="common_save">Speichern</string>
@@ -770,7 +770,7 @@
     <string name="set_eq_enable">Equalizer aktivieren</string>
     <string name="set_eq_custom">Benutzerdefiniert</string>
     <string name="set_yt_channel">YouTube-Kanal</string>
-    <string name="set_yt_channel_sub">Wählen Sie aus, welche Kanalbibliothek, Likes und Verlauf LastWave verwendet</string>
+    <string name="set_yt_channel_sub">Wählen Sie aus, welche Kanalbibliothek, Likes und Verlauf EarHaven verwendet</string>
     <string name="set_yt_loading">Kanäle werden geladen…</string>
     <string name="set_yt_empty_title">Keine Kanäle gefunden</string>
     <string name="set_yt_empty_sub">Überprüfen Sie Ihre Verbindung und versuchen Sie es dann erneut.</string>
@@ -808,12 +808,12 @@
     <string name="set_usb_old">Erfordert Android 10 oder neuer</string>
     <string name="set_usb_on">Direkt usbdevfs zum DAC • Bit-Perfect aktiviert dies automatisch</string>
     <string name="set_usb_off">Aus • Benötigt einen USB-DAC und Bit-Perfect (oder diesen Schalter)</string>
-    <string name="set_yt_hist_on">Ein • Songs, die Sie in LastWave anhören, einschließlich verlustfreier Musik und Downloads, werden in Ihrem YouTube Music-Verlauf angezeigt</string>
-    <string name="set_yt_hist_off">Aus • Das Abhören von LastWave bleibt aus Ihrem YouTube Music-Verlauf ausgeschlossen</string>
+    <string name="set_yt_hist_on">Ein • Songs, die Sie in EarHaven anhören, einschließlich verlustfreier Musik und Downloads, werden in Ihrem YouTube Music-Verlauf angezeigt</string>
+    <string name="set_yt_hist_off">Aus • Das Abhören von EarHaven bleibt aus Ihrem YouTube Music-Verlauf ausgeschlossen</string>
     <string name="set_discord_title">Discord-reiche Präsenz</string>
     <string name="set_discord_on">Auf • werden Ihr Titel, Ihre Qualität und Ihr Cover in Ihrem Discord-Profil angezeigt</string>
-    <string name="set_discord_off">Aus • LastWave bleibt aus Ihrem Discord-Profil entfernt</string>
-    <string name="set_tg_sub">Treten Sie @clashprojects per Telegram bei</string>
+    <string name="set_discord_off">Aus • EarHaven bleibt aus Ihrem Discord-Profil entfernt</string>
+
     <string name="set_discord_support">Discord-Unterstützung</string>
     <string name="set_discord_support_sub">Treten Sie unserer Discord-Community bei</string>
     <string name="set_more_apps_sub">Treten Sie @MaterialYouApp per Telegram bei</string>
@@ -838,9 +838,9 @@
     <string name="toast_sync_fail">Synchronisierung der Wiedergabeliste fehlgeschlagen: %1$s</string>
     <string name="toast_synced">Synchronisierte %1$d-Playlist(s) aus lokalem JSON</string>
     <string name="toast_restored">Wiederhergestellte %1$d Playlist(s)%2$s</string>
-    <string name="toast_newer_backup">Dieses Backup wurde mit einer neueren Version von LastWave erstellt</string>
-    <string name="toast_not_backup">Diese Datei sieht nicht wie ein LastWave-Backup aus</string>
-    <string name="toast_not_json">Das ist kein LastWave-Backup oder Playlist-JSON</string>
+    <string name="toast_newer_backup">Dieses Backup wurde mit einer neueren Version von EarHaven erstellt</string>
+    <string name="toast_not_backup">Diese Datei sieht nicht wie ein EarHaven-Backup aus</string>
+    <string name="toast_not_json">Das ist kein EarHaven-Backup oder Playlist-JSON</string>
     <string name="toast_empty_file">Die ausgewählte Datei ist leer oder nicht lesbar</string>
     <string name="toast_restore_fail">Wiederherstellung fehlgeschlagen: %1$s</string>
     <string name="toast_restore_read">Lesefehler beim Wiederherstellen: %1$s</string>
@@ -1052,7 +1052,7 @@
     <string name="lyshare_mode_lyrics">Songtext</string>
     <string name="lyshare_action_share">Teilen</string>
     <string name="lyshare_action_save">Speichern</string>
-    <string name="lyshare_saved_to_gallery">In Bilder/LastWave gespeichert</string>
+    <string name="lyshare_saved_to_gallery">In Bilder/EarHaven gespeichert</string>
     <string name="lyshare_save_failed">Bild konnte nicht gespeichert werden</string>
     <string name="lyshare_share_failed">Bild konnte nicht geteilt werden</string>
     <string name="lyshare_button_cd">Songtext teilen</string>
@@ -1067,7 +1067,7 @@
     <string name="lyshare_color_white">Weiß</string>
     <string name="lyshare_color_black">Schwarz</string>
     <string name="lyshare_color_accent">Akzent</string>
-    <string name="lyshare_color_brand">LastWave Limette</string>
+    <string name="lyshare_color_brand">EarHaven Limette</string>
     <string name="lyshare_accessibility_line_selected">Ausgewählt, Zeile %1$d von %2$d</string>
     <string name="lyshare_accessibility_line_unselected">Zeile %1$d von %2$d</string>
 
@@ -1084,7 +1084,6 @@
     <string name="toast_spotify_connect_first">Zuerst Spotify verbinden</string>
     <string name="toast_spotify_disconnected">Spotify-Konto getrennt</string>
     <string name="update_no_release">Für EarHaven sind noch keine Updates veröffentlicht</string>
-    <string name="earhaven_support_intro">Sieh dir EarHaven-Versionen an, melde ein Problem auf GitHub oder besuche die LastWave-Community.</string>
     <string name="earhaven_releases">EarHaven-Versionen</string>
     <string name="earhaven_releases_sub">Versionsverlauf und Downloads</string>
     <string name="earhaven_feedback">Problem melden</string>

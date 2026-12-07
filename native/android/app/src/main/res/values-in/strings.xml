@@ -115,7 +115,7 @@
     <string name="dialog_clear_all_text">Ini menghapus kredensial, playlist, dan data cache. Tidak dapat dibatalkan.</string>
     <string name="dialog_clear_all_confirm">Hapus semua</string>
     <string name="dialog_disconnect_yt_title">Putuskan YouTube Music?</string>
-    <string name="dialog_disconnect_yt_text">Playlist yang sudah dicerminkan ke akun tetap ada, tetapi LastWave berhenti menyinkronkan dan melupakan koneksi.</string>
+    <string name="dialog_disconnect_yt_text">Playlist yang sudah dicerminkan ke akun tetap ada, tetapi EarHaven berhenti menyinkronkan dan melupakan koneksi.</string>
     <string name="dialog_logout_title">Keluar dari Last.fm?</string>
     <string name="dialog_logout_text">Playlist dan data cache Anda tetap disimpan.</string>
     <string name="common_save">Simpan</string>
@@ -770,7 +770,7 @@
     <string name="set_eq_enable">Aktifkan Ekualiser</string>
     <string name="set_eq_custom">Adat</string>
     <string name="set_yt_channel">Saluran YouTube</string>
-    <string name="set_yt_channel_sub">Pilih perpustakaan, suka &amp; riwayat saluran mana yang digunakan LastWave</string>
+    <string name="set_yt_channel_sub">Pilih perpustakaan, suka &amp; riwayat saluran mana yang digunakan EarHaven</string>
     <string name="set_yt_loading">Memuat saluran…</string>
     <string name="set_yt_empty_title">Tidak ada saluran yang ditemukan</string>
     <string name="set_yt_empty_sub">Periksa koneksi Anda, lalu coba lagi.</string>
@@ -808,12 +808,12 @@
     <string name="set_usb_old">Membutuhkan Android 10 atau lebih baru</string>
     <string name="set_usb_on">Arahkan usbdevfs ke DAC • Bit-Perfect mengaktifkan ini secara otomatis</string>
     <string name="set_usb_off">Mati • Membutuhkan USB DAC dan Bit-Perfect (atau tombol ini)</string>
-    <string name="set_yt_hist_on">Pada • lagu yang Anda dengarkan di LastWave, termasuk lossless &amp; unduhan, muncul di riwayat YouTube Music Anda</string>
-    <string name="set_yt_hist_off">Nonaktif • mendengarkan di LastWave tetap berada di luar riwayat YouTube Music Anda</string>
+    <string name="set_yt_hist_on">Pada • lagu yang Anda dengarkan di EarHaven, termasuk lossless &amp; unduhan, muncul di riwayat YouTube Music Anda</string>
+    <string name="set_yt_hist_off">Nonaktif • mendengarkan di EarHaven tetap berada di luar riwayat YouTube Music Anda</string>
     <string name="set_discord_title">Kehadiran Kaya Perselisihan</string>
     <string name="set_discord_on">Di • trek, kualitas, dan sampul Anda ditampilkan di profil Discord Anda</string>
-    <string name="set_discord_off">Nonaktif • LastWave tetap berada di luar profil Discord Anda</string>
-    <string name="set_tg_sub">Bergabunglah dengan @clashprojects di Telegram</string>
+    <string name="set_discord_off">Nonaktif • EarHaven tetap berada di luar profil Discord Anda</string>
+
     <string name="set_discord_support">Dukungan Perselisihan</string>
     <string name="set_discord_support_sub">Bergabunglah dengan komunitas Perselisihan kami</string>
     <string name="set_more_apps_sub">Bergabunglah dengan @MaterialYouApp di Telegram</string>
@@ -838,9 +838,9 @@
     <string name="toast_sync_fail">Sinkronisasi daftar putar gagal: %1$s</string>
     <string name="toast_synced">Daftar putar %1$d yang disinkronkan dari JSON lokal</string>
     <string name="toast_restored">Daftar putar %1$d yang dipulihkan%2$s</string>
-    <string name="toast_newer_backup">Cadangan ini dibuat dengan versi LastWave yang lebih baru</string>
-    <string name="toast_not_backup">File itu tidak terlihat seperti cadangan LastWave</string>
-    <string name="toast_not_json">Itu bukan JSON cadangan atau playlist LastWave</string>
+    <string name="toast_newer_backup">Cadangan ini dibuat dengan versi EarHaven yang lebih baru</string>
+    <string name="toast_not_backup">File itu tidak terlihat seperti cadangan EarHaven</string>
+    <string name="toast_not_json">Itu bukan JSON cadangan atau playlist EarHaven</string>
     <string name="toast_empty_file">File yang dipilih kosong atau tidak dapat dibaca</string>
     <string name="toast_restore_fail">Pemulihan gagal: %1$s</string>
     <string name="toast_restore_read">Pulihkan kesalahan baca: %1$s</string>
@@ -1067,7 +1067,7 @@
     <string name="lyshare_color_white">Putih</string>
     <string name="lyshare_color_black">Hitam</string>
     <string name="lyshare_color_accent">Aksen</string>
-    <string name="lyshare_color_brand">LastWave Lime</string>
+    <string name="lyshare_color_brand">EarHaven Lime</string>
     <string name="lyshare_accessibility_line_selected">Dipilih, baris %1$d dari %2$d</string>
     <string name="lyshare_accessibility_line_unselected">Baris %1$d dari %2$d</string>
 
@@ -1084,7 +1084,6 @@
     <string name="toast_spotify_connect_first">Hubungkan Spotify terlebih dahulu</string>
     <string name="toast_spotify_disconnected">Akun Spotify terputus</string>
     <string name="update_no_release">Belum ada pembaruan EarHaven yang diterbitkan</string>
-    <string name="earhaven_support_intro">Lihat rilis EarHaven, laporkan masalah di GitHub, atau kunjungi komunitas LastWave.</string>
     <string name="earhaven_releases">Rilis EarHaven</string>
     <string name="earhaven_releases_sub">Riwayat versi dan unduhan</string>
     <string name="earhaven_feedback">Laporkan masalah</string>

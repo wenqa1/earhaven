@@ -22,8 +22,9 @@
     <string name="earhaven_backup_partial_saved">Backup saved with missing audio fingerprints</string>
     <string name="earhaven_backup_export_interrupted">Backup interrupted. The selected file may be empty. Export the backup again.</string>
     <string name="earhaven_backup_restoring">Processing backup…</string>
-    <string name="earhaven_backup_confirm_sync">Sync playlist file</string>
-    <string name="earhaven_backup_sync_details">Merge the playlists in this file (%1$d) and resume automatic sync.</string>
+    <string name="earhaven_backup_confirm_sync">Import playlist file</string>
+    <string name="earhaven_backup_import_playlist">Import</string>
+    <string name="earhaven_backup_sync_details">Merge %1$d playlists from this file into EarHaven.</string>
     <string name="earhaven_backup_restore_details">Restore the playlists (%1$d) and app settings from this backup. This may overwrite existing playlists and settings.</string>
     <string name="earhaven_timer_queue_end">Stop when the queue ends</string>
     <string name="earhaven_timer_queue_active">Set to stop when the queue ends</string>

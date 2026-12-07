@@ -51,6 +51,12 @@ class LyricsSignatureTest {
     }
 
     @Test
+    fun providerLabelUsesTheLocalizedCustomSourceNameForCachedLyrics() {
+        assertThat(lyricsProviderLabel("LastWave (Line-Sync)", "自定义歌词")).isEqualTo("自定义歌词")
+        assertThat(lyricsProviderLabel("Custom Lyrics (Plain)")).isEqualTo("Custom Lyrics")
+    }
+
+    @Test
     fun provider_unknownSourceDropsTheSyncSuffix() {
         assertThat(lyricsProviderLabel("NewSource (Word-Sync)")).isEqualTo("NewSource")
     }

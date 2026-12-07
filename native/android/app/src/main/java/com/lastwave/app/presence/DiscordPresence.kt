@@ -24,6 +24,7 @@ import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.inferSamplingRate
 import com.lastwave.app.playback.resolveDepthForDisplay
 import com.lastwave.app.playback.spatialIndicatorLabel
+import com.lastwave.app.util.EarHavenLinks
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,12 +33,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Discord Rich Presence ("Listening to LastWave") payload builder.
+ * Discord Rich Presence ("Listening to 静听") payload builder.
  *
- * Ported field for field from the desktop client
- * (`LastWave-Desktop/lib/features/presence/discord_presence_service.dart`) so a
- * user's profile reads the same on both apps: same application id, same `type`,
- * same line layout, same two buttons, same asset slots, same clip lengths. Two
+ * The payload preserves the activity type, line layout, asset slots, and clip lengths. Two
  * Android-specific deviations keep the card readable without a mouse (see
  * [activityName] and [stateLine]). Only the transport differs (see
  * [DiscordIpcTransport]) — on Android the Discord app itself hosts the endpoint,
@@ -46,18 +44,18 @@ import kotlinx.serialization.json.putJsonArray
  *
  * The card one [buildActivity] call produces:
  * ```
- *   Listening to LastWave · Song title  <- type 2 + name (see [activityName])
+ *   Listening to 静听 · Song title    <- type 2 + name (see [activityName])
  *   ┌────┐  Song title               <- details
  *   │art │  Artist · Hi-Res Lossless · 24-bit · 96 kHz   <- state, one line
  *   │  ○ │  (brand badge)            <- small_image
  *   └────┘  ▁▁▁▁▁▁ 1:04 / 3:47       <- from the timestamps
- *   [ Listen On LastWave ]           <- opens the track
- *   [ Get LastWave ]                 <- opens this project's releases
+ *   [ 收听曲目 ]                     <- opens the track
+ *   [ 获取静听 ]                     <- opens this project's repository
  * ```
  *
  * `status_display_type` is deliberately left unset so the compact member-list
  * line falls back to the activity name: with [activityName] that reads
- * "Listening to LastWave · <song>". The audio-format line rides in `state` on
+ * "Listening to 静听 · <song>". The audio-format line rides in `state` on
  * the same line as the artist: Discord on Android collapses a newline in
  * `state` to an ellipsis and has no hover, so a separate line (or only the
  * `small_text` tooltip) would hide the quality on mobile. The badge tooltip
@@ -77,20 +75,15 @@ object DiscordPresence {
 
     /**
      * Application ID from the Discord Developer Portal (General Information).
-     * Public by design — safe to ship in source (it is not a secret; only the
-     * Client Secret / bot token must stay private). Shared with the desktop
-     * client so both apps publish under one Discord application.
+     * Leave empty until a 静听 application is registered.
      */
     const val APPLICATION_ID = ""
 
-    /**
-     * Repo the card's buttons open — this Android project, so "Get LastWave"
-     * lands on the native build.
-     */
-    const val PROJECT_URL = "https://github.com/Clash-Projects/LastWave-Native"
+    private const val APP_NAME = "静听"
+    const val PROJECT_URL = EarHavenLinks.REPOSITORY
     const val RELEASES_URL = "$PROJECT_URL/releases"
-    const val DEFAULT_BUTTON_1 = "Listen On LastWave"
-    const val DEFAULT_BUTTON_2 = "Get LastWave"
+    const val DEFAULT_BUTTON_1 = "收听曲目"
+    const val DEFAULT_BUTTON_2 = "获取静听"
 
     /** Discord truncates nothing for us: over-long fields are dropped. */
     const val MAX_FIELD = 120
@@ -120,7 +113,7 @@ object DiscordPresence {
      * upload is required.
      */
     const val DISCORD_LOGO_URL =
-        "https://raw.githubusercontent.com/Clash-Projects/LastWave-Native/main/assets/lastwave_logo.png"
+        "https://raw.githubusercontent.com/wenqa1/earhaven/main/assets/branding/app-icon.png"
 
     /** 2 = "Listening to". */
     const val TYPE_LISTENING = 2
@@ -144,12 +137,12 @@ object DiscordPresence {
     /**
      * The activity name. Discord prefixes it with "Listening to" in the member
      * list, so appending the track makes the compact line read
-     * `Listening to LastWave · <song>`. The plain app name is used when there
+     * `Listening to 静听 · <song>`. The plain app name is used when there
      * is no track text.
      */
     fun activityName(title: String): String {
         val trimmed = title.trim()
-        return if (trimmed.isEmpty()) "LastWave" else "LastWave \u00B7 " + clip(trimmed)
+        return if (trimmed.isEmpty()) APP_NAME else "$APP_NAME \u00B7 ${clip(trimmed)}"
     }
 
     /**
@@ -162,7 +155,7 @@ object DiscordPresence {
      * visible on both platforms, so the audio format never depends on hovering.
      */
     fun stateLine(artist: String, album: String?, quality: String): String {
-        val head = artist.trim().ifEmpty { album?.trim()?.takeIf { it.isNotEmpty() } ?: "LastWave" }
+        val head = artist.trim().ifEmpty { album?.trim()?.takeIf { it.isNotEmpty() } ?: APP_NAME }
         return clip(if (quality.isEmpty()) head else "$head \u00B7 $quality", MAX_STATE)
     }
 
@@ -194,9 +187,7 @@ object DiscordPresence {
 
     /**
      * Cover Discord can actually fetch: the track's own http(s) artwork, else
-     * the hosted logo — exactly what the desktop client sends. A local file
-     * path cannot be fetched by Discord, and the desktop never substitutes a
-     * video thumbnail. Pure so the format stays unit-testable.
+     * the hosted 静听 icon. Discord cannot fetch local file paths.
      */
     fun largeImage(artworkUrl: String?): String {
         val artwork = artworkUrl?.trim().orEmpty()
@@ -301,10 +292,10 @@ object DiscordPresence {
         // audio-format line in the brand badge's tooltip.
         val smallText = clip(
             when {
-                !playing && quality.isEmpty() -> "LastWave \u00B7 Paused"
-                !playing -> "LastWave \u00B7 Paused \u00B7 $quality"
-                quality.isEmpty() -> "LastWave"
-                else -> "LastWave \u00B7 $quality"
+                !playing && quality.isEmpty() -> "$APP_NAME \u00B7 Paused"
+                !playing -> "$APP_NAME \u00B7 Paused \u00B7 $quality"
+                quality.isEmpty() -> APP_NAME
+                else -> "$APP_NAME \u00B7 $quality"
             },
         )
 
@@ -326,7 +317,7 @@ object DiscordPresence {
                 // Buttons are plain URLs and cannot detect the app, so the
                 // first one opens the track itself rather than a search page.
                 add(buildJsonObject {
-                    put("label", DEFAULT_BUTTON_1)
+                    put("label", if (videoId.isEmpty()) "下载静听" else DEFAULT_BUTTON_1)
                     put("url", if (videoId.isEmpty()) RELEASES_URL else "https://www.youtube.com/watch?v=$videoId")
                 })
                 add(buildJsonObject {

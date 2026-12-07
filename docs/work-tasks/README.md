@@ -1,8 +1,8 @@
-# EarHaven 工作任务目录
+# 静听工作任务目录
 
 > **历史归档**：本文保留早期 Flutter 方案及当时的任务、设计状态，供历史查阅，不作为当前原生工程的执行清单。当前架构与开发命令见[原生开发说明](../DEVELOPMENT.md)，功能进度和验收结果见 [Android 路线图](../native-android-roadmap.md)。
 
-本目录把 EarHaven 从当前工程状态推进到 Android 首发、功能完整和上线后的维护工作拆成可执行任务。任务依据当前代码、`docs/rebuild-plan.md` 和已确认的产品方向整理。
+本目录把静听的 Android 首发、功能完善和上线后维护拆成可执行任务。任务依据当时的代码、`docs/rebuild-plan.md` 和已确认的产品方向整理。
 
 ## 先看哪一份
 
@@ -10,14 +10,14 @@
 2. [00-baseline.md](00-baseline.md) 处理当前最先要解决的工程边界。
 3. [Android v1.0 首发范围](../android-v1-scope.md) 明确 Android 首发边界和设备矩阵。
 4. [01-architecture.md](01-architecture.md) 到 [08-quality.md](08-quality.md) 按阶段执行功能和验证。
-5. [06-visual-direction.md](06-visual-direction.md) 查看用户截图、Apple Music/Spotify 交互参考如何转化为 EarHaven 规范。
+5. 查看用户截图及 Apple Music、Spotify 的交互参考如何转化为静听的设计规范。[06-visual-direction.md](06-visual-direction.md)
 6. [09-release.md](09-release.md) 作为正式发布闸门。
 7. [10-post-release.md](10-post-release.md) 作为上线后的持续维护清单。
 
 ## 当前基线
 
 - 产品方向是 Android 手机和平板优先的本地优先 ASMR 播放器，内容来自用户主动选择的本机文件或自有 NAS。
-- UI 方向沿用已选的「静听」图标和暖白、珊瑚红、蓝黑、雾紫的视觉基调。交互可参考 Apple Music 与 Spotify 的迷你播放器、队列和资料库筛选，结合用户提供的深色播放器截图与此前确认的网易云音乐、Wenku8、Folia 方向，形成适配手机和平板的 EarHaven 原创界面。参考功能组织和通用交互，不复制品牌、专属素材或像素级界面。详细说明见 [视觉方向](06-visual-direction.md)。
+- UI 方向沿用已选的「静听」图标和暖白、珊瑚红、蓝黑、雾紫的视觉基调。交互可参考 Apple Music 与 Spotify 的迷你播放器、队列和资料库筛选，结合用户提供的深色播放器截图与此前确认的网易云音乐、Wenku8、Folia 方向，形成适配手机和平板的静听原创界面。参考功能组织和通用交互，不复制品牌、专属素材或像素级界面。[视觉方向](06-visual-direction.md)
 - 仓库根目录的 `lib/` 是已跟踪的 feature-first 工程骨架。
 - `rebuild/` 重复工程已在 T0 清理中移除。后续功能只在仓库根目录实现。
 - 已有静态规划、平台抽象、三套首页布局和设置等基础，但数据库、真正的后台播放链路、NAS、应用内视频转换、正式签名和真机验收仍未形成上线闭环。

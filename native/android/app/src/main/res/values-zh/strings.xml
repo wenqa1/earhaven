@@ -281,6 +281,8 @@
     <string name="settings_md3_nav_bar">Material 3 导航栏</string>
     <string name="settings_md3_nav_bar_sub">使用经典的全角底部导航而不是浮动底座</string>
     <string name="settings_lyrics_provider">歌词提供者</string>
+    <string name="settings_lyrics_custom_title">自定义歌词</string>
+    <string name="settings_lyrics_custom_subtitle">优先使用已配置的歌词服务器</string>
     <string name="settings_lyrics_provider_desc">每首歌都先尝试一下。如果它没有返回任何内容，该应用程序将自动转交给其他提供商。</string>
     <string name="settings_rotating_background">旋转背景</string>
     <string name="settings_rotating_background_on">在播放器和歌词视图中制作流体旋转图稿的动画</string>
@@ -823,7 +825,7 @@
     <string name="set_discord_title">不和谐丰富的存在</string>
     <string name="set_discord_on">• 您的曲目、质量和封面显示在您的 Discord 个人资料上</string>
     <string name="set_discord_off">关闭 • 静听 远离您的 Discord 个人资料</string>
-    <string name="set_tg_sub">在 Telegram 上加入 @clashprojects</string>
+
     <string name="set_discord_support">静听 Discord 社区</string>
     <string name="set_discord_support_sub">加入我们的 Discord 社区</string>
     <string name="set_more_apps_sub">在 Telegram 上加入 @MaterialYouApp</string>
@@ -845,8 +847,8 @@
     <string name="toast_lfm_need_key">首先将您的 API 密钥粘贴到下面 — 然后连接</string>
     <string name="toast_lfm_off">Last.fm 已断开连接 — 使用本地统计数据</string>
     <string name="toast_scrobble_on">启用乱码</string>
-    <string name="toast_sync_fail">播放列表同步失败：%1$s</string>
-    <string name="toast_synced">从本地 JSON 同步了 %1$d 播放列表</string>
+    <string name="toast_sync_fail">歌单导入失败：%1$s</string>
+    <string name="toast_synced">已导入 %1$d 个歌单</string>
     <string name="toast_restored">已恢复 %1$d 播放列表%2$s</string>
     <string name="toast_newer_backup">此备份是使用较新版本的 静听 制作的</string>
     <string name="toast_not_backup">该文件看起来不像 静听 备份</string>
@@ -1277,6 +1279,7 @@
     <string name="link_copied">链接已复制到剪贴板</string>
     <string name="menu_quick_jam">一起听</string>
     <string name="settings_jam_title">一起听</string>
+    <string name="earhaven_room_invite">来静听和我一起听歌，房间码：%1$s</string>
     <string name="settings_jam_sub">实时同屏听歌 • 创建房间或输入邀请码加入</string>
     <string name="playlist_rearrange_songs">调整歌曲顺序</string>
     <string name="playlist_rearrange_clear_search">清除搜索后可调整顺序</string>
@@ -1291,6 +1294,10 @@
     <string name="ly_signature_credit">歌词来源：%1$s</string>
     <string name="ly_signature_not_found">未找到这首歌的歌词，%1$s</string>
     <string name="ly_signature_not_found_hint">歌词害羞地藏起来了，尽情享受音乐吧。</string>
+    <string-array name="ly_signature_loading">
+        <item>正在查找歌词…</item>
+        <item>正在同步歌词…</item>
+    </string-array>
     <string name="art_type_album">专辑</string>
     <string name="art_type_single">单曲</string>
     <string name="art_type_ep">EP</string>

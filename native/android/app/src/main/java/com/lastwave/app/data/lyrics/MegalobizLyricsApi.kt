@@ -34,7 +34,7 @@ class MegalobizLyricsApi @Inject constructor(
     private suspend fun get(url: String): String? {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", LYRICS_USER_AGENT)
             .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
             .get()
             .build()
@@ -60,7 +60,6 @@ class MegalobizLyricsApi @Inject constructor(
 
     companion object {
         private const val BASE = "https://www.megalobiz.com"
-        private const val USER_AGENT = "LastWave-Android/1.0 (https://github.com/clash-projects/lastwave)"
 
         private val LRC_LINK = Regex("""href=["'](/lrc/maker/download/[^"']+)["']""", RegexOption.IGNORE_CASE)
         private val LRC_BODY = Regex(

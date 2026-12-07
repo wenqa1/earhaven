@@ -163,6 +163,8 @@
     <string name="settings_ui_haptics_sub">Vibrate on taps, buttons, toggles and gestures</string>
     <string name="settings_lyrics_animation">Lyrics Animation</string>
     <string name="settings_lyrics_provider">Lyrics provider</string>
+    <string name="settings_lyrics_custom_title">Custom Lyrics</string>
+    <string name="settings_lyrics_custom_subtitle">Use the configured lyrics server first</string>
     <string name="settings_lyrics_settings">Lyrics settings</string>
     <string name="settings_lyrics_settings_sub">Provider, sync offset, text size and button hiding</string>
     <string name="settings_lyrics_provider_desc">Tried first for every song. If it returns nothing, the app automatically falls through to the other providers.</string>
@@ -704,6 +706,7 @@
     <string name="menu_audio_details">Audio details</string>
     <string name="menu_cast_short">Cast</string>
     <string name="settings_jam_title">EarHaven Jam</string>
+    <string name="earhaven_room_invite">Join my listening room in EarHaven. Room code: %1$s</string>
     <string name="settings_jam_sub">Listen together in real-time \u2022 Host or join with code</string>
 
     <!-- Playlists screen -->
@@ -1087,7 +1090,7 @@
     <string name="set_discord_title">Discord Rich Presence</string>
     <string name="set_discord_on">On • your track, quality and cover show on your Discord profile</string>
     <string name="set_discord_off">Off • EarHaven stays off your Discord profile</string>
-    <string name="set_tg_sub">Join @clashprojects on Telegram</string>
+
     <string name="set_discord_support">EarHaven Discord</string>
     <string name="set_discord_support_sub">Join our Discord community</string>
     <string name="set_more_apps_sub">Join @MaterialYouApp on Telegram</string>
@@ -1109,8 +1112,8 @@
     <string name="toast_lfm_need_key">Paste your API key below first — then connect</string>
     <string name="toast_lfm_off">Last.fm disconnected — using local stats</string>
     <string name="toast_scrobble_on">Scrobbling enabled</string>
-    <string name="toast_sync_fail">Playlist sync failed: %1$s</string>
-    <string name="toast_synced">Synced %1$d playlist(s) from local JSON</string>
+    <string name="toast_sync_fail">Playlist import failed: %1$s</string>
+    <string name="toast_synced">Imported %1$d playlists</string>
     <string name="toast_restored">Restored %1$d playlist(s)%2$s</string>
     <string name="toast_newer_backup">This backup was made with a newer version of EarHaven</string>
     <string name="toast_not_backup">That file doesn\'t look like a EarHaven backup</string>

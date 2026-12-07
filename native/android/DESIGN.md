@@ -1,7 +1,7 @@
-# DESIGN.md — LastWave UI
+# 静听 Android 界面设计
 
 For any agent doing UI work: new screens, restyles, components, motion.
-Code rules from [AGENTS.md](AGENTS.md) still apply (fewest lines, rewrite don't patch, delete what you replace).
+Follow the repository's [contribution guide](../../CONTRIBUTING.md).
 
 ## 1. Classify the design prompt first
 

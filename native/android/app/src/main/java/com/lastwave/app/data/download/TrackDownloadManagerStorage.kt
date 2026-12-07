@@ -570,8 +570,7 @@ internal suspend fun TrackDownloadManager.restoreDownloadsAfterReinstallImpl(): 
                             val parentName = file.parentFile?.name.orEmpty()
                             artist = parentName.takeUnless {
                                 it.isBlank() || it.equals("Singles", ignoreCase = true) ||
-                                    it.equals(dirName, ignoreCase = true) ||
-                                    it.equals(LEGACY_PUBLIC_DIR_NAME, ignoreCase = true) ||
+                                    it.equals(musicDir.name, ignoreCase = true) ||
                                     it.equals("Music", ignoreCase = true) ||
                                     ArtistHelper.isPlayCountOrStat(it)
                             } ?: parsedArtist.takeUnless { ArtistHelper.isPlayCountOrStat(it) }
@@ -684,15 +683,7 @@ internal suspend fun TrackDownloadManager.restoreDownloadsAfterReinstallImpl(): 
                     MediaStore.Audio.Media.DISPLAY_NAME,
                     MediaStore.Audio.Media.DATE_ADDED,
                 )
-                val selection: String
-                val selectionArgs: Array<String>
-                if (dirName != LEGACY_PUBLIC_DIR_NAME) {
-                    selection = "(${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?)"
-                    selectionArgs = arrayOf("Music/$dirName%", "Music/$LEGACY_PUBLIC_DIR_NAME%")
-                } else {
-                    selection = "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                    selectionArgs = arrayOf("Music/$dirName%")
-                }
+                val (selection, selectionArgs) = downloadFolderSelection(dirName)
 
                 runCatching {
                     context.contentResolver.query(
@@ -829,7 +820,7 @@ internal suspend fun TrackDownloadManager.syncDownloadsFromStorageImpl() = withC
         val hidden = hiddenHistory()
         val dirName = currentDownloadDirName()
 
-        // 1. Scan download directories on device (active folder + legacy default, incl. subfolders)
+        // 1. Scan the download directories and their subfolders.
         val musicDirs = downloadSearchDirs(dirName).filter { it.exists() && it.isDirectory }
         val seenDirs = mutableSetOf<String>()
         val audioExtensions = setOf("flac", "m4a", "mp3", "opus", "ogg", "webm")
@@ -937,15 +928,7 @@ internal suspend fun TrackDownloadManager.syncDownloadsFromStorageImpl() = withC
                 MediaStore.Audio.Media.RELATIVE_PATH,
                 MediaStore.Audio.Media.DATE_ADDED,
             )
-            val selection: String
-            val selectionArgs: Array<String>
-            if (dirName != LEGACY_PUBLIC_DIR_NAME) {
-                selection = "(${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?)"
-                selectionArgs = arrayOf("Music/$dirName%", "Music/$LEGACY_PUBLIC_DIR_NAME%")
-            } else {
-                selection = "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                selectionArgs = arrayOf("Music/$dirName%")
-            }
+            val (selection, selectionArgs) = downloadFolderSelection(dirName)
 
             runCatching {
                 context.contentResolver.query(

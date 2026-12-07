@@ -166,7 +166,7 @@
     <string name="dialog_clear_all_text">Kimlik bilgileriniz, listeleriniz, indirilen şarkılarınız ve önbelleğe alınmış veriler kaldırılır. Bu işlem geri alınamaz.</string>
     <string name="dialog_clear_all_confirm">Her Şeyi Temizle</string>
     <string name="dialog_disconnect_yt_title">YouTube Music bağlantısı kesilsin mi?</string>
-    <string name="dialog_disconnect_yt_text">Hesabınıza yansıtılan listeler orada kalır, ancak LastWave eşitlemeyi durdurur ve bağlantıyı unutur.</string>
+    <string name="dialog_disconnect_yt_text">Hesabınıza yansıtılan listeler orada kalır, ancak EarHaven eşitlemeyi durdurur ve bağlantıyı unutur.</string>
     <string name="dialog_logout_title">Last.fm\'den çıkış yapılsın mı?</string>
     <string name="dialog_logout_text">Listeleriniz ve önbelleğe alınmış verileriniz korunur.</string>
     <string name="common_save">Kaydet</string>
@@ -804,7 +804,7 @@
     <string name="set_eq_enable">Ekolayzeri Aç</string>
     <string name="set_eq_custom">Özel</string>
     <string name="set_yt_channel">YouTube Kanalı</string>
-    <string name="set_yt_channel_sub">LastWave’in hangi kanalın kitaplığını, beğenilerini ve geçmişini kullanacağını seçin</string>
+    <string name="set_yt_channel_sub">EarHaven’in hangi kanalın kitaplığını, beğenilerini ve geçmişini kullanacağını seçin</string>
     <string name="set_yt_loading">Kanallar yükleniyor…</string>
     <string name="set_yt_empty_title">Kanal bulunamadı</string>
     <string name="set_yt_empty_sub">Bağlantınızı denetleyip tekrar deneyin.</string>
@@ -842,12 +842,12 @@
     <string name="set_usb_old">Android 10 veya üstü gerekir</string>
     <string name="set_usb_on">DAC’a doğrudan usbdevfs • Bit-Perfect bunu otomatik açar</string>
     <string name="set_usb_off">Kapalı • USB DAC ve Bit-Perfect (veya bu düğme) gerekir</string>
-    <string name="set_yt_hist_on">Açık • LastWave’de dinledikleriniz (kayıpsız ve indirmeler dahil) YouTube Music geçmişinizde görünür</string>
-    <string name="set_yt_hist_off">Kapalı • LastWave dinlemeleri YouTube Music geçmişine işlenmez</string>
+    <string name="set_yt_hist_on">Açık • EarHaven’de dinledikleriniz (kayıpsız ve indirmeler dahil) YouTube Music geçmişinizde görünür</string>
+    <string name="set_yt_hist_off">Kapalı • EarHaven dinlemeleri YouTube Music geçmişine işlenmez</string>
     <string name="set_discord_title">Discord Zengin Durum</string>
     <string name="set_discord_on">Açık • parçanız, kalite ve kapak Discord profilinizde görünür</string>
-    <string name="set_discord_off">Kapalı • LastWave Discord profilinizde görünmez</string>
-    <string name="set_tg_sub">Telegram’da @clashprojects’e katılın</string>
+    <string name="set_discord_off">Kapalı • EarHaven Discord profilinizde görünmez</string>
+
     <string name="set_discord_support">Discord Desteği</string>
     <string name="set_discord_support_sub">Discord topluluğumuza katılın</string>
     <string name="set_more_apps_sub">Telegram’da @MaterialYouApp’e katılın</string>
@@ -872,9 +872,9 @@
     <string name="toast_sync_fail">Liste eşitleme başarısız: %1$s</string>
     <string name="toast_synced">Yerel JSON’dan %1$d liste eşitlendi</string>
     <string name="toast_restored">%1$d liste geri yüklendi%2$s</string>
-    <string name="toast_newer_backup">Bu yedek daha yeni bir LastWave sürümüyle alındı</string>
-    <string name="toast_not_backup">Bu dosya LastWave yedeğine benzemiyor</string>
-    <string name="toast_not_json">Bu, LastWave yedeği veya liste JSON’u değil</string>
+    <string name="toast_newer_backup">Bu yedek daha yeni bir EarHaven sürümüyle alındı</string>
+    <string name="toast_not_backup">Bu dosya EarHaven yedeğine benzemiyor</string>
+    <string name="toast_not_json">Bu, EarHaven yedeği veya liste JSON’u değil</string>
     <string name="toast_empty_file">Seçilen dosya boş veya okunamıyor</string>
     <string name="toast_restore_fail">Geri yükleme başarısız: %1$s</string>
     <string name="toast_restore_read">Geri yükleme okuma hatası: %1$s</string>
@@ -1123,7 +1123,7 @@
     <string name="lyshare_color_white">Beyaz</string>
     <string name="lyshare_color_black">Siyah</string>
     <string name="lyshare_color_accent">Vurgu</string>
-    <string name="lyshare_color_brand">LastWave Limon Yeşili</string>
+    <string name="lyshare_color_brand">EarHaven Limon Yeşili</string>
     <string name="lyshare_accessibility_line_selected">Seçildi, %1$d / %2$d. satır</string>
     <string name="lyshare_accessibility_line_unselected">%1$d / %2$d. satır</string>
 
@@ -1195,7 +1195,6 @@
     <string name="toast_spotify_connect_first">Önce Spotify\'ı bağlayın</string>
     <string name="toast_spotify_disconnected">Spotify hesabının bağlantısı kesildi</string>
     <string name="update_no_release">EarHaven için henüz bir güncelleme yayımlanmadı</string>
-    <string name="earhaven_support_intro">EarHaven sürümlerine göz atın, GitHub üzerinden sorun bildirin veya LastWave topluluğunu ziyaret edin.</string>
     <string name="earhaven_releases">EarHaven sürümleri</string>
     <string name="earhaven_releases_sub">Sürüm geçmişi ve indirmeler</string>
     <string name="earhaven_feedback">Sorun bildir</string>

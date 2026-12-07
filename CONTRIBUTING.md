@@ -6,7 +6,7 @@
 
 | 工程 | 入口 | 本地检查 |
 | --- | --- | --- |
-| Android | `native/android`，LastWave Native 派生的 Kotlin 和 Jetpack Compose 工程 | 使用工程的 Gradle Wrapper 构建 Debug、运行单测与 Lint。 |
+| Android | `native/android`，Kotlin 和 Jetpack Compose 工程 | 使用工程的 Gradle Wrapper 构建 Debug、运行单测与 Lint。 |
 | iOS | `native/ios`，SwiftUI 工程 | 在 macOS 使用 Xcode 构建与运行模拟器测试。产品最低支持 iOS 和 iPadOS 16.2。 |
 | Flutter | 根目录的旧版实现 | 查阅历史功能时使用。 |
 
@@ -23,4 +23,4 @@ Windows 使用工作区配置的 SDK、JDK、缓存、临时文件和模拟器�
 
 ## 许可证与署名
 
-当前项目使用 [GPL-3.0-only](LICENSE)。提交原创改动时，按此协议提供；引入第三方代码或资源时，保留其原有版权与许可，说明来源和适用范围，并更新相关第三方声明。Android 派生自 LastWave Native，上游署名和已有许可声明需要继续保留。早期已按 Apache 2.0 发布的版本保留原有授权，见[历史许可证](docs/licenses/apache-2.0-legacy.txt)。
+原创改动按 GPL-3.0-only 提交。引入第三方代码或资源时，保留原作者署名、版权和许可声明，说明来源及适用范围，并更新相关第三方声明。早期按 Apache 2.0 发布的版本保留原有授权。[项目许可证](LICENSE) · [开源与致谢](README.md#开源与致谢) · [历史许可证](docs/licenses/apache-2.0-legacy.txt)

@@ -49,14 +49,22 @@ data class CacheClearHistory(
 )
 
 
-/** Preferred lyrics source. Apple Music (syllable-synced) is the default:
- *  it is tried first and the app falls through to the rest automatically
- *  when it returns nothing. AUTO keeps the legacy behavior (race the
- *  word-sync providers, LRCLIB line-sync fallback). Provider names are
- *  proper nouns — no localization needed. */
-enum class LyricsProvider(val id: String, val title: String, val subtitle: String) {
+/** Preferred lyrics source. Auto races the enabled word-sync providers, with line-sync fallback. */
+enum class LyricsProvider(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    @androidx.annotation.StringRes val titleRes: Int? = null,
+    @androidx.annotation.StringRes val subtitleRes: Int? = null,
+) {
     AUTO("auto", "Auto", "Fastest word-sync wins, LRCLIB fallback"),
-    LASTWAVE("lastwave", "LastWave", "Syllable & line-synced Apple lyrics first"),
+    CUSTOM(
+        "custom",
+        "Custom Lyrics",
+        "Use the configured lyrics server first",
+        com.lastwave.app.R.string.settings_lyrics_custom_title,
+        com.lastwave.app.R.string.settings_lyrics_custom_subtitle,
+    ),
     LRC_RED("lrc_red", "lrc.red", "ISRC-indexed syllable TTML & LRC first"),
     APPLE_MUSIC("apple_music", "Apple Music", "Syllable-synced Apple Music lyrics first"),
     BETTER_LYRICS("better_lyrics", "BetterLyrics", "Word-synced lyrics first"),
@@ -75,14 +83,22 @@ enum class LyricsProvider(val id: String, val title: String, val subtitle: Strin
     GENIUS("genius", "Genius", "Plain-text web catalogue, tried last");
 
     val isWordProvider: Boolean get() =
-        this == LASTWAVE || this == LRC_RED || this == APPLE_MUSIC || this == BETTER_LYRICS || this == KUGOU ||
+        this == CUSTOM || this == LRC_RED || this == APPLE_MUSIC || this == BETTER_LYRICS || this == KUGOU ||
             this == BINI_LYRICS || this == SIMP_MUSIC || this == MUSIXMATCH || this == SPOTIFY ||
             this == BETTER_LYRICS_PORTATO || this == LYRICS_PLUS || this == UNISON ||
             this == YOUTUBE_CAPTIONS || this == YOUTUBE_MUSIC || this == MEGALOBIZ || this == GENIUS
 
+    val isAvailable: Boolean
+        get() = this != CUSTOM || com.lastwave.app.data.lyrics.CustomLyricsApi.isConfigured
+
     companion object {
-        fun fromId(id: String?): LyricsProvider =
-            entries.firstOrNull { it.id == id } ?: AUTO
+        val availableEntries: List<LyricsProvider>
+            get() = entries.filter { it.isAvailable }
+
+        fun fromId(id: String?): LyricsProvider {
+            val storedId = if (id == "lastwave") CUSTOM.id else id
+            return entries.firstOrNull { it.id == storedId && it.isAvailable } ?: AUTO
+        }
     }
 }
 
@@ -239,7 +255,7 @@ data class MiscSettings(
     /** In-app language override tag: "system" (default), "en", "tr", "zh-Hans". */
     val appLanguageTag: String = AppLanguage.SYSTEM.tag,
     /** Subfolder name under public Music/ where downloads are saved.
-     *  Default "LastWave" -> Music/LastWave. Scoped storage (API 29+)
+     *  Default "EarHaven" -> Music/EarHaven. Scoped storage (API 29+)
      *  forbids arbitrary paths, so only the leaf folder name is configurable. */
     val downloadFolder: String = DEFAULT_DOWNLOAD_FOLDER,
     /** User-chosen SAF tree Uri (ACTION_OPEN_DOCUMENT_TREE) for downloads,
@@ -282,16 +298,16 @@ data class MiscSettings(
     /** When false, podcast shelves, screens and episode search stay hidden.
      *  Existing progress is preserved so re-enabling resumes where you left off. */
     val podcastsEnabled: Boolean = true,
-    /** When true (default), removing LastWave from Recents stops playback and
+    /** When true (default), removing EarHaven from Recents stops playback and
      *  tears down the playback service. When false, playback keeps running in
      *  the background after the task is removed. */
     val stopPlaybackOnTaskRemoved: Boolean = false,
     val pauseOnZeroVolume: Boolean = false,
     val hasDismissedJoinSupportPrompt: Boolean = false,
-    /** Display name used in LastWave Jam sessions. */
+    /** Display name used in listening rooms. */
     val jamDisplayName: String = "",
     /** Custom Jam WebSocket server URL. */
-    val jamServerUrl: String = "wss://jam.clashgram.org/ws",
+    val jamServerUrl: String = "",
     /** Jam Room Mode default: "collaborative" or "host_only". */
     val jamRoomMode: String = "collaborative",
     /** Apple Music-style tactile rhythm synchronization. */
@@ -413,8 +429,9 @@ enum class DownloadFolderStructure(val id: String, val titleRes: Int, val exampl
     }
 }
 
-/** Default subfolder under Music/ for offline tracks (Music/LastWave). */
-const val DEFAULT_DOWNLOAD_FOLDER = "LastWave"
+/** Default subfolder under Music/ for offline tracks. */
+const val DEFAULT_DOWNLOAD_FOLDER = "EarHaven"
+internal const val LEGACY_DOWNLOAD_FOLDER = "LastWave"
 
 /** Sanitize a user-entered download folder to a safe single path segment:
  *  no separators, no traversal, max 40 chars, fallback to default. */
@@ -633,12 +650,10 @@ class SettingsPreferences @Inject constructor(
                 pauseOnZeroVolume = p.readSafely(Keys.PAUSE_ON_ZERO_VOLUME) ?: false,
                 hasDismissedJoinSupportPrompt = p.readSafely(Keys.HAS_DISMISSED_JOIN_SUPPORT_PROMPT) ?: false,
                 jamDisplayName = p.readSafely(Keys.JAM_DISPLAY_NAME)?.trim().orEmpty(),
-                jamServerUrl = p.readSafely(Keys.JAM_SERVER_URL)?.trim().let { raw ->
-                    when {
-                        raw.isNullOrBlank() || raw == "wss://jam.clashprojects.qd.je/ws" -> "wss://jam.clashgram.org/ws"
-                        else -> raw
-                    }
-                },
+                jamServerUrl = p.readSafely(Keys.JAM_SERVER_URL)?.trim()?.takeUnless {
+                    // Retire the built-in hosts while preserving a user's own server.
+                    it == "wss://jam.clashgram.org/ws" || it == "wss://jam.clashprojects.qd.je/ws"
+                }.orEmpty(),
                 jamRoomMode = p.readSafely(Keys.JAM_ROOM_MODE)?.trim().takeIf { it == "host_only" || it == "collaborative" } ?: "collaborative",
                 musicHapticsEnabled = p.readSafely(Keys.MUSIC_HAPTICS_ENABLED) ?: false,
                 musicHapticsMode = MusicHapticsMode.fromName(p.readSafely(Keys.MUSIC_HAPTICS_MODE)),
@@ -1253,8 +1268,7 @@ class SettingsPreferences @Inject constructor(
     }
 
     suspend fun setJamServerUrl(url: String) {
-        val trimmed = url.trim().ifEmpty { "wss://jam.clashgram.org/ws" }
-        dataStore.edit { it[Keys.JAM_SERVER_URL] = trimmed }
+        dataStore.edit { it[Keys.JAM_SERVER_URL] = url.trim() }
     }
 
     suspend fun setJamRoomMode(mode: String) {

@@ -109,7 +109,8 @@ fun providerForSource(source: String?): com.lastwave.app.data.local.LyricsProvid
     if (source.isNullOrBlank()) return null
     val s = source.lowercase()
     return when {
-        s.startsWith("lastwave") -> com.lastwave.app.data.local.LyricsProvider.LASTWAVE
+        s.startsWith(com.lastwave.app.data.local.LyricsProvider.CUSTOM.title.lowercase()) || s.startsWith("lastwave") ->
+            com.lastwave.app.data.local.LyricsProvider.CUSTOM
         s.startsWith("lrc.red") -> com.lastwave.app.data.local.LyricsProvider.LRC_RED
         s.startsWith("apple music") -> com.lastwave.app.data.local.LyricsProvider.APPLE_MUSIC
         s.startsWith("betterlyrics") -> com.lastwave.app.data.local.LyricsProvider.BETTER_LYRICS
@@ -137,7 +138,7 @@ class LyricsRepository @Inject constructor(
     private val kugouApi: KugouLyricsApi,
     private val lrclibApi: LrclibLyricsApi,
     private val appleMusicApi: AppleMusicLyricsApi,
-    private val lastWaveLyricsApi: LastWaveLyricsApi,
+    private val customLyricsApi: CustomLyricsApi,
     private val biniApi: BiniLyricsApi,
     private val lrcRedLyricsApi: LrcRedLyricsApi,
     private val simpMusicApi: SimpMusicLyricsApi,
@@ -191,6 +192,7 @@ class LyricsRepository @Inject constructor(
         if (provider == com.lastwave.app.data.local.LyricsProvider.AUTO) {
             return@withContext LyricsSyncType.WORD_SYNC
         }
+        if (!provider.isAvailable) return@withContext LyricsSyncType.NO_LYRICS
         val key = "${videoId ?: ""}|${title.trim().lowercase()}|${artist.trim().lowercase()}"
         val map = probeCache.getOrPut(key) { ConcurrentHashMap() }
         map[provider]?.let { return@withContext it }
@@ -237,7 +239,8 @@ class LyricsRepository @Inject constructor(
     ) = withContext(Dispatchers.IO) {
         val key = "${videoId ?: ""}|${title.trim().lowercase()}|${artist.trim().lowercase()}"
         val map = probeCache.getOrPut(key) { ConcurrentHashMap() }
-        val providers = com.lastwave.app.data.local.LyricsProvider.entries.filter { it != com.lastwave.app.data.local.LyricsProvider.AUTO }
+        val providers = com.lastwave.app.data.local.LyricsProvider.availableEntries
+            .filter { it != com.lastwave.app.data.local.LyricsProvider.AUTO }
 
         // Emit existing statuses immediately
         providers.forEach { p ->
@@ -338,7 +341,8 @@ class LyricsRepository @Inject constructor(
         val defaultPref = runCatching {
             settingsPreferences.settings.first().lyricsProvider
         }.getOrDefault(com.lastwave.app.data.local.LyricsProvider.AUTO)
-        val preferred = if (excludedProviders.contains(defaultPref)) com.lastwave.app.data.local.LyricsProvider.AUTO else defaultPref
+        val preferred = defaultPref.takeIf { it !in excludedProviders }
+            ?: com.lastwave.app.data.local.LyricsProvider.AUTO
         val effectiveVideoId = videoId?.trim()?.takeIf { it.isNotBlank() }
         val excludedKey = excludedProviders.map { it.id }.sorted().joinToString(",")
         val cacheKey = "${effectiveVideoId ?: ""}|${artist.trim().lowercase()}|${title.trim().lowercase()}|${album?.trim()?.lowercase()}|$durationSeconds|$wordByWord|${preferred.id}|${overrideProvider?.id ?: ""}|$excludedKey"
@@ -527,8 +531,8 @@ class LyricsRepository @Inject constructor(
             val wordResult = withTimeoutOrNull(RACE_TOTAL_MS) {
                 coroutineScope {
                     val requests = mutableListOf<Deferred<LyricsResult.Success?>>()
-                    if (!excludedProviders.contains(com.lastwave.app.data.local.LyricsProvider.LASTWAVE)) {
-                        requests.add(async<LyricsResult.Success?> { fetchWordFromLastWave(title, artist, album, durationSeconds, recordingIsrc, effectiveVideoId) })
+                    if (CustomLyricsApi.isConfigured && com.lastwave.app.data.local.LyricsProvider.CUSTOM !in excludedProviders) {
+                        requests.add(async<LyricsResult.Success?> { fetchWordFromCustom(title, artist, album, durationSeconds, recordingIsrc, effectiveVideoId) })
                     }
                     if (!excludedProviders.contains(com.lastwave.app.data.local.LyricsProvider.LRC_RED)) {
                         requests.add(async<LyricsResult.Success?> { fetchWordFromLrcRed(title, artist, album, durationSeconds, recordingIsrc, biniHit, effectiveVideoId) })
@@ -767,8 +771,8 @@ class LyricsRepository @Inject constructor(
         isrc: String?,
         biniHit: BiniHit?,
     ): LyricsResult.Success? = when (preferred) {
-        com.lastwave.app.data.local.LyricsProvider.LASTWAVE ->
-            fetchWordFromLastWave(title, artist, album, durationSeconds, isrc, videoId)
+        com.lastwave.app.data.local.LyricsProvider.CUSTOM ->
+            fetchWordFromCustom(title, artist, album, durationSeconds, isrc, videoId)
         com.lastwave.app.data.local.LyricsProvider.LRC_RED ->
             fetchWordFromLrcRed(title, artist, album, durationSeconds, isrc, biniHit, videoId)
         com.lastwave.app.data.local.LyricsProvider.APPLE_MUSIC ->
@@ -810,7 +814,7 @@ class LyricsRepository @Inject constructor(
         spotifyLyricsApi.fetchLyrics(title, artist, durationSeconds)
     }.getOrNull()
 
-    private suspend fun fetchWordFromLastWave(
+    private suspend fun fetchWordFromCustom(
         title: String,
         artist: String,
         album: String?,
@@ -819,13 +823,13 @@ class LyricsRepository @Inject constructor(
         videoId: String? = null,
     ): LyricsResult.Success? {
         return try {
-            val (foundIsrc, res) = lastWaveLyricsApi.fetchLyricsWithIsrc(
+            val (foundIsrc, res) = customLyricsApi.fetchLyricsWithIsrc(
                 forSearchTitle(title),
                 forSearchArtist(artist),
                 album,
                 durationSeconds,
                 isrc,
-            ) ?: lastWaveLyricsApi.fetchLyricsWithIsrc(
+            ) ?: customLyricsApi.fetchLyricsWithIsrc(
                 title,
                 artist,
                 album,

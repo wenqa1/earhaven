@@ -103,6 +103,12 @@ fun LyricsSourceDialog(
 
             // Current source
             if (!currentSource.isNullOrBlank()) {
+                val currentLabel = if (currentProvider == LyricsProvider.CUSTOM) {
+                    val title = stringResource(R.string.settings_lyrics_custom_title)
+                    currentSource.replaceRange(0, currentSource.substringBefore(" (").length, title)
+                } else {
+                    currentSource
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
@@ -115,7 +121,7 @@ fun LyricsSourceDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.ly_source_current, currentSource),
+                            text = stringResource(R.string.ly_source_current, currentLabel),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -179,7 +185,7 @@ fun LyricsSourceDialog(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(
-                    LyricsProvider.entries,
+                    LyricsProvider.availableEntries,
                     key = { it.id },
                 ) { provider ->
                     val isSelected = provider == currentProvider
@@ -222,7 +228,7 @@ fun LyricsSourceDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = provider.title,
+                                        text = provider.titleRes?.let { stringResource(it) } ?: provider.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -245,7 +251,7 @@ fun LyricsSourceDialog(
                                     }
                                 }
                                 Text(
-                                    text = provider.subtitle,
+                                    text = provider.subtitleRes?.let { stringResource(it) } ?: provider.subtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 2.dp),

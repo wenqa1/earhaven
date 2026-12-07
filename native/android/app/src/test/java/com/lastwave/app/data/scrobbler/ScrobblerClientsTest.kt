@@ -52,7 +52,8 @@ class ScrobblerClientsTest {
         assertThat(request?.url.toString()).isEqualTo("https://api.listenbrainz.org/1/validate-token")
         assertThat(request?.header("Authorization")).isEqualTo("Token token")
         assertThat(request?.url?.queryParameter("token")).isNull()
-        assertThat(request?.header("User-Agent")).contains("LastWave/")
+        assertThat(request?.header("User-Agent")).startsWith("EarHaven/")
+        assertThat(request?.header("User-Agent")).endsWith("(https://github.com/wenqa1/earhaven)")
         coVerify { prefs.save(ExtraService.LISTENBRAINZ, ScrobblerAccount("token", "listener", "")) }
     }
 
@@ -76,7 +77,11 @@ class ScrobblerClientsTest {
             assertThat(body.getValue("listen_type").jsonPrimitive.content).isEqualTo(if (completed) "single" else "playing_now")
             assertThat(payload.containsKey("listened_at")).isEqualTo(completed)
             if (completed) assertThat(payload.getValue("listened_at").jsonPrimitive.content).isEqualTo("1800000000")
-            assertThat(payload.getValue("track_metadata").jsonObject.getValue("release_name").jsonPrimitive.content).isEqualTo("Album")
+            val metadata = payload.getValue("track_metadata").jsonObject
+            assertThat(metadata.getValue("release_name").jsonPrimitive.content).isEqualTo("Album")
+            val info = metadata.getValue("additional_info").jsonObject
+            assertThat(info.getValue("media_player").jsonPrimitive.content).isEqualTo("静听")
+            assertThat(info.getValue("submission_client").jsonPrimitive.content).isEqualTo("静听 Android")
         }
     }
 

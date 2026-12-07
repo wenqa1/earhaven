@@ -96,12 +96,32 @@ class PlaylistRepositoryReadFailureTest {
     @Test
     fun transientReadFailureThrowsInsteadOfServingStaleMirror() = runTest {
         coEvery { dao.getAll() } throws IllegalStateException("database locked")
-        coEvery { fileExportHelper.readPublicPlaylistMirror() } returns
-            Result.success(STALE_MIRROR_JSON)
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } answers {
+            Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))
+        }
 
         val failure = runCatching { repository.getAll() }.exceptionOrNull()
 
         assertTrue("expected the Room failure to surface", failure is IllegalStateException)
+    }
+
+    @Test
+    fun clearingPlaylistsReplacesExistingPrivateRecoverySnapshots() = runBlocking {
+        val directory = File(files.root, "playlist-mirror").apply { mkdirs() }
+        val primary = File(directory, "lastwave-playlists.json").apply { writeText(STALE_MIRROR_JSON) }
+        val recovery = File(directory, "lastwave-playlists-recovery.json").apply { writeText(STALE_MIRROR_JSON) }
+        val exporter = FileExportHelper(mockk<Context> { every { filesDir } returns files.root })
+        val mirror = PlaylistPublicMirror(dao, exporter)
+        coEvery { dao.getAll() } returns emptyList()
+        coEvery { dao.clear() } returns Unit
+        coEvery { dao.upsertAll(any()) } returns Unit
+
+        assertEquals(1, mirror.restoreIfDatabaseEmpty())
+        mirror.clearLibrary()
+        assertEquals(0, mirror.playlistCount(primary.readText()))
+        assertEquals(0, mirror.playlistCount(recovery.readText()))
+        assertEquals(0, mirror.restoreIfDatabaseEmpty())
+        coVerify(exactly = 1) { dao.clear() }
     }
 
     /** The live database is retried once before giving up on the read. */
@@ -392,12 +412,11 @@ class PlaylistRepositoryReadFailureTest {
         var stored = emptyList<SavedPlaylistEntity>()
         coEvery { dao.getAll() } answers { stored }
         coEvery { dao.upsertAll(any()) } answers { stored = firstArg() }
-        coEvery { fileExportHelper.readPublicPlaylistMirror() } coAnswers {
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } coAnswers {
             recovering.complete(Unit)
             allowRecovery.await()
-            Result.success(STALE_MIRROR_JSON)
+            Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))
         }
-        coEvery { fileExportHelper.readPublicPlaylistRecovery() } returns Result.success(null)
         coEvery { fileExportHelper.writePublicPlaylistMirrorToDownloads(any()) } coAnswers {
             exported.complete(firstArg())
             allowExport.await()
@@ -413,7 +432,9 @@ class PlaylistRepositoryReadFailureTest {
                 }
                 assertFalse("export must wait for startup recovery", exported.isCompleted)
                 allowRecovery.complete(Unit)
-                assertTrue(exported.await().contains("Stale Snapshot"))
+                val exportedContent = exported.await()
+                assertTrue(exportedContent.contains("Stale Snapshot"))
+                assertTrue(exportedContent.contains("\"type\": \"earhaven-playlists\""))
                 recoveringRepository.withTrackUrls { assertTrue(it.isEmpty()) }
                 allowExport.complete(Unit)
                 assertTrue(export.await().isSuccess)

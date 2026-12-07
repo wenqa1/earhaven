@@ -2426,7 +2426,7 @@ fun SettingsScreen(
                     ),
                 )
             },
-            confirmButton = { TextButton(onClick = { viewModel.confirmRestore(onBack) }) { Text(if (isPlaylistMirror) stringResource(R.string.common_sync) else stringResource(R.string.common_restore)) } },
+            confirmButton = { TextButton(onClick = { viewModel.confirmRestore(onBack) }) { Text(if (isPlaylistMirror) stringResource(R.string.earhaven_backup_import_playlist) else stringResource(R.string.common_restore)) } },
             dismissButton = { TextButton(onClick = viewModel::dismissRestoreConfirm) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
@@ -2656,6 +2656,9 @@ fun SettingsScreen(
 
     // -- Lyrics settings: provider, sync offset, text size and button auto-hide in one place --
     if (showLyricsSettingsSheet) {
+        val provider = misc.lyricsProvider
+        val providerTitle = provider.titleRes?.let { stringResource(it) } ?: provider.title
+        val providerSubtitle = provider.subtitleRes?.let { stringResource(it) } ?: provider.subtitle
         ModalBottomSheet(onDismissRequest = { showLyricsSettingsSheet = false }) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -2669,7 +2672,7 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 title = stringResource(R.string.settings_lyrics_provider),
-                                subtitle = "${misc.lyricsProvider.title} \u2022 ${misc.lyricsProvider.subtitle}",
+                                subtitle = "$providerTitle \u2022 $providerSubtitle",
                                 onClick = { showLyricsSettingsSheet = false; showLyricsProviderDialog = true },
                                 position = position,
                                 isHighlighted = false,

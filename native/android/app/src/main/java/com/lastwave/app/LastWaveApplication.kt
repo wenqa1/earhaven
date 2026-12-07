@@ -118,14 +118,14 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
                 }?.forEach { file -> runCatching { file.delete() } }
             }
             runCatching { likedSongsManager.get().start() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Liked Songs startup disabled", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Liked Songs startup disabled", it) }
         }
         // YouTube Music playlist sync heartbeat (no-ops until an account is
         // connected AND sync is enabled in Settings).
         applicationScope.launch {
             delay(OPTIONAL_STARTUP_DELAY_MS)
             runCatching { ytMusicSyncManager.get().start() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "YT sync startup disabled", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "YT sync startup disabled", it) }
         }
         // YouTube Music playback-history sync (no-ops until an account is
         // connected AND history sync is enabled in Settings — on by default).
@@ -133,17 +133,17 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         applicationScope.launch {
             delay(OPTIONAL_STARTUP_DELAY_MS)
             runCatching { ytMusicHistorySyncManager.get().start() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "YT history sync startup disabled", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "YT history sync startup disabled", it) }
         }
         // Reconcile public download directory & MediaStore with local database
         // asynchronously on startup so offline playback works immediately.
         applicationScope.launch(Dispatchers.IO) {
             delay(OPTIONAL_STARTUP_DELAY_MS)
             runCatching { directDownloadRepository.get().startCleanup(applicationScope) }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Direct download cleanup startup failed", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Direct download cleanup startup failed", it) }
             runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             runCatching { trackDownloadManager.get().syncDownloadsFromStorage() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Download sync startup failed", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Download sync startup failed", it) }
         }
         // Discord Rich Presence (no-ops unless the switch is on AND the Discord
         // app is installed and signed in). Observes playback state only; it can
@@ -152,7 +152,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         applicationScope.launch {
             delay(OPTIONAL_STARTUP_DELAY_MS)
             runCatching { discordPresenceManager.get().start() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Discord presence startup disabled", it) }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Discord presence startup disabled", it) }
         }
         // A widget is a separate RemoteViews surface, so it needs an explicit
         // refresh whenever LastWave's live theme changes. The widget's palette
@@ -171,7 +171,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Widget theme observer disabled", error)
+                com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Widget theme observer disabled", error)
             }
         }
         StartupTrail.mark("app.onCreate.end")
@@ -225,10 +225,10 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
             .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
             .build()
         } catch (error: Exception) {
-            com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Shared artwork client unavailable; using isolated client", error)
+            com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Shared artwork client unavailable; using isolated client", error)
             okhttp3.OkHttpClient.Builder().build()
         } catch (error: LinkageError) {
-            com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Shared artwork client unsupported; using isolated client", error)
+            com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Shared artwork client unsupported; using isolated client", error)
             okhttp3.OkHttpClient.Builder().build()
         }
 

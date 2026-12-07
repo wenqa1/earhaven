@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.lastwave.app.data.generate.GeneratedTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -37,12 +38,17 @@ class FileExportHelper @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     companion object {
-        private const val PUBLIC_EXPORT_SUBDIR = "LastWave"
-        private const val PUBLIC_BACKUP_SUBDIR = "LastWave/Backups"
-        private const val PUBLIC_PLAYLIST_SUBDIR = "LastWave/Playlists"
+        private const val PUBLIC_EXPORT_SUBDIR = "EarHaven"
+        private const val PUBLIC_BACKUP_SUBDIR = "$PUBLIC_EXPORT_SUBDIR/Backups"
+        private const val PUBLIC_PLAYLIST_SUBDIR = "$PUBLIC_EXPORT_SUBDIR/Playlists"
+        private const val LEGACY_EXPORT_SUBDIR = "LastWave"
         internal const val MAX_RESTORE_TEXT_CHARS = 64 * 1024 * 1024
-        private const val PLAYLIST_MIRROR_FILENAME = "lastwave-playlists.json"
-        private const val PLAYLIST_RECOVERY_FILENAME = "lastwave-playlists-recovery.json"
+        private const val PLAYLIST_MIRROR_FILENAME = "earhaven-playlists.json"
+        private const val PLAYLIST_RECOVERY_FILENAME = "earhaven-playlists-recovery.json"
+        // Keep the installed version's private filenames so clearing the library replaces both snapshots.
+        private const val PRIVATE_PLAYLIST_MIRROR_FILENAME = "lastwave-playlists.json"
+        private const val PRIVATE_PLAYLIST_RECOVERY_FILENAME = "lastwave-playlists-recovery.json"
+        internal const val DIAGNOSTICS_FILE_PREFIX = "earhaven-diagnostics-"
         private const val MIRROR_PREFS = "playlist_file_mirror"
         private const val PRIVATE_MIRROR_DIR = "playlist-mirror"
         private const val MIRROR_URI_KEY = "persisted_uri"
@@ -147,7 +153,11 @@ class FileExportHelper @Inject constructor(
     fun shareFile(filename: String, content: String, mimeType: String) {
         // Diagnostics reports carry a timestamp in the name, so each share left a new
         // file in Documents forever. Drop old ones; the share sheet has long since read them.
-        documentsDir().listFiles { f -> f.name.startsWith("lastwave-diagnostics-") && f.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L }
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        documentsDir().listFiles { file ->
+            file.lastModified() < cutoff &&
+                (file.name.startsWith(DIAGNOSTICS_FILE_PREFIX) || file.name.startsWith("lastwave-diagnostics-"))
+        }
             ?.forEach { it.delete() }
         val file = saveToDocuments(filename, content)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
@@ -157,7 +167,7 @@ class FileExportHelper @Inject constructor(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "Share playlist").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Plain-text share fallback (used if file sharing isn't available for
@@ -169,7 +179,7 @@ class FileExportHelper @Inject constructor(
             putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /**
@@ -243,7 +253,7 @@ class FileExportHelper @Inject constructor(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            val chooser = Intent.createChooser(intent, "Share lyrics").apply {
+            val chooser = Intent.createChooser(intent, null).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -310,7 +320,7 @@ class FileExportHelper @Inject constructor(
 
     /**
      * Auto-saves a generated playlist as an M3U file to the public
-     * Download/LastWave/ folder — separate from [saveToDocuments]'s
+     * Download/EarHaven/Playlists folder — separate from [saveToDocuments]'s
      * app-private export copy, and visible outside the app / after
      * uninstall. Always runs off the main thread. Never throws: genuine
      * failures come back as [Result.failure] for the caller to decide
@@ -335,14 +345,12 @@ class FileExportHelper @Inject constructor(
             }
         }
 
-    /** Writes the complete playlist library to a user-visible JSON file
-     * that lives outside app-private/cache storage and survives uninstall. */
     /** Automatic mirror: written ONLY to app-private storage (no files visible
      * in Downloads). The public copy is made on demand by [writePublicPlaylistMirrorToDownloads]. */
     suspend fun writePublicPlaylistMirror(content: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, PRIVATE_MIRROR_DIR).apply { mkdirs() }
-            for (name in listOf(PLAYLIST_RECOVERY_FILENAME, PLAYLIST_MIRROR_FILENAME)) {
+            for (name in listOf(PRIVATE_PLAYLIST_RECOVERY_FILENAME, PRIVATE_PLAYLIST_MIRROR_FILENAME)) {
                 val tmp = File(dir, "$name.tmp")
                 tmp.writeText(content)
                 if (!tmp.renameTo(File(dir, name))) {
@@ -356,7 +364,7 @@ class FileExportHelper @Inject constructor(
     private fun readPrivateMirror(filename: String): String? =
         File(File(context.filesDir, PRIVATE_MIRROR_DIR), filename).takeIf { it.isFile }?.readText()
 
-    /** Explicit user action only (Export backup): copies the playlist library to Download/LastWave. */
+    /** Explicit user action only (Export backup): copies the library to Download/EarHaven/Backups. */
     suspend fun writePublicPlaylistMirrorToDownloads(content: String): Result<Unit> = withContext(Dispatchers.IO) {
         // Write a complete recovery generation first. If the process or
         // device stops while the primary is being replaced, startup can
@@ -368,10 +376,6 @@ class FileExportHelper @Inject constructor(
                 writeMirrorViaLegacyFile(PLAYLIST_RECOVERY_FILENAME, content)
             }
         }
-        persistedPlaylistMirrorUri()?.let { uri ->
-            runCatching { writeTextToUri(uri, content) }
-                .onSuccess { return@withContext Result.success(Unit) }
-        }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 writeMirrorViaMediaStore(PLAYLIST_MIRROR_FILENAME, content)
@@ -381,39 +385,66 @@ class FileExportHelper @Inject constructor(
         }
     }
 
-    /** Reads the public mirror automatically when Android still grants
-     * access. A clean reinstall can require selecting the file once. */
-    suspend fun readPublicPlaylistMirror(): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching { readPrivateMirror(PLAYLIST_MIRROR_FILENAME) }.getOrNull()
-            ?.let { return@withContext Result.success(it) }
-        persistedPlaylistMirrorUri()?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()?.let { return@withContext Result.success(it) }
-        }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) readMirrorViaMediaStore(PLAYLIST_MIRROR_FILENAME)
-            else readMirrorViaLegacyFile(PLAYLIST_MIRROR_FILENAME)
-        }
+    /** Recover from private snapshots first, including an empty library written by a clear. */
+    internal suspend fun <T : Any> readPlaylistRecoverySnapshot(
+        decode: (String) -> T?,
+        updatedAtMillis: (T) -> Long,
+    ): Result<T?> = withContext(Dispatchers.IO) {
+        val privateSnapshot = readNewestPlaylistSnapshot(
+            decode,
+            updatedAtMillis,
+            { readPrivateMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME) },
+            { readPrivateMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME) },
+        )
+        if (privateSnapshot.getOrNull() != null) return@withContext privateSnapshot
+
+        val externalSnapshot = readNewestPlaylistSnapshot(
+            decode,
+            updatedAtMillis,
+            { readPublicMirror(PLAYLIST_MIRROR_FILENAME, PUBLIC_EXPORT_SUBDIR) },
+            { readPublicMirror(PLAYLIST_RECOVERY_FILENAME, PUBLIC_EXPORT_SUBDIR) },
+            { persistedPlaylistMirrorUri()?.let { readTextFromUri(it) } },
+            { readPublicMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME, LEGACY_EXPORT_SUBDIR) },
+            { readPublicMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME, LEGACY_EXPORT_SUBDIR) },
+        )
+        if (externalSnapshot.isSuccess && externalSnapshot.getOrNull() == null) privateSnapshot else externalSnapshot
     }
 
-    suspend fun readPublicPlaylistRecovery(): Result<String?> = withContext(Dispatchers.IO) {
-        runCatching { readPrivateMirror(PLAYLIST_RECOVERY_FILENAME) }.getOrNull()
-            ?.let { return@withContext Result.success(it) }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) readMirrorViaMediaStore(PLAYLIST_RECOVERY_FILENAME)
-            else readMirrorViaLegacyFile(PLAYLIST_RECOVERY_FILENAME)
+    private suspend fun <T : Any> readNewestPlaylistSnapshot(
+        decode: (String) -> T?,
+        updatedAtMillis: (T) -> Long,
+        vararg candidates: suspend () -> String?,
+    ): Result<T?> {
+        var newest: T? = null
+        var firstFailure: Exception? = null
+        for (read in candidates) {
+            try {
+                val content = read() ?: continue
+                val snapshot = decode(content) ?: throw IOException("Invalid playlist snapshot")
+                if (newest == null || updatedAtMillis(snapshot) > updatedAtMillis(newest)) {
+                    newest = snapshot
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (firstFailure == null) firstFailure = error
+            }
         }
+        if (newest != null) return Result.success(newest)
+        return firstFailure?.let { Result.failure(it) } ?: Result.success(null)
     }
 
-    /** Reconnects a mirror selected via ACTION_OPEN_DOCUMENT so subsequent
-     * edits keep updating that exact file. */
+    private suspend fun readPublicMirror(filename: String, subdir: String): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            publicDownloadUri(filename, subdir)?.let { readTextFromUri(it) }
+        } else {
+            readMirrorViaLegacyFile(filename, subdir)
+        }
+
+    /** Keeps a mirror selected via ACTION_OPEN_DOCUMENT available for recovery. */
     fun rememberPlaylistMirrorUri(uri: Uri) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -426,11 +457,12 @@ class FileExportHelper @Inject constructor(
             .getString(MIRROR_URI_KEY, null)
             ?.let(Uri::parse)
 
-    private fun publicDownloadUri(filename: String): Uri? {
+    private fun publicDownloadUri(filename: String, subdir: String): Uri? {
         val resolver = context.contentResolver
+        val root = "${Environment.DIRECTORY_DOWNLOADS}/$subdir"
         val candidatePaths = listOf(
-            "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_BACKUP_SUBDIR/",
-            "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_EXPORT_SUBDIR/",
+            "$root/Backups/",
+            "$root/",
         )
         for (relativePath in candidatePaths) {
             val uri = resolver.query(
@@ -453,7 +485,7 @@ class FileExportHelper @Inject constructor(
 
     private fun writeMirrorViaMediaStore(filename: String, content: String) {
         val resolver = context.contentResolver
-        val existing = runCatching { publicDownloadUri(filename) }.getOrNull()
+        val existing = runCatching { publicDownloadUri(filename, PUBLIC_EXPORT_SUBDIR) }.getOrNull()
         if (existing != null) {
             val updated = runCatching {
                 resolver.openOutputStream(existing, "wt")?.use {
@@ -475,11 +507,6 @@ class FileExportHelper @Inject constructor(
             ?: throw IOException("Couldn't write $filename")
     }
 
-    private fun readMirrorViaMediaStore(filename: String): String? {
-        val uri = publicDownloadUri(filename) ?: return null
-        return context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-    }
-
     private fun writeMirrorViaLegacyFile(filename: String, content: String) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         if (!granted) throw SecurityException("Storage permission is required")
@@ -488,12 +515,13 @@ class FileExportHelper @Inject constructor(
         File(dir, filename).writeText(content)
     }
 
-    private fun readMirrorViaLegacyFile(filename: String): String? {
+    private fun readMirrorViaLegacyFile(filename: String, subdir: String): String? {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         if (!granted) throw SecurityException("Storage permission is required")
+        val root = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), subdir)
         val candidateDirs = listOf(
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), PUBLIC_BACKUP_SUBDIR),
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), PUBLIC_EXPORT_SUBDIR),
+            File(root, "Backups"),
+            root,
         )
         for (dir in candidateDirs) {
             val file = File(dir, filename)

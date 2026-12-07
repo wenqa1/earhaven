@@ -14,7 +14,8 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val MIRROR_TYPE = "lastwave-playlists"
+private const val MIRROR_TYPE = "earhaven-playlists"
+private const val LEGACY_MIRROR_TYPE = "lastwave-playlists"
 private const val MIRROR_SCHEMA = 4
 private const val TAG = "PlaylistPublicMirror"
 
@@ -39,7 +40,7 @@ data class PlaylistMirrorFile(
     val playlists: List<PlaylistMirrorEntry>,
 )
 
-/** Public Downloads/LastWave JSON mirror. Room remains the fast runtime
+/** Public Downloads/EarHaven JSON mirror. Room remains the fast runtime
  * source; this file is the uninstall and destructive-migration recovery. */
 @Singleton
 class PlaylistPublicMirror @Inject constructor(
@@ -57,24 +58,9 @@ class PlaylistPublicMirror @Inject constructor(
             return@withLock 0
         }
 
-        val primaryRead = fileExportHelper.readPublicPlaylistMirror()
-        primaryRead.exceptionOrNull()?.let { Log.w(TAG, "Primary playlist JSON read failed", it) }
-        val primaryContent = primaryRead.getOrNull()
-        val primaryMirror = primaryContent?.let(::decode)
-
-        val recoveryRead = fileExportHelper.readPublicPlaylistRecovery()
-        recoveryRead.exceptionOrNull()?.let { Log.w(TAG, "Recovery playlist JSON read failed", it) }
-        val recoveryContent = recoveryRead.getOrNull()
-        val recoveryMirror = recoveryContent?.let(::decode)
-        val mirror = listOfNotNull(primaryMirror, recoveryMirror).maxByOrNull { it.updatedAtMillis }
-
-        if (mirror == null && primaryContent == null && recoveryContent == null && primaryRead.isSuccess && recoveryRead.isSuccess) {
-            return@withLock 0
-        }
-        if (mirror == null) {
-            Log.e(TAG, "No valid playlist JSON snapshot was readable; Room was left unchanged")
-            return@withLock 0
-        }
+        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(::decode, PlaylistMirrorFile::updatedAtMillis)
+        recovery.exceptionOrNull()?.let { Log.w(TAG, "Playlist JSON recovery failed", it) }
+        val mirror = recovery.getOrNull() ?: return@withLock 0
 
         dao.upsertAll(mirror.playlists.map { it.toEntity() })
         mirror.playlists.size
@@ -92,7 +78,7 @@ class PlaylistPublicMirror @Inject constructor(
 
     suspend fun importAndMerge(content: String): Result<Int> = mutex.withLock {
         val mirror = decode(content)
-            ?: return@withLock Result.failure(IllegalArgumentException("Invalid LastWave playlist JSON"))
+            ?: return@withLock Result.failure(IllegalArgumentException("Invalid EarHaven playlist JSON"))
         try {
             dao.upsertAll(mirror.playlists.map { it.toEntity() })
             writeLocked(dao.getAll()).onFailure { error ->
@@ -106,7 +92,7 @@ class PlaylistPublicMirror @Inject constructor(
 
     private fun decode(content: String): PlaylistMirrorFile? = try {
         json.decodeFromString<PlaylistMirrorFile>(content)
-            .takeIf { it.type == MIRROR_TYPE && it.schemaVersion <= MIRROR_SCHEMA }
+            .takeIf { (it.type == MIRROR_TYPE || it.type == LEGACY_MIRROR_TYPE) && it.schemaVersion <= MIRROR_SCHEMA }
     } catch (e: Exception) {
         null
     }

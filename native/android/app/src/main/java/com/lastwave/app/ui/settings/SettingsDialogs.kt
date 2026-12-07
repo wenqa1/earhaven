@@ -289,6 +289,7 @@ internal fun LyricsProviderDialog(
     onSelect: (LyricsProvider) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val selectedProvider = current.takeIf { it.isAvailable } ?: LyricsProvider.AUTO
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_lyrics_provider)) },
@@ -303,8 +304,8 @@ internal fun LyricsProviderDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
-                LyricsProvider.entries.forEach { provider ->
-                    val selected = provider == current
+                LyricsProvider.availableEntries.forEach { provider ->
+                    val selected = provider == selectedProvider
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -317,12 +318,12 @@ internal fun LyricsProviderDialog(
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                provider.title,
+                                provider.titleRes?.let { stringResource(it) } ?: provider.title,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             )
                             Text(
-                                provider.subtitle,
+                                provider.subtitleRes?.let { stringResource(it) } ?: provider.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

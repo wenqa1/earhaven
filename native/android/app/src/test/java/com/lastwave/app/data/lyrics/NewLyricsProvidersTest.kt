@@ -1,12 +1,29 @@
 package com.lastwave.app.data.lyrics
 
 import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.data.local.LyricsProvider
 import okhttp3.OkHttpClient
 import org.junit.Test
 
 class NewLyricsProvidersTest {
 
     private val client = OkHttpClient()
+
+    @Test
+    fun customLyricsMigratesSavedPreferenceAndRequiresConfiguration() {
+        val expected = if (CustomLyricsApi.isConfigured) LyricsProvider.CUSTOM else LyricsProvider.AUTO
+        assertThat(LyricsProvider.fromId("lastwave")).isEqualTo(expected)
+        assertThat(LyricsProvider.fromId("custom")).isEqualTo(expected)
+        assertThat(LyricsProvider.CUSTOM in LyricsProvider.availableEntries).isEqualTo(CustomLyricsApi.isConfigured)
+        assertThat(LyricsProvider.fromId("apple_music")).isEqualTo(LyricsProvider.APPLE_MUSIC)
+    }
+
+    @Test
+    fun cachedLyricsRecognizeBothNamesForTheCustomProvider() {
+        assertThat(providerForSource("LastWave (Word-Sync)")).isEqualTo(LyricsProvider.CUSTOM)
+        assertThat(providerForSource("Custom Lyrics (Line-Sync)")).isEqualTo(LyricsProvider.CUSTOM)
+        assertThat(providerForSource("Apple Music (Line-Sync)")).isEqualTo(LyricsProvider.APPLE_MUSIC)
+    }
 
     // --- LyricsPlus ---
 

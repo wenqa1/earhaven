@@ -2,6 +2,7 @@ package com.lastwave.app.data.lyrics
 
 import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.artwork.awaitSuccessfulBodyOrNull
+import com.lastwave.app.data.local.LyricsProvider
 import com.lastwave.app.data.network.ITunesSearchClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
-private data class LastWaveLyricsResponse(
+private data class CustomLyricsResponse(
     val type: String? = null,
     val content: String? = null,
     val track: String? = null,
@@ -27,14 +28,14 @@ private data class LastWaveLyricsResponse(
 )
 
 /**
- * Syllable and line-synced Apple lyrics provided by LastWave backend.
+ * Optional lyrics server supporting TTML, LRC, and plain text.
  *
  * Configured via GitHub Actions secrets / BuildConfig:
- * - `LASTWAVE_LYRICS_TOKEN`: Access token passed via `X-Lyrics-Token` header.
- * - `LASTWAVE_LYRICS_URL`: Base backend URL.
+ * - `EARHAVEN_LYRICS_TOKEN`: Access token passed via `X-Lyrics-Token` header.
+ * - `EARHAVEN_LYRICS_URL`: HTTPS base URL for the server's `/lyrics` endpoint.
  */
 @Singleton
-class LastWaveLyricsApi @Inject constructor(
+class CustomLyricsApi @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val iTunesSearchClient: ITunesSearchClient,
 ) {
@@ -44,11 +45,9 @@ class LastWaveLyricsApi @Inject constructor(
         coerceInputValues = true
     }
 
-    private val baseUrl: String
-        get() = BuildConfig.LASTWAVE_LYRICS_URL.trimEnd('/')
-
-    private val token: String
-        get() = BuildConfig.LASTWAVE_LYRICS_TOKEN
+    private val lyricsHttpClient by lazy {
+        okHttpClient.newBuilder().followRedirects(false).build()
+    }
 
     suspend fun fetchLyrics(
         title: String,
@@ -67,7 +66,7 @@ class LastWaveLyricsApi @Inject constructor(
         durationSeconds: Int? = null,
         isrc: String? = null,
     ): Pair<String?, LyricsResult.Success>? = withContext(Dispatchers.IO) {
-        if (title.isBlank() || token.isBlank() || baseUrl.isBlank()) return@withContext null
+        if (title.isBlank() || !isConfigured) return@withContext null
 
         val song = iTunesSearchClient.searchBestMatch(title, artist, durationSeconds)
             ?: return@withContext null
@@ -88,8 +87,8 @@ class LastWaveLyricsApi @Inject constructor(
         title: String? = null,
         artist: String? = null,
     ): LyricsResult.Success? = withContext(Dispatchers.IO) {
-        if (id.isBlank() || token.isBlank() || baseUrl.isBlank()) return@withContext null
-        val urlBuilder = "$baseUrl/lyrics".toHttpUrlOrNull()?.newBuilder() ?: return@withContext null
+        if (id.isBlank() || !isConfigured) return@withContext null
+        val urlBuilder = endpoint?.newBuilder() ?: return@withContext null
         urlBuilder.addQueryParameter("id", id)
         if (!isrc.isNullOrBlank()) {
             urlBuilder.addQueryParameter("isrc", isrc)
@@ -103,14 +102,14 @@ class LastWaveLyricsApi @Inject constructor(
 
         val request = Request.Builder()
             .url(urlBuilder.build())
-            .header("X-Lyrics-Token", token)
-            .header("User-Agent", USER_AGENT)
+            .header("X-Lyrics-Token", BuildConfig.EARHAVEN_LYRICS_TOKEN)
+            .header("User-Agent", LYRICS_USER_AGENT)
             .header("Accept", "application/json")
             .get()
             .build()
 
         val body = try {
-            okHttpClient.newCall(request).awaitSuccessfulBodyOrNull() ?: return@withContext null
+            lyricsHttpClient.newCall(request).awaitSuccessfulBodyOrNull() ?: return@withContext null
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
@@ -132,14 +131,14 @@ class LastWaveLyricsApi @Inject constructor(
                     isWordSynced = hasWordTiming,
                     plainLyrics = ttmlLines.joinToString("\n") { it.text },
                     isInstrumental = false,
-                    source = if (hasWordTiming) "LastWave (Word-Sync)" else "LastWave (Line-Sync)",
+                    source = "${LyricsProvider.CUSTOM.title} (${if (hasWordTiming) "Word" else "Line"}-Sync)",
                 )
             }
         }
 
         // 2. Parse JSON response envelope for LRC or plain text
         val response = try {
-            json.decodeFromString<LastWaveLyricsResponse>(trimmed)
+            json.decodeFromString<CustomLyricsResponse>(trimmed)
         } catch (_: Exception) {
             null
         }
@@ -155,7 +154,7 @@ class LastWaveLyricsApi @Inject constructor(
                 isWordSynced = false,
                 plainLyrics = lrcLines.joinToString("\n") { it.text },
                 isInstrumental = false,
-                source = "LastWave (Line-Sync)",
+                source = "${LyricsProvider.CUSTOM.title} (Line-Sync)",
             )
         }
 
@@ -167,7 +166,7 @@ class LastWaveLyricsApi @Inject constructor(
                 isWordSynced = false,
                 plainLyrics = content.trim(),
                 isInstrumental = false,
-                source = "LastWave (Plain)",
+                source = "${LyricsProvider.CUSTOM.title} (Plain)",
             )
         }
 
@@ -199,6 +198,16 @@ class LastWaveLyricsApi @Inject constructor(
     }
 
     companion object {
-        private const val USER_AGENT = "LastWave-Android/1.0"
+        private val endpoint = BuildConfig.EARHAVEN_LYRICS_URL.trim().trimEnd('/')
+            .toHttpUrlOrNull()
+            ?.takeIf {
+                it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+            }
+            ?.newBuilder()
+            ?.addPathSegment("lyrics")
+            ?.build()
+
+        internal val isConfigured: Boolean
+            get() = endpoint != null && BuildConfig.EARHAVEN_LYRICS_TOKEN.isNotBlank()
     }
 }

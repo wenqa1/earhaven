@@ -1,4 +1,4 @@
-# 耳畔 EarHaven 从零重建方案
+# 静听从零重建方案
 
 > **历史归档**：本文保留早期 Flutter 方案及当时的任务、设计状态，供历史查阅，不作为当前原生工程的执行清单。当前架构与开发命令见[原生开发说明](DEVELOPMENT.md)，功能进度和验收结果见 [Android 路线图](native-android-roadmap.md)。
 
@@ -8,13 +8,13 @@
 
 把自己存在手机和家里飞牛 NAS 的 ASMR 音频整理成资料库，让睡前流程只要三步。找到想听的内容、选「播完这条」或设定时长、锁屏继续听。下次打开，能从上次的位置接着听。
 
-以网易云音乐的队列、收藏、最近播放和迷你播放器为交互参考。Wenku8 提供内容排版灵感，Folia 提供沉浸播放的视觉参考。耳畔使用原创界面、图标和配色。媒体来源是用户主动选取的本机文件或自有存储。参考项目 [Wenku8](https://github.com/mikufoxxx/Wenku8_Flutter) · [Folia](https://github.com/chthollyphile/folia-major)。
+以网易云音乐的队列、收藏、最近播放和迷你播放器为交互参考。Wenku8 提供内容排版灵感，Folia 提供沉浸播放的视觉参考。静听使用原创界面、图标和配色。媒体来源是用户主动选取的本机文件或自有存储。参考项目 [Wenku8](https://github.com/mikufoxxx/Wenku8_Flutter) · [Folia](https://github.com/chthollyphile/folia-major)。
 
 保留 WorkBuddy 对话中的要求，包括三套可切换的首页、按博主文件夹归类、逐条和批量打标签、视频自动提取音轨并生成可更换封面、FTP/SFTP 后续支持，以及 GitHub 开源维护。
 
 ## 新工程与旧版本
 
-- 从 `.local/` 的工具链生成全新的 Flutter 工程。页面、状态、原生配置、数据表、依赖声明、测试和构建脚本全部重新建立。把原对话确认的需求和耳畔品牌作为输入。
+- 从 `.local/` 的工具链生成全新的 Flutter 工程。页面、状态、原生配置、数据表、依赖声明、测试和构建脚本全部重新建立。把原对话确认的需求和静听品牌作为输入。
 - 仓库根目录是唯一工程入口，变更通过 PR 进入主分支。旧提交留作历史，评审时可以直接看完整的新工程。首发建议用 `v0.2.0`，避免与历史版本混淆。 [GitHub 仓库](https://github.com/wenqa1/earhaven)
 - 旧 APK 本地归档。旧版使用调试签名，新版使用正式签名。保留 `com.pcxx.earhaven` 作为默认包名，发布前核对旧包的签名和安装升级路径，必要时明确要求先卸载旧演示版。
 
@@ -24,7 +24,7 @@
 
 浅色沿用「静听」的暖白 `#F9F5EE` 和珊瑚红 `#A6382D`。默认深色按确认的示意图采用蓝黑 `#10141B` 和雾紫 `#C6B8FF`。封面承担视觉重点，长中文标题允许换行，主要按钮采用实底。关键控件以 48dp 为触控目标，正文和辅助文字对底色至少 4.5:1，图标按钮提供读屏标签，并尊重系统减少动态效果。
 
-以网易云音乐为主组织「资料库 → 迷你播放器 → 全屏播放器」，收藏与播放进度在入口间共用，后续沿同一结构增加队列、最近收听和自建歌单。Wenku8 的书架组织方式转成耳畔的博主卡片与系列分组。Folia 的音画表现转成可切换的低亮度沉浸播放器。 [网易云音乐](https://apps.apple.com/cn/app/id590338362) · [Wenku8](https://github.com/mikufoxxx/Wenku8_Flutter) · [Folia](https://github.com/chthollyphile/folia-major)
+以网易云音乐为主组织「资料库 → 迷你播放器 → 全屏播放器」，收藏与播放进度在入口间共用，后续沿同一结构增加队列、最近收听和自建歌单。Wenku8 的书架组织方式转成静听的博主卡片与系列分组。Folia 的音画表现转成可切换的低亮度沉浸播放器。[网易云音乐](https://apps.apple.com/cn/app/id590338362) · [Wenku8](https://github.com/mikufoxxx/Wenku8_Flutter) · [Folia](https://github.com/chthollyphile/folia-major)
 
 首次打开内置 6 段合成试听，分为 3 个示例博主和 4 个系列，时长来自实际音频。资料库、播放器均可收藏，音频列表支持多选并批量添加标签。
 

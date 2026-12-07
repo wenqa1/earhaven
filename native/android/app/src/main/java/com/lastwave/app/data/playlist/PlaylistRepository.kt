@@ -771,7 +771,7 @@ class PlaylistRepository @Inject constructor(
         syncPublicMirrorInBackground()
     }
 
-    /** Explicit export only: writes the playlist JSON to Download/LastWave. */
+    /** Explicit export only: writes the playlist JSON to Download/EarHaven/Backups. */
     suspend fun exportPublicMirror(): Result<Unit> = withContext(Dispatchers.IO) {
         publicMirrorExportMutex.withLock {
             val content = try {
