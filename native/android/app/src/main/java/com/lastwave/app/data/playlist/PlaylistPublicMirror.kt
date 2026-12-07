@@ -58,13 +58,9 @@ class PlaylistPublicMirror @Inject constructor(
             return@withLock 0
         }
 
-        val primaryRead = fileExportHelper.readPublicPlaylistMirror(::decode)
-        primaryRead.exceptionOrNull()?.let { Log.w(TAG, "Primary playlist JSON read failed", it) }
-
-        val recoveryRead = fileExportHelper.readPublicPlaylistRecovery(::decode)
-        recoveryRead.exceptionOrNull()?.let { Log.w(TAG, "Recovery playlist JSON read failed", it) }
-        val mirror = listOfNotNull(primaryRead.getOrNull(), recoveryRead.getOrNull())
-            .maxByOrNull { it.updatedAtMillis } ?: return@withLock 0
+        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(::decode, PlaylistMirrorFile::updatedAtMillis)
+        recovery.exceptionOrNull()?.let { Log.w(TAG, "Playlist JSON recovery failed", it) }
+        val mirror = recovery.getOrNull() ?: return@withLock 0
 
         dao.upsertAll(mirror.playlists.map { it.toEntity() })
         mirror.playlists.size

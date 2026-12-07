@@ -385,43 +385,53 @@ class FileExportHelper @Inject constructor(
         }
     }
 
-    /** Reads the public mirror automatically when Android still grants
-     * access. A clean reinstall can require selecting the file once. */
-    suspend fun <T : Any> readPublicPlaylistMirror(decode: (String) -> T?): Result<T?> = withContext(Dispatchers.IO) {
-        readPlaylistSnapshot(
+    /** Recover from private snapshots first, including an empty library written by a clear. */
+    internal suspend fun <T : Any> readPlaylistRecoverySnapshot(
+        decode: (String) -> T?,
+        updatedAtMillis: (T) -> Long,
+    ): Result<T?> = withContext(Dispatchers.IO) {
+        val privateSnapshot = readNewestPlaylistSnapshot(
             decode,
+            updatedAtMillis,
             { readPrivateMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME) },
+            { readPrivateMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME) },
+        )
+        if (privateSnapshot.getOrNull() != null) return@withContext privateSnapshot
+
+        val externalSnapshot = readNewestPlaylistSnapshot(
+            decode,
+            updatedAtMillis,
             { readPublicMirror(PLAYLIST_MIRROR_FILENAME, PUBLIC_EXPORT_SUBDIR) },
+            { readPublicMirror(PLAYLIST_RECOVERY_FILENAME, PUBLIC_EXPORT_SUBDIR) },
             { persistedPlaylistMirrorUri()?.let { readTextFromUri(it) } },
             { readPublicMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME, LEGACY_EXPORT_SUBDIR) },
-        )
-    }
-
-    suspend fun <T : Any> readPublicPlaylistRecovery(decode: (String) -> T?): Result<T?> = withContext(Dispatchers.IO) {
-        readPlaylistSnapshot(
-            decode,
-            { readPrivateMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME) },
-            { readPublicMirror(PLAYLIST_RECOVERY_FILENAME, PUBLIC_EXPORT_SUBDIR) },
             { readPublicMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME, LEGACY_EXPORT_SUBDIR) },
         )
+        if (externalSnapshot.isSuccess && externalSnapshot.getOrNull() == null) privateSnapshot else externalSnapshot
     }
 
-    private suspend fun <T : Any> readPlaylistSnapshot(
+    private suspend fun <T : Any> readNewestPlaylistSnapshot(
         decode: (String) -> T?,
+        updatedAtMillis: (T) -> Long,
         vararg candidates: suspend () -> String?,
     ): Result<T?> {
-        var failure: Exception? = null
+        var newest: T? = null
+        var firstFailure: Exception? = null
         for (read in candidates) {
             try {
                 val content = read() ?: continue
-                return Result.success(decode(content) ?: throw IOException("Invalid playlist snapshot"))
+                val snapshot = decode(content) ?: throw IOException("Invalid playlist snapshot")
+                if (newest == null || updatedAtMillis(snapshot) > updatedAtMillis(newest)) {
+                    newest = snapshot
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (failure == null) failure = error
+                if (firstFailure == null) firstFailure = error
             }
         }
-        return failure?.let { Result.failure(it) } ?: Result.success(null)
+        if (newest != null) return Result.success(newest)
+        return firstFailure?.let { Result.failure(it) } ?: Result.success(null)
     }
 
     private suspend fun readPublicMirror(filename: String, subdir: String): String? =

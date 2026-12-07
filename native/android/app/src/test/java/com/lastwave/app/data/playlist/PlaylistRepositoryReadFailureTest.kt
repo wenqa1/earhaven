@@ -96,7 +96,7 @@ class PlaylistRepositoryReadFailureTest {
     @Test
     fun transientReadFailureThrowsInsteadOfServingStaleMirror() = runTest {
         coEvery { dao.getAll() } throws IllegalStateException("database locked")
-        coEvery { fileExportHelper.readPublicPlaylistMirror<PlaylistMirrorFile>(any()) } answers {
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } answers {
             Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))
         }
 
@@ -412,12 +412,11 @@ class PlaylistRepositoryReadFailureTest {
         var stored = emptyList<SavedPlaylistEntity>()
         coEvery { dao.getAll() } answers { stored }
         coEvery { dao.upsertAll(any()) } answers { stored = firstArg() }
-        coEvery { fileExportHelper.readPublicPlaylistMirror<PlaylistMirrorFile>(any()) } coAnswers {
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } coAnswers {
             recovering.complete(Unit)
             allowRecovery.await()
             Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))
         }
-        coEvery { fileExportHelper.readPublicPlaylistRecovery<PlaylistMirrorFile>(any()) } returns Result.success(null)
         coEvery { fileExportHelper.writePublicPlaylistMirrorToDownloads(any()) } coAnswers {
             exported.complete(firstArg())
             allowExport.await()
