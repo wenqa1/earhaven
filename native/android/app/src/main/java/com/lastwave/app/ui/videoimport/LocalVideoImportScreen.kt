@@ -103,8 +103,12 @@ internal fun LocalVideoImportScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editing = state.editing
     val canLeave = !state.saving
-    val back = { if (canLeave) onBack() }
     val openNowPlaying = LocalOpenNowPlaying.current
+    val close: () -> Unit = {
+        onBack()
+        if (viewModel.shouldReopenPlayerAfterEdit()) openNowPlaying()
+    }
+    val back = { if (canLeave) close() }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.load(uri)
     }
@@ -116,10 +120,7 @@ internal fun LocalVideoImportScreen(
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     LaunchedEffect(state.result) {
-        if (editing && state.result != null) {
-            onBack()
-            if (viewModel.shouldReopenPlayerAfterEdit()) openNowPlaying()
-        }
+        if (editing && state.result != null) close()
     }
 
     PredictiveBackScreen(onBack = back) {
