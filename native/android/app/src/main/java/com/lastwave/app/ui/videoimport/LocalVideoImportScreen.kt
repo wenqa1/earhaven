@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -100,7 +101,7 @@ internal fun LocalVideoImportScreen(
     viewModel: LocalVideoImportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val editing = viewModel.editing
+    val editing = state.editing
     val canLeave = !state.saving
     val back = { if (canLeave) onBack() }
     val openNowPlaying = LocalOpenNowPlaying.current
@@ -117,7 +118,7 @@ internal fun LocalVideoImportScreen(
     LaunchedEffect(state.result) {
         if (editing && state.result != null) {
             onBack()
-            if (viewModel.isEditingCurrentVideo()) openNowPlaying()
+            if (viewModel.shouldReopenPlayerAfterEdit()) openNowPlaying()
         }
     }
 
@@ -391,7 +392,7 @@ private fun CoverControls(
                     ) {
                         video.frames.forEach { frame ->
                             VideoFrameOption(
-                                frame, selected = cover?.bitmap === frame.bitmap, enabled = enabled,
+                                frame, selected = cover?.timeMs == frame.timeMs, enabled = enabled,
                                 onClick = { onSelectFrame(frame) }, modifier = Modifier.weight(1f),
                             )
                         }
@@ -400,8 +401,10 @@ private fun CoverControls(
                 if (video.durationMs > 1L) {
                     val label = stringResource(R.string.video_audio_choose_frame)
                     val end = (video.durationMs - 1L).toFloat()
-                    var time by remember(video.uri, cover?.timeMs) {
-                        mutableFloatStateOf((cover?.timeMs ?: video.durationMs / 2L).toFloat().coerceIn(0f, end))
+                    val selectedTime = (cover?.timeMs ?: video.durationMs / 2L).toFloat().coerceIn(0f, end)
+                    var time by remember(video.uri) { mutableFloatStateOf(selectedTime) }
+                    LaunchedEffect(selectedTime, enabled) {
+                        if (enabled) time = selectedTime
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(label, Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -410,19 +413,29 @@ private fun CoverControls(
                     Slider(
                         value = time,
                         onValueChange = { time = it },
-                        onValueChangeFinished = { onSelectTime(time.toLong()) },
+                        onValueChangeFinished = hapticClick(HapticFeedbackType.Confirm) { onSelectTime(time.toLong()) },
                         valueRange = 0f..end,
                         enabled = enabled,
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = hapticClick(action = onPickPhoto), enabled = enabled) {
+                    FilledTonalButton(
+                        onClick = hapticClick(action = onPickPhoto),
+                        enabled = enabled,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.surface.copy(alpha = 0.62f),
+                            contentColor = colors.onSurface,
+                        ),
+                    ) {
                         Icon(Icons.Filled.Image, null, Modifier.size(18.dp))
                         Text(stringResource(R.string.video_audio_choose_photo), Modifier.padding(start = 6.dp))
                     }
                     if (video.suggestedFrame != null) {
-                        TextButton(onClick = hapticClick(action = onSelectSuggested), enabled = enabled) {
+                        FilledTonalButton(
+                            onClick = hapticClick(HapticFeedbackType.Confirm, onSelectSuggested),
+                            enabled = enabled,
+                        ) {
                             Text(stringResource(R.string.video_audio_auto_cover))
                         }
                     }

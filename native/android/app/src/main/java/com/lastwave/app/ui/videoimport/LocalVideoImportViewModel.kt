@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal data class LocalVideoImportState(
+    val coverEditUrl: String? = null,
     val video: VideoAudioSource? = null,
     val cover: CoverSelection? = null,
     val result: GeneratedTrack? = null,
@@ -41,6 +42,7 @@ internal data class LocalVideoImportState(
     val downloadPercent: Int? = null,
     val error: Int? = null,
 ) {
+    val editing: Boolean get() = coverEditUrl != null
     val busy: Boolean get() = progressMessage != null
     val saving: Boolean get() = progressMessage == R.string.local_video_saving
 }
@@ -57,10 +59,9 @@ internal class LocalVideoImportViewModel @Inject constructor(
     private val editUrl = savedState.get<String>("edit")
     private val remoteUri = savedState.get<String>("remote")?.let(Uri::parse)
     private val downloadId = savedState.get<String>("download")
-    val editing = editUrl != null
     val canSelectFile = editUrl == null && remoteUri == null && downloadId == null
 
-    private val _state = MutableStateFlow(LocalVideoImportState())
+    private val _state = MutableStateFlow(LocalVideoImportState(coverEditUrl = editUrl))
     val state = _state.asStateFlow()
     private var preview: VideoAudioSnapshot? = null
     private var downloadAttempt: String? = null
@@ -72,6 +73,7 @@ internal class LocalVideoImportViewModel @Inject constructor(
     fun load(localUri: Uri? = null) {
         if (_state.value.busy || (canSelectFile && localUri == null)) return
         _state.value = LocalVideoImportState(
+            coverEditUrl = editUrl,
             progressMessage = if (remoteUri != null) R.string.webdav_video_downloading else R.string.video_audio_reading,
         )
         viewModelScope.launch {
@@ -102,10 +104,12 @@ internal class LocalVideoImportViewModel @Inject constructor(
                     else -> importer.inspectForImport(checkNotNull(localUri))
                 }
                 preview = video.snapshot
+                val coverEditUrl = editUrl ?: video.savedTrack?.url?.takeIf { downloadId != null }
                 _state.value = LocalVideoImportState(
+                    coverEditUrl = coverEditUrl,
                     video = video,
                     cover = video.suggestedFrame
-                        ?.takeIf { !editing && video.currentArtwork == null }
+                        ?.takeIf { coverEditUrl == null && video.currentArtwork == null }
                         ?.asSelection(automatic = true),
                 )
             } catch (cancelled: CancellationException) {
@@ -115,6 +119,7 @@ internal class LocalVideoImportViewModel @Inject constructor(
                 releasePreview()
                 val fallback = if (remoteUri != null) R.string.webdav_video_read_failed else R.string.video_audio_read_failed
                 _state.value = LocalVideoImportState(
+                    coverEditUrl = editUrl,
                     error = (error as? WebDavException)?.problem?.messageRes() ?: error.videoAudioMessage(fallback),
                 )
             }
@@ -163,12 +168,12 @@ internal class LocalVideoImportViewModel @Inject constructor(
     fun save() {
         val before = _state.value
         val video = before.video ?: return
-        if (before.busy || (editing && before.cover == null)) return
+        if (before.busy || (before.editing && before.cover == null)) return
         _state.value = before.copy(progressMessage = R.string.local_video_saving, error = null)
         viewModelScope.launch {
             try {
-                val track = if (editUrl == null) importer.importVideo(video, before.cover?.bitmap)
-                else importer.saveVideoCover(editUrl, checkNotNull(before.cover).bitmap)
+                val track = if (before.coverEditUrl == null) importer.importVideo(video, before.cover?.bitmap)
+                else importer.saveVideoCover(before.coverEditUrl, checkNotNull(before.cover).bitmap)
                 if (before.cover != null) player.updateLocalVideoArtwork(track.url, track.artworkUrl)
                 if (downloadId != null) {
                     try {
@@ -180,7 +185,7 @@ internal class LocalVideoImportViewModel @Inject constructor(
                     }
                 }
                 releasePreview()
-                _state.value = LocalVideoImportState(result = track)
+                _state.value = LocalVideoImportState(coverEditUrl = before.coverEditUrl, result = track)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -204,7 +209,7 @@ internal class LocalVideoImportViewModel @Inject constructor(
         return player.state.value.current?.mediaIdKey() == playable.mediaIdKey()
     }
 
-    fun isEditingCurrentVideo(): Boolean =
+    fun shouldReopenPlayerAfterEdit(): Boolean =
         editUrl != null && player.state.value.current?.hasLocalVideoUrl(editUrl) == true
 
     private fun releasePreview() {
