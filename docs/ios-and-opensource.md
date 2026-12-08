@@ -14,7 +14,7 @@ iOS 后续使用系统文件导入、AVFoundation 播放与平台媒体控制，
 
 静听及 Android 派生代码按 GNU GPL 第三版（GPL-3.0-only）分发。[项目许可证](../LICENSE) · [开源与致谢](../README.md#开源与致谢) · [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)
 
-- 保留源文件中的原作者版权、许可说明和贡献者署名。
+- 保留源文件中的版权、许可说明和贡献者署名。
 - 第三方代码、字体和原生库继续适用各自许可，见 [Android 第三方声明](../native/android/THIRD-PARTY-NOTICES.md)。
 - 分发应用时，按适用的 GPL 条款提供对应源码、必要的构建和安装材料及许可证；第三方组件所需的材料一并保留。
 - 早期已按 Apache 2.0 发布的版本保留原有授权，[原许可证文本](licenses/apache-2.0-legacy.txt)仅作历史记录，不是当前主项目的许可证。

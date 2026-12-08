@@ -16,6 +16,8 @@ import android.provider.OpenableColumns
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.playback.MediaType
+import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -60,6 +62,7 @@ internal class VideoAudioException(val problem: VideoAudioProblem) : IOException
 internal class VideoAudioImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val library: LocalMusicLibrary,
+    private val videoUriPermissions: LocalVideoUriPermissions = LocalVideoUriPermissions(context),
 ) {
     suspend fun savedConversion(uri: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
         cleanupStaleVideoAudioStagingFiles(context.cacheDir)
@@ -75,6 +78,21 @@ internal class VideoAudioImporter @Inject constructor(
     suspend fun snapshot(uri: Uri, destination: File): ByteArray = withContext(Dispatchers.IO) {
         readSourceDigest(uri, destination)
     }
+
+    suspend fun originalVideoTrack(uri: Uri, knownVideo: VideoAudioSource? = null): PlayableTrack =
+        withContext(Dispatchers.IO) {
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+            val known = knownVideo?.takeIf { it.uri == uri && it.snapshot == null }
+            val title = known?.title ?: videoTitle(readDocumentName(uri))
+            videoUriPermissions.take(uri)
+            PlayableTrack(
+                title = title,
+                artist = AppLocaleManager.wrap(context).getString(R.string.local_video_title),
+                playbackUrl = uri.toString(),
+                durationMs = known?.durationMs?.takeIf { it > 0L },
+                mediaType = MediaType.LOCAL_VIDEO,
+            )
+        }
 
     suspend fun inspect(uri: Uri, snapshot: VideoAudioSnapshot? = null): VideoAudioSource = withContext(Dispatchers.IO) {
         if (snapshot == null && uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
@@ -104,9 +122,7 @@ internal class VideoAudioImporter @Inject constructor(
             }
         }.orEmpty()
         val name = if (snapshot == null) readDocumentName(uri) else uri.lastPathSegment
-        val title = name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
-            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
-        VideoAudioSource(uri, title, durationMs, middleFirst.sortedBy { it.timeMs },
+        VideoAudioSource(uri, videoTitle(name), durationMs, middleFirst.sortedBy { it.timeMs },
             middleFirst.maxByOrNull { coverScore(it.bitmap) }, snapshot)
     }
 
@@ -365,6 +381,10 @@ internal class VideoAudioImporter @Inject constructor(
     private fun readDocumentName(uri: Uri): String? =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun videoTitle(name: String?): String =
+        name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
+            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
 
     private fun MediaFormat.durationUs(): Long? =
         if (containsKey(MediaFormat.KEY_DURATION)) getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null

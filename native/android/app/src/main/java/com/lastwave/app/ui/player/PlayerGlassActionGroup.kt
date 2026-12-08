@@ -25,6 +25,7 @@ import com.lastwave.app.ui.theme.liquidGlass
 @Composable
 internal fun PlayerGlassActionGroup(
     modifier: Modifier = Modifier,
+    useDarkFallback: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val backdrop = LocalLiquidGlassBackdrop.current.takeIf { isLiquidGlassBackdropSupported() }
@@ -32,8 +33,12 @@ internal fun PlayerGlassActionGroup(
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = if (backdrop != null) Color.Transparent else colors.surfaceContainerHigh,
-        contentColor = if (backdrop != null) Color.White else colors.onSurface,
+        color = when {
+            backdrop != null -> Color.Transparent
+            useDarkFallback -> Color(0xFF242428)
+            else -> colors.surfaceContainerHigh
+        },
+        contentColor = if (backdrop != null || useDarkFallback) Color.White else colors.onSurface,
     ) {
         val glass = if (backdrop != null) {
             Modifier.liquidGlass(
@@ -41,8 +46,8 @@ internal fun PlayerGlassActionGroup(
                 luminanceAnimation = 0.5f,
                 shape = CircleShape,
                 interactive = false,
-                minScrim = 0.57f,
-                maxScrim = 0.67f,
+                minScrim = if (useDarkFallback) 0.62f else 0.57f,
+                maxScrim = if (useDarkFallback) 0.68f else 0.67f,
                 forceDark = true,
             )
         } else {

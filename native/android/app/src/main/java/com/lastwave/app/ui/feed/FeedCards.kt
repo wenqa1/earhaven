@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -139,6 +140,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lastwave.app.ui.feed.cards.CardTokens
+import com.lastwave.app.ui.shell.rememberLiquidRailState
 import com.lastwave.app.ui.feed.cards.CardTextArea
 import com.lastwave.app.ui.feed.cards.rememberSquareCardWidth
 import com.lastwave.app.ui.feed.cards.rememberWideCardWidth
@@ -418,60 +420,77 @@ internal fun FeedMediaCard(
     cardWidth: androidx.compose.ui.unit.Dp = rememberSquareCardWidth(),
 ) {
     val haptics = LocalHapticFeedback.current
-    val coverHeight = cardWidth
+    val glass = rememberLiquidRailState()
+    val fallback = rememberArtworkGlassFallback(glass)
+    val shape = RoundedCornerShape(22.dp)
+    val labelShape = RoundedCornerShape(15.dp)
+    val colors = MaterialTheme.colorScheme
+    val insideCover = glass != null || fallback != null
+    val hasActions = badgeText != null || onPlayClick != null
     Column(
-        modifier = Modifier
-            .width(cardWidth)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onLongClick = onLongClick,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-            ),
+        modifier = Modifier.width(cardWidth).clip(shape).combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onLongClick = onLongClick,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        ),
     ) {
-        Box(modifier = Modifier.width(cardWidth).height(coverHeight)) {
-            // No onClick here on purpose: the outer Column's combinedClickable
-            // owns tap + long-press for the whole card. An inner clickable
-            // Surface would swallow the press and starve the long-press tray.
-            Surface(
-                shape = RoundedCornerShape(CardTokens.coverCornerRadius),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxSize(),
+        Box(Modifier.fillMaxWidth().clip(shape)) {
+            Box(
+                Modifier.matchParentSize().feedArtworkSource(glass, fallback)
+                    .background(colors.surfaceContainerHigh),
             ) {
-                Box(Modifier.fillMaxSize()) {
-                    ArtworkImage(
-                        name = title,
-                        artist = subtitle,
-                        embeddedUrl = artworkUrl,
-                        fallbackIcon = fallbackIcon,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (badgeText != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp),
-                        ) {
-                            Text(
-                                badgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
+                ArtworkImage(title, subtitle, artworkUrl, fallbackIcon, modifier = Modifier.fillMaxSize())
+            }
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = cardWidth).padding(7.dp),
+                verticalArrangement = if (hasActions) Arrangement.SpaceBetween else Arrangement.Bottom,
+            ) {
+                if (hasActions) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (badgeText != null) {
+                            Text(badgeText, Modifier.weight(1f, fill = false)
+                                .feedArtworkGlass(glass, CircleShape, fallback)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall, color = Color.White,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (onPlayClick != null) {
+                            Box(Modifier.feedArtworkGlass(glass, CircleShape, fallback)) {
+                                IconButton(onClick = onPlayClick, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.pd_play), tint = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (insideCover) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 6.dp).feedArtworkGlass(glass, labelShape, fallback)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (subtitle.isNotBlank()) {
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.91f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(CardTokens.coverToTextGap))
-        CardTextArea(title = title, infoLine = subtitle)
+        if (!insideCover) {
+            Spacer(Modifier.height(CardTokens.coverToTextGap))
+            CardTextArea(title = title, infoLine = subtitle)
+        }
     }
 }
 

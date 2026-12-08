@@ -137,6 +137,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -278,6 +279,7 @@ import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
@@ -338,6 +340,10 @@ enum class FullPlayerTab {
 
 val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> {
     error("MusicPlayer is only available inside PlayerHost")
+}
+
+internal val LocalOpenNowPlaying = staticCompositionLocalOf<() -> Unit> {
+    error("Now Playing is only available inside PlayerHost")
 }
 
 internal val LocalOpenSleepTimer = staticCompositionLocalOf<() -> Unit> {
@@ -422,7 +428,9 @@ fun PlayerHost(
         }
     }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val keepLyricsAwake = lyricsOpen && settings.keepLyricsScreenAwake
+    val keepVideoAwake = expanded && currentTab == FullPlayerTab.NOW_PLAYING &&
+        state.current?.isLocalVideo() == true && state.isPlaying
+    val keepPlayerAwake = keepVideoAwake || (lyricsOpen && settings.keepLyricsScreenAwake)
     val currentView = androidx.compose.ui.platform.LocalView.current
     val darkChrome = LocalIsDarkTheme.current || (expanded && state.current != null)
     SideEffect {
@@ -436,12 +444,12 @@ fun PlayerHost(
             }
         }
     }
-    DisposableEffect(keepLyricsAwake) {
-        if (keepLyricsAwake) {
+    DisposableEffect(currentView, keepPlayerAwake) {
+        if (keepPlayerAwake) {
             currentView.keepScreenOn = true
         }
         onDispose {
-            if (keepLyricsAwake) {
+            if (keepPlayerAwake) {
                 currentView.keepScreenOn = false
             }
         }
@@ -454,6 +462,13 @@ fun PlayerHost(
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
             expanded = true
+        }
+    }
+    val openNowPlaying = remember(expandPlayer) {
+        {
+            currentTab = FullPlayerTab.NOW_PLAYING
+            playerLyrics = false
+            expandPlayer()
         }
     }
     val requestAddToPlaylist = remember(viewModel) {
@@ -616,6 +631,7 @@ fun PlayerHost(
     }
     CompositionLocalProvider(
         LocalMusicPlayer provides viewModel.player,
+        LocalOpenNowPlaying provides openNowPlaying,
         LocalOpenSleepTimer provides openSleepTimer,
         LocalAddToPlaylist provides requestAddToPlaylist,
         LocalShowLastQueueRemovalUndo provides showLastQueueRemovalUndo,
@@ -953,6 +969,10 @@ internal fun PlayerArtwork(
     Box(modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
         if (track.isWebDavTrack()) {
             Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Box
+        }
+        if (track.isLocalVideo()) {
+            Icon(Icons.Filled.VideoFile, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Box
         }
         ArtworkImage(

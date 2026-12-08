@@ -154,6 +154,7 @@ import kotlin.random.Random
 enum class MediaType {
     SONG,
     PODCAST_EPISODE,
+    LOCAL_VIDEO,
 }
 
 @Serializable
@@ -177,6 +178,18 @@ data class PlayableTrack(
 
 internal fun PlayableTrack.isWebDavTrack(): Boolean =
     playbackUrl?.startsWith("$WEBDAV_SCHEME://") == true
+
+internal fun PlayableTrack.isLocalVideo(): Boolean = mediaType == MediaType.LOCAL_VIDEO
+
+internal fun PlayableTrack.withSafeExternalMetadata(context: android.content.Context): PlayableTrack =
+    if (isLocalVideo()) copy(
+        title = context.getString(com.lastwave.app.R.string.local_video_title),
+        artist = "",
+        album = null,
+        artworkUrl = null,
+        playbackUrl = null,
+        playbackMimeType = null,
+    ) else this
 
 @Serializable
 internal data class PersistedPlaybackSession(

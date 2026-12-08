@@ -101,6 +101,7 @@ import com.lastwave.app.playback.resolve.TrackIdentity
 import com.lastwave.app.playback.resolve.playbackIdentity
 import com.lastwave.app.playback.resolve.toYouTubeAudioStream
 import com.lastwave.app.playback.usb.UsbExclusivePrefs
+import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.widget.WidgetUpdater
 import kotlinx.coroutines.flow.first
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -190,6 +191,7 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
 internal suspend fun MusicPlayer.resolveCastStream(track: PlayableTrack): ResolvedStream =
         track.playbackUrl?.let { url ->
             if (track.isWebDavTrack()) throw IOException(appContext.getString(com.lastwave.app.R.string.webdav_cast_error))
+            if (track.isLocalVideo()) throw IOException(AppLocaleManager.wrap(appContext).getString(R.string.local_video_cast_unavailable))
             val mime = track.playbackMimeType ?: withContext(Dispatchers.IO) {
                 if (url.startsWith("content://")) appContext.contentResolver.getType(Uri.parse(url)) else null
             } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(

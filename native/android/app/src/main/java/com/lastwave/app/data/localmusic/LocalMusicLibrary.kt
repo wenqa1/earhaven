@@ -18,6 +18,7 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.generate.LocalAudioFormats
 import com.lastwave.app.data.generate.isLocalFile
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.repository.SongPlayStatsRepository
 import com.lastwave.app.playback.AudioHeaderInspector
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,7 @@ class LocalMusicLibrary @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playlistRepository: PlaylistRepository,
     private val offlineRepository: LocalOfflineRepository,
+    private val songPlayStatsRepository: SongPlayStatsRepository? = null,
 ) {
     data class ImportReport(
         val added: Int = 0,
@@ -242,6 +244,7 @@ class LocalMusicLibrary @Inject constructor(
                             if (audio.isFile && !audio.delete()) throw IOException("Could not clear saved local audio")
                         }
                     }
+                    songPlayStatsRepository?.clearAll()
                 }
             }
         } finally {
@@ -289,6 +292,23 @@ class LocalMusicLibrary @Inject constructor(
                     protectedManagedAudio.size
                 }
             }
+        }
+    }
+
+    /** Edits the library title while keeping the source file and its URI intact. */
+    internal suspend fun renameTrack(url: String, newName: String) = withContext(Dispatchers.IO) {
+        val name = newName.trim()
+        require(name.length in 1..180 && name.none { it.isISOControl() })
+        mutex.withLock {
+            if (clearingSavedData) throw IOException("Local library reset in progress")
+            val track = playlistRepository.getLocalSongs()?.tracks?.firstOrNull { it.url == url && it.isLocalFile() }
+                ?: throw IOException("Local track is no longer available")
+            if (track.name == name) return@withLock
+            val renamed = track.copy(name = name)
+            if (playlistRepository.mergeLocalSongs(mapOf(url to renamed), emptyList()) == null) {
+                throw IOException("Could not save local track title")
+            }
+            songPlayStatsRepository?.renameTrack(track.name, name, track.artist)
         }
     }
 

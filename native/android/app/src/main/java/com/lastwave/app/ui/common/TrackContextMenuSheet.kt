@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
@@ -402,6 +403,7 @@ fun TrackContextMenuSheet(
     exclusionViewModel: RecommendationExclusionMenuViewModel = hiltViewModel(),
     onOpenAppVolume: (() -> Unit)? = null,
     onEditLocalCategories: (() -> Unit)? = null,
+    onRenameLocalTrack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isLocalFile = playableTrack?.isImportedLocalFile() == true
@@ -553,6 +555,7 @@ fun TrackContextMenuSheet(
                 onRemoveFromQueue = onRemoveFromQueue,
                 onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
+                onRenameLocalTrack = onRenameLocalTrack?.let { rename -> { dismissMenu(rename) } },
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
                 resolvedGenre = resolvedGenre,
@@ -588,6 +591,7 @@ fun TrackContextMenuSheet(
                 onRemoveFromQueue = onRemoveFromQueue,
                 onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
                 onEditLocalCategories = onEditLocalCategories?.let { edit -> { dismissMenu(edit) } },
+                onRenameLocalTrack = onRenameLocalTrack?.let { rename -> { dismissMenu(rename) } },
                 canWatchVideo = canWatchVideo,
                 musicVideoEnabled = musicVideoEnabled,
                 resolvedGenre = resolvedGenre,
@@ -628,6 +632,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     onRemoveFromQueue: (() -> Unit)?,
     onOpenAppVolume: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
+    onRenameLocalTrack: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
     resolvedGenre: String?,
@@ -791,6 +796,11 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                             }
                         }
                     }
+                    if (onRenameLocalTrack != null) add {
+                        MenuActionRow(Icons.Filled.Edit, stringResource(R.string.local_track_rename), enabled = !dismissing) {
+                            onRenameLocalTrack()
+                        }
+                    }
                     if (onEditLocalCategories != null) add {
                         MenuActionRow(Icons.Outlined.LocalOffer, stringResource(R.string.local_edit_categories), enabled = !dismissing) {
                             onEditLocalCategories()
@@ -921,6 +931,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
     onRemoveFromQueue: (() -> Unit)?,
     onOpenAppVolume: (() -> Unit)?,
     onEditLocalCategories: (() -> Unit)?,
+    onRenameLocalTrack: (() -> Unit)?,
     canWatchVideo: Boolean,
     musicVideoEnabled: Boolean,
     resolvedGenre: String?,
@@ -1001,6 +1012,15 @@ private fun ColumnScope.ClassicTrackMenuContent(
                         position = pos,
                         enabled = !dismissing,
                         onClick = onOpenAppVolume,
+                    )
+                }
+                if (onRenameLocalTrack != null) add { pos ->
+                    ClassicMenuActionRow(
+                        Icons.Filled.Edit,
+                        stringResource(R.string.local_track_rename),
+                        position = pos,
+                        enabled = !dismissing,
+                        onClick = onRenameLocalTrack,
                     )
                 }
                 if (onEditLocalCategories != null) add { pos ->

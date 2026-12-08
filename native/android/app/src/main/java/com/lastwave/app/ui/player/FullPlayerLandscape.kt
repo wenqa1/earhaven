@@ -292,6 +292,7 @@ import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
@@ -379,6 +380,8 @@ internal fun FullPlayerLandscape(
     resolvedArtworkUrl: String? = null,
 ) {
     val windowActive = rememberPlayerWindowActive()
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val sectionGap = if (compactHeight) 8.dp else 20.dp
 
     Row(
         modifier = Modifier.fillMaxSize(),
@@ -407,7 +410,7 @@ internal fun FullPlayerLandscape(
                 .fillMaxHeight()
                 .padding(start = 12.dp, end = 32.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
+                .padding(vertical = if (compactHeight) 4.dp else 12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -456,7 +459,7 @@ internal fun FullPlayerLandscape(
                                     .clickable(
                                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                         indication = null,
-                                        enabled = !track.isWebDavTrack(),
+                                        enabled = !track.isWebDavTrack() && !track.isLocalVideo(),
                                         onClick = hapticClick { onOpenArtist(artName) },
                                     ),
                             )
@@ -477,7 +480,7 @@ internal fun FullPlayerLandscape(
 
                 Spacer(Modifier.width(16.dp))
 
-                Row(
+                if (!track.isLocalVideo()) Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -522,7 +525,7 @@ internal fun FullPlayerLandscape(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sectionGap))
 
             SeekBar(
                 progressState = progressState ?: player.progressState,
@@ -551,11 +554,11 @@ internal fun FullPlayerLandscape(
                 onClick = onOpenSignalPath,
                 modifier = Modifier.offset(y = (-2).dp),
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
 
             MainControls(state, player, isTranslucent = LocalLiquidGlass.current)
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(sectionGap))
 
             PlayerUtilityControls(
                 state = state,
@@ -714,7 +717,9 @@ internal fun LandscapeArtworkPane(
                         }
                     },
         ) {
-            if (fullBleed || isVideoActive) {
+            if (isVideoActive && track.isLocalVideo()) {
+                LocalVideoSurface(track, player, Modifier.fillMaxSize())
+            } else if (fullBleed || isVideoActive) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

@@ -31,4 +31,4 @@ Windows 使用 `.\gradlew.bat`。Debug APK 位于 `app/build/outputs/apk/debug/`
 
 ## 协议与来源
 
-当前项目按 GPL-3.0-only 分发，并保留原作者署名及源文件中的版权和许可声明。[Android 许可证](LICENSE) · [源码说明](EARHAVEN-CHANGES.md) · [第三方声明](THIRD-PARTY-NOTICES.md) · [开源与致谢](../../README.md#开源与致谢)
+当前项目按 GPL-3.0-only 分发，并保留源文件中的版权和许可声明。[Android 许可证](LICENSE) · [源码说明](EARHAVEN-CHANGES.md) · [第三方声明](THIRD-PARTY-NOTICES.md)

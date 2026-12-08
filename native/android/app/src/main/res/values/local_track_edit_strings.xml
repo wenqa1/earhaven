@@ -1,0 +1,5 @@
+<resources>
+    <string name="local_track_rename">Rename track</string>
+    <string name="local_track_display_name">Display name</string>
+    <string name="local_track_rename_details">Your original file keeps its current name.</string>
+</resources>

@@ -60,7 +60,11 @@ class VideoAudioReuseTest {
         every { context.getSharedPreferences("local_music", Context.MODE_PRIVATE) } returns prefs
         every { context.filesDir } returns temp.newFolder("files")
         every { context.cacheDir } returns temp.newFolder("cache")
+        every { context.noBackupFilesDir } returns temp.newFolder("no-backup")
         every { context.contentResolver } returns resolver
+        every { resolver.persistedUriPermissions } returns emptyList()
+        every { resolver.takePersistableUriPermission(any(), any()) } returns Unit
+        every { resolver.releasePersistableUriPermission(any(), any()) } returns Unit
         every { resolver.openAssetFileDescriptor(uri, "r", any()) } answers {
             val source = File(temp.root, "synthetic-video").apply { writeBytes(sourceBytes) }
             AssetFileDescriptor(ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY), 0,

@@ -294,6 +294,7 @@ import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.QueueRemovalUndo
 import com.lastwave.app.playback.toGeneratedTrack
@@ -401,7 +402,8 @@ internal fun FullPlayer(
     onTryAnotherLyricsSource: (() -> Unit)? = null,
 ) {
     val track = state.current ?: return
-    val privateTrack = track.isWebDavTrack()
+    val isOriginalVideo = track.isLocalVideo()
+    val privateTrack = track.isWebDavTrack() || isOriginalVideo
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
     val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm) { if (!privateTrack) onDoubleTapLike() }
@@ -415,10 +417,12 @@ internal fun FullPlayer(
     // The two-column landscape layout has no single art area to replace, so
     // its lyrics button keeps opening the lyrics tab. Not tied to currentTab:
     // Now Playing keeps showing Player Lyrics while it fades out to the lyrics tab.
-    val playerLyricsActive = playerLyrics && !isTabletLandscape
+    val playerLyricsActive = playerLyrics && !isTabletLandscape && !isOriginalVideo
     // Rotating into that layout leaves the mode, so the host's back press and
     // its 60 ms playhead never serve an invisible Player Lyrics.
-    LaunchedEffect(isTabletLandscape) { if (isTabletLandscape) onPlayerLyricsChange(false) }
+    LaunchedEffect(isTabletLandscape, isOriginalVideo) {
+        if (isTabletLandscape || isOriginalVideo) onPlayerLyricsChange(false)
+    }
     val syncedVideoVm: SyncedVideoViewModel = hiltViewModel()
     val showSyncedVideo by syncedVideoVm.isVideoActive.collectAsStateWithLifecycle()
     val syncedVideoState by syncedVideoVm.uiState.collectAsStateWithLifecycle()
@@ -432,7 +436,8 @@ internal fun FullPlayer(
     val onToggleSyncedVideo: (() -> Unit)? = if (!privateTrack && (canWatchVideo || showSyncedVideo)) {
         { syncedVideoVm.setVideoActive(!showSyncedVideo) }
     } else null
-    val isVideoActive = !privateTrack && showSyncedVideo && musicVideoEnabled
+    val isSyncedVideoActive = !privateTrack && showSyncedVideo && musicVideoEnabled
+    val isVideoActive = isOriginalVideo || isSyncedVideoActive
     LaunchedEffect(track.videoId, track.title, track.durationMs, musicVideoEnabled, privateTrack) {
         if (privateTrack || !musicVideoEnabled || track.artworkUrl?.startsWith("file://") == true) return@LaunchedEffect
         // Waits out rapid skips, so only a song the user stays on spends the lookup.
@@ -498,7 +503,7 @@ internal fun FullPlayer(
         }
     }
     var isVideoFullscreen by remember(track.videoId, track.title) { mutableStateOf(false) }
-    val videoFullscreenActive = isVideoFullscreen && isVideoActive
+    val videoFullscreenActive = isVideoFullscreen && isSyncedVideoActive
     DisposableEffect(view, videoFullscreenActive) {
         val activity = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<android.app.Activity>().firstOrNull()
@@ -575,7 +580,7 @@ internal fun FullPlayer(
         artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
     // Local songs: the cover embedded in the user's file wins over online art.
-    val resolvedAmbientUrl = if (track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
+    val resolvedAmbientUrl = if (isOriginalVideo || track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
 
     var ambientPrimary by remember(track.videoId, track.artworkUrl, track.title, track.artist) { mutableStateOf<Color?>(null) }
     var ambientSecondary by remember(track.videoId, track.artworkUrl, track.title, track.artist) { mutableStateOf<Color?>(null) }
@@ -752,7 +757,7 @@ internal fun FullPlayer(
                     .fillMaxSize()
                     .graphicsLayer { alpha = (1f - lyricsVeil).coerceIn(0f, 1f) },
                 extraBlur = isLyricsTab,
-                rotatingBackgroundEnabled = if (isLyricsTab) showLyricsFluid else rotatingBackgroundEnabled,
+                rotatingBackgroundEnabled = !isOriginalVideo && (if (isLyricsTab) showLyricsFluid else rotatingBackgroundEnabled),
                 lyricsRotatingBackgroundEnabled = lyricsRotatingBackgroundEnabled,
                 fluidBeatSyncEnabled = fluidBeatSyncEnabled,
                 fallback = {
@@ -1136,25 +1141,21 @@ internal fun FullPlayer(
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (isTabletLandscape) 32.dp else 16.dp, vertical = 3.dp)
+                        PlayerGlassActionGroup(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = if (isTabletLandscape) 32.dp else 16.dp, vertical = 4.dp)
                                 .playerVerticalSwipe(enabled = currentTab == FullPlayerTab.QUEUE),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            useDarkFallback = true,
                         ) {
                             val nowPlaying = currentTab == FullPlayerTab.NOW_PLAYING
-                            PlayerGlassActionGroup {
-                                PlayerGlassActionButton(
-                                    icon = if (nowPlaying) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.ArrowBack,
-                                    label = stringResource(if (nowPlaying) R.string.earhaven_player_minimize else R.string.earhaven_player_return),
-                                    onClick = hapticClick {
-                                        if (nowPlaying) onCollapse() else onTabChange(FullPlayerTab.NOW_PLAYING)
-                                    },
-                                    modifier = Modifier.width(48.dp),
-                                )
-                            }
+                            PlayerGlassActionButton(
+                                icon = if (nowPlaying) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.ArrowBack,
+                                label = stringResource(if (nowPlaying) R.string.earhaven_player_minimize else R.string.earhaven_player_return),
+                                onClick = hapticClick {
+                                    if (nowPlaying) onCollapse() else onTabChange(FullPlayerTab.NOW_PLAYING)
+                                },
+                                modifier = Modifier.width(48.dp),
+                            )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1177,6 +1178,8 @@ internal fun FullPlayer(
                                 val subtitle = when (currentTab) {
                                     FullPlayerTab.NOW_PLAYING -> when (val sourceLabel = state.sourceLabel) {
                                         "", "EarHaven", "LastWave" -> null
+                                        "Discover" -> stringResource(R.string.earhaven_home_discover)
+                                        "Infinite Radio" -> stringResource(R.string.home_section_infinite_radio_title)
                                         LOCAL_SONGS_TITLE -> stringResource(R.string.earhaven_local_songs)
                                         else -> sourceLabel
                                     }
@@ -1197,47 +1200,45 @@ internal fun FullPlayer(
                             val showOffset = currentTab == FullPlayerTab.LYRICS && onSetLyricsOffsetMs != null
                             val inQueue = currentTab == FullPlayerTab.QUEUE
                             if (nowPlaying || inQueue || showOffset || !privateTrack) {
-                                PlayerGlassActionGroup {
-                                    when {
-                                        nowPlaying -> {
-                                            val timerStateLabel = stringResource(
-                                                when {
-                                                    state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
-                                                    state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
-                                                    else -> R.string.earhaven_timer_inactive
-                                                },
-                                            )
-                                            PlayerGlassActionButton(
-                                                icon = Icons.Filled.Bedtime,
-                                                label = stringResource(R.string.menu_sleep_timer),
-                                                onClick = hapticClick(action = openSleepTimer),
-                                                active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
-                                                modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
-                                            )
-                                        }
-                                        inQueue -> PlayerGlassActionButton(
-                                            icon = if (isQueueLockedState) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                            label = stringResource(if (isQueueLockedState) R.string.earhaven_queue_unlock else R.string.earhaven_queue_lock),
-                                            onClick = hapticClick { isQueueLockedState = !isQueueLockedState },
-                                            modifier = Modifier.width(48.dp),
-                                            active = isQueueLockedState,
+                                when {
+                                    nowPlaying -> {
+                                        val timerStateLabel = stringResource(
+                                            when {
+                                                state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
+                                                state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
+                                                else -> R.string.earhaven_timer_inactive
+                                            },
                                         )
-                                        showOffset -> PlayerGlassActionButton(
-                                            icon = Icons.Filled.Timer,
-                                            label = stringResource(R.string.player_lyrics_offset_cd),
-                                            onClick = hapticClick { showLyricsOffsetDialog = true },
-                                            modifier = Modifier.width(48.dp),
-                                            active = lyricsOffsetMs != 0L,
-                                        )
-                                    }
-                                    if (!privateTrack) {
                                         PlayerGlassActionButton(
-                                            icon = Icons.Filled.MoreVert,
-                                            label = stringResource(R.string.earhaven_track_more),
-                                            onClick = hapticClick { showTrackMenu = true },
-                                            modifier = Modifier.width(48.dp),
+                                            icon = Icons.Filled.Bedtime,
+                                            label = stringResource(R.string.menu_sleep_timer),
+                                            onClick = hapticClick(action = openSleepTimer),
+                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
+                                            modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
                                         )
                                     }
+                                    inQueue -> PlayerGlassActionButton(
+                                        icon = if (isQueueLockedState) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                        label = stringResource(if (isQueueLockedState) R.string.earhaven_queue_unlock else R.string.earhaven_queue_lock),
+                                        onClick = hapticClick { isQueueLockedState = !isQueueLockedState },
+                                        modifier = Modifier.width(48.dp),
+                                        active = isQueueLockedState,
+                                    )
+                                    showOffset -> PlayerGlassActionButton(
+                                        icon = Icons.Filled.Timer,
+                                        label = stringResource(R.string.player_lyrics_offset_cd),
+                                        onClick = hapticClick { showLyricsOffsetDialog = true },
+                                        modifier = Modifier.width(48.dp),
+                                        active = lyricsOffsetMs != 0L,
+                                    )
+                                }
+                                if (!privateTrack) {
+                                    PlayerGlassActionButton(
+                                        icon = Icons.Filled.MoreVert,
+                                        label = stringResource(R.string.earhaven_track_more),
+                                        onClick = hapticClick { showTrackMenu = true },
+                                        modifier = Modifier.width(48.dp),
+                                    )
                                 }
                             }
                         }
@@ -1313,7 +1314,7 @@ internal fun FullPlayer(
                                         onDoubleTapLike = onDoubleTapLike,
                                         shownDismissY = shownDismissY,
                                         swipeThreshold = swipeThreshold,
-                                        isVideoActive = isVideoActive,
+                                        isVideoActive = isSyncedVideoActive,
                                         onCloseVideo = { syncedVideoVm.setVideoActive(false) },
                                         onEnterFullscreen = { isVideoFullscreen = true },
                                         fullBleed = canvasFullBleedEnabled,
@@ -1617,13 +1618,17 @@ internal fun FullPlayer(
                                                             alpha = sleeveAlpha
                                                         },
                                                 ) {
-                                                    SyncedCoverVideoPlayer(
-                                                        track = track,
-                                                        musicPlayer = player,
-                                                        onCloseVideo = { syncedVideoVm.setVideoActive(false) },
-                                                        onEnterFullscreen = { isVideoFullscreen = true },
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
+                                                    if (isOriginalVideo) {
+                                                        LocalVideoSurface(track, player, Modifier.fillMaxSize())
+                                                    } else {
+                                                        SyncedCoverVideoPlayer(
+                                                            track = track,
+                                                            musicPlayer = player,
+                                                            onCloseVideo = { syncedVideoVm.setVideoActive(false) },
+                                                            onEnterFullscreen = { isVideoFullscreen = true },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
                                                 }
                                             } else {
                                             val glowAlpha by animateFloatAsState(
@@ -1910,7 +1915,7 @@ internal fun FullPlayer(
                                                     onSelectLyricsProvider = onSelectLyricsProvider,
                                                     onTryAnotherLyricsSource = onTryAnotherLyricsSource,
                                                 )
-                                            } else Row(
+                                            } else if (!isOriginalVideo) Row(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
@@ -2022,7 +2027,7 @@ internal fun FullPlayer(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "Tap to retry",
+                                    stringResource(R.string.fpd_retry),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                                 )

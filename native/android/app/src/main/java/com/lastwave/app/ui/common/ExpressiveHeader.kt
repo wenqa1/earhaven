@@ -51,6 +51,7 @@ import com.lastwave.app.ui.theme.rememberLayerBackdrop
 
 /** Only the bottom corners are rounded (24dp) for smooth full-bleed top alignment. */
 private val HeaderShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+private val FloatingHeaderShape = RoundedCornerShape(28.dp)
 
 /**
  * Theme-tinted wash for the glass to blur when no content sits under the
@@ -88,6 +89,7 @@ fun ExpressiveHeader(
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
     backEnabled: Boolean = true,
     titleMaxLines: Int = 1,
+    floating: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val liquidGlass = LocalLiquidGlass.current
@@ -113,12 +115,19 @@ fun ExpressiveHeader(
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
 
-    Box(modifier.fillMaxWidth().zIndex(1f)) {
+    val shape = if (floating) FloatingHeaderShape else HeaderShape
+    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    Box(
+        modifier.fillMaxWidth().zIndex(1f).then(
+            if (floating) Modifier.windowInsetsPadding(insets).padding(horizontal = 16.dp, vertical = 6.dp)
+            else Modifier,
+        ),
+    ) {
         if (useGlass && backdrop == null && headerBackdrop != null) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .clip(HeaderShape)
+                    .clip(shape)
                     .liquidGlassSource(headerBackdrop),
             ) {
                 Box(Modifier.fillMaxSize().background(headerGlassWash()))
@@ -126,7 +135,7 @@ fun ExpressiveHeader(
         }
 
         Surface(
-            shape = if (isTransparent) RectangleShape else HeaderShape,
+            shape = if (isTransparent) RectangleShape else shape,
             color = resolvedContainerColor,
             tonalElevation = if (useGlass || isTransparent) 0.dp else 2.dp,
             shadowElevation = if (useGlass || isTransparent) 0.dp else 4.dp,
@@ -136,7 +145,7 @@ fun ExpressiveHeader(
                     if (useGlass && effectiveBackdrop != null) {
                         Modifier.headerLiquidGlass(
                             backdrop = effectiveBackdrop,
-                            shape = HeaderShape,
+                            shape = shape,
                         )
                     } else {
                         Modifier
@@ -146,10 +155,8 @@ fun ExpressiveHeader(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    )
-                    .padding(bottom = if (bottomContent != null) 4.dp else 10.dp),
+                    .then(if (floating) Modifier.padding(vertical = 5.dp) else Modifier.windowInsetsPadding(insets))
+                    .padding(bottom = if (floating) 0.dp else if (bottomContent != null) 4.dp else 10.dp),
             ) {
             Column(
                 Modifier

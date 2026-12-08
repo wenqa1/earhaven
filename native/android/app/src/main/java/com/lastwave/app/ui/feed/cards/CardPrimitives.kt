@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -113,8 +114,7 @@ internal fun CardArtwork(
 /**
  * Exactly two text lines per card, both limited to the cover width:
  * Title (1 line, 14sp medium, ellipsis) and Info line (1 line, 12sp muted, ellipsis).
- * Fixed container height ensures cards with short, long, or missing info lines
- * maintain identical total height without shifting or clipping.
+ * The minimum height aligns cards at the default font size and grows for larger system fonts.
  */
 @Composable
 internal fun CardTextArea(
@@ -125,7 +125,7 @@ internal fun CardTextArea(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(CardTokens.textAreaHeight)
+            .heightIn(min = CardTokens.textAreaHeight)
             .padding(horizontal = 2.dp),
         verticalArrangement = Arrangement.Top,
     ) {

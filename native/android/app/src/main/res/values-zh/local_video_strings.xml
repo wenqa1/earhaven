@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_video_title">本地视频</string>
+    <string name="local_video_play_original">直接播放原视频</string>
+    <string name="local_video_choose_for_conversion">选择视频转 MP3</string>
+    <string name="local_video_import_intro">可以直接播放原视频，也可以将音轨转为 MP3，存入本地歌曲。</string>
+    <string name="local_video_open_failed">无法打开视频，请从设备中重新选择。</string>
+    <string name="local_video_playback_failed">无法播放视频，请检查文件是否仍可访问，以及设备是否支持该格式。</string>
+    <string name="local_video_picture_unavailable">此设备无法显示该视频画面。</string>
+    <string name="local_video_cast_unavailable">请先断开投屏，再在本机播放原视频。</string>
+</resources>

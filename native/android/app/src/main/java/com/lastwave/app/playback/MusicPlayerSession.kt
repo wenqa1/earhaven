@@ -167,6 +167,10 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             clearPersistedPlaybackSession()
             return false
         }
+        if (restoredQueue.any(PlayableTrack::isLocalVideo)) {
+            clearPersistedPlaybackSession()
+            return false
+        }
         val restoredIndex = session.currentIndex.coerceIn(restoredQueue.indices)
         discoverQueueActive = session.isEndlessQueue && session.sourceLabel == "Discover"
         radioQueueActive = session.isEndlessQueue && session.sourceLabel != "Discover" && autoplaySimilarEnabled
@@ -188,6 +192,8 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             speed = session.speed,
             pitch = session.pitch,
         ).withSubsystemStateFrom(live, replacesQueue = true) }
+        localVideoUriPermissions.updateActiveQueue(restoredQueue)
+        localVideoUriPermissions.updateSavedQueue(restoredQueue)
         durationOwnerMediaId = restoredQueue[restoredIndex].mediaIdKey()
         pendingRestoredSession = session.copy(
             queue = restoredQueue,
@@ -240,8 +246,20 @@ internal fun MusicPlayer.persistPlaybackSession() {
         val sourceQueue = snapshot.queue.ifEmpty {
             snapshot.current?.let(::listOf).orEmpty()
         }
+        localVideoUriPermissions.updateActiveQueue(sourceQueue)
         // NAS paths and filenames stay out of the transferable playback preferences.
         if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isWebDavTrack)) return
+        if (sourceQueue.any(PlayableTrack::isLocalVideo)) {
+            persistenceGeneration++
+            playbackPersistenceJob?.cancel()
+            playbackPersistenceJob = null
+            lastPersistedSignature = ""
+            synchronized(playbackPersistenceLock) {
+                playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
+            }
+            localVideoUriPermissions.updateSavedQueue(emptyList())
+            return
+        }
         val sourceIndex = snapshot.currentIndex.coerceIn(sourceQueue.indices)
         // A queue that fits is saved whole. Trimming played songs off the
         // front shrank playlists after a restart, and under shuffle those
@@ -274,7 +292,10 @@ internal fun MusicPlayer.persistPlaybackSession() {
             append(snapshot.pitch).append('|')
             append(persistedShuffleOrder.hashCode())
         }
-        if (signature == lastPersistedSignature) return
+        if (signature == lastPersistedSignature) {
+            localVideoUriPermissions.updateSavedQueue(persistedQueue)
+            return
+        }
         val currentDuration = snapshot.durationMs.takeIf { it > 0L }
             ?: snapshot.current?.durationMs
             ?: 0L
@@ -300,6 +321,7 @@ internal fun MusicPlayer.persistPlaybackSession() {
             synchronized(playbackPersistenceLock) {
                 if (generation == persistenceGeneration) {
                     playbackPreferences.edit().putString(PLAYBACK_SESSION_KEY, encoded).apply()
+                    localVideoUriPermissions.updateSavedQueue(persistedQueue)
                 }
             }
         }
@@ -314,5 +336,6 @@ internal fun MusicPlayer.clearPersistedPlaybackSession() {
         synchronized(playbackPersistenceLock) {
             playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
         }
+        localVideoUriPermissions.clearQueues()
     }
 

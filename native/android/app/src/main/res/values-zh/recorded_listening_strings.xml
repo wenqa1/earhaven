@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_local_recorded_duration">已记录时长</string>
+    <string name="stats_local_completed_plays">完整播放</string>
+    <string name="stats_local_distinct_songs">听过的歌曲</string>
+    <string name="stats_local_most_listened">最常听的歌曲</string>
+    <string name="stats_local_most_listened_artists">常听艺人</string>
+    <string name="stats_local_recent">最近记录</string>
+    <string name="stats_local_empty_title">暂无本机播放记录</string>
+    <string name="stats_local_empty_hint">播放歌曲后，记录会显示在这里。</string>
+    <string name="stats_local_error">暂时无法读取本机播放记录。</string>
+    <string name="stats_local_duration_under_second">不到 1 秒</string>
+</resources>

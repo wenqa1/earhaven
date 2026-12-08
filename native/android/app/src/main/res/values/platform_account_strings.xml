@@ -1,0 +1,30 @@
+<resources>
+    <string name="platform_account_qq">QQ Music</string>
+    <string name="platform_account_netease">NetEase Cloud Music</string>
+    <string name="platform_account_service_description">Enter the address of a trusted %1$s connection service you manage. This address handles the authorization and reads your playlists.</string>
+    <string name="platform_account_service_url">HTTPS service address</string>
+    <string name="platform_account_start_scan">Get sign-in QR code</string>
+    <string name="platform_account_scan_netease">Open Scan in NetEase Cloud Music on another device.</string>
+    <string name="platform_account_scan_qq_music">Scan with QQ Music, QQ or WeChat on another device.</string>
+    <string name="platform_account_scan_qq">Open Scan in QQ on another device.</string>
+    <string name="platform_account_scan_wechat">Open Scan in WeChat on another device.</string>
+    <string name="platform_account_qr">Account sign-in QR code</string>
+    <string name="platform_account_scan_wait">Waiting for you to scan</string>
+    <string name="platform_account_scan_confirm">Scanned. Confirm in the app you used to scan.</string>
+    <string name="platform_account_connected">Connected as %1$s</string>
+    <string name="platform_account_refresh">Refresh playlists</string>
+    <string name="platform_account_disconnect">Sign out</string>
+    <string name="platform_account_playlists">Your playlists</string>
+    <string name="platform_account_open_playlist">Tap a playlist to open it on its music platform.</string>
+    <string name="platform_account_playlists_error">Couldn’t load your playlists. Refresh to try again.</string>
+    <string name="platform_account_playlists_empty">Your account has no playlists yet.</string>
+    <string name="platform_account_playlists_incomplete">The service only returned part of your playlists.</string>
+    <string name="platform_account_show_more">Show more playlists</string>
+    <string name="platform_account_invalid_service">This service address does not support sign-in. Check its address and configuration.</string>
+    <string name="platform_account_invalid_response">The service response couldn’t be read. Check the service and try again.</string>
+    <string name="platform_account_qr_expired">The QR code expired. Get a new code and scan again.</string>
+    <string name="platform_account_session_expired">Your sign-in expired. Scan a new QR code to reconnect.</string>
+    <string name="platform_account_rejected">The platform declined sign-in. Check the account in its app and try again.</string>
+    <string name="platform_account_failure">Couldn’t finish the connection. Check your network or try again.</string>
+    <string name="platform_account_logout_remote_error">Signed out on this device. The service didn’t respond to the sign-out request.</string>
+</resources>

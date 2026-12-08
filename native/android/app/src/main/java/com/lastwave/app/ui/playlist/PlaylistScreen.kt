@@ -122,6 +122,7 @@ import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.shell.FloatingNavDefaults
+import com.lastwave.app.ui.sources.PlatformConnectionsEntry
 import com.lastwave.app.ui.theme.ExpressivePillShape
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -192,6 +193,7 @@ fun PlaylistScreen(
     onOpenFeedPlaylist: (String) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
     onOpenWebDav: () -> Unit = {},
+    onOpenPlatformConnections: () -> Unit = {},
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -236,6 +238,8 @@ fun PlaylistScreen(
         ) {
             var sortMenuExpanded by remember { mutableStateOf(false) }
             ExpressiveHeader(
+                floating = true,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 title = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_selected_count, selectedPlaylists.size) else stringResource(R.string.pl_title),
                 subtitle = if (selectedPlaylists.isNotEmpty()) {
                     stringResource(R.string.pl_select_more_hint)
@@ -470,14 +474,11 @@ fun PlaylistScreen(
                 (downloadTitle.contains(searchQuery.trim(), ignoreCase = true) || "downloads".contains(searchQuery.trim(), ignoreCase = true))) &&
                 (selectedFilter == PlaylistFilter.ALL || selectedFilter == PlaylistFilter.IMPORTED)
 
-            val webDavTitle = webDavPlaylist?.name ?: stringResource(
-                if (webDavPlaylist == null) R.string.webdav_title else R.string.webdav_playlist_title,
-            )
+            val webDavTitle = webDavPlaylist?.name ?: stringResource(R.string.webdav_playlist_title)
             val search = searchQuery.trim()
             val matchesWebDav = webDavTitle.contains(search, ignoreCase = true) || "WebDAV".contains(search, ignoreCase = true)
-            val showWebDav = selectedFilter == PlaylistFilter.ALL &&
-                (search.isBlank() || (webDavPlaylist != null && matchesWebDav))
-            val showSavedWebDav = showWebDav && webDavPlaylist != null
+            val showPlatformConnections = selectedFilter == PlaylistFilter.ALL && search.isBlank()
+            val showSavedWebDav = webDavPlaylist != null && selectedFilter == PlaylistFilter.ALL && matchesWebDav
             val hasHeroRow = localSongsPlaylist != null || showDownloadsCard
             val heroCardCount = (if (localSongsPlaylist != null) 1 else 0) + (if (showDownloadsCard) 1 else 0)
             val totalPlaylistCount = effectiveSpotify.size + filteredPlaylists.size
@@ -490,7 +491,7 @@ fun PlaylistScreen(
             ) {
                 when {
                     state.isLoading && state.playlists.isEmpty() && !showSavedWebDav && !state.isGenerating -> LoadingState()
-                    !hasHeroRow && !showWebDav && filteredPlaylists.isEmpty() && !state.isGenerating &&
+                    !hasHeroRow && !showPlatformConnections && !showSavedWebDav && filteredPlaylists.isEmpty() && !state.isGenerating &&
                         effectiveSpotify.isEmpty() -> EmptyState()
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavDefaults.contentBottomPadding()),
@@ -548,16 +549,20 @@ fun PlaylistScreen(
                             }
                         }
 
-                        if (showWebDav) {
+                        if (showPlatformConnections) {
+                            item(key = "platform_connections") {
+                                PlatformConnectionsEntry(onClick = onOpenPlatformConnections)
+                            }
+                        }
+
+                        if (showSavedWebDav) {
                             item(key = "webdav") {
                                 com.lastwave.app.ui.settings.SettingsActionCard(
                                     icon = Icons.Filled.CloudSync,
                                     iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                     iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     title = webDavTitle,
-                                    subtitle = stringResource(
-                                        if (webDavPlaylist == null) R.string.webdav_settings_description else R.string.webdav_playlist_description,
-                                    ),
+                                    subtitle = stringResource(R.string.webdav_playlist_description),
                                     onClick = onOpenWebDav,
                                 )
                             }

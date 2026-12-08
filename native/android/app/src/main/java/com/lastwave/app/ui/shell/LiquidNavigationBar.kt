@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.shell
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
 import io.github.fletchmckee.liquid.LiquidState
 import io.github.fletchmckee.liquid.liquefiable
 import io.github.fletchmckee.liquid.liquid
@@ -337,11 +340,39 @@ internal fun LiquidNavigationPill(
     }
 }
 
-private fun railTint(isDark: Boolean): Color =
+internal fun railTint(isDark: Boolean): Color =
     if (isDark) Color(0xFF111319).copy(alpha = 0.32f) else Color.White.copy(alpha = 0.30f)
 
-private fun Modifier.railShadow(): Modifier = shadow(
-    8.dp, CircleShape, clip = false,
+@Composable
+internal fun rememberLiquidRailState(enabled: Boolean = true): LiquidState? =
+    if (enabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        isLiquidGlassBackdropSupported()
+    ) {
+        rememberLiquidState()
+    } else {
+        null
+    }
+
+internal fun Modifier.floatingLiquidRail(
+    state: LiquidState?,
+    shape: Shape,
+    surface: Color,
+    isDark: Boolean,
+): Modifier = if (state == null) {
+    background(surface, shape)
+} else {
+    railShadow(shape)
+        .background(surface, shape)
+        .navigationRail(
+            state,
+            railTint(isDark),
+            railShape = shape,
+        )
+}
+
+internal fun Modifier.railShadow(shape: Shape = CircleShape): Modifier = shadow(
+    8.dp, shape, clip = false,
     ambientColor = Color.Black.copy(alpha = 0.10f),
     spotColor = Color.Black.copy(alpha = 0.14f),
 )
@@ -356,8 +387,13 @@ private fun Modifier.captureHeadroom(padding: Dp): Modifier = layout { measurabl
 }
 
 // 12dp matches the mini player's base glass blur so the docked row reads as one frost.
-private fun Modifier.navigationRail(state: LiquidState, color: Color, blurRadius: Dp = 12.dp): Modifier = liquid(state) {
-    shape = CircleShape
+internal fun Modifier.navigationRail(
+    state: LiquidState,
+    color: Color,
+    blurRadius: Dp = 12.dp,
+    railShape: Shape = CircleShape,
+): Modifier = liquid(state) {
+    shape = railShape
     frost = blurRadius
     refraction = 0.07f
     curve = 0.12f

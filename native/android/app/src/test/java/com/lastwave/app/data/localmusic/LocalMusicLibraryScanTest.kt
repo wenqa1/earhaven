@@ -14,6 +14,7 @@ import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
+import com.lastwave.app.data.repository.SongPlayStatsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -130,7 +131,8 @@ class LocalMusicLibraryScanTest {
                 }
             }
             coEvery { repository.clearAll() } coAnswers { playlist = playlist.copy(tracks = emptyList()) }
-            val library = LocalMusicLibrary(context, repository, offline)
+            val statsRepository = mockk<SongPlayStatsRepository>(relaxed = true)
+            val library = LocalMusicLibrary(context, repository, offline, statsRepository)
             withTimeout(5_000L) { committedScan.await() }
 
             val clearing = async(UnconfinedTestDispatcher()) { library.clearSavedData(other) }
@@ -151,6 +153,7 @@ class LocalMusicLibraryScanTest {
             }
             verify(exactly = 0) { resolver.releasePersistableUriPermission(unrelated, any()) }
             coVerify(exactly = 1) { offline.clearSavedData() }
+            coVerify(exactly = 1) { statsRepository.clearAll() }
         } finally {
             allowCommit.complete(Unit)
             Dispatchers.resetMain()
@@ -397,6 +400,40 @@ class LocalMusicLibraryScanTest {
         assertThat(report.failed).isEqualTo(1)
         assertThat(playlist.tracks.single().name).isEqualTo("Unknown duration")
         assertThat(playlist.tracks.single().durationMs).isNull()
+    }
+
+    @Test
+    fun renamingAffectsOnlyTheSelectedUriAndSurvivesFolderRescan() = runBlocking<Unit> {
+        val first = track(music, "primary:Music/Song.mp3")
+        val otherRecording = first.copy(url = track(music, "primary:Music/Duplicate.mp3").url)
+        playlist = playlist.copy(tracks = listOf(first, otherRecording))
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        files["primary:Music"] = listOf(
+            "primary:Music/Song.mp3" to "Song.mp3",
+            "primary:Music/Duplicate.mp3" to "Duplicate.mp3",
+        )
+        val listeningStats = mockk<SongPlayStatsRepository>(relaxed = true)
+        val library = LocalMusicLibrary(context, repository, offline, listeningStats)
+
+        library.renameTrack(first.url, "  改名后的歌曲  ")
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks).containsExactly(first.copy(name = "改名后的歌曲"), otherRecording).inOrder()
+        coVerify(exactly = 1) { listeningStats.renameTrack(first.name, "改名后的歌曲", first.artist) }
+    }
+
+    @Test
+    fun renameRejectsBlankTitleAndMissingTrackWithoutWriting() = runBlocking<Unit> {
+        val existing = track(music, "primary:Music/Song.mp3")
+        playlist = playlist.copy(tracks = listOf(existing))
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        val library = LocalMusicLibrary(context, repository, offline)
+        assertThat(runCatching { library.renameTrack(existing.url, " ") }.exceptionOrNull())
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(runCatching { library.renameTrack("content://missing/track", "Name") }.exceptionOrNull())
+            .isInstanceOf(java.io.IOException::class.java)
+        coVerify(exactly = 0) { repository.mergeLocalSongs(any(), any(), any()) }
     }
 
     private fun track(tree: Uri, documentId: String) = GeneratedTrack(

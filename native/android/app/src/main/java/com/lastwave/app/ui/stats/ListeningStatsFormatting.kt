@@ -2,6 +2,7 @@ package com.lastwave.app.ui.stats
 
 import android.content.res.Resources
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -44,14 +45,28 @@ internal class ListeningStatsFormat(
     private val percentFormat = NumberFormat.getPercentInstance(locale)
     private val dates = DateFormatSymbols.getInstance(locale)
     private val shortDate = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
+    private val fullDateTime by lazy {
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "yMMMdjm"), locale)
+    }
 
-    fun number(value: Int): String = integerFormat.format(value.toLong())
+    fun number(value: Int): String = number(value.toLong())
+
+    fun number(value: Long): String = integerFormat.format(value)
 
     fun decimal(value: Float): String = decimalFormat.format(value.toDouble())
 
     fun percent(value: Int): String = percentFormat.format(value / 100.0)
 
     fun date(timeMs: Long): String = shortDate.format(Date(timeMs))
+
+    fun dateTime(timeMs: Long): String = fullDateTime.format(Date(timeMs))
+
+    fun recordedDuration(durationMs: Long): String =
+        if (durationMs in 1L..999L) {
+            resources.getString(R.string.stats_local_duration_under_second)
+        } else {
+            DateUtils.formatElapsedTime(durationMs.coerceAtLeast(0L) / 1_000L)
+        }
 
     fun weekday(day: Int): String = dates.weekdays[day]
 

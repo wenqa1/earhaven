@@ -41,13 +41,10 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.lastwave.app.MainShellActivity
 import com.lastwave.app.R
-import com.lastwave.app.data.local.ScrobblerPreferences
-import com.lastwave.app.data.local.ScrobblerSettings
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.TrackLikeController
-import com.lastwave.app.data.repository.ScrobbleRepository
 import com.lastwave.app.data.repository.ThemeRepository
 import com.lastwave.app.playback.resolve.MetadataLog
 
@@ -102,14 +99,6 @@ internal const val ACTION_REPEAT = "com.lastwave.app.playback.REPEAT"
 internal const val ACTION_TOGGLE_REPEAT = "com.lastwave.app.playback.TOGGLE_REPEAT"
 internal const val ACTION_STOP = "com.lastwave.app.playback.STOP"
 
-internal val TOPIC_SUFFIX_REGEX = Regex("""(?i)\s*-\s*topic$""")
-internal val VEVO_SUFFIX_REGEX = Regex("""(?i)\s*vevo$""")
-internal val TITLE_SUFFIX_REGEX = Regex(
-    """(?i)\s*[\(\[](official\s*(music\s*)?video|official\s*audio|visualizer|audio|lyric\s*video|lyrics|hd|4k|remastered|hq)[\)\]]""",
-)
-
-internal data class CleanTrackMetadata(val title: String, val artist: String)
-
 internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerState): Boolean =
     previous.current == current.current &&
         previous.queue == current.queue &&
@@ -133,8 +122,6 @@ internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerSt
 @AndroidEntryPoint
 class MusicPlaybackService : MediaBrowserServiceCompat() {
     @Inject lateinit var musicPlayer: MusicPlayer
-    @Inject lateinit var scrobbleRepository: ScrobbleRepository
-    @Inject lateinit var scrobblerPreferences: ScrobblerPreferences
 
     @Inject lateinit var themeRepository: ThemeRepository
     @Inject lateinit var artworkRepository: com.lastwave.app.data.artwork.ArtworkRepository
@@ -169,21 +156,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     internal var mediaSession: MediaSessionCompat? = null
     internal var platformSessionToken: MediaSession.Token? = null
     internal var ownController: MediaController? = null
-    internal var settings = ScrobblerSettings()
-    internal var detectorJob: Job? = null
-    internal var detectedKey = ""
-    internal var nowPlayingAnnouncedKey = ""
-    @Volatile internal var nowPlayingInFlight = false
-    internal var accumulatedMs = 0L
-    internal var lastPositionMs = 0L
-    internal var startedAtEpochSec = 0L
-    internal var submissionAttempted = false
-    internal var retryCount = 0
-    internal var pendingPreviousTrack: PlayableTrack? = null
-    internal var pendingPreviousStartedAt: Long = 0L
-    internal var cleanedSourceTitle = ""
-    internal var cleanedSourceArtist = ""
-    internal var cleanedMetadata = CleanTrackMetadata("", "")
     internal var artworkJob: Job? = null
     /** Feeds synced lyrics to the OriginOS music card / Origin Island (vivo only). */
     internal var originLyricsJob: Job? = null
@@ -331,7 +303,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             wavePlaylistShortcuts = loadWavePlaylistShortcuts()
             publishWaveWidget(musicPlayer.state.value, force = true)
         }
-        scope.launch { scrobblerPreferences.settings.collect { settings = it } }
         scope.launch {
             themeRepository.uiState.collectLatest { theme ->
                 val newPalette = NotificationPalette.from(theme.colorScheme)
@@ -368,14 +339,17 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     publishOriginOsLyrics(state)
                     publishWaveWidget(state)
                     publishCarBrowseState(state)
-                    detectTransition(state)
-                    val themeTrack = state.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                    val themeTrack = state.current?.takeUnless {
+                        it.isWebDavTrack() || it.isLocalVideo()
+                    }
                     themeRepository.updateNowPlayingArtwork(themeTrack?.title, themeTrack?.artist, themeTrack?.artworkUrl)
                 }
         }
         scope.launch {
             artworkRepository.resolved.collect { map ->
-                val current = musicPlayer.state.value.current?.takeUnless(PlayableTrack::isWebDavTrack)
+                val current = musicPlayer.state.value.current?.takeUnless {
+                    it.isWebDavTrack() || it.isLocalVideo()
+                }
                     ?: return@collect
                 val key = com.lastwave.app.data.artwork.ArtworkNormalizer.cacheKey(current.title, current.artist)
                 val resolvedUrl = map[key]
@@ -408,7 +382,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 publishWaveWidget(musicPlayer.state.value, force = true)
             }
         }
-        startDetector()
     }
 
     override fun onGetRoot(
@@ -476,12 +449,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 val strings = com.lastwave.app.util.AppLocaleManager.wrap(this@MusicPlaybackService)
                 when (parentId) {
                     OriginOsMusicCard.LIST_CURRENT -> state.queue.mapIndexed { index, track ->
+                        val presentationTrack = track.withSafeExternalMetadata(this@MusicPlaybackService)
                         MediaBrowserCompat.MediaItem(
                             MediaDescriptionCompat.Builder()
                                 // Matches the media id of the metadata, so the card marks what plays.
                                 .setMediaId(OriginOsMusicCard.mediaIdOf(index, track))
-                                .setTitle(track.title)
-                                .setSubtitle(track.artist)
+                                .setTitle(presentationTrack.title)
+                                .setSubtitle(presentationTrack.artist)
                                 .build(),
                             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,
                         )
@@ -545,10 +519,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     internal fun broadcastLegacyState(state: MusicPlayerState) {
         val track = state.current
         val playing = state.isPlaying
-        val privateTrack = track?.isWebDavTrack() == true
-        val title = if (privateTrack) getString(R.string.webdav_title) else track?.title.orEmpty()
+        val privateTrack = track?.let { it.isWebDavTrack() || it.isLocalVideo() } == true
+        val title = when {
+            track?.isWebDavTrack() == true -> getString(R.string.webdav_title)
+            track?.isLocalVideo() == true -> getString(R.string.local_video_title)
+            else -> track?.title.orEmpty()
+        }
         val artist = if (privateTrack) "" else track?.artist.orEmpty()
-        val album = if (privateTrack) "" else track?.album.orEmpty()
+        val album = track?.album.takeUnless { privateTrack }
         val signature = "$title|$artist|$album|$playing"
         if (signature == legacyBroadcastSignature) return
         legacyBroadcastSignature = signature
@@ -740,7 +718,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         // The service is the last thing standing in a playback-only session, so
         // this is the last chance to get buffered log records onto disk.
         com.lastwave.app.diagnostics.AppLog.flush()
-        detectorJob?.cancel()
         artworkJob?.cancel()
         WaveWidgetUpdater.setPlaybackServiceActive(false)
         if (isPlaybackForeground) {

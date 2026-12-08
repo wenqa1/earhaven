@@ -1,6 +1,6 @@
 # Android 第三方许可
 
-静听及 Android 派生代码按 GPL-3.0-only 分发。原作者及第三方权利人保有各自的权利，第三方组件适用各自的许可。[项目许可证](../../LICENSE) · [Android 许可证](LICENSE) · [开源与致谢](../../README.md#开源与致谢)
+静听 Android 按 GPL-3.0-only 分发。第三方权利人保有各自的权利，第三方组件适用各自的许可。[项目许可证](../../LICENSE) · [Android 许可证](LICENSE)
 
 | 组件 | 许可与来源 |
 | --- | --- |

@@ -37,7 +37,7 @@
     <string name="settings_downloads_title">下载与离线音乐</string>
 
     <string name="settings_section_appearance">外观</string>
-    <string name="settings_amoled">AMOLED 模式</string>
+    <string name="settings_amoled">纯黑模式</string>
     <string name="settings_amoled_sub">纯黑背景</string>
     <string name="settings_dynamic_color">动态取色</string>
     <string name="settings_dynamic_color_sub">使用壁纸颜色</string>
@@ -49,7 +49,7 @@
 
     <string name="settings_section_experimental">实验性功能</string>
     <string name="settings_liquid_glass">液态玻璃</string>
-    <string name="settings_liquid_glass_sub">为播放条、菜单等控件启用半透明效果</string>
+    <string name="settings_liquid_glass_sub">顶栏、播放控件、卡片和菜单随背景呈现透光与折射</string>
     <string name="settings_lyrics_animation">歌词动画</string>
     <string name="settings_equalizer">均衡器</string>
     <string name="settings_equalizer_sub">15 段频率塑造声音</string>
@@ -278,8 +278,8 @@
     <string name="theme_mode_system">系统</string>
     <string name="theme_mode_light">浅色</string>
     <string name="theme_mode_dark">深色</string>
-    <string name="settings_md3_nav_bar">Material 3 导航栏</string>
-    <string name="settings_md3_nav_bar_sub">使用经典的全角底部导航而不是浮动底座</string>
+    <string name="settings_md3_nav_bar">悬浮底栏</string>
+    <string name="settings_md3_nav_bar_sub">开启后使用紧凑玻璃底栏，关闭玻璃时使用悬浮底座</string>
     <string name="settings_lyrics_provider">歌词提供者</string>
     <string name="settings_lyrics_custom_title">自定义歌词</string>
     <string name="settings_lyrics_custom_subtitle">优先使用已配置的歌词服务器</string>
@@ -1448,7 +1448,7 @@
     <string name="settings_legacy_track_menu_sub">以卡片形式显示曲目操作</string>
     <string name="settings_lyrics_settings">歌词设置</string>
     <string name="settings_legacy_colors">使用经典配色</string>
-    <string name="settings_legacy_colors_sub">使用 Material You 的背景和面板色，关闭深黑配色</string>
+    <string name="settings_legacy_colors_sub">使用系统风格的背景与面板色</string>
     <string name="settings_lyrics_settings_sub">歌词来源、同步偏移、字号和按钮显示</string>
     <string name="settings_pause_on_zero_volume">音量为零时暂停</string>
     <string name="settings_pause_on_zero_volume_desc">系统媒体音量降到零时暂停，调高后续播</string>

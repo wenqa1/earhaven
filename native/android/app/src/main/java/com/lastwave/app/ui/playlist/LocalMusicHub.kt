@@ -269,6 +269,11 @@ class LocalMusicHubViewModel @Inject constructor(
 
     internal suspend fun renameCategory(id: String, name: String) = offlineRepository.renameCategory(id, name)
 
+    internal suspend fun renameTrack(url: String, newName: String) {
+        library.renameTrack(url, newName)
+        musicPlayer.updateLocalTrackTitle(url, newName.trim())
+    }
+
     internal suspend fun deleteCategory(id: String) = offlineRepository.deleteCategory(id)
 
     internal suspend fun mergeTags(sourceId: String, targetId: String) = offlineRepository.mergeTags(sourceId, targetId)
@@ -455,6 +460,7 @@ fun LocalMusicHub(
     var deletingPlaylist by remember { mutableStateOf<LocalOfflineRepository.OfflinePlaylist?>(null) }
     var batchOfflinePlaylistTargetTracks by remember { mutableStateOf<List<GeneratedTrack>?>(null) }
     var menuTrack by remember { mutableStateOf<GeneratedTrack?>(null) }
+    var renamingTrack by remember { mutableStateOf<GeneratedTrack?>(null) }
     var editingTracks by remember { mutableStateOf<List<GeneratedTrack>?>(null) }
     var creatingCategory by remember { mutableStateOf<LocalCategoryKind?>(null) }
     var renamingCategory by remember { mutableStateOf<LocalCategory?>(null) }
@@ -826,7 +832,7 @@ fun LocalMusicHub(
                 item(key = "local_video_audio") {
                     FilledTonalButton(onClick = onImportVideo, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.VideoFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(stringResource(R.string.video_audio_title), modifier = Modifier.padding(start = 8.dp))
+                        Text(stringResource(R.string.local_video_title), modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -1780,6 +1786,7 @@ fun LocalMusicHub(
             playbackSourceLabel = sourceLabel,
             onDismiss = { menuTrack = null },
             onEditLocalCategories = { editingTracks = listOf(track) },
+            onRenameLocalTrack = { renamingTrack = track },
             onRemoveFromPlaylist = when {
                 categoryRoute != null || tagFilter != null -> null
                 activePlId != null -> {
@@ -1795,6 +1802,13 @@ fun LocalMusicHub(
         )
     }
 
+    renamingTrack?.let { track ->
+        LocalTrackRenameSheet(
+            track = track,
+            onDismiss = { renamingTrack = null },
+            onSave = viewModel::renameTrack,
+        )
+    }
     editingTracks?.let { tracks ->
         LocalTrackCategoriesSheet(
             tracks = tracks,

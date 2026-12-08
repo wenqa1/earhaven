@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.CloudDownload
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.FileDownload
@@ -58,6 +58,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+
+internal const val PLATFORM_CONNECTIONS_SETTING_ID = "library.platform_connections"
 
 /**
  * Categorization of different setting entry interaction types.
@@ -108,6 +110,7 @@ data class SettingsEntry(
 object SettingsSearchIndex {
 
     private val sectionResources = mapOf(
+        "Services" to R.string.platform_connections_services,
         "Audio & Playback" to R.string.settings_section_audio,
         "Output & Loudness" to R.string.settings_search_output,
         "Appearance" to R.string.settings_section_appearance,
@@ -1212,7 +1215,7 @@ object SettingsSearchIndex {
                     subtitleRes = R.string.settings_connect_yt_sub,
                     keywords = listOf(
                         "youtube", "google account", "yt music", "login", "sign in", "oauth",
-                        "connect youtube", "disconnect youtube", "account"
+                        "connect youtube", "disconnect youtube", "account", "油管音乐"
                     ),
                     icon = Icons.Filled.CloudSync,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -1225,8 +1228,8 @@ object SettingsSearchIndex {
             add(
                 SettingsEntry(
                     id = "youtube.sync",
-                    title = "24/7 Library Sync",
-                    subtitle = "Keep playlists and favorites continuously synced with YouTube Music",
+                    title = "Two-way Playlist Sync",
+                    subtitle = "Keep selected playlists synced with YouTube Music",
                     titleRes = R.string.settings_yt_sync,
                     subtitleRes = R.string.settings_search_youtube_sync_sub,
                     keywords = listOf(
@@ -1247,7 +1250,7 @@ object SettingsSearchIndex {
                     title = "YouTube Channel",
                     subtitle = "Switch between personal and brand channels linked to your account",
                     titleRes = R.string.set_yt_channel_row,
-                    subtitleRes = R.string.set_yt_channel_sub,
+                    subtitleRes = R.string.platform_connections_youtube_channel_sub,
                     keywords = listOf(
                         "youtube channel", "brand account", "channel selector", "switch channel",
                         "yt profile", "sub channel"
@@ -1319,25 +1322,6 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
-                    id = "youtube.history",
-                    title = "YouTube Music Listening History",
-                    subtitle = "Record plays and scrobbles in your official YouTube Music history",
-                    titleRes = R.string.settings_yt_history,
-                    subtitleRes = R.string.settings_search_youtube_history_sub,
-                    keywords = listOf(
-                        "youtube history", "watch history", "yt history sync", "scrobble to youtube",
-                        "listening history", "sync plays"
-                    ),
-                    icon = Icons.Filled.History,
-                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
-                    parentTab = SettingsTab.YOUTUBE,
-                    section = "YouTube & Sync",
-                    type = EntryType.TOGGLE,
-                )
-            )
-            add(
-                SettingsEntry(
                     id = "spotify.account",
                     title = "Connect Spotify Account",
                     subtitle = "Sign in to enable official Spotify Canvas video loops & library sync",
@@ -1345,7 +1329,7 @@ object SettingsSearchIndex {
                     subtitleRes = R.string.settings_search_spotify_account_sub,
                     keywords = listOf(
                         "spotify", "spotify account", "connect spotify", "sp_dc", "spotify login",
-                        "canvas login", "disconnect spotify", "logout spotify", "sign out"
+                        "canvas login", "disconnect spotify", "logout spotify", "sign out", "声破天"
                     ),
                     icon = Icons.Filled.PlayCircle,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -1651,19 +1635,20 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
-                    id = "library.modules",
-                    title = "Extensions & Modules",
-                    subtitle = "Browse and configure modular plugins and extra features",
-                    titleRes = R.string.settings_modules_title,
-                    subtitleRes = R.string.settings_modules_sub,
+                    id = PLATFORM_CONNECTIONS_SETTING_ID,
+                    title = "Platform sync",
+                    subtitle = "Music accounts and network libraries",
+                    titleRes = R.string.platform_connections_settings_title,
+                    subtitleRes = R.string.platform_connections_summary,
                     keywords = listOf(
-                        "modules", "extensions", "plugins", "addons", "modularity", "extra features"
+                        "connect other platforms", "NetEase Cloud Music", "QQ Music", "SMB", "Fn Music",
+                        "连接其他平台", "网易云音乐", "QQ 音乐", "飞牛音乐",
                     ),
-                    icon = Icons.Filled.Extension,
-                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
-                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    icon = Icons.Filled.CloudSync,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
                     parentTab = SettingsTab.LIBRARY,
-                    section = "Imports & Addons",
+                    section = "Services",
                     type = EntryType.ACTION,
                 )
             )
@@ -1699,6 +1684,22 @@ object SettingsSearchIndex {
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.DATA_BACKUP,
                     section = "Storage",
+                )
+            )
+            add(
+                SettingsEntry(
+                    id = "storage.local_listening_stats",
+                    title = "Record local listening stats",
+                    subtitle = "Save future listening activity on this device",
+                    titleRes = R.string.platform_connections_local_stats,
+                    subtitleRes = R.string.platform_connections_local_stats_sub,
+                    keywords = listOf("local stats", "play count", "listening time", "本地听歌统计", "播放次数", "收听时长"),
+                    icon = Icons.Filled.BarChart,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    parentTab = SettingsTab.DATA_BACKUP,
+                    section = "Data Management",
+                    type = EntryType.TOGGLE,
                 )
             )
             add(
@@ -1871,6 +1872,6 @@ object SettingsSearchIndex {
                     type = EntryType.ACTION,
                 )
             )
-        }
+        }.filterNot { it.parentTab == SettingsTab.SCROBBLERS }
     }
 }

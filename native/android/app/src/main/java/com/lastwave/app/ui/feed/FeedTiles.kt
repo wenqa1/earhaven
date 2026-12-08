@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,7 +84,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.layout.onSizeChanged
-import com.lastwave.app.ui.theme.liquidGlassSource
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -103,6 +105,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -122,6 +125,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import com.lastwave.app.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
@@ -139,6 +143,11 @@ import com.lastwave.app.ui.feed.cards.rememberWideCardWidth
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.lastwave.app.ui.shell.rememberLiquidRailState
+import com.lastwave.app.ui.shell.navigationRail
+import com.lastwave.app.ui.shell.railTint
+import com.lastwave.app.ui.theme.LocalIsDarkTheme
+import com.lastwave.app.ui.theme.headerLiquidGlass
 import com.lastwave.app.data.feed.FeedAlbum
 import com.lastwave.app.data.feed.FeedArtist
 import com.lastwave.app.data.feed.FeedQuickTile
@@ -256,37 +265,51 @@ internal fun InfiniteRadioHero(
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val cover = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-    val coverShape = RoundedCornerShape(14.dp)
-    Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = colors.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 3.dp),
+    val artworkGlass = rememberLiquidRailState()
+    val fallback = rememberArtworkGlassFallback(artworkGlass)
+    val hasGlassLabel = cover != null || artworkGlass != null || fallback != null
+    val labelColor = if (hasGlassLabel) Color.White else colors.onSurface
+    val summaryColor = if (hasGlassLabel) Color.White.copy(alpha = 0.88f) else colors.onSurfaceVariant
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainerHigh),
     ) {
+        if (hasGlassLabel) {
+            Box(
+                Modifier.matchParentSize()
+                    .feedArtworkSource(artworkGlass, fallback)
+                    .background(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.surfaceContainerHigh))),
+            ) {
+                if (cover != null) AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().blur(14.dp).alpha(0.55f),
+                )
+            }
+        }
+
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = if (cover == null) 10.dp else 24.dp)
+                .then(if (hasGlassLabel) Modifier.feedArtworkGlass(artworkGlass, RoundedCornerShape(18.dp), fallback) else Modifier)
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier.size(52.dp).clip(coverShape).background(colors.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Shuffle, contentDescription = null, tint = colors.onSecondaryContainer)
-                if (cover != null) {
-                    AsyncImage(cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     stringResource(R.string.home_section_infinite_radio_title),
                     style = MaterialTheme.typography.titleMedium,
+                    color = labelColor,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
                     stringResource(R.string.earhaven_home_radio_summary),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    color = summaryColor,
                 )
             }
             FilledIconButton(
@@ -296,6 +319,14 @@ internal fun InfiniteRadioHero(
                 },
                 enabled = quickPicks.isNotEmpty(),
                 modifier = Modifier.size(48.dp),
+                colors = if (!hasGlassLabel) {
+                    IconButtonDefaults.filledIconButtonColors()
+                } else {
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.16f),
+                        contentColor = Color.White,
+                    )
+                },
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.earhaven_home_radio_play))
             }
@@ -389,95 +420,64 @@ internal fun PinnedChipsBar(
     if (chips.isEmpty()) return
     val haptics = LocalHapticFeedback.current
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        item(key = "chip_all") {
+            FeedHomeChip(
+                label = stringResource(R.string.earhaven_library_all),
+                isSelected = selectedChip == null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onChipClick(null)
+            }
+        }
+
+        items(chips, key = { it.title }, contentType = { "filter_chip" }) { chip ->
+            FeedHomeChip(
+                label = chip.title,
+                isSelected = selectedChip?.title.equals(chip.title, ignoreCase = true),
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onChipClick(chip)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedHomeChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val containerColor by androidx.compose.animation.animateColorAsState(
+        if (isSelected) colors.primaryContainer else Color.Transparent,
+        label = "feedChipContainer",
+    )
+    val textColor by androidx.compose.animation.animateColorAsState(
+        if (isSelected) colors.onPrimaryContainer else LocalContentColor.current,
+        label = "feedChipText",
+    )
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier.heightIn(min = 48.dp).semantics { selected = isSelected },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         ) {
-            // 1. (All) button chip at index 0
-            item(key = "chip_all") {
-                val isAllSelected = selectedChip == null
-                val bgColor by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (isAllSelected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                    label = "allTabBg",
-                )
-                val textColor by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (isAllSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    label = "allTabText",
-                )
-
-                Surface(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onChipClick(null)
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = bgColor,
-                    modifier = Modifier.height(38.dp),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(horizontal = 16.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.earhaven_library_all),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            // 2. The mood / activity chips
-            items(chips, key = { it.title }, contentType = { "filter_chip" }) { chip ->
-                val isSelected = selectedChip == chip || selectedChip?.title.equals(chip.title, ignoreCase = true)
-                val bgColor by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                    label = "tabBg",
-                )
-                val textColor by androidx.compose.animation.animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    label = "tabText",
-                )
-
-                Surface(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onChipClick(chip)
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = bgColor,
-                    modifier = Modifier.height(38.dp),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(horizontal = 14.dp),
-                    ) {
-                        Text(
-                            text = chip.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -511,172 +511,71 @@ internal fun QuickTileCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tileShape = RoundedCornerShape(18.dp)
-
-    // Per-type vibrant gradient pairs for the artwork/icon box matching modern expressive designs
-    val isYtLikedTile = tile.collection == "yt_liked" || tile.playlistId == "yt_liked"
-    val isLocalLikedTile = tile.isLiked && !isYtLikedTile
-    val isLikedTile = isYtLikedTile || isLocalLikedTile
-    val isMixTile = tile.collection == "mix" || tile.collection == "discover_mix" || tile.title.contains("Discover Mix", ignoreCase = true)
-    val isMyMixTile = tile.collection == "my_mix" || tile.title.equals("My Mix", ignoreCase = true)
-    val isDiscoverTile = tile.collection == "radio" || tile.title.equals("Discover", ignoreCase = true)
-    val isNewReleasesTile = tile.collection == "new_releases"
-
-    val iconGradient = when {
-        isLikedTile -> Brush.linearGradient(
-            colors = listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primary),
-        )
-        isMixTile -> Brush.linearGradient(
-            colors = listOf(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.secondary),
-        )
-        isMyMixTile -> Brush.linearGradient(
-            colors = listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
-        )
-        isDiscoverTile -> Brush.linearGradient(
-            colors = listOf(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.tertiary),
-        )
-        isNewReleasesTile -> Brush.linearGradient(
-            colors = listOf(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error),
-        )
-        else -> Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primaryContainer,
-                MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
-        )
+    val shape = RoundedCornerShape(22.dp)
+    val glass = rememberLiquidRailState()
+    val fallback = rememberArtworkGlassFallback(glass)
+    val colors = MaterialTheme.colorScheme
+    val onlineLiked = tile.collection == "yt_liked" || tile.playlistId == "yt_liked"
+    val liked = tile.isLiked || onlineLiked
+    val mix = tile.collection == "mix" || tile.collection == "discover_mix"
+    val myMix = tile.collection == "my_mix" || tile.title.equals("My Mix", ignoreCase = true)
+    val discover = tile.collection == "radio" || tile.title.equals("Discover", ignoreCase = true)
+    val newReleases = tile.collection == "new_releases"
+    val title = when {
+        onlineLiked -> stringResource(R.string.earhaven_liked_online)
+        liked -> stringResource(R.string.earhaven_liked_songs)
+        newReleases -> stringResource(R.string.earhaven_home_new_releases)
+        myMix -> stringResource(R.string.earhaven_home_my_mix)
+        mix && tile.title == "Discover Mix" -> stringResource(R.string.earhaven_home_mix)
+        discover && tile.title == "Discover" -> stringResource(R.string.earhaven_home_discover)
+        else -> tile.title
     }
-
-    Surface(
-        onClick = onClick,
-        shape = tileShape,
-        color = when {
-            isLikedTile -> MaterialTheme.colorScheme.primaryContainer
-            isMixTile -> MaterialTheme.colorScheme.secondaryContainer
-            isMyMixTile -> MaterialTheme.colorScheme.surfaceVariant
-            isDiscoverTile -> MaterialTheme.colorScheme.tertiaryContainer
-            isNewReleasesTile -> MaterialTheme.colorScheme.errorContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f)
-        },
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.10f),
-        ),
-        modifier = modifier
-            .width(136.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+    val fallbackIcon = when {
+        onlineLiked -> Icons.Filled.ThumbUp
+        liked -> Icons.Filled.Favorite
+        mix -> Icons.Filled.AutoAwesome
+        myMix -> Icons.Filled.AllInclusive
+        discover -> Icons.Filled.Explore
+        newReleases -> Icons.Filled.NewReleases
+        else -> Icons.Filled.Album
+    }
+    val tint = when {
+        liked -> colors.primaryContainer
+        mix || myMix -> colors.tertiaryContainer
+        discover -> colors.secondaryContainer
+        else -> colors.surfaceContainerHighest
+    }
+    val cover = tile.artworkUrl?.takeIf(String::isNotBlank)
+    val labelShape = RoundedCornerShape(15.dp)
+    val labelChrome = when {
+        cover != null -> Modifier.feedArtworkGlass(glass, labelShape, fallback)
+        glass != null -> Modifier.navigationRail(glass, railTint(LocalIsDarkTheme.current), railShape = labelShape)
+        fallback != null -> Modifier.headerLiquidGlass(fallback, labelShape)
+        else -> Modifier.background(colors.surfaceContainerHigh, labelShape)
+    }
+    Surface(onClick = onClick, shape = shape, color = colors.surfaceContainerHigh, modifier = modifier.width(154.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 112.dp)) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(iconGradient),
-                contentAlignment = Alignment.Center,
+                Modifier.matchParentSize()
+                    .feedArtworkSource(glass, fallback)
+                    .background(Brush.linearGradient(listOf(tint, colors.surfaceContainer))),
             ) {
-                if (isYtLikedTile) {
-                    Icon(
-                        Icons.Filled.ThumbUp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isLocalLikedTile) {
-                    Icon(
-                        Icons.Filled.Favorite,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isMixTile) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isMyMixTile) {
-                    Icon(
-                        Icons.Filled.AllInclusive,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isDiscoverTile) {
-                    Icon(
-                        Icons.Filled.Explore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isNewReleasesTile) {
-                    Icon(
-                        Icons.Filled.NewReleases,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else {
-                    ArtworkImage(
-                        name = tile.title,
-                        artist = tile.subtitle ?: "",
-                        embeddedUrl = tile.artworkUrl,
-                        fallbackIcon = Icons.Filled.Album,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                Icon(fallbackIcon, null, Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp), tint = colors.onSurfaceVariant)
+                if (cover != null) {
+                    AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize())
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, start = 2.dp, end = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = when {
-                        isYtLikedTile -> stringResource(R.string.earhaven_liked_online)
-                        isLocalLikedTile -> stringResource(R.string.earhaven_liked_songs)
-                        isNewReleasesTile -> stringResource(R.string.earhaven_home_new_releases)
-                        isMyMixTile -> stringResource(R.string.earhaven_home_my_mix)
-                        tile.collection == "discover_mix" && tile.title == "Discover Mix" -> stringResource(R.string.earhaven_home_mix)
-                        isDiscoverTile && tile.title == "Discover" -> stringResource(R.string.earhaven_home_discover)
-                        else -> tile.title
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                val finalSubtitle = when {
-                    isNewReleasesTile -> null
-                    isMyMixTile && tile.subtitle == "Endless radio" -> stringResource(R.string.home_section_infinite_radio_title)
-                    isLikedTile && tile.subtitle == "Your collection" -> stringResource(R.string.earhaven_home_collection)
-                    isDiscoverTile && tile.subtitle == "Made for you" -> stringResource(R.string.earhaven_home_for_you)
-                    isMixTile && tile.subtitle == "New discoveries" -> stringResource(R.string.earhaven_home_new_discoveries)
-                    else -> tile.subtitle ?: stringResource(if (tile.actionVideoId != null) R.string.earhaven_home_track else R.string.earhaven_home_playlist)
-                }
-                if (!finalSubtitle.isNullOrEmpty()) {
-                    Text(
-                        text = finalSubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    )
-                }
-            }
+            Text(
+                title,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(7.dp)
+                    .then(labelChrome).padding(horizontal = 10.dp, vertical = 9.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (cover == null) colors.onSurface else Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
