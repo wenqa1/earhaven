@@ -49,6 +49,12 @@ sealed class Screen(val route: String) {
         fun createRoute(uri: String? = null) = if (uri.isNullOrBlank()) "video_audio_import"
             else "video_audio_import?uri=${encodeArg(uri)}"
     }
+    data object LocalVideoImport : Screen("local_video_import?remote={remote}&download={download}&edit={edit}") {
+        fun createRoute() = "local_video_import"
+        fun remoteRoute(reference: String) = "local_video_import?remote=${encodeArg(reference)}"
+        fun downloadRoute(id: String) = "local_video_import?download=${encodeArg(id)}"
+        fun editRoute(url: String) = "local_video_import?edit=${encodeArg(url)}"
+    }
     data object NewReleases : Screen("new_releases")
     data object Podcasts : Screen("podcasts")
     data object PodcastShow : Screen("podcast_show/{showId}") {

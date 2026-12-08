@@ -115,6 +115,7 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.ui.navigation.ArtistAlbumNavigator
 import com.lastwave.app.ui.player.LocalMusicPlayer
@@ -406,7 +407,8 @@ fun TrackContextMenuSheet(
     onRenameLocalTrack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val isLocalFile = playableTrack?.isImportedLocalFile() == true
+    val isLocalVideo = playableTrack?.isLocalVideo() == true
+    val isLocalFile = isLocalVideo || playableTrack?.isImportedLocalFile() == true
     val useLegacyTrackMenu by downloadViewModel.useLegacyTrackMenu.collectAsStateWithLifecycle()
     val useMenuBlur by downloadViewModel.useMenuBlur.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = !useLegacyTrackMenu)
@@ -433,8 +435,8 @@ fun TrackContextMenuSheet(
         if (onWatchVideo == null) showSyncedVideoDialog = true else dismissMenu(onWatchVideo)
     }
     val musicVideoEnabled by downloadViewModel.musicVideoEnabled.collectAsStateWithLifecycle()
-    var resolvedGenre by remember(target) { mutableStateOf<String?>(null) }
-    var resolvingGenre by remember(target) { mutableStateOf(false) }
+    var resolvedGenre by remember(target, isLocalVideo) { mutableStateOf<String?>(null) }
+    var resolvingGenre by remember(target, isLocalVideo) { mutableStateOf(false) }
     val activeDownloads by downloadViewModel.activeDownloads.collectAsStateWithLifecycle()
     val downloadQuality by downloadViewModel.downloadQuality.collectAsStateWithLifecycle()
     val downloadTier = downloadTierForQuality(context, downloadQuality)
@@ -450,7 +452,9 @@ fun TrackContextMenuSheet(
     }
 
     LaunchedEffect(target, playableTrack?.mediaType) {
-        if (target is TrackMenuTarget.Track && playableTrack?.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE) {
+        if (target is TrackMenuTarget.Track && !isLocalVideo &&
+            playableTrack?.mediaType != com.lastwave.app.playback.MediaType.PODCAST_EPISODE
+        ) {
             resolvingGenre = true
             resolvedGenre = runCatching { genreResolverViewModel.resolve(target.name, target.artist) }.getOrNull()
             resolvingGenre = false
@@ -550,7 +554,7 @@ fun TrackContextMenuSheet(
                 onPlayInLastWave = onPlayInLastWave,
                 onStartMix = onStartMix,
                 onExploreGenre = onExploreGenre,
-                onRefreshArtwork = onRefreshArtwork,
+                onRefreshArtwork = onRefreshArtwork.takeUnless { isLocalVideo },
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
@@ -586,7 +590,7 @@ fun TrackContextMenuSheet(
                 dismissMenu = { dismissMenu() },
                 onPlayInLastWave = onPlayInLastWave,
                 onStartMix = onStartMix,
-                onRefreshArtwork = onRefreshArtwork,
+                onRefreshArtwork = onRefreshArtwork.takeUnless { isLocalVideo },
                 onRemoveFromPlaylist = onRemoveFromPlaylist,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onOpenAppVolume = onOpenAppVolume?.let { open -> { dismissMenu(open) } },
@@ -815,14 +819,14 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     }
 
                     // Row 3: Go to Artist | Go to Album
-                    add {
+                    if (!playable.isLocalVideo()) add {
                         MenuActionRow(Icons.Outlined.Person, stringResource(R.string.menu_go_to_artist), enabled = !dismissing) {
                             val artist = t.artist.ifBlank { playable.artist }
                             if (artist.isNotBlank()) artistAlbumViewModel.openArtist(artist)
                             dismissMenu()
                         }
                     }
-                    add {
+                    if (!playable.isLocalVideo()) add {
                         MenuActionRow(Icons.Outlined.Album, stringResource(R.string.menu_go_to_album), enabled = !dismissing) {
                             val album = playable.album?.takeIf { it.isNotBlank() } ?: t.name
                             val artist = t.artist.ifBlank { playable.artist }
@@ -848,7 +852,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                             dismissMenu()
                         }
                     }
-                    add {
+                    if (!playable.isLocalVideo()) add {
                         MenuActionRow(Icons.Outlined.Info, stringResource(R.string.menu_audio_details), quiet = true, enabled = !dismissing) {
                             openDetails()
                         }
@@ -1090,14 +1094,14 @@ private fun ColumnScope.ClassicTrackMenuContent(
                         dismissMenu()
                     }
                 }
-                add { pos ->
+                if (!playable.isLocalVideo()) add { pos ->
                     ClassicMenuActionRow(Icons.Outlined.Person, stringResource(R.string.menu_go_to_artist), position = pos, enabled = !dismissing) {
                         val artist = t.artist.ifBlank { playable.artist }
                         if (artist.isNotBlank()) artistAlbumViewModel.openArtist(artist)
                         dismissMenu()
                     }
                 }
-                add { pos ->
+                if (!playable.isLocalVideo()) add { pos ->
                     ClassicMenuActionRow(Icons.Outlined.Album, stringResource(R.string.menu_go_to_album), position = pos, enabled = !dismissing) {
                         val album = playable.album?.takeIf { it.isNotBlank() } ?: t.name
                         val artist = t.artist.ifBlank { playable.artist }
@@ -1120,7 +1124,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
                         dismissMenu()
                     }
                 }
-                add { pos ->
+                if (!playable.isLocalVideo()) add { pos ->
                     ClassicMenuActionRow(Icons.Outlined.Info, stringResource(R.string.menu_details_specs), position = pos, enabled = !dismissing) {
                         openDetails()
                     }
@@ -1204,7 +1208,7 @@ private fun TrackMenuArtwork(target: TrackMenuTarget.Track, track: PlayableTrack
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
-        if (isLocalFile && track.videoId.isNullOrBlank()) {
+        if (isLocalFile && !track.isLocalVideo() && track.videoId.isNullOrBlank()) {
             Icon(
                 Icons.Filled.MusicNote,
                 contentDescription = null,
@@ -1227,6 +1231,7 @@ private fun TrackMenuArtwork(target: TrackMenuTarget.Track, track: PlayableTrack
                 name = target.name,
                 artist = target.artist,
                 embeddedUrl = track.artworkUrl,
+                localOnly = track.isLocalVideo(),
                 fallbackIcon = Icons.Filled.MusicNote,
                 modifier = Modifier.fillMaxSize(),
             )

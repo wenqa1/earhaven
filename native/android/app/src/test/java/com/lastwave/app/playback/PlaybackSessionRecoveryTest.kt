@@ -3,8 +3,10 @@ package com.lastwave.app.playback
 import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.R
+import com.lastwave.app.data.generate.GeneratedTrack
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,6 +95,45 @@ class PlaybackSessionRecoveryTest {
         assertThat(restored.positionMs).isEqualTo(2_500L)
         assertThat(rebuilt.first().isLocalVideo()).isTrue()
         assertThat(rebuilt.last().isLocalVideo()).isFalse()
+    }
+
+    @Test
+    fun `saved video retains its cover and local identity through the playlist and Media3 queue`() {
+        val saved = GeneratedTrack(
+            name = "Local clip",
+            artist = "Local video",
+            url = "/data/user/0/test/files/local_music/videos/My clip.mp4",
+            artworkUrl = "file:///data/user/0/test/files/local_music/artwork/cover.jpg",
+            durationMs = 18_000L,
+            isVideo = true,
+        )
+
+        val playable = saved.toPlayableTrack()
+        val item = playable.toMediaItem(queueEntryId = 9L)
+        val rebuilt = item.toPlayableTrack()
+
+        assertThat(item.queueEntryId).isEqualTo(9L)
+        assertThat(rebuilt.mediaIdKey()).isEqualTo(playable.mediaIdKey())
+        assertThat(rebuilt.hasLocalVideoUrl(saved.url)).isTrue()
+        assertThat(rebuilt.hasLocalMediaUrl(saved.url)).isTrue()
+        assertThat(rebuilt.hasLocalMediaUrl("${saved.url}.bak")).isFalse()
+        assertThat(rebuilt.hasLocalMediaUrl(requireNotNull(rebuilt.playbackUrl))).isTrue()
+        assertThat(rebuilt.copy(mediaType = MediaType.SONG).hasLocalVideoUrl(saved.url)).isFalse()
+        assertThat(rebuilt.toGeneratedTrack()).isEqualTo(saved)
+    }
+
+    @Test
+    fun `same device snapshots accept imported videos only in the app media directory`() {
+        val mediaPath = "/data/user/0/test/files/local_music/video"
+        val directory = File(mediaPath)
+        val video = PlayableTrack("Clip", "Local video", mediaType = MediaType.LOCAL_VIDEO)
+
+        assertThat(video.copy(playbackUrl = "$mediaPath/clip.mp4").savedVideoFile(directory))
+            .isEqualTo(File(directory, "clip.mp4"))
+        assertThat(video.copy(playbackUrl = "file://$mediaPath/old%20clip.mp4").savedVideoFile(directory))
+            .isEqualTo(File(directory, "old clip.mp4"))
+        assertThat(video.copy(playbackUrl = "content://test/preview/clip.mp4").savedVideoFile(directory)).isNull()
+        assertThat(video.copy(playbackUrl = "$mediaPath-other/clip.mp4").savedVideoFile(directory)).isNull()
     }
 
     @Test

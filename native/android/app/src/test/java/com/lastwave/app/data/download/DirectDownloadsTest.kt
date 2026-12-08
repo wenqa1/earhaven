@@ -598,6 +598,12 @@ class DirectDownloadsTest {
         val replacement = repository.completed(id).first
         assertThat(replacement.importKey).isNotEqualTo(first.importKey)
         assertThat(replacement.imported).isFalse()
+
+        repository.markImported(id, expectedImportKey = first.importKey)
+        assertThat(repository.completed(id).first.imported).isFalse()
+
+        repository.markImported(id, expectedImportKey = replacement.importKey)
+        assertThat(repository.completed(id).first.imported).isTrue()
     }
 
     @Test

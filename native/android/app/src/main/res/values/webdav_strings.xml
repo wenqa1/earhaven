@@ -18,6 +18,7 @@
     <string name="webdav_retry">Try again</string>
     <string name="webdav_empty">This folder has no subfolders or supported media.</string>
     <string name="webdav_video_convert">Video · Convert to MP3</string>
+    <string name="webdav_video_import">Video · Add to library</string>
     <string name="webdav_play_file">Play %1$s</string>
     <string name="webdav_video_download">Download video</string>
     <string name="webdav_video_downloading">Downloading video…</string>

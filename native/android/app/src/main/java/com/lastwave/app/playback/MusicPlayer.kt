@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.SurfaceView
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -50,6 +51,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -461,13 +463,18 @@ class MusicPlayer @Inject constructor(
      */
     private var resumeAfterStopPositionMs: Long? = null
     private val localListeningTimeTracker = LocalListeningTimeTracker()
-    private var updatingLocalTrackTitle = false
+    private var updatingLocalTrackMetadata = false
+    private data class LocalVideoOutput(val deck: ExoPlayer, val entryId: Long, val surface: SurfaceView)
+    private var localVideoOutput: LocalVideoOutput? = null
+    private val _localVideoPictureFailure = MutableStateFlow<Long?>(null)
+    internal val localVideoPictureFailure = _localVideoPictureFailure.asStateFlow()
     val stopPlaybackOnTaskRemoved: Boolean
         get() = stopPlaybackOnTaskRemovedPref
     private val _localPlaybackDeck = MutableStateFlow<ExoPlayer?>(null)
     internal val localPlaybackDeck = _localPlaybackDeck.asStateFlow()
     internal var activePlayer: ExoPlayer? = null
         set(value) {
+            if (field !== value) clearLocalVideoOutput()
             field = value
             com.lastwave.app.playback.rhythm.FluidRhythmEngine.liveSink = value?.let { playerToSink[it] }
             _localPlaybackDeck.value = value
@@ -1180,7 +1187,10 @@ class MusicPlayer @Inject constructor(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (isCasting) return
             val targetPlayer = player
-            if (updatingLocalTrackTitle) return
+            val entryId = mediaItem?.queueEntryId
+            if (localVideoOutput?.entryId != entryId) clearLocalVideoOutput()
+            if (_localVideoPictureFailure.value != entryId) _localVideoPictureFailure.value = null
+            if (updatingLocalTrackMetadata) return
             // In-place quality swap replaces the playing item with the same
             // song at the same position from a better source. It reports as
             // a playlist change but is not the queue moving on: skip history,
@@ -1229,6 +1239,7 @@ class MusicPlayer @Inject constructor(
             val currentIndex = player.currentMediaItemIndex
             resetRenderWatchdog()
             val currentTrack = mediaItem.toPlayableTrack()
+            playheadKey = currentTrack.mediaIdKey()
             val currentQueue = (0 until targetPlayer.mediaItemCount).map(targetPlayer::getMediaItemAt)
             // The stream we staged for this exact mediaId, if any. Taken
             // before the reset so the badge survives it.
@@ -1335,6 +1346,19 @@ class MusicPlayer @Inject constructor(
                 return
             }
             if (currentTrack?.isLocalVideo() == true) {
+                val deck = player
+                val entryId = deck.currentMediaItem?.queueEntryId
+                if (entryId != null && _localVideoPictureFailure.value != entryId &&
+                    deck.currentMediaItem?.playableMediaType() == MediaType.LOCAL_VIDEO &&
+                    error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_RENDERER &&
+                    error.rendererIndex in 0 until deck.rendererCount &&
+                    deck.getRendererType(error.rendererIndex) == C.TRACK_TYPE_VIDEO
+                ) {
+                    _localVideoPictureFailure.value = entryId
+                    clearLocalVideoOutput()
+                    deck.prepare()
+                    return
+                }
                 _state.update { it.copy(
                     error = AppLocaleManager.wrap(appContext).getString(R.string.local_video_playback_failed),
                     isPlaying = false,
@@ -1628,7 +1652,10 @@ class MusicPlayer @Inject constructor(
                 if (config?.uri?.scheme == WEBDAV_SCHEME) {
                     return webDavFactory.createMediaSource(mediaItem)
                 }
-                if (config?.uri?.scheme == ContentResolver.SCHEME_CONTENT && mediaItem.playableMediaType() == MediaType.LOCAL_VIDEO) {
+                val scheme = config?.uri?.scheme
+                if ((scheme == ContentResolver.SCHEME_CONTENT || scheme == ContentResolver.SCHEME_FILE) &&
+                    mediaItem.playableMediaType() == MediaType.LOCAL_VIDEO
+                ) {
                     return localVideoFactory.createMediaSource(mediaItem)
                 }
                 val mimeType = config?.mimeType.orEmpty()
@@ -1999,6 +2026,9 @@ class MusicPlayer @Inject constructor(
             // Addon DASH segments are 10 s, so CLOSEST_SYNC could land seconds early.
             .setSeekParameters(SeekParameters.EXACT)
             .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
                 musicHapticsController.registerPlayerTaps(this, hapticTaps)
                 // Feed ReplayGain container tags into loudness normalization.
                 // Additive listener: never touches playback, 0 dB without tags.
@@ -2177,13 +2207,13 @@ class MusicPlayer @Inject constructor(
                 if (restoredSession != null && restoredSession.queue.isNotEmpty()) {
                     val restoredIndex = restoredSession.currentIndex.coerceIn(restoredSession.queue.indices)
                     val entryIds = _state.value.queueEntryIds
-                    restoredPlayer.setMediaItems(
-                        restoredSession.queue.mapIndexed { index, track ->
-                            track.toMediaItem(queueEntryId = entryIds.getOrElse(index) { newQueueEntryId() })
-                        },
-                        restoredIndex,
-                        restoredSession.positionMs.coerceAtLeast(0),
-                    )
+                    val mediaItems = restoredSession.queue.mapIndexed { index, track ->
+                        track.toMediaItem(queueEntryId = entryIds.getOrElse(index) { newQueueEntryId() })
+                    }
+                    val restoredPosition = restoredSession.positionMs.coerceAtLeast(0L)
+                    // Treat the restored cue as an explicit seek during the initial transition.
+                    resetPlayhead(restoredPosition, mediaItems[restoredIndex].mediaId)
+                    restoredPlayer.setMediaItems(mediaItems, restoredIndex, restoredPosition)
                     if (restoredSession.shuffleEnabled && restoredSession.queue.size > 1) {
                         // Resume the same shuffle instead of a fresh one that
                         // replays songs already heard before the restart.
@@ -2230,14 +2260,50 @@ class MusicPlayer @Inject constructor(
         get() = activePlayer ?: playerDelegate.value
 
     @MainThread
-    internal fun prepareRestoredLocalVideo() {
-        if (pendingRestoredSession != null && _state.value.current?.isLocalVideo() == true) player.prepare()
+    internal fun initializeLocalVideoDeck(entryId: Long) {
+        val snapshot = _state.value
+        if (isCasting || activePlayer != null || snapshot.current?.isLocalVideo() != true ||
+            snapshot.queueEntryIds.getOrNull(snapshot.currentIndex) != entryId
+        ) return
+        playerDelegate.value
+    }
+
+    @MainThread
+    internal fun setLocalVideoSurface(deck: ExoPlayer, entryId: Long, surface: SurfaceView) {
+        if (isCasting || deck !== activePlayer || _localVideoPictureFailure.value == entryId) return
+        val item = deck.currentMediaItem ?: return
+        if (item.queueEntryId != entryId || item.playableMediaType() != MediaType.LOCAL_VIDEO) return
+        clearLocalVideoOutput()
+        localVideoOutput = LocalVideoOutput(deck, entryId, surface)
+        deck.setVideoSurfaceView(surface)
+        deck.trackSelectionParameters = deck.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .build()
+        if (deck.playbackState == Player.STATE_IDLE && !deck.playWhenReady && deck.playerError == null) {
+            deck.prepare()
+        }
+    }
+
+    @MainThread
+    internal fun clearLocalVideoSurface(surface: SurfaceView) {
+        if (localVideoOutput?.surface === surface) clearLocalVideoOutput()
+    }
+
+    private fun clearLocalVideoOutput() {
+        val output = localVideoOutput ?: return
+        localVideoOutput = null
+        val deck = output.deck
+        deck.trackSelectionParameters = deck.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
+        deck.clearVideoSurfaceView(output.surface)
     }
 
     @MainThread
     fun release() {
         zeroVolumePlaybackObserver.unregister()
         cancelCrossfade()
+        clearLocalVideoOutput()
         activePlayer?.removeListener(listener)
         activePlayer?.release()
         activePlayer = null
@@ -3837,9 +3903,7 @@ class MusicPlayer @Inject constructor(
         if (lastSeekTargetMs >= 0L && seekAge in 0..SEEK_SETTLE_WINDOW_MS) {
             return lastSeekTargetMs
         }
-        val key = _state.value.current?.let { track ->
-            track.videoId?.takeIf { it.isNotBlank() } ?: "${track.title}|${track.artist}"
-        }
+        val key = _state.value.current?.mediaIdKey()
         if (lastSeekTargetMs >= 0L) {
             if (seekAge in 0..SEEK_SETTLE_WINDOW_MS) {
                 playheadPosMs = lastSeekTargetMs
@@ -6191,23 +6255,56 @@ class MusicPlayer @Inject constructor(
     @MainThread
     internal fun updateLocalTrackTitle(url: String, title: String) {
         fun rename(track: PlayableTrack): PlayableTrack =
-            if (track.hasLocalAudioUrl(url) && track.title != title) track.copy(title = title) else track
+            if (track.hasLocalMediaUrl(url) && track.title != title) track.copy(title = title) else track
 
         pendingRestoredSession = pendingRestoredSession?.let { it.copy(queue = it.queue.map(::rename)) }
         _state.update { it.copy(current = it.current?.let(::rename), queue = it.queue.map(::rename)) }
         if (playerDelegate.isInitialized() && !isCasting) {
-            updatingLocalTrackTitle = true
+            updatingLocalTrackMetadata = true
             try {
                 for (index in 0 until player.mediaItemCount) {
                     val item = player.getMediaItemAt(index)
-                    if (!item.toPlayableTrack().hasLocalAudioUrl(url) || item.mediaMetadata.title == title) continue
+                    if (!item.toPlayableTrack().hasLocalMediaUrl(url) || item.mediaMetadata.title == title) continue
                     val metadata = item.mediaMetadata.buildUpon().setTitle(title).build()
                     replaceMediaItemPreservingShuffle(index, item.buildUpon().setMediaMetadata(metadata).build())
                 }
             } finally {
-                updatingLocalTrackTitle = false
+                updatingLocalTrackMetadata = false
             }
         }
+        lastPersistedSignature = ""
+        persistPlaybackSession()
+    }
+
+    @MainThread
+    internal fun updateLocalVideoArtwork(url: String, artworkUrl: String?) {
+        fun updateArtwork(track: PlayableTrack): PlayableTrack =
+            if (track.hasLocalVideoUrl(url) && track.artworkUrl != artworkUrl) {
+                track.copy(artworkUrl = artworkUrl)
+            } else track
+
+        val snapshot = _state.value
+        if (snapshot.current?.hasLocalVideoUrl(url) != true &&
+            snapshot.queue.none { it.hasLocalVideoUrl(url) } &&
+            pendingRestoredSession?.queue?.any { it.hasLocalVideoUrl(url) } != true
+        ) return
+        pendingRestoredSession = pendingRestoredSession?.let { it.copy(queue = it.queue.map(::updateArtwork)) }
+        if (playerDelegate.isInitialized() && !isCasting) {
+            updatingLocalTrackMetadata = true
+            try {
+                for (index in 0 until player.mediaItemCount) {
+                    val item = player.getMediaItemAt(index)
+                    val track = item.toPlayableTrack()
+                    if (updateArtwork(track) === track) continue
+                    val artwork = artworkUrl?.let(Uri::parse)
+                    val metadata = item.mediaMetadata.buildUpon().setArtworkUri(artwork).build()
+                    replaceMediaItemPreservingShuffle(index, item.buildUpon().setMediaMetadata(metadata).build())
+                }
+            } finally {
+                updatingLocalTrackMetadata = false
+            }
+        }
+        _state.update { it.copy(current = it.current?.let(::updateArtwork), queue = it.queue.map(::updateArtwork)) }
         lastPersistedSignature = ""
         persistPlaybackSession()
     }
@@ -9765,6 +9862,19 @@ internal fun PlayableTrack.hasLocalAudioUrl(url: String): Boolean =
     mediaType == MediaType.SONG && isLocalTrack() && playbackUrl != null &&
         (playbackUrl == url || (url.startsWith('/') && playbackUrl == Uri.fromFile(File(url)).toString()))
 
+internal fun PlayableTrack.hasLocalMediaUrl(url: String): Boolean = hasLocalAudioUrl(url) || hasLocalVideoUrl(url)
+
+internal fun PlayableTrack.hasLocalVideoUrl(url: String): Boolean {
+    val playbackUrl = playbackUrl ?: return false
+    if (!isLocalVideo()) return false
+    fun filePath(value: String): String? = when {
+        value.startsWith('/') -> value
+        value.startsWith("file://") -> Uri.parse(value).path
+        else -> null
+    }
+    return playbackUrl == url || filePath(url)?.let { it == filePath(playbackUrl) } == true
+}
+
 internal fun MediaItem.playableMediaType(): MediaType =
     mediaMetadata.extras?.getString("mediaType")
         ?.let { name -> runCatching { MediaType.valueOf(name) }.getOrNull() }
@@ -9805,15 +9915,17 @@ internal fun MediaItem.toPlayableTrack(): PlayableTrack {
 
 fun GeneratedTrack.toPlayableTrack(): PlayableTrack {
     if (com.lastwave.app.data.generate.isLocalAudioPath(url)) {
-        // Local songs: imported file, played straight from app storage.
         return PlayableTrack(
             title = name,
             artist = artist,
             album = album,
             artworkUrl = artworkUrl,
-            playbackUrl = url,
-            playbackMimeType = com.lastwave.app.data.generate.LocalAudioFormats.mimeFor(url),
+            playbackUrl = if (isVideo && url.startsWith('/')) {
+                Uri.Builder().scheme("file").authority("").path(url).build().toString()
+            } else url,
+            playbackMimeType = if (isVideo) null else com.lastwave.app.data.generate.LocalAudioFormats.mimeFor(url),
             durationMs = durationMs,
+            mediaType = if (isVideo) MediaType.LOCAL_VIDEO else MediaType.SONG,
             trackNumber = trackNumber,
         )
     }

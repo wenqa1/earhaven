@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -39,54 +42,96 @@ import androidx.media3.common.util.UnstableApi
 import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.playback.queueEntryId
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun LocalVideoSurface(track: PlayableTrack, musicPlayer: MusicPlayer, modifier: Modifier = Modifier) {
+internal fun LocalVideoSurface(
+    track: PlayableTrack,
+    entryId: Long,
+    musicPlayer: MusicPlayer,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val deck by musicPlayer.localPlaybackDeck.collectAsStateWithLifecycle()
-    LaunchedEffect(musicPlayer, track.playbackUrl) { musicPlayer.prepareRestoredLocalVideo() }
+    val failedEntry by musicPlayer.localVideoPictureFailure.collectAsStateWithLifecycle()
+    LaunchedEffect(musicPlayer, entryId) { musicPlayer.initializeLocalVideoDeck(entryId) }
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val player = deck
-        if (player != null) key(player) {
+        if (failedEntry == entryId) {
+            UnavailableVideoPicture(track)
+        } else if (player == null) {
+            PlayerArtwork(track, Modifier.fillMaxSize(), corner = 0.dp)
+        } else key(player, entryId) {
+            var isCurrentEntry by remember { mutableStateOf(player.currentMediaItem?.queueEntryId == entryId) }
             var videoAspect by remember { mutableFloatStateOf(player.videoSize.displayAspect()) }
             var videoUnavailable by remember {
-                mutableStateOf(player.currentTracks.cannotShowVideo())
+                mutableStateOf(isCurrentEntry && (player.playerError != null || player.currentTracks.cannotShowVideo()))
             }
-            DisposableEffect(player) {
+            var hasPicture by remember { mutableStateOf(false) }
+            DisposableEffect(player, entryId) {
                 val listener = object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        isCurrentEntry = mediaItem?.queueEntryId == entryId
+                        if (!isCurrentEntry) {
+                            hasPicture = false
+                            videoUnavailable = false
+                        }
+                    }
+
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         videoAspect = videoSize.displayAspect()
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
-                        videoUnavailable = tracks.cannotShowVideo()
+                        if (player.currentMediaItem?.queueEntryId == entryId) {
+                            videoUnavailable = tracks.cannotShowVideo()
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (player.currentMediaItem?.queueEntryId == entryId) videoUnavailable = true
+                    }
+
+                    override fun onRenderedFirstFrame() {
+                        if (player.currentMediaItem?.queueEntryId == entryId) hasPicture = true
                     }
                 }
                 player.addListener(listener)
                 onDispose { player.removeListener(listener) }
             }
-            // Media3 follows the holder lifecycle. Opening a dialog must not recreate the output.
-            AndroidView(
-                factory = { context ->
-                    val view = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        Android14VideoSurface(context)
-                    } else {
-                        SurfaceView(context)
-                    }
-                    view.also(player::setVideoSurfaceView)
-                },
-                modifier = Modifier.aspectRatio(videoAspect),
-                onRelease = player::clearVideoSurfaceView,
-            )
-            if (videoUnavailable) {
-                Text(
-                    stringResource(R.string.local_video_picture_unavailable),
-                    modifier = Modifier.padding(16.dp),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
+            if (isCurrentEntry && videoUnavailable) {
+                UnavailableVideoPicture(track)
+            } else if (isCurrentEntry) {
+                AndroidView(
+                    factory = { context ->
+                        val view = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            Android14VideoSurface(context)
+                        } else {
+                            SurfaceView(context)
+                        }
+                        view.also { musicPlayer.setLocalVideoSurface(player, entryId, it) }
+                    },
+                    modifier = Modifier.aspectRatio(videoAspect),
+                    onRelease = musicPlayer::clearLocalVideoSurface,
+                    update = { it.keepScreenOn = isPlaying && hasPicture },
                 )
+                if (!hasPicture) PlayerArtwork(track, Modifier.fillMaxSize(), corner = 0.dp)
             }
         }
+    }
+}
+
+@Composable
+private fun UnavailableVideoPicture(track: PlayableTrack) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        PlayerArtwork(track, Modifier.fillMaxSize(), corner = 0.dp)
+        Text(
+            stringResource(R.string.local_video_picture_unavailable),
+            modifier = Modifier.background(Color.Black.copy(alpha = 0.80f)).padding(12.dp),
+            color = Color.White,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -94,7 +139,7 @@ private fun VideoSize.displayAspect(): Float =
     (width * pixelWidthHeightRatio / height).takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
 
 @OptIn(UnstableApi::class)
-private fun Tracks.cannotShowVideo(): Boolean = !isEmpty && !isTypeSelected(C.TRACK_TYPE_VIDEO)
+private fun Tracks.cannotShowVideo(): Boolean = !isEmpty && !isTypeSupported(C.TRACK_TYPE_VIDEO)
 
 // Keep SurfaceView size changes in sync with Compose on Android 14 (androidx/media#1237).
 @RequiresApi(34)

@@ -25,6 +25,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import com.lastwave.app.data.local.musicHapticsConfig
+import com.lastwave.app.data.localmusic.importedVideoDirectory
 import com.lastwave.app.data.lyrics.LyricLine
 import com.lastwave.app.data.lyrics.LyricsResult
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -155,37 +156,43 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             clearPersistedPlaybackSession()
             return false
         }
-        val restoredQueue = session.queue
-            .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
-            .map {
-                val isLocal = it.playbackUrl?.let { url ->
-                    url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
-                } == true
-                if (isLocal) it else it.copy(playbackUrl = null, playbackMimeType = null)
+        val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
+        val restoredEntries = session.queue.withIndex()
+            .filter { (_, track) ->
+                track.title.isNotBlank() && track.artist.isNotBlank() &&
+                    (!track.isLocalVideo() || track.savedVideoFile(savedVideoDirectory)
+                        ?.let { it.isFile && it.length() > 0L } == true)
             }
+        val restoredQueue = restoredEntries.map { (_, it) ->
+            val isLocal = it.playbackUrl?.let { url ->
+                url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
+            } == true
+            if (isLocal) it else it.copy(playbackUrl = null, playbackMimeType = null)
+        }
         if (restoredQueue.isEmpty()) {
             clearPersistedPlaybackSession()
             return false
         }
-        if (restoredQueue.any(PlayableTrack::isLocalVideo)) {
-            clearPersistedPlaybackSession()
-            return false
-        }
-        val restoredIndex = session.currentIndex.coerceIn(restoredQueue.indices)
+        val restoredIndex = restoredEntries.indexOfFirst { it.index >= session.currentIndex }
+            .takeIf { it >= 0 } ?: restoredQueue.lastIndex
+        val sameCurrent = restoredEntries[restoredIndex].index == session.currentIndex
+        val restoredPosition = if (sameCurrent) session.positionMs.coerceAtLeast(0) else 0L
+        val restoredTrack = restoredQueue[restoredIndex]
         discoverQueueActive = session.isEndlessQueue && session.sourceLabel == "Discover"
         radioQueueActive = session.isEndlessQueue && session.sourceLabel != "Discover" && autoplaySimilarEnabled
-        val restoredDuration = session.durationMs.takeIf { it > 0L }
-            ?: restoredQueue[restoredIndex].durationMs
-            ?: findKnownDuration(restoredQueue[restoredIndex])
+        val restoredDuration = session.durationMs.takeIf { sameCurrent && it > 0L }
+            ?: restoredTrack.durationMs
+            ?: findKnownDuration(restoredTrack)
             ?: 0L
+        resetPlayhead(restoredPosition, restoredTrack.mediaIdKey())
         _state.update { live -> MusicPlayerState(
-            current = restoredQueue[restoredIndex],
+            current = restoredTrack,
             queue = restoredQueue,
             queueEntryIds = List(restoredQueue.size) { newQueueEntryId() },
             currentIndex = restoredIndex,
             sourceLabel = session.sourceLabel,
             isEndlessQueue = session.isEndlessQueue,
-            positionMs = session.positionMs.coerceAtLeast(0),
+            positionMs = restoredPosition,
             durationMs = restoredDuration,
             shuffleEnabled = session.shuffleEnabled,
             repeatMode = session.repeatMode,
@@ -194,12 +201,15 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
         ).withSubsystemStateFrom(live, replacesQueue = true) }
         localVideoUriPermissions.updateActiveQueue(restoredQueue)
         localVideoUriPermissions.updateSavedQueue(restoredQueue)
-        durationOwnerMediaId = restoredQueue[restoredIndex].mediaIdKey()
+        durationOwnerMediaId = restoredTrack.mediaIdKey()
         pendingRestoredSession = session.copy(
             queue = restoredQueue,
             currentIndex = restoredIndex,
+            positionMs = restoredPosition,
+            durationMs = restoredDuration,
+            shuffleOrder = session.shuffleOrder.takeIf { restoredEntries.size == session.queue.size }.orEmpty(),
         )
-        restoredQueue[restoredIndex].videoId?.takeIf(String::isNotBlank)?.let { videoId ->
+        restoredTrack.videoId?.takeIf(String::isNotBlank)?.let { videoId ->
             applicationScope.launch(Dispatchers.IO) { innerTube.warmPlaybackCipher(videoId) }
         }
         return true
@@ -247,9 +257,10 @@ internal fun MusicPlayer.persistPlaybackSession() {
             snapshot.current?.let(::listOf).orEmpty()
         }
         localVideoUriPermissions.updateActiveQueue(sourceQueue)
-        // NAS paths and filenames stay out of the transferable playback preferences.
+        // NAS paths and temporary video documents are not reopened on a cold start.
         if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isWebDavTrack)) return
-        if (sourceQueue.any(PlayableTrack::isLocalVideo)) {
+        val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
+        if (sourceQueue.any { it.isLocalVideo() && it.savedVideoFile(savedVideoDirectory) == null }) {
             persistenceGeneration++
             playbackPersistenceJob?.cancel()
             playbackPersistenceJob = null
@@ -326,6 +337,17 @@ internal fun MusicPlayer.persistPlaybackSession() {
             }
         }
     }
+
+internal fun PlayableTrack.savedVideoFile(directory: File): File? {
+    if (!isLocalVideo()) return null
+    val path = playbackUrl ?: return null
+    val localPath = when {
+        path.startsWith("file://") -> Uri.parse(path).path ?: return null
+        path.startsWith("/") -> path
+        else -> return null
+    }
+    return File(localPath).takeIf { it.parentFile == directory }
+}
 
 internal fun MusicPlayer.clearPersistedPlaybackSession() {
         pendingRestoredSession = null

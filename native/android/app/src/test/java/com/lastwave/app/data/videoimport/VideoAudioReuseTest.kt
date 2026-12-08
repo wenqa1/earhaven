@@ -3,10 +3,14 @@ package com.lastwave.app.data.videoimport
 import android.content.ContentResolver
 import android.content.Context
 import android.content.res.AssetFileDescriptor
+import android.database.MatrixCursor
 import android.database.sqlite.SQLiteException
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
@@ -19,6 +23,8 @@ import com.lastwave.app.data.playlist.SavedPlaylist
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
 import io.mockk.verify
 import java.io.File
 import java.io.FileInputStream
@@ -82,6 +88,35 @@ class VideoAudioReuseTest {
         }
         library = LocalMusicLibrary(context, repository, mockk<LocalOfflineRepository>(relaxed = true))
         importer = VideoAudioImporter(context, library)
+    }
+
+    @Test
+    fun directImportAcceptsAnAacTrackWithANegativePrimingTimestamp() = runBlocking<Unit> {
+        val snapshot = File(temp.root, "preview.mp4").apply { writeBytes(sourceBytes) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+        every { resolver.query(uri, any(), null, null, null) } answers {
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply {
+                addRow(arrayOf("AAC clip.mp4"))
+            }
+        }
+        mockkConstructor(MediaExtractor::class)
+        try {
+            every { anyConstructed<MediaExtractor>().setDataSource(any<java.io.FileDescriptor>()) } returns Unit
+            every { anyConstructed<MediaExtractor>().trackCount } returns 2
+            every { anyConstructed<MediaExtractor>().getTrackFormat(0) } returns MediaFormat.createVideoFormat("video/avc", 640, 360)
+            every { anyConstructed<MediaExtractor>().getTrackFormat(1) } returns MediaFormat.createAudioFormat("audio/mp4a-latm", 48_000, 2)
+            var selected = -1
+            every { anyConstructed<MediaExtractor>().selectTrack(any()) } answers { selected = firstArg() }
+            every { anyConstructed<MediaExtractor>().unselectTrack(any()) } answers { selected = -1 }
+            every { anyConstructed<MediaExtractor>().sampleTime } answers { if (selected == 1) -21_333L else 0L }
+            every { anyConstructed<MediaExtractor>().sampleSize } answers { if (selected >= 0) 48L else -1L }
+
+            val preview = importer.inspectForImport(uri, VideoAudioSnapshot(snapshot, digest))
+            assertThat(preview.snapshot?.file).isEqualTo(snapshot)
+            assertThat(preview.title).isEqualTo("AAC clip")
+        } finally {
+            unmockkConstructor(MediaExtractor::class)
+        }
     }
 
     @Test

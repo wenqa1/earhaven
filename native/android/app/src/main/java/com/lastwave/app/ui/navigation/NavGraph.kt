@@ -457,9 +457,24 @@ fun LastWaveNavHost(
         composable(Screen.WebDav.route) { backStackEntry ->
             com.lastwave.app.ui.webdav.WebDavScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
-                onConvertVideo = { reference ->
-                    navController.navigate(Screen.VideoAudioImport.createRoute(reference)) { launchSingleTop = true }
+                onImportVideo = { reference ->
+                    navController.navigate(Screen.LocalVideoImport.remoteRoute(reference)) { launchSingleTop = true }
                 },
+            )
+        }
+
+        composable(
+            route = Screen.LocalVideoImport.route,
+            arguments = listOf("remote", "download", "edit").map { name ->
+                androidx.navigation.navArgument(name) {
+                    type = androidx.navigation.NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            },
+        ) { backStackEntry ->
+            com.lastwave.app.ui.videoimport.LocalVideoImportScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }
 
@@ -562,7 +577,9 @@ fun LastWaveNavHost(
         composable(Screen.DirectDownloads.route) { backStackEntry ->
             com.lastwave.app.ui.settings.DirectDownloadsScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
-                onConvertVideo = { uri -> navController.navigate(Screen.VideoAudioImport.createRoute(uri.toString())) },
+                onImportVideo = { id ->
+                    navController.navigate(Screen.LocalVideoImport.downloadRoute(id)) { launchSingleTop = true }
+                },
             )
         }
 
@@ -723,7 +740,7 @@ fun LastWaveNavHost(
                 com.lastwave.app.ui.playlist.PlaylistDetailScreen(
                     playlistId = playlistId,
                     onBack = { navController.safePopBackStack(backStackEntry) },
-                    onImportVideo = { navController.navigate(Screen.VideoAudioImport.createRoute()) { launchSingleTop = true } },
+                    onImportVideo = { navController.navigate(Screen.LocalVideoImport.createRoute()) { launchSingleTop = true } },
                     onOpenPlaylist = { newId ->
                         navController.navigate(Screen.PlaylistDetail.createRoute(newId))
                     },

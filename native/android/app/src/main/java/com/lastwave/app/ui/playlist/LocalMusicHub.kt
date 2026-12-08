@@ -226,14 +226,14 @@ internal data class LocalAlbumGroup(
     val key: String,
     val title: String,
     val artist: String,
-    val artworkUrl: String?,
+    val artworkTrack: GeneratedTrack?,
     val tracks: List<GeneratedTrack>,
 )
 
 internal data class LocalArtistGroup(
     val key: String,
     val name: String,
-    val artworkUrl: String?,
+    val artworkTrack: GeneratedTrack?,
     val albumCount: Int,
     val tracks: List<GeneratedTrack>,
 )
@@ -244,7 +244,7 @@ internal data class LocalFolderGroup(
     val subtitle: String,
     val safUri: Uri?,
     val tracks: List<GeneratedTrack>,
-    val artworkUrl: String? = null,
+    val artworkTrack: GeneratedTrack?,
 )
 
 @HiltViewModel
@@ -919,7 +919,8 @@ fun LocalMusicHub(
                                         subtitle = pluralStringCountSongs(album.tracks.size),
                                         trackName = album.tracks.firstOrNull()?.name ?: album.title,
                                         trackArtist = album.artist,
-                                        artworkUrl = album.artworkUrl,
+                                        artworkUrl = album.artworkTrack?.artworkUrl,
+                                        localOnly = album.artworkTrack?.isVideo == true,
                                         badge = null,
                                         fallbackIcon = Icons.Filled.Album,
                                         modifier = Modifier.width(136.dp),
@@ -1235,7 +1236,8 @@ fun LocalMusicHub(
                                         subtitle = "${album.artist} • ${pluralStringCountSongs(album.tracks.size)}",
                                         trackName = album.tracks.firstOrNull()?.name ?: album.title,
                                         trackArtist = album.artist,
-                                        artworkUrl = album.artworkUrl,
+                                        artworkUrl = album.artworkTrack?.artworkUrl,
+                                        localOnly = album.artworkTrack?.isVideo == true,
                                         badge = null,
                                         fallbackIcon = Icons.Filled.Album,
                                         modifier = Modifier.weight(1f),
@@ -1265,7 +1267,8 @@ fun LocalMusicHub(
                                     ArtworkImage(
                                         name = firstTrack?.name ?: album.title,
                                         artist = album.artist,
-                                        embeddedUrl = album.artworkUrl,
+                                        embeddedUrl = album.artworkTrack?.artworkUrl,
+                                        localOnly = album.artworkTrack?.isVideo == true,
                                         fallbackIcon = Icons.Filled.Album,
                                         modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
                                     )
@@ -1304,7 +1307,8 @@ fun LocalMusicHub(
                                         subtitle = "${stringResource(R.string.earhaven_local_album_count, artist.albumCount)} • ${pluralStringCountSongs(artist.tracks.size)}",
                                         trackName = artist.tracks.firstOrNull()?.name ?: artist.name,
                                         trackArtist = artist.name,
-                                        artworkUrl = artist.artworkUrl,
+                                        artworkUrl = artist.artworkTrack?.artworkUrl,
+                                        localOnly = artist.artworkTrack?.isVideo == true,
                                         badge = null,
                                         fallbackIcon = Icons.Filled.Person,
                                         circularArtwork = true,
@@ -1335,7 +1339,8 @@ fun LocalMusicHub(
                                     ArtworkImage(
                                         name = firstTrack?.name ?: artist.name,
                                         artist = artist.name,
-                                        embeddedUrl = artist.artworkUrl,
+                                        embeddedUrl = artist.artworkTrack?.artworkUrl,
+                                        localOnly = artist.artworkTrack?.isVideo == true,
                                         fallbackIcon = Icons.Filled.Person,
                                         modifier = Modifier.size(52.dp).clip(CircleShape),
                                     )
@@ -1412,7 +1417,8 @@ fun LocalMusicHub(
                                     ArtworkImage(
                                         name = folder.title,
                                         artist = folder.subtitle,
-                                        embeddedUrl = folder.artworkUrl,
+                                        embeddedUrl = folder.artworkTrack?.artworkUrl,
+                                        localOnly = folder.artworkTrack?.isVideo == true,
                                         fallbackIcon = Icons.Filled.FolderOpen,
                                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
                                     )
@@ -2035,8 +2041,7 @@ private fun LocalHeroHeader(
     onDeleteOfflinePlaylist: (() -> Unit)?,
 ) {
     val totalMs = remember(tracks) { tracks.sumOf { (it.durationMs ?: 0L).coerceAtLeast(0L) } }
-    val representativeTrack = tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }
-        ?: tracks.firstOrNull()
+    val representativeTrack = tracks.representativeArtworkTrack()
 
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
@@ -2073,6 +2078,7 @@ private fun LocalHeroHeader(
                         name = representativeTrack?.name ?: title,
                         artist = representativeTrack?.artist ?: "",
                         embeddedUrl = representativeTrack?.artworkUrl,
+                        localOnly = representativeTrack?.isVideo == true,
                         fallbackIcon = Icons.Filled.FolderOpen,
                         modifier = artModifier,
                     )
@@ -2080,6 +2086,7 @@ private fun LocalHeroHeader(
                         name = representativeTrack?.name ?: title,
                         artist = representativeTrack?.artist ?: "",
                         embeddedUrl = representativeTrack?.artworkUrl,
+                        localOnly = representativeTrack?.isVideo == true,
                         fallbackIcon = when (detailRoute) {
                             is LocalDetailRoute.Album -> Icons.Filled.Album
                             is LocalDetailRoute.Artist -> Icons.Filled.Person
@@ -2256,6 +2263,7 @@ private fun LocalTrackListRow(
                     name = track.name,
                     artist = track.artist,
                     embeddedUrl = track.artworkUrl,
+                    localOnly = track.isVideo,
                     fallbackIcon = if (isPlaying) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                 )
@@ -2333,10 +2341,13 @@ private fun LocalSongGridRow(
             val selected = track.url in selectedUrls
             LocalSquareGridCard(
                 title = track.name,
-                subtitle = track.artist,
+                subtitle = if (track.artist == LocalMusicLibrary.UNKNOWN_ARTIST) {
+                    stringResource(R.string.earhaven_unknown_artist)
+                } else track.artist,
                 trackName = track.name,
                 trackArtist = track.artist,
                 artworkUrl = track.artworkUrl,
+                localOnly = track.isVideo,
                 badge = formatBadgeForTrack(track),
                 fallbackIcon = if (playingThis) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
                 selected = selected,
@@ -2359,6 +2370,7 @@ private fun LocalSquareGridCard(
     trackName: String,
     trackArtist: String,
     artworkUrl: String?,
+    localOnly: Boolean,
     badge: String?,
     fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
@@ -2392,6 +2404,7 @@ private fun LocalSquareGridCard(
                     name = trackName,
                     artist = trackArtist,
                     embeddedUrl = artworkUrl,
+                    localOnly = localOnly,
                     fallbackIcon = fallbackIcon,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2976,6 +2989,9 @@ private fun artistKeyOf(track: GeneratedTrack): String {
     return artist.lowercase()
 }
 
+private fun List<GeneratedTrack>.representativeArtworkTrack(): GeneratedTrack? =
+    firstOrNull { !it.artworkUrl.isNullOrBlank() } ?: firstOrNull()
+
 private fun buildAlbumGroups(tracks: List<GeneratedTrack>): List<LocalAlbumGroup> {
     val grouped = linkedMapOf<String, MutableList<GeneratedTrack>>()
     for (track in tracks) {
@@ -2993,12 +3009,11 @@ private fun buildAlbumGroups(tracks: List<GeneratedTrack>): List<LocalAlbumGroup
         val displayArtist = sorted.firstNotNullOfOrNull {
             it.albumArtist?.trim()?.takeIf(String::isNotBlank) ?: it.artist.trim().takeIf(String::isNotBlank)
         } ?: "Unknown Artist"
-        val art = sorted.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
         LocalAlbumGroup(
             key = key,
             title = displayTitle,
             artist = displayArtist,
-            artworkUrl = art,
+            artworkTrack = sorted.representativeArtworkTrack(),
             tracks = sorted,
         )
     }.sortedBy { it.title.lowercase() }
@@ -3015,11 +3030,10 @@ private fun buildArtistGroups(tracks: List<GeneratedTrack>): List<LocalArtistGro
             it.albumArtist?.trim()?.takeIf(String::isNotBlank) ?: it.artist.trim().takeIf(String::isNotBlank)
         } ?: "Unknown Artist"
         val albumCount = sorted.map { albumKeyOf(it) }.distinct().size
-        val art = sorted.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
         LocalArtistGroup(
             key = key,
             name = displayName,
-            artworkUrl = art,
+            artworkTrack = sorted.representativeArtworkTrack(),
             albumCount = albumCount,
             tracks = sorted,
         )
@@ -3051,7 +3065,7 @@ private fun buildFolderGroups(
         grouped.getOrPut("saf:$saf") { mutableListOf() }
     }
     return grouped.map { (key, list) ->
-        val folderArt = list.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
+        val artworkTrack = list.representativeArtworkTrack()
         when {
             key.startsWith("saf:") -> {
                 val uriStr = key.removePrefix("saf:")
@@ -3064,7 +3078,7 @@ private fun buildFolderGroups(
                     subtitle = label,
                     safUri = uri,
                     tracks = list,
-                    artworkUrl = folderArt,
+                    artworkTrack = artworkTrack,
                 )
             }
             key.startsWith("dir:") -> {
@@ -3076,7 +3090,7 @@ private fun buildFolderGroups(
                     subtitle = dirPath,
                     safUri = null,
                     tracks = list,
-                    artworkUrl = folderArt,
+                    artworkTrack = artworkTrack,
                 )
             }
             else -> LocalFolderGroup(
@@ -3085,7 +3099,7 @@ private fun buildFolderGroups(
                 subtitle = "MediaStore",
                 safUri = null,
                 tracks = list,
-                artworkUrl = folderArt,
+                artworkTrack = artworkTrack,
             )
         }
     }.sortedBy { it.title.lowercase() }

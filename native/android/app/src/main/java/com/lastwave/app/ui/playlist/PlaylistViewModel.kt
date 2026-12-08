@@ -301,7 +301,7 @@ class PlaylistViewModel @Inject constructor(
             if (justGeneratedId != null) {
                 all.firstOrNull { it.id == justGeneratedId }?.let { pl ->
                     try {
-                        artworkRepository.enrichBatch(pl.tracks.take(6).map { it.name to it.artist })
+                        prefetchTrackArtwork(pl.tracks, limit = 6)
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (e: Exception) {
@@ -339,7 +339,7 @@ class PlaylistViewModel @Inject constructor(
                     if (updated.tracks.isNotEmpty()) {
                         viewModelScope.launch {
                             try {
-                                artworkRepository.enrichBatch(updated.tracks.take(10).map { t -> t.name to t.artist })
+                                prefetchTrackArtwork(updated.tracks, limit = 10)
                             } catch (cancellation: CancellationException) {
                                 throw cancellation
                             } catch (e: Exception) {
@@ -365,7 +365,7 @@ class PlaylistViewModel @Inject constructor(
             }
             if (pl != null && pl.tracks.isNotEmpty()) {
                 try {
-                    artworkRepository.enrichBatch(pl.tracks.take(10).map { t -> t.name to t.artist })
+                    prefetchTrackArtwork(pl.tracks, limit = 10)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (e: Exception) {
@@ -893,6 +893,15 @@ class PlaylistViewModel @Inject constructor(
     }
 
     fun dismissDeleteScrobbleAuthRequired() = _uiState.update { it.copy(deleteScrobbleAuthRequired = false) }
+
+    private suspend fun prefetchTrackArtwork(tracks: List<GeneratedTrack>, limit: Int) {
+        val onlineCandidates = tracks.asSequence()
+            .filterNot(GeneratedTrack::isVideo)
+            .take(limit)
+            .map { it.name to it.artist }
+            .toList()
+        if (onlineCandidates.isNotEmpty()) artworkRepository.enrichBatch(onlineCandidates)
+    }
 
     fun refreshArtwork(name: String, artist: String) {
         viewModelScope.launch {

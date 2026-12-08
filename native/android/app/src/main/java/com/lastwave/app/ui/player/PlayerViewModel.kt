@@ -396,6 +396,24 @@ class PlayerViewModel @Inject constructor(
     fun navigateToDownloads() {
         routeNavigator.navigateTo(com.lastwave.app.ui.navigation.Screen.Downloads.route)
     }
+
+    internal suspend fun canEditLocalVideoCover(track: PlayableTrack): Boolean =
+        findLocalVideoCoverTarget(track) != null
+
+    internal fun openLocalVideoCoverEditor(track: PlayableTrack, onOpen: () -> Unit) {
+        viewModelScope.launch {
+            val url = findLocalVideoCoverTarget(track) ?: return@launch
+            if (state.value.current?.playbackUrl != track.playbackUrl) return@launch
+            onOpen()
+            routeNavigator.navigateTo(com.lastwave.app.ui.navigation.Screen.LocalVideoImport.editRoute(url))
+        }
+    }
+
+    private suspend fun findLocalVideoCoverTarget(track: PlayableTrack): String? {
+        val url = track.playbackUrl?.takeIf { track.isLocalVideo() } ?: return null
+        return localMusicLibrary.findSavedVideo(url)?.url
+    }
+
     private val _customPlaylists = MutableStateFlow<List<SavedPlaylist>>(emptyList())
     val customPlaylists = _customPlaylists.asStateFlow()
     val offlinePlaylists = localOfflineRepository.playlists

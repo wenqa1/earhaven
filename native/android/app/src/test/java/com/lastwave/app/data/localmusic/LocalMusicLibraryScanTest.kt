@@ -7,6 +7,7 @@ import android.content.UriPermission
 import android.content.pm.PackageManager
 import android.content.res.AssetFileDescriptor
 import android.database.MatrixCursor
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -23,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,6 +44,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE, application = android.app.Application::class)
@@ -62,6 +66,7 @@ class LocalMusicLibraryScanTest {
         application.getSharedPreferences("local_music", Context.MODE_PRIVATE).edit()
             .clear().putBoolean("auto_scan_enabled", false).commit()
         every { context.filesDir } returns application.filesDir
+        every { offline.pendingTrackCount } returns MutableStateFlow(0)
         every { context.contentResolver } returns resolver
         every { context.getSharedPreferences(any(), any()) } answers {
             application.getSharedPreferences(firstArg(), secondArg())
@@ -176,6 +181,39 @@ class LocalMusicLibraryScanTest {
 
         assertThat(playlist.tracks).containsExactly(imported)
         assertThat(current.isFile).isTrue()
+    }
+
+    @Test
+    fun safScanSkipsImportedVideoDocumentButAcceptsAudioInTheSameContainer() = runBlocking<Unit> {
+        val videoId = "primary:Music/Clip.mp4"
+        val audioId = "primary:Music/Audio.mp4"
+        val originalUri = DocumentsContract.buildDocumentUri(checkNotNull(music.authority), videoId)
+        val videoTreeUri = DocumentsContract.buildDocumentUriUsingTree(music, videoId)
+        files["primary:Music"] = listOf(videoId to "Clip.mp4", audioId to "Audio.mp4")
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        val source = DataSource.toDataSource(context, videoTreeUri)
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO, "yes")
+        val library = LocalMusicLibrary(context, repository, offline)
+        val payload = byteArrayOf(1, 2, 3)
+        val digest = MessageDigest.getInstance("SHA-256").digest(payload)
+        val preview = File.createTempFile("preview-", ".part", context.filesDir).apply { writeBytes(payload) }
+        val saved = library.storeImportedVideo(originalUri, digest, preview, "Clip.mp4", "Clip", 30_000L, null)
+        assertThat(library.findSavedVideoRevision(videoTreeUri, digest)).isEqualTo(saved)
+
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        val audioUri = DocumentsContract.buildDocumentUriUsingTree(music, audioId)
+        assertThat(playlist.tracks.map(GeneratedTrack::url)).containsExactly(saved.url, audioUri.toString())
+        assertThat(library.trackFolders.value).doesNotContainKey(videoTreeUri.toString())
+
+        // A provider can replace the contents while retaining the document ID.
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO, "no")
+        library.acknowledgeReport()
+        library.rescanAll()
+        awaitScan(library)
+        assertThat(playlist.tracks.map(GeneratedTrack::url))
+            .containsExactly(saved.url, audioUri.toString(), videoTreeUri.toString())
     }
 
     @Test

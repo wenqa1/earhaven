@@ -374,6 +374,10 @@ internal fun FullPlayerLandscape(
     musicVideoEnabled: Boolean = true,
     showAutoEqInVolumePanel: Boolean = true,
     isVideoActive: Boolean = false,
+    localVideoEntryId: Long?,
+    watchLocalVideo: Boolean,
+    onSetWatchLocalVideo: (Boolean) -> Unit,
+    onEditVideoCover: (() -> Unit)?,
     onCloseVideo: () -> Unit = {},
     onEnterFullscreen: () -> Unit = {},
     onToggleVideo: (() -> Unit)? = null,
@@ -381,7 +385,7 @@ internal fun FullPlayerLandscape(
 ) {
     val windowActive = rememberPlayerWindowActive()
     val compactHeight = LocalConfiguration.current.screenHeightDp < 480
-    val sectionGap = if (compactHeight) 8.dp else 20.dp
+    val sectionGap = if (compactHeight) 4.dp else 20.dp
 
     Row(
         modifier = Modifier.fillMaxSize(),
@@ -398,6 +402,7 @@ internal fun FullPlayerLandscape(
             shownDismissY = shownDismissY,
             swipeThreshold = swipeThreshold,
             isVideoActive = isVideoActive,
+            localVideoEntryId = localVideoEntryId,
             onCloseVideo = onCloseVideo,
             onEnterFullscreen = onEnterFullscreen,
             modifier = Modifier.weight(1f),
@@ -410,7 +415,7 @@ internal fun FullPlayerLandscape(
                 .fillMaxHeight()
                 .padding(start = 12.dp, end = 32.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = if (compactHeight) 4.dp else 12.dp),
+                .padding(vertical = if (compactHeight) 2.dp else 12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -423,7 +428,7 @@ internal fun FullPlayerLandscape(
                 Column(Modifier.weight(1f)) {
                     Text(
                         track.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(
+                        style = (if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
                             letterSpacing = (-0.35).sp,
                             fontWeight = FontWeight.ExtraBold,
                         ),
@@ -434,7 +439,7 @@ internal fun FullPlayerLandscape(
                             .fillMaxWidth()
                             .playingMarquee(state.isPlaying && windowActive),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
                     val splitArtists = remember(track.artist) {
                         com.lastwave.app.util.ArtistHelper.splitArtists(track.artist)
                     }
@@ -450,7 +455,7 @@ internal fun FullPlayerLandscape(
                                     stringResource(R.string.earhaven_unknown_artist)
                                 } else artName,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 17.sp,
+                                    fontSize = if (compactHeight) 15.sp else 17.sp,
                                     fontWeight = FontWeight.Medium,
                                 ),
                                 color = Color.White.copy(alpha = 0.72f),
@@ -467,7 +472,7 @@ internal fun FullPlayerLandscape(
                                 Text(
                                     text = ", ",
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 17.sp,
+                                        fontSize = if (compactHeight) 15.sp else 17.sp,
                                         fontWeight = FontWeight.Normal,
                                     ),
                                     color = Color.White.copy(alpha = 0.50f),
@@ -480,7 +485,9 @@ internal fun FullPlayerLandscape(
 
                 Spacer(Modifier.width(16.dp))
 
-                if (!track.isLocalVideo()) Row(
+                if (track.isLocalVideo()) {
+                    onEditVideoCover?.let { LocalVideoCoverButton(onClick = it) }
+                } else Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -525,6 +532,10 @@ internal fun FullPlayerLandscape(
                 }
             }
 
+            if (localVideoEntryId != null) {
+                Spacer(Modifier.height(if (compactHeight) 2.dp else 10.dp))
+                LocalVideoModeSelector(watching = watchLocalVideo, onSelect = onSetWatchLocalVideo)
+            }
             Spacer(Modifier.height(sectionGap))
 
             SeekBar(
@@ -554,7 +565,7 @@ internal fun FullPlayerLandscape(
                 onClick = onOpenSignalPath,
                 modifier = Modifier.offset(y = (-2).dp),
             )
-            Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
+            Spacer(Modifier.height(if (compactHeight) 4.dp else 14.dp))
 
             MainControls(state, player, isTranslucent = LocalLiquidGlass.current)
 
@@ -568,7 +579,7 @@ internal fun FullPlayerLandscape(
                 isVideoActive = isVideoActive,
                 musicVideoEnabled = musicVideoEnabled,
                 onToggleVideo = onToggleVideo,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = if (compactHeight) 0.dp else 4.dp),
             )
         }
     }
@@ -592,6 +603,7 @@ internal fun LandscapeArtworkPane(
     shownDismissY: Float,
     swipeThreshold: Float,
     isVideoActive: Boolean,
+    localVideoEntryId: Long? = null,
     onCloseVideo: () -> Unit,
     onEnterFullscreen: () -> Unit,
     /** On = edge-to-edge art behind the controls; off = framed sleeve card. */
@@ -717,9 +729,9 @@ internal fun LandscapeArtworkPane(
                         }
                     },
         ) {
-            if (isVideoActive && track.isLocalVideo()) {
-                LocalVideoSurface(track, player, Modifier.fillMaxSize())
-            } else if (fullBleed || isVideoActive) {
+            if (isVideoActive && localVideoEntryId != null) {
+                LocalVideoSurface(track, localVideoEntryId, player, state.isPlaying, Modifier.fillMaxSize())
+            } else if ((fullBleed && !track.isLocalVideo()) || isVideoActive) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -899,6 +911,10 @@ private fun LandscapeArtworkContent(
     onEnterFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (track.isLocalVideo()) {
+        PlayerArtwork(track, modifier, corner = 22.dp)
+        return
+    }
     if (isVideoActive) {
         SyncedCoverVideoPlayer(
             track = track,

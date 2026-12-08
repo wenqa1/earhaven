@@ -106,6 +106,25 @@ class PlaylistRepositoryReadFailureTest {
     }
 
     @Test
+    fun videoArtworkRefreshKeepsPlaylistOrderAndUpdatesOnlyMatchingVideo() = runBlocking<Unit> {
+        val video = GeneratedTrack("Clip", "Artist", url = "/private/clip.mp4", isVideo = true)
+        val sameTitle = video.copy(url = "/private/another.mp4")
+        val audio = video.copy(isVideo = false)
+        val original = listOf(sameTitle, video.copy(url = "file://${video.url}"), audio, video)
+        val current = playlistEntity.copy(mode = "local", tracksJson = Json.encodeToString(original.map { it.toStored() }))
+        val updated = video.copy(artworkUrl = "file:///private/cover.jpg")
+        val expected = listOf(sameTitle, original[1].copy(artworkUrl = updated.artworkUrl), audio, updated)
+        coEvery { dao.getNewestByMode("local") } returns current
+        coEvery { dao.getAll() } returns listOf(current)
+
+        repository.saveLocalVideoCover(updated, addIfMissing = false)
+
+        coVerify(exactly = 1) {
+            dao.saveTrackLists(listOf(current to Json.encodeToString(expected.map { it.toStored() })), null)
+        }
+    }
+
+    @Test
     fun clearingPlaylistsReplacesExistingPrivateRecoverySnapshots() = runBlocking {
         val directory = File(files.root, "playlist-mirror").apply { mkdirs() }
         val primary = File(directory, "lastwave-playlists.json").apply { writeText(STALE_MIRROR_JSON) }

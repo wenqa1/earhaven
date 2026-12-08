@@ -2,10 +2,12 @@ package com.lastwave.app.data.local.db
 
 import androidx.room.Dao
 import androidx.room.Entity
+import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import java.io.IOException
 
 /**
  * Port of the original's `lw_playlists` localStorage array (playlist.js's
@@ -52,6 +54,22 @@ interface SavedPlaylistDao {
 
     @Query("UPDATE saved_playlists SET tracksJson = :tracksJson WHERE id = :id AND tracksJson = :expectedTracksJson")
     suspend fun updateTracksIfUnchanged(id: Long, expectedTracksJson: String, tracksJson: String): Int
+
+    @Insert
+    suspend fun insert(entity: SavedPlaylistEntity)
+
+    @Transaction
+    suspend fun saveTrackLists(
+        updates: List<Pair<SavedPlaylistEntity, String>>,
+        newPlaylist: SavedPlaylistEntity?,
+    ) {
+        for ((previous, tracksJson) in updates) {
+            if (updateTracksIfUnchanged(previous.id, previous.tracksJson, tracksJson) != 1) {
+                throw IOException("Playlist tracks changed before they could be saved")
+            }
+        }
+        if (newPlaylist != null) insert(newPlaylist)
+    }
 
     @Upsert
     suspend fun upsertAll(entities: List<SavedPlaylistEntity>)

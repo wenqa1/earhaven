@@ -386,6 +386,9 @@ internal fun FullPlayer(
     onPlayerLyricsChange: (Boolean) -> Unit = {},
     onRetryLyrics: () -> Unit,
     onCollapse: () -> Unit,
+    watchedVideoEntryId: Long?,
+    onWatchVideoEntryChange: (Long?) -> Unit,
+    onEditVideoCover: (() -> Unit)?,
     onOpenArtist: (String) -> Unit = {},
     isLiked: Boolean = false,
     onToggleLiked: () -> Unit = {},
@@ -406,6 +409,12 @@ internal fun FullPlayer(
     val privateTrack = track.isWebDavTrack() || isOriginalVideo
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
+    val localVideoEntryId = state.queueEntryIds.getOrNull(state.currentIndex)?.takeIf { isOriginalVideo }
+    val watchLocalVideo = localVideoEntryId != null && localVideoEntryId == watchedVideoEntryId
+    val showLocalVideo = watchLocalVideo && isOpen && currentTab == FullPlayerTab.NOW_PLAYING && windowActive
+    val onSetWatchLocalVideo: (Boolean) -> Unit = { watch ->
+        onWatchVideoEntryChange(localVideoEntryId.takeIf { watch })
+    }
     val onDoubleTapLike = hapticClick(HapticFeedbackType.Confirm) { if (!privateTrack) onDoubleTapLike() }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
     val openSleepTimer = LocalOpenSleepTimer.current
@@ -437,7 +446,7 @@ internal fun FullPlayer(
         { syncedVideoVm.setVideoActive(!showSyncedVideo) }
     } else null
     val isSyncedVideoActive = !privateTrack && showSyncedVideo && musicVideoEnabled
-    val isVideoActive = isOriginalVideo || isSyncedVideoActive
+    val isVideoActive = showLocalVideo || isSyncedVideoActive
     LaunchedEffect(track.videoId, track.title, track.durationMs, musicVideoEnabled, privateTrack) {
         if (privateTrack || !musicVideoEnabled || track.artworkUrl?.startsWith("file://") == true) return@LaunchedEffect
         // Waits out rapid skips, so only a song the user stays on spends the lookup.
@@ -448,7 +457,7 @@ internal fun FullPlayer(
     // landscape layout draws its own full-bleed art pane on the left
     // (LandscapeArtworkPane), so the portrait hero must not paint behind it.
     val fullBleedBlocked = isTabletLandscape
-    val showFullBleed = canvasFullBleedEnabled && !isVideoActive && !fullBleedBlocked
+    val showFullBleed = canvasFullBleedEnabled && !isOriginalVideo && !isVideoActive && !fullBleedBlocked
     val showSleeveCanvas = isCanvasActive && !showFullBleed && !isVideoActive
     // activeCanvas is the single gate every render branch below keys off, so it also
     // carries the Animated Album Canvas toggle. The ViewModel nulls canvasState
@@ -747,14 +756,14 @@ internal fun FullPlayer(
                 animationSpec = tween(350),
                 label = "lyricsVeil",
             )
-            // Kept out of the glass capture: every motion step re-blurred each glass
-            // control (~2x frame cost). The fluid is already blurred, so it shows through.
+            // Sample the static local-video cover. Keep animated backgrounds out of the capture.
             FluidArtworkBackground(
                 track = track,
                 // The queue list covers it: motion there redrew a static list at ~13 fps.
                 isPlaying = state.isPlaying && currentTab != FullPlayerTab.QUEUE,
                 modifier = Modifier
                     .fillMaxSize()
+                    .liquidGlassSource(if (fullGlass && isOriginalVideo) playerBackdrop else null)
                     .graphicsLayer { alpha = (1f - lyricsVeil).coerceIn(0f, 1f) },
                 extraBlur = isLyricsTab,
                 rotatingBackgroundEnabled = !isOriginalVideo && (if (isLyricsTab) showLyricsFluid else rotatingBackgroundEnabled),
@@ -839,7 +848,7 @@ internal fun FullPlayer(
                     )
                 }
             )
-            Box(Modifier.matchParentSize().liquidGlassSource(if (fullGlass) playerBackdrop else null)) {
+            Box(Modifier.matchParentSize().liquidGlassSource(if (fullGlass && !isOriginalVideo) playerBackdrop else null)) {
                 // Dynamic ambient lyrics gradient overlay: subtly shifts line-by-line strictly
                 // using the album cover art palette, preserving zero text visibility issues.
                 if (showLyricsFluid) {
@@ -1423,6 +1432,10 @@ internal fun FullPlayer(
                                     onOpenAudioControls = { showAudioControls = true },
                                     musicVideoEnabled = musicVideoEnabled,
                                     isVideoActive = isVideoActive,
+                                    localVideoEntryId = localVideoEntryId,
+                                    watchLocalVideo = watchLocalVideo,
+                                    onSetWatchLocalVideo = onSetWatchLocalVideo,
+                                    onEditVideoCover = onEditVideoCover,
                                     onCloseVideo = { syncedVideoVm.setVideoActive(false) },
                                     onEnterFullscreen = { isVideoFullscreen = true },
                                     onToggleVideo = onToggleSyncedVideo,
@@ -1618,8 +1631,8 @@ internal fun FullPlayer(
                                                             alpha = sleeveAlpha
                                                         },
                                                 ) {
-                                                    if (isOriginalVideo) {
-                                                        LocalVideoSurface(track, player, Modifier.fillMaxSize())
+                                                    if (showLocalVideo && localVideoEntryId != null) {
+                                                        LocalVideoSurface(track, localVideoEntryId, player, state.isPlaying, Modifier.fillMaxSize())
                                                     } else {
                                                         SyncedCoverVideoPlayer(
                                                             track = track,
@@ -1822,6 +1835,10 @@ internal fun FullPlayer(
                                             .graphicsLayer { translationY = -14.dp.toPx() },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
+                                    if (localVideoEntryId != null) {
+                                        LocalVideoModeSelector(watching = watchLocalVideo, onSelect = onSetWatchLocalVideo)
+                                        Spacer(Modifier.height(8.dp))
+                                    }
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -1915,7 +1932,9 @@ internal fun FullPlayer(
                                                     onSelectLyricsProvider = onSelectLyricsProvider,
                                                     onTryAnotherLyricsSource = onTryAnotherLyricsSource,
                                                 )
-                                            } else if (!isOriginalVideo) Row(
+                                            } else if (isOriginalVideo) {
+                                                onEditVideoCover?.let { LocalVideoCoverButton(onClick = it) }
+                                            } else Row(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {

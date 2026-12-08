@@ -112,7 +112,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -256,7 +255,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.palette.graphics.Palette
 import coil.imageLoader
-import coil.request.ImageRequest
 import coil.request.SuccessResult
 import androidx.media3.common.Player
 import com.lastwave.app.data.generate.GeneratedTrack
@@ -402,6 +400,12 @@ fun PlayerHost(
     val playbackState by viewModel.player.stateWithoutProgress.collectAsStateWithLifecycle()
     val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var watchedVideoEntryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val localVideoEntryId = playbackState.current?.takeIf(PlayableTrack::isLocalVideo)
+        ?.let { playbackState.queueEntryIds.getOrNull(playbackState.currentIndex) }
+    LaunchedEffect(localVideoEntryId) {
+        if (watchedVideoEntryId != localVideoEntryId) watchedVideoEntryId = null
+    }
     var showSleepTimerPanel by rememberSaveable { mutableStateOf(false) }
     val openSleepTimer = remember { { showSleepTimerPanel = true } }
     val closeSleepTimer = remember { { showSleepTimerPanel = false } }
@@ -428,9 +432,7 @@ fun PlayerHost(
         }
     }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val keepVideoAwake = expanded && currentTab == FullPlayerTab.NOW_PLAYING &&
-        state.current?.isLocalVideo() == true && state.isPlaying
-    val keepPlayerAwake = keepVideoAwake || (lyricsOpen && settings.keepLyricsScreenAwake)
+    val keepPlayerAwake = lyricsOpen && settings.keepLyricsScreenAwake
     val currentView = androidx.compose.ui.platform.LocalView.current
     val darkChrome = LocalIsDarkTheme.current || (expanded && state.current != null)
     SideEffect {
@@ -797,6 +799,8 @@ fun PlayerHost(
                                 onPlayerLyricsChange = { playerLyrics = it },
                                 onRetryLyrics = viewModel::retryLyrics,
                                 onCollapse = { expanded = false },
+                                watchedVideoEntryId = watchedVideoEntryId,
+                                onWatchVideoEntryChange = { watchedVideoEntryId = it },
                                 onOpenArtist = { artist ->
                                     expanded = false
                                     viewModel.openArtist(artist)
@@ -877,6 +881,8 @@ internal fun ExpandedPlayer(
     onPlayerLyricsChange: (Boolean) -> Unit,
     onRetryLyrics: () -> Unit,
     onCollapse: () -> Unit,
+    watchedVideoEntryId: Long?,
+    onWatchVideoEntryChange: (Long?) -> Unit,
     onOpenArtist: (String) -> Unit,
     onDragStatusChange: (Boolean) -> Unit = {},
     isOpen: Boolean = true,
@@ -890,6 +896,14 @@ internal fun ExpandedPlayer(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
     val currentTrack = state.current
+    val localVideo = currentTrack?.takeIf(PlayableTrack::isLocalVideo)
+    var canEditVideoCover by remember(localVideo?.playbackUrl) { mutableStateOf(false) }
+    LaunchedEffect(localVideo?.playbackUrl) {
+        canEditVideoCover = localVideo != null && viewModel.canEditLocalVideoCover(localVideo)
+    }
+    val onEditVideoCover: (() -> Unit)? = localVideo?.takeIf { canEditVideoCover }?.let { track ->
+        { viewModel.openLocalVideoCoverEditor(track, onOpen = onCollapse) }
+    }
     // Same test Liked Songs storage uses: normalized title|artist OR YouTube id.
     val isLiked = currentTrack != null &&
         currentTrack.toGeneratedTrack().isLikedIn(likedTrackKeys)
@@ -932,6 +946,9 @@ internal fun ExpandedPlayer(
         onPlayerLyricsChange = onPlayerLyricsChange,
         onRetryLyrics = onRetryLyrics,
         onCollapse = onCollapse,
+        watchedVideoEntryId = watchedVideoEntryId,
+        onWatchVideoEntryChange = onWatchVideoEntryChange,
+        onEditVideoCover = onEditVideoCover,
         onOpenArtist = onOpenArtist,
         isLiked = isLiked,
         // One saved state drives the heart and YouTube sync.
@@ -972,7 +989,16 @@ internal fun PlayerArtwork(
             return@Box
         }
         if (track.isLocalVideo()) {
-            Icon(Icons.Filled.VideoFile, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            ArtworkImage(
+                name = track.title,
+                artist = track.artist,
+                embeddedUrl = track.artworkUrl,
+                fallbackIcon = Icons.Filled.VideoFile,
+                modifier = Modifier.fillMaxSize(),
+                decodeSizePx = decodeSizePx,
+                transformations = transformations,
+                localOnly = true,
+            )
             return@Box
         }
         ArtworkImage(
