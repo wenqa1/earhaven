@@ -751,11 +751,12 @@ class LocalMusicLibrary @Inject constructor(
             .filter { it.parentFile == importedVideoDir && it.isFile && it.length() > 0L }
             .map { it.name.substringBefore('-') }
             .toSet()
-        val legacyUrlToTrack = existingTracks.filter { it.url.contains("/$DIR/") && it.url !in managedMediaTracks }
-            .associateBy { it.url }
-        val existingByNameArtist = existingTracks.groupBy {
-            "${it.name.trim().lowercase()}|${it.artist.trim().lowercase()}"
-        }
+        val libraryRoot = root
+        val legacyTracksByFile = existingTracks.mapNotNull { track ->
+            val file = File(LocalOfflineRepository.normalizeUrl(track.url))
+            if (file.parentFile == libraryRoot && LocalAudioFormats.isSupported(file.name)) file to track else null
+        }.toMap()
+        val legacyTrackUrls = legacyTracksByFile.values.mapTo(HashSet(), GeneratedTrack::url)
 
         val updates = mutableMapOf<String, GeneratedTrack>()
         val additions = mutableListOf<GeneratedTrack>()
@@ -790,24 +791,17 @@ class LocalMusicLibrary @Inject constructor(
                     LocalMusicNaming.stableId("${entry.treeUri}|${entry.documentId}")
                 } else null
                 val ext = LocalAudioFormats.extensionOf(entry.displayName)
-                val oldCopiedPath = oldId?.let { File(root, "$it.$ext").absolutePath }
-                val matchedLegacyTrack = oldCopiedPath?.let { legacyUrlToTrack[it] }
+                val matchedLegacyTrack = oldId?.let { legacyTracksByFile[File(libraryRoot, "$it.$ext")] }
                 val matchedDirect = existingByUrl[audioUrl]
                 val size = sourceSize(entry)
                 sizes[audioUrl] = size
                 if (size == 0L) {
                     rejectedUrls += audioUrl
-                    matchedLegacyTrack?.let { rejectedUrls += it.url }
                     failed++
                     return@forEachIndexed
                 }
 
-                val fallbackMatches = if (matchedDirect == null && matchedLegacyTrack == null) {
-                    val fallbackNames = LocalMusicNaming.fromFileName(entry.displayName)
-                    existingByNameArtist["${fallbackNames.title.trim().lowercase()}|${(fallbackNames.artist ?: UNKNOWN_ARTIST).trim().lowercase()}"]
-                        ?.filter { it.url in legacyUrlToTrack }
-                } else null
-                val matchedTrack = matchedDirect ?: matchedLegacyTrack ?: fallbackMatches?.firstOrNull()
+                val matchedTrack = matchedDirect ?: matchedLegacyTrack
                 // A picker URI and the corresponding SAF tree URI identify the same document.
                 // Preserve existing audio entries and files which have since become audio-only.
                 if (matchedTrack == null && entry.treeUri != null &&
@@ -882,7 +876,9 @@ class LocalMusicLibrary @Inject constructor(
 
         // Accessible files outside the selected scope (or rejected by the filter) must
         // leave the index too. A failed source preserves its previous entries for retry.
-        val removals = existingTracks.filter { track ->
+        // Keep legacy index rows until their original document is found or the user removes them.
+        // The old path is needed for migration even when its file is missing.
+        val removals = existingTracks.filterNot { it.url in legacyTrackUrls }.filter { track ->
             if (track.url in managedMediaTracks) {
                 val media = File(LocalOfflineRepository.normalizeUrl(track.url))
                 !media.isFile || media.length() == 0L
@@ -921,7 +917,20 @@ class LocalMusicLibrary @Inject constructor(
         _state.value = ImportState.Copying(entries.size, entries.size, "")
         offlineRepository.resolveRestoredTracks(indexedTracks, sizes)
 
-        cleanLegacyCopiedAudioFiles()
+        val legacyCopies = legacyCopiedAudioFiles()
+        if (legacyCopies.isNotEmpty()) {
+            try {
+                playlistRepository.withTrackUrls { playlistUrls ->
+                    offlineRepository.withTrackUrls { offlineUrls ->
+                        deleteUnreferencedManagedMedia(legacyCopies, playlistUrls + offlineUrls)
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not check references for legacy audio copies", error)
+            }
+        }
 
         return ImportReport(
             added = additions.size,
@@ -1422,19 +1431,11 @@ class LocalMusicLibrary @Inject constructor(
         )
     }
 
-    /** Deletes any legacy audio files copied into app storage by older versions. */
-    fun cleanLegacyCopiedAudioFiles() {
-        runCatching {
-            root.listFiles()?.forEach { file ->
-                if (file.isFile) {
-                    val ext = LocalAudioFormats.extensionOf(file.name)
-                    if (LocalAudioFormats.isSupported(file.name) || ext in LocalAudioFormats.UNSUPPORTED_AUDIO || file.name.endsWith(".part")) {
-                        file.delete()
-                    }
-                }
-            }
-        }
-    }
+    private fun legacyCopiedAudioFiles(): List<File> = root.listFiles { file ->
+        val extension = LocalAudioFormats.extensionOf(file.name)
+        LocalAudioFormats.isSupported(file.name) || extension in LocalAudioFormats.UNSUPPORTED_AUDIO ||
+            file.name.endsWith(".part")
+    }.orEmpty().asList()
 
     fun cleanupOrphansAsync() {
         scope.launch {
@@ -1450,7 +1451,7 @@ class LocalMusicLibrary @Inject constructor(
         val playlistUrls = tracks.map(GeneratedTrack::url)
         offlineRepository.withTrackUrls { offlineUrls ->
             deleteUnreferencedManagedMedia(
-                managedMediaDirs.flatMap { it.listFiles().orEmpty().asList() },
+                managedMediaDirs.flatMap { it.listFiles().orEmpty().asList() } + legacyCopiedAudioFiles(),
                 playlistUrls + offlineUrls,
             )
         }
@@ -1460,7 +1461,6 @@ class LocalMusicLibrary @Inject constructor(
             .filter { it.startsWith("file://") }
             .mapTo(mutableSetOf()) { Uri.parse(it).lastPathSegment.orEmpty() }
 
-        cleanLegacyCopiedAudioFiles()
         for (directory in artworkDirs) {
             directory.listFiles()?.forEach { file -> if (file.name !in art) file.delete() }
         }
@@ -1474,10 +1474,10 @@ class LocalMusicLibrary @Inject constructor(
 
     private fun deleteUnreferencedManagedMedia(files: List<File>, playlistUrls: Collection<String>) {
         if (files.isEmpty()) return
-        val retained = playlistUrls.mapTo(HashSet()) { LocalOfflineRepository.normalizeUrl(it) }
+        val retained = playlistUrls.mapTo(HashSet()) { File(LocalOfflineRepository.normalizeUrl(it)) }
         files.forEach { file ->
             val ownedMedia = file.parentFile != videoAudioDir || file.extension == "mp3"
-            if (ownedMedia && file.absolutePath !in retained && file.isFile && !file.delete()) {
+            if (ownedMedia && file !in retained && file.isFile && !file.delete()) {
                 Log.w(TAG, "Could not delete an unused saved local media file")
             }
         }

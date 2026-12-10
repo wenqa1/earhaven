@@ -184,6 +184,76 @@ class LocalMusicLibraryScanTest {
     }
 
     @Test
+    fun rescanKeepsReferencedLegacyCopyAndIndexesBothSameNameRecordings() = runBlocking<Unit> {
+        val root = File(context.filesDir, LocalMusicLibrary.DIR).apply { mkdirs() }
+        val copy = File(root, "old-copy.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val playlistCopy = File(root, "playlist-only.mp3").apply { writeBytes(byteArrayOf(2)) }
+        val offlineCopy = File(root, "offline-only.mp3").apply { writeBytes(byteArrayOf(3)) }
+        val orphan = File(root, "unreferenced.mp3").apply { writeBytes(byteArrayOf(4)) }
+        val legacy = GeneratedTrack(name = "Song", artist = "Artist", url = copy.invariantSeparatorsPath)
+        val firstId = "primary:Music/Artist - Song.mp3"
+        val secondId = "primary:Albums/Artist - Song.mp3"
+        files["primary:Music"] = listOf(firstId to "Artist - Song.mp3")
+        files["primary:Albums"] = listOf(secondId to "Artist - Song.mp3")
+        playlist = playlist.copy(tracks = listOf(legacy))
+        context.getSharedPreferences("local_music", Context.MODE_PRIVATE).edit()
+            .putString("folders", "$music\n$other").commit()
+        coEvery { repository.withTrackUrls(any()) } coAnswers {
+            firstArg<suspend (Collection<String>) -> Unit>()(
+                playlist.tracks.map(GeneratedTrack::url) + playlistCopy.invariantSeparatorsPath,
+            )
+        }
+        val offlineLibrary = LocalOfflineRepository(context)
+        offlineLibrary.setLiked(legacy.url, true)
+        offlineLibrary.createPlaylist("Offline", listOf(legacy.url, offlineCopy.invariantSeparatorsPath))
+        val library = LocalMusicLibrary(context, repository, offlineLibrary)
+
+        val report = awaitScan(library)
+
+        assertThat(report.added).isEqualTo(2)
+        assertThat(playlist.tracks.map(GeneratedTrack::url))
+            .containsExactly(legacy.url, track(music, firstId).url, track(other, secondId).url)
+        assertThat(copy.readBytes()).isEqualTo(byteArrayOf(1))
+        assertThat(playlistCopy.readBytes()).isEqualTo(byteArrayOf(2))
+        assertThat(offlineCopy.readBytes()).isEqualTo(byteArrayOf(3))
+        assertThat(orphan.exists()).isFalse()
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(legacy.url)
+        assertThat(offlineLibrary.playlists.value.single().trackUrls)
+            .containsExactly(legacy.url, offlineCopy.invariantSeparatorsPath).inOrder()
+    }
+
+    @Test
+    fun rescanRepairsMissingLegacyCopyWhenOriginalDocumentIsFound() = runBlocking<Unit> {
+        val id = "primary:Music/Song.mp3"
+        val legacyId = LocalMusicNaming.stableId("$music|$id")
+        val missingCopy = File(context.filesDir, "${LocalMusicLibrary.DIR}/$legacyId.mp3")
+        assertThat(missingCopy.exists()).isFalse()
+        val legacy = GeneratedTrack(name = "Saved title", artist = "Artist", url = missingCopy.invariantSeparatorsPath)
+        playlist = playlist.copy(tracks = listOf(legacy))
+        val offlineLibrary = LocalOfflineRepository(context)
+        offlineLibrary.setLiked(legacy.url, true)
+        offlineLibrary.createPlaylist("Offline", listOf(legacy.url))
+        val library = LocalMusicLibrary(context, repository, offlineLibrary)
+
+        library.addFolderAndImport(music)
+        assertThat(awaitScan(library).unreachableFolders).isEqualTo(1)
+        assertThat(playlist.tracks).containsExactly(legacy)
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(legacy.url)
+        library.acknowledgeReport()
+
+        files["primary:Music"] = listOf(id to "Song.mp3")
+        library.rescanAll()
+        val report = awaitScan(library)
+
+        val uri = track(music, id).url
+        assertThat(report.updated).isEqualTo(1)
+        assertThat(report.removed).isEqualTo(0)
+        assertThat(playlist.tracks).containsExactly(legacy.copy(url = uri))
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(uri)
+        assertThat(offlineLibrary.playlists.value.single().trackUrls).containsExactly(uri)
+    }
+
+    @Test
     fun safScanSkipsImportedVideoDocumentButAcceptsAudioInTheSameContainer() = runBlocking<Unit> {
         val videoId = "primary:Music/Clip.mp4"
         val audioId = "primary:Music/Audio.mp4"
