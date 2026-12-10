@@ -59,10 +59,13 @@ jobs:
         env:
           SIMULATOR_DEVICE: ${{ steps.simulator.outputs.device }}
         run: |
+          # 这台机器同时是模拟器的 arm64 和 x86_64 宿主，只构建当前架构，
+          # 免得本地 Swift 包被按另一种架构预编译后无法被应用目标读入。
           xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" -parallel-testing-enabled NO
+            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" \
+            -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES
       - name: Verify the built iOS minimum version
         if: ${{ !cancelled() }}
         env:
