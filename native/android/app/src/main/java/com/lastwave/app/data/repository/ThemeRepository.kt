@@ -12,6 +12,8 @@ import com.lastwave.app.data.local.AccentMode
 import com.lastwave.app.data.local.AppIcon
 import com.lastwave.app.data.local.EARHAVEN_CLASSIC_ACCENT
 import com.lastwave.app.data.local.AppIconManager
+import com.lastwave.app.data.local.GlassParams
+import com.lastwave.app.data.local.GlassPreset
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.local.ThemePreferences
@@ -55,6 +57,9 @@ data class ThemeUiState(
      *  true, container roles in [colorScheme] are semi-translucent and the
      *  chrome surfaces get specular glass dressing. */
     val liquidGlass: Boolean = true,
+    val glassPreset: GlassPreset = GlassPreset.BALANCED,
+    val glassCustom: GlassParams? = null,
+    val glassHeaderPreset: GlassPreset = GlassPreset.HEADER,
     val md3NavBar: Boolean = false,
     val hideNavTabs: Boolean = false,
     /** Haptic feedback on taps, buttons, toggles and gestures (Settings toggle). */
@@ -68,7 +73,10 @@ data class ThemeUiState(
     val isLastWaveTheme: Boolean = false,
     val useLegacyColors: Boolean = false,
     val appIcon: AppIcon = AppIcon.DEFAULT,
-)
+) {
+    val glassParams: GlassParams
+        get() = if (glassPreset == GlassPreset.CUSTOM) glassCustom ?: GlassPreset.BALANCED.params else glassPreset.params
+}
 
 @Singleton
 class ThemeRepository @Inject constructor(
@@ -297,6 +305,9 @@ class ThemeRepository @Inject constructor(
             useCustomFont = misc.useCustomFont,
             useBoldFont = misc.useBoldFont,
             liquidGlass = isGlass,
+            glassPreset = prefs.glassPreset,
+            glassCustom = prefs.glassCustom,
+            glassHeaderPreset = prefs.glassHeaderPreset,
             md3NavBar = prefs.md3NavBar,
             hideNavTabs = prefs.hideNavTabs,
             uiHaptics = prefs.uiHaptics,
@@ -360,6 +371,14 @@ class ThemeRepository @Inject constructor(
     suspend fun setAmoled(enabled: Boolean) = themePreferences.setAmoled(enabled)
 
     suspend fun setLiquidGlass(enabled: Boolean) = themePreferences.setLiquidGlass(enabled)
+
+    suspend fun setGlassPreset(preset: GlassPreset) = themePreferences.setGlassPreset(preset)
+
+    suspend fun setGlassCustomParams(params: GlassParams) = themePreferences.setGlassCustomParams(params)
+
+    suspend fun setGlassHeaderPreset(preset: GlassPreset) = themePreferences.setGlassHeaderPreset(preset)
+
+    suspend fun resetGlassParams() = themePreferences.resetGlassParams()
 
     suspend fun setMd3NavBar(enabled: Boolean) = themePreferences.setMd3NavBar(enabled)
     suspend fun setHideNavTabs(enabled: Boolean) = themePreferences.setHideNavTabs(enabled)

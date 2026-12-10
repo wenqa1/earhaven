@@ -47,9 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
-import io.github.fletchmckee.liquid.liquefiable
-import io.github.fletchmckee.liquid.rememberLiquidState
+import com.lastwave.app.ui.theme.layerBackdropCompat
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -672,10 +672,10 @@ class LiquidNavigationBarTest {
             val isDark = darkTheme.value
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection, LocalIsDarkTheme provides isDark) {
                 MaterialTheme(colorScheme = if (isDark) darkColorScheme() else lightColorScheme()) {
-                    val liquidState = rememberLiquidState()
+                    val backdrop = rememberLayerBackdrop()
                     Box(Modifier.fillMaxSize()) {
                         // Opaque source and effects must remain siblings to avoid recursive capture.
-                        Canvas(Modifier.fillMaxSize().liquefiable(liquidState)) {
+                        Canvas(Modifier.fillMaxSize().layerBackdropCompat(backdrop)) {
                             if (plainBackground) {
                                 // Uniform app-like surfaces expose missing edge depth that a busy
                                 // optical grid can hide. Keep these nearly white/black, not absolute.
@@ -710,7 +710,7 @@ class LiquidNavigationBarTest {
                             }
                         }
                         LiquidNavigationBar(
-                            liquidState = liquidState,
+                            backdrop = backdrop,
                             items = if (hideGlyphs) List(3) { LiquidNavigationItem("", emptyGlyph) } else listOf(
                                 LiquidNavigationItem("Playlist", Icons.Filled.LibraryMusic),
                                 LiquidNavigationItem("Stats", Icons.Filled.BarChart),

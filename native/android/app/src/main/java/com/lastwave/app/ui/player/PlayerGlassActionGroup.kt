@@ -53,8 +53,9 @@ internal fun PlayerGlassActionGroup(
                 luminanceAnimation = 0.5f,
                 shape = CircleShape,
                 interactive = false,
-                minScrim = 0.38f,
-                maxScrim = 0.56f,
+                // White media titles and dimmer subtitles must stay legible over bright artwork.
+                minScrim = if (useDarkFallback) 0.62f else 0.38f,
+                maxScrim = if (useDarkFallback) 0.8f else 0.56f,
                 forceDark = true,
             )
         } else {

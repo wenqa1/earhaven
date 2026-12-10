@@ -35,9 +35,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lastwave.app.R
 import com.lastwave.app.ui.feed.feedArtworkGlass
-import com.lastwave.app.ui.feed.feedArtworkSource
-import com.lastwave.app.ui.feed.rememberArtworkGlassFallback
-import com.lastwave.app.ui.shell.rememberLiquidRailState
+import com.lastwave.app.ui.feed.rememberArtworkGlassBackdrop
+import com.lastwave.app.ui.theme.liquidGlassSource
 
 private val FeaturedCoverShape = RoundedCornerShape(24.dp)
 private val FeaturedLabelShape = RoundedCornerShape(18.dp)
@@ -59,8 +58,7 @@ fun ShelfFeaturedCard(
 ) {
     val context = LocalContext.current
     val inspection = LocalInspectionMode.current
-    val artworkGlass = rememberLiquidRailState()
-    val fallback = rememberArtworkGlassFallback(artworkGlass)
+    val artworkBackdrop = rememberArtworkGlassBackdrop()
     var started by rememberSaveable(title, artworkUrl) { mutableStateOf(false) }
     var imageReady by remember(artworkUrl) { mutableStateOf(false) }
     val scale = remember(title, artworkUrl) { Animatable(if (started || inspection) 1f else 1.12f) }
@@ -79,7 +77,7 @@ fun ShelfFeaturedCard(
     ) {
         Box(
             Modifier.matchParentSize()
-                .feedArtworkSource(artworkGlass, fallback)
+                .liquidGlassSource(artworkBackdrop)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Icon(
@@ -104,7 +102,7 @@ fun ShelfFeaturedCard(
 
         Row(
             modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(10.dp)
-                .feedArtworkGlass(artworkGlass, FeaturedLabelShape, fallback)
+                .feedArtworkGlass(artworkBackdrop, FeaturedLabelShape)
                 .padding(start = 12.dp, end = if (onMenuClick == null) 12.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

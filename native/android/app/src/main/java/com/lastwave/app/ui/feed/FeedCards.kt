@@ -88,7 +88,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.layout.onSizeChanged
-import com.lastwave.app.ui.theme.liquidGlassSource
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -140,7 +139,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lastwave.app.ui.feed.cards.CardTokens
-import com.lastwave.app.ui.shell.rememberLiquidRailState
+import com.lastwave.app.ui.theme.liquidGlassSource
 import com.lastwave.app.ui.feed.cards.CardTextArea
 import com.lastwave.app.ui.feed.cards.rememberSquareCardWidth
 import com.lastwave.app.ui.feed.cards.rememberWideCardWidth
@@ -420,12 +419,11 @@ internal fun FeedMediaCard(
     cardWidth: androidx.compose.ui.unit.Dp = rememberSquareCardWidth(),
 ) {
     val haptics = LocalHapticFeedback.current
-    val glass = rememberLiquidRailState()
-    val fallback = rememberArtworkGlassFallback(glass)
+    val artworkBackdrop = rememberArtworkGlassBackdrop()
     val shape = RoundedCornerShape(22.dp)
     val labelShape = RoundedCornerShape(15.dp)
     val colors = MaterialTheme.colorScheme
-    val insideCover = glass != null || fallback != null
+    val insideCover = artworkBackdrop != null
     val hasActions = badgeText != null || onPlayClick != null
     Column(
         modifier = Modifier.width(cardWidth).clip(shape).combinedClickable(
@@ -440,7 +438,7 @@ internal fun FeedMediaCard(
     ) {
         Box(Modifier.fillMaxWidth().clip(shape)) {
             Box(
-                Modifier.matchParentSize().feedArtworkSource(glass, fallback)
+                Modifier.matchParentSize().liquidGlassSource(artworkBackdrop)
                     .background(colors.surfaceContainerHigh),
             ) {
                 ArtworkImage(title, subtitle, artworkUrl, fallbackIcon, modifier = Modifier.fillMaxSize())
@@ -457,13 +455,13 @@ internal fun FeedMediaCard(
                     ) {
                         if (badgeText != null) {
                             Text(badgeText, Modifier.weight(1f, fill = false)
-                                .feedArtworkGlass(glass, CircleShape, fallback)
+                                .feedArtworkGlass(artworkBackdrop, CircleShape)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall, color = Color.White,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (onPlayClick != null) {
-                            Box(Modifier.feedArtworkGlass(glass, CircleShape, fallback)) {
+                            Box(Modifier.feedArtworkGlass(artworkBackdrop, CircleShape)) {
                                 IconButton(onClick = onPlayClick, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Filled.PlayArrow, stringResource(R.string.pd_play), tint = Color.White)
                                 }
@@ -473,7 +471,7 @@ internal fun FeedMediaCard(
                 }
                 if (insideCover) {
                     Column(
-                        Modifier.fillMaxWidth().padding(top = 6.dp).feedArtworkGlass(glass, labelShape, fallback)
+                        Modifier.fillMaxWidth().padding(top = 6.dp).feedArtworkGlass(artworkBackdrop, labelShape)
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {

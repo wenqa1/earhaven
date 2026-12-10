@@ -143,11 +143,8 @@ import com.lastwave.app.ui.feed.cards.rememberWideCardWidth
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.lastwave.app.ui.shell.rememberLiquidRailState
-import com.lastwave.app.ui.shell.navigationRail
-import com.lastwave.app.ui.shell.railTint
-import com.lastwave.app.ui.theme.LocalIsDarkTheme
 import com.lastwave.app.ui.theme.headerLiquidGlass
+import com.lastwave.app.ui.theme.liquidGlassSource
 import com.lastwave.app.data.feed.FeedAlbum
 import com.lastwave.app.data.feed.FeedArtist
 import com.lastwave.app.data.feed.FeedQuickTile
@@ -265,9 +262,8 @@ internal fun InfiniteRadioHero(
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val cover = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-    val artworkGlass = rememberLiquidRailState()
-    val fallback = rememberArtworkGlassFallback(artworkGlass)
-    val hasGlassLabel = cover != null || artworkGlass != null || fallback != null
+    val artworkBackdrop = rememberArtworkGlassBackdrop()
+    val hasGlassLabel = cover != null || artworkBackdrop != null
     val labelColor = if (hasGlassLabel) Color.White else colors.onSurface
     val summaryColor = if (hasGlassLabel) Color.White.copy(alpha = 0.88f) else colors.onSurfaceVariant
     Box(
@@ -278,7 +274,7 @@ internal fun InfiniteRadioHero(
         if (hasGlassLabel) {
             Box(
                 Modifier.matchParentSize()
-                    .feedArtworkSource(artworkGlass, fallback)
+                    .liquidGlassSource(artworkBackdrop)
                     .background(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.surfaceContainerHigh))),
             ) {
                 if (cover != null) AsyncImage(
@@ -293,7 +289,7 @@ internal fun InfiniteRadioHero(
         Row(
             modifier = Modifier.fillMaxWidth()
                 .padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = if (cover == null) 10.dp else 24.dp)
-                .then(if (hasGlassLabel) Modifier.feedArtworkGlass(artworkGlass, RoundedCornerShape(18.dp), fallback) else Modifier)
+                .then(if (hasGlassLabel) Modifier.feedArtworkGlass(artworkBackdrop, RoundedCornerShape(18.dp)) else Modifier)
                 .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -512,8 +508,7 @@ internal fun QuickTileCard(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val glass = rememberLiquidRailState()
-    val fallback = rememberArtworkGlassFallback(glass)
+    val artworkBackdrop = rememberArtworkGlassBackdrop()
     val colors = MaterialTheme.colorScheme
     val onlineLiked = tile.collection == "yt_liked" || tile.playlistId == "yt_liked"
     val liked = tile.isLiked || onlineLiked
@@ -548,16 +543,15 @@ internal fun QuickTileCard(
     val cover = tile.artworkUrl?.takeIf(String::isNotBlank)
     val labelShape = RoundedCornerShape(15.dp)
     val labelChrome = when {
-        cover != null -> Modifier.feedArtworkGlass(glass, labelShape, fallback)
-        glass != null -> Modifier.navigationRail(glass, railTint(LocalIsDarkTheme.current), railShape = labelShape)
-        fallback != null -> Modifier.headerLiquidGlass(fallback, labelShape)
+        cover != null -> Modifier.feedArtworkGlass(artworkBackdrop, labelShape)
+        artworkBackdrop != null -> Modifier.headerLiquidGlass(artworkBackdrop, labelShape)
         else -> Modifier.background(colors.surfaceContainerHigh, labelShape)
     }
     Surface(onClick = onClick, shape = shape, color = colors.surfaceContainerHigh, modifier = modifier.width(154.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 112.dp)) {
             Box(
                 Modifier.matchParentSize()
-                    .feedArtworkSource(glass, fallback)
+                    .liquidGlassSource(artworkBackdrop)
                     .background(Brush.linearGradient(listOf(tint, colors.surfaceContainer))),
             ) {
                 Icon(fallbackIcon, null, Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp), tint = colors.onSurfaceVariant)

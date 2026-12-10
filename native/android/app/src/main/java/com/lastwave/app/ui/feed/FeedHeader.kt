@@ -53,12 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lastwave.app.R
 import com.lastwave.app.ui.home.ProfileAvatar
-import com.lastwave.app.ui.shell.floatingLiquidRail
 import com.lastwave.app.ui.theme.LayerBackdrop
-import com.lastwave.app.ui.theme.LocalIsDarkTheme
 import com.lastwave.app.ui.theme.headerLiquidGlass
 import com.lastwave.app.ui.theme.ThemeViewModel
-import io.github.fletchmckee.liquid.LiquidState
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -70,8 +67,7 @@ private val FeedIconShape = RoundedCornerShape(10.dp)
 internal fun FeedHeader(
     avatarUrl: String?,
     transparent: Boolean,
-    liquidState: LiquidState?,
-    compatBackdrop: LayerBackdrop?,
+    backdrop: LayerBackdrop?,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -80,18 +76,12 @@ internal fun FeedHeader(
     val themeState by hiltViewModel<ThemeViewModel>().uiState.collectAsStateWithLifecycle()
     val appIcon = themeState.appIcon
     val colors = MaterialTheme.colorScheme
-    val isDark = LocalIsDarkTheme.current
     val shape = if (chips == null) CircleShape else FeedHeaderWithChipsShape
-    val contentColor = when {
-        transparent -> Color.White
-        liquidState != null -> if (isDark) Color.White else Color.Black
-        else -> colors.onSurface
-    }
+    val contentColor = if (transparent) Color.White else colors.onSurface
     val quickActionsLabel = stringResource(R.string.earhaven_quick_actions)
     val chrome = when {
         transparent -> Modifier.background(Color(0x9E111319), shape)
-        liquidState != null -> Modifier.floatingLiquidRail(liquidState, shape, colors.surface, isDark)
-        compatBackdrop != null -> Modifier.headerLiquidGlass(compatBackdrop, shape)
+        backdrop != null -> Modifier.headerLiquidGlass(backdrop, shape)
         else -> Modifier.background(colors.surfaceContainerHigh, shape)
     }
 

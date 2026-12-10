@@ -46,10 +46,7 @@ import com.lastwave.app.playback.InternalDirectStream
 import com.lastwave.app.playback.InternalRoute
 import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.internalFailureDetail
-import com.lastwave.app.ui.theme.LiquidGlassPreset
 import com.lastwave.app.ui.theme.LocalLiquidGlass
-import com.lastwave.app.ui.theme.LocalLiquidGlassOverlayBackdrop
-import com.lastwave.app.ui.theme.liquidGlassChrome
 import java.util.Locale
 
 /**
@@ -72,20 +69,11 @@ fun SignalPathDialog(
         val glass = LocalLiquidGlass.current
         Surface(
             shape = RoundedCornerShape(24.dp),
-            // Dense diagnostic text: keep this dialog opaque even when liquid
-            // glass is on. liquidGlassContainerColor goes fully transparent
-            // under glass (ModalSheet chrome is a no-op), which lets the
-            // player artwork/title bleed through the rows and makes them
-            // unreadable.
+            // Keep the dense diagnostic text readable over the player artwork.
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = if (glass) 0.dp else 6.dp,
-            modifier = Modifier.liquidGlassChrome(
-                RoundedCornerShape(24.dp),
-                glass,
-                LiquidGlassPreset.ModalSheet,
-                LocalLiquidGlassOverlayBackdrop.current,
-            ),
+
         ) {
             Column(
                 modifier = Modifier

@@ -173,10 +173,10 @@ import com.lastwave.app.ui.navigation.ArtistAlbumNavigator
 import com.lastwave.app.ui.player.LocalMusicPlayer
 import com.lastwave.app.ui.player.PlayingWaveBars
 import com.lastwave.app.ui.shell.FloatingNavDefaults
-import com.lastwave.app.ui.shell.rememberLiquidRailState
 import com.lastwave.app.ui.podcast.PodcastShowRow
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
 import com.lastwave.app.ui.theme.liquidGlassSource
-import io.github.fletchmckee.liquid.liquefiable
+import com.lastwave.app.ui.theme.rememberLayerBackdrop
 
 private fun LazyListScope.feedSectionItem(
     key: Any,
@@ -339,13 +339,8 @@ fun FeedScreen(
             )
         }
 
-        val feedLiquidState = rememberLiquidRailState(enabled = !isPodcastsActive)
-        val compatBackdrop = if (!isPodcastsActive && feedLiquidState == null &&
-            com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported()
-        ) {
-            com.lastwave.app.ui.theme.rememberLayerBackdrop()
-        } else null
-        val hasGlassHeader = feedLiquidState != null || compatBackdrop != null
+        val headerBackdrop = if (!isPodcastsActive && isLiquidGlassBackdropSupported()) rememberLayerBackdrop() else null
+        val hasGlassHeader = headerBackdrop != null
         val feedBackgroundColor = MaterialTheme.colorScheme.background
         val headerWashColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
         var topBarHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -378,8 +373,7 @@ fun FeedScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = if (hasGlassHeader) 0.dp else topBarHeight)
-                    .then(if (feedLiquidState == null) Modifier else Modifier.liquefiable(feedLiquidState))
-                    .liquidGlassSource(compatBackdrop)
+                    .liquidGlassSource(headerBackdrop)
                     .then(
                         if (hasGlassHeader) {
                             Modifier.drawWithCache {
@@ -1644,8 +1638,7 @@ fun FeedScreen(
             FeedHeader(
                 avatarUrl = state.avatarUrl,
                 transparent = isPodcastsActive,
-                liquidState = feedLiquidState,
-                compatBackdrop = compatBackdrop,
+                backdrop = headerBackdrop,
                 onOpenSearch = onOpenSearch,
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier
