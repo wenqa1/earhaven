@@ -458,6 +458,7 @@ internal fun MiniPlayer(
         contentAlignment = Alignment.Center,
     ) {
         if (isGlass) {
+            val isDark = LocalIsDarkTheme.current
             Surface(
                 shape = shape,
                 // Transparent card when glass (glass draws scrim), 95% primaryContainer otherwise to match theme color.
@@ -466,7 +467,8 @@ internal fun MiniPlayer(
                 shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth().then(
                     if (backdrop != null) {
-                        Modifier.liquidGlass(backdrop, luminance, shape)
+                        // The backdrop can include high-contrast artwork behind the track text.
+                        Modifier.liquidGlass(backdrop, luminance, shape, minScrim = if (isDark) 0.58f else 0.50f)
                     } else Modifier
                 )
                 .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
@@ -501,9 +503,8 @@ internal fun MiniPlayer(
                                 )
                             }
                         }
-                        val miniTitleColor = if (LocalIsDarkTheme.current) Color.White else Color.Black
-                        val miniArtistColor = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.7f)
-                            else Color.Black.copy(alpha = 0.7f)
+                        val miniTitleColor = if (isDark) Color.White else Color.Black
+                        val miniArtistColor = miniTitleColor.copy(alpha = 0.9f)
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                             Text(
                                 track.title,

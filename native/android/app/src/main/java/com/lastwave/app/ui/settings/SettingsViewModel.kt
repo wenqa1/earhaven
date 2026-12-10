@@ -15,6 +15,8 @@ import com.lastwave.app.data.local.ThemeMode
 import com.lastwave.app.data.local.AppIcon
 import com.lastwave.app.data.local.AppLanguage
 import com.lastwave.app.data.local.EqualizerSettings
+import com.lastwave.app.data.local.GlassParams
+import com.lastwave.app.data.local.GlassPreset
 import com.lastwave.app.data.download.SafTreeFiles
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
@@ -353,7 +355,11 @@ class SettingsViewModel @Inject constructor(
 
     /** Prevent DataStore/Room/runtime write failures from escaping as an
      * uncaught root coroutine and terminating the app. */
-    private fun launchSettingsAction(action: String, block: suspend () -> Unit) =
+    private fun launchSettingsAction(
+        action: String,
+        failureMessageRes: Int? = null,
+        block: suspend () -> Unit,
+    ) =
         viewModelScope.launch {
             try {
                 block()
@@ -362,7 +368,8 @@ class SettingsViewModel @Inject constructor(
             } catch (error: Exception) {
                 android.util.Log.e(SETTINGS_TAG, "Failed to $action", error)
                 val toast = runCatching {
-                    appContext.getString(com.lastwave.app.R.string.toast_action_fail, action)
+                    if (failureMessageRes != null) appContext.getString(failureMessageRes)
+                    else appContext.getString(R.string.toast_action_fail, action)
                 }.getOrDefault("Couldn't $action. Please try again.")
                 _uiState.update { state ->
                     state.copy(toastMessage = toast)
@@ -598,7 +605,23 @@ class SettingsViewModel @Inject constructor(
     fun setAppIcon(icon: AppIcon) = launchSettingsAction("update app icon") { themeRepository.setAppIcon(icon) }
     fun setAmoled(enabled: Boolean) = launchSettingsAction("update AMOLED mode") { themeRepository.setAmoled(enabled) }
     fun setLegacyColors(enabled: Boolean) = launchSettingsAction("update legacy colors") { themeRepository.setLegacyColors(enabled) }
-    fun setLiquidGlass(enabled: Boolean) = launchSettingsAction("update Liquid Glass") { themeRepository.setLiquidGlass(enabled) }
+    fun setLiquidGlass(enabled: Boolean) = saveGlassAppearance { themeRepository.setLiquidGlass(enabled) }
+
+    fun setGlassPreset(preset: GlassPreset) = saveGlassAppearance { themeRepository.setGlassPreset(preset) }
+
+    fun setGlassCustomParams(params: GlassParams) = saveGlassAppearance {
+        themeRepository.setGlassCustomParams(params)
+    }
+
+    fun resetGlassParams() = saveGlassAppearance { themeRepository.resetGlassParams() }
+
+    private fun saveGlassAppearance(block: suspend () -> Unit) =
+        launchSettingsAction("save Liquid Glass appearance", failureMessageRes = R.string.disc_error_title) {
+            // DataStore serializes the submitted edits. Finish a submitted edit even if the
+            // Settings destination is removed before the write completes.
+            withContext(NonCancellable) { block() }
+        }
+
     fun setMd3NavBar(enabled: Boolean) = launchSettingsAction("update MD3 Navigation Bar") { themeRepository.setMd3NavBar(enabled) }
     fun setHideNavTabs(enabled: Boolean) = launchSettingsAction("update Hide Navigation Tabs") { themeRepository.setHideNavTabs(enabled) }
     fun setUiHaptics(enabled: Boolean) = launchSettingsAction("update Haptic Feedback") { themeRepository.setUiHaptics(enabled) }

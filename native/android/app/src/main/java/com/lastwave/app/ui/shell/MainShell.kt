@@ -1,6 +1,5 @@
 package com.lastwave.app.ui.shell
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -154,10 +153,10 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.isRuntimeShaderSupported
 import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.sign
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
-import com.lastwave.app.ui.theme.LocalLiquidGlass
 import com.lastwave.app.ui.theme.LocalMd3NavBar
 import com.lastwave.app.ui.theme.LiquidGlassPreset
 import com.lastwave.app.ui.theme.liquidGlassChrome
@@ -170,8 +169,6 @@ import com.lastwave.app.ui.theme.liquidGlassSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
-import io.github.fletchmckee.liquid.liquefiable
-import io.github.fletchmckee.liquid.rememberLiquidState
 import javax.inject.Inject
 
 /** Thin bridge exposing AppUpdateManager's live update state to MainShell */
@@ -308,18 +305,13 @@ fun MainShell(
 
     val backgroundColor = MaterialTheme.colorScheme.background
     val hideNavTabs = com.lastwave.app.ui.theme.LocalHideNavTabs.current
-    val useLiquidNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        LocalLiquidGlass.current && !hideNavTabs
-    val navigationLiquidState = if (useLiquidNavigation) rememberLiquidState() else null
-    // Only one renderer records the pager for navigation. The bar is hosted by
-    // PlayerHost as a sibling, never below its own liquefiable source.
-    val navigationBackdrop = if (!useLiquidNavigation) {
+    // The pager is the source; PlayerHost draws the navigation bar as its sibling.
+    val navigationBackdrop = if (!hideNavTabs && isLiquidGlassBackdropSupported()) {
         rememberLayerBackdrop {
             drawRect(backgroundColor)
             drawContent()
         }
     } else null
-    val navGlass = isLiquidGlassBackdropSupported()
     val chromeCollapse = LocalChromeCollapse.current
     // Each tab keeps its own scroll offset: a compact bar carried onto a tab
     // resting at its top would have nothing to scroll back up to expand it.
@@ -341,13 +333,8 @@ fun MainShell(
             beyondViewportPageCount = if (allTabs) tabs.size - 1 else 0,
             modifier = Modifier.fillMaxSize()
                 .then(if (chromeCollapse != null) Modifier.nestedScroll(chromeCollapse.connection) else Modifier)
-                .then(
-                if (navigationLiquidState != null) {
-                    Modifier.liquefiable(navigationLiquidState).background(backgroundColor)
-                } else {
-                    Modifier.liquidGlassSource(if (navGlass) navigationBackdrop else null)
-                },
-            ),
+                .liquidGlassSource(navigationBackdrop)
+                .background(backgroundColor),
         ) { page ->
             // derivedStateOf: reading currentPage directly recomposed every
             // page's whole tab each time it flipped halfway through a swipe.
@@ -459,7 +446,7 @@ fun MainShell(
             selectLiquidTab(index, refreshIfSelected = false)
         }
 
-        androidx.compose.runtime.DisposableEffect(navigationBackdrop, navigationLiquidState, tabs, hideNavTabs) {
+        androidx.compose.runtime.DisposableEffect(navigationBackdrop, tabs, hideNavTabs) {
             if (!hideNavTabs) {
                 bottomNavSlot.value = { material3NavigationEnabled ->
                     Box(Modifier.fillMaxSize()) {
@@ -468,7 +455,7 @@ fun MainShell(
                         val barModifier = Modifier.align(Alignment.BottomCenter).collapsingNavBar(collapseProgress)
                         val pillModifier = Modifier.align(Alignment.BottomStart).collapsedNavPill(collapseProgress)
                         val expand = { collapse?.expand(); Unit }
-                        if (navigationLiquidState != null) {
+                        if (navigationBackdrop != null && isRuntimeShaderSupported()) {
                             val items = tabs.map { tab ->
                                 LiquidNavigationItem(
                                     label = androidx.compose.ui.res.stringResource(tab.labelRes),
@@ -476,7 +463,7 @@ fun MainShell(
                                 )
                             }
                             LiquidNavigationBar(
-                                liquidState = navigationLiquidState,
+                                backdrop = navigationBackdrop,
                                 items = items,
                                 selectedIndex = currentSelectedIndex,
                                 onSelect = currentOnLiquidSelect,
@@ -488,7 +475,7 @@ fun MainShell(
                                     LiquidNavigationStyle.Tabs
                                 },
                             )
-                            LiquidNavigationPill(navigationLiquidState, items[currentSelectedIndex], expand, pillModifier)
+                            LiquidNavigationPill(navigationBackdrop, items[currentSelectedIndex], expand, pillModifier)
                         } else {
                             FloatingNavBar(
                                 backdrop = navigationBackdrop,
@@ -719,7 +706,7 @@ private fun FloatingNavBar(
     onOpenGenerator: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val liquidGlass = LocalLiquidGlass.current
+    val liquidGlass = backdrop != null
     val md3NavBar = LocalMd3NavBar.current
     val glassHoverIndex = remember(liquidGlass) { mutableStateOf<Int?>(null) }
     val glassNavBounds = remember { mutableStateMapOf<Int, Rect>() }
@@ -905,6 +892,7 @@ private fun FloatingNavBar(
                             label = androidx.compose.ui.res.stringResource(tab.labelRes),
                             icon = tab.icon(),
                             selected = selectedIndex == index,
+                            liquidGlass = liquidGlass,
                             onClick = onClick,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 glassNavBounds[index] = coords.boundsInParent()
@@ -925,7 +913,7 @@ private fun FloatingNavPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val liquidGlass = LocalLiquidGlass.current
+    val liquidGlass = backdrop != null
     Surface(
         onClick = onClick,
         shape = PillShape,
@@ -954,12 +942,13 @@ private fun FloatingNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    liquidGlass: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val backgroundColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(
-            alpha = if (LocalLiquidGlass.current) 0.28f else 1f,
+            alpha = if (liquidGlass) 0.28f else 1f,
         ) else Color.Transparent,
         animationSpec = ExpressiveMotion.effectsDefault(),
         label = "navItemBackground",

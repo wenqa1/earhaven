@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalView
 import com.lastwave.app.data.repository.ThemeUiState
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.lastwave.app.data.local.GlassPreset
 import com.lastwave.app.data.local.ThemeMode
 
 /** Shared composition local indicating whether the active theme is dark mode. */
@@ -37,6 +39,9 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalHideNavTabs = staticCompositionLocalOf { false }
 /** Settings "Use Bold Font": every text, lyrics included, drawn heavier. */
 val LocalUseBoldFont = staticCompositionLocalOf { false }
+/** The committed recipe. The appearance editor keeps uncommitted slider values in its preview. */
+val LocalGlassParams = compositionLocalOf { GlassPreset.BALANCED.params }
+internal val LocalHeaderGlassPreset = compositionLocalOf { GlassPreset.HEADER }
 
 /** Swallows every haptic request; provided app-wide when Settings > Haptic Feedback is off. */
 private object SilentHapticFeedback : HapticFeedback {
@@ -163,6 +168,8 @@ fun LastWaveTheme(
                 LocalFontFamilyResolver provides fontResolver,
                 LocalHapticFeedback provides appHaptics,
                 LocalLiquidGlass provides themeState.liquidGlass,
+                LocalGlassParams provides themeState.glassParams,
+                LocalHeaderGlassPreset provides themeState.glassHeaderPreset,
                 LocalMd3NavBar provides themeState.md3NavBar,
                 LocalHideNavTabs provides themeState.hideNavTabs,
                 LocalUseBoldFont provides themeState.useBoldFont,

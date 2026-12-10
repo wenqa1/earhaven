@@ -54,13 +54,12 @@ import com.lastwave.app.R
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.shell.FloatingNavDefaults
-import com.lastwave.app.ui.shell.floatingLiquidRail
-import com.lastwave.app.ui.shell.navigationRail
-import com.lastwave.app.ui.shell.railTint
-import com.lastwave.app.ui.shell.rememberLiquidRailState
-import com.lastwave.app.ui.theme.LocalIsDarkTheme
-import io.github.fletchmckee.liquid.LiquidState
-import io.github.fletchmckee.liquid.liquefiable
+import com.lastwave.app.ui.theme.LayerBackdrop
+import com.lastwave.app.ui.theme.headerLiquidGlass
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
+import com.lastwave.app.ui.theme.liquidGlass
+import com.lastwave.app.ui.theme.liquidGlassSource
+import com.lastwave.app.ui.theme.rememberLayerBackdrop
 
 private val SummaryShape = RoundedCornerShape(24.dp)
 private val StatsRowShape = RoundedCornerShape(16.dp)
@@ -72,7 +71,7 @@ fun ListeningStatsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val format = rememberListeningStatsFormat()
-    val railState = rememberLiquidRailState()
+    val headerBackdrop = if (isLiquidGlassBackdropSupported()) rememberLayerBackdrop() else null
     val colors = MaterialTheme.colorScheme
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
@@ -82,14 +81,14 @@ fun ListeningStatsScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .then(
-                        if (railState == null) Modifier.padding(top = headerHeight)
-                        else Modifier.liquefiable(railState).background(colors.background),
+                        if (headerBackdrop == null) Modifier.padding(top = headerHeight)
+                        else Modifier.liquidGlassSource(headerBackdrop).background(colors.background),
                     )
                     .safeHorizontalContentPadding(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = (if (railState == null) 0.dp else headerHeight) + 10.dp,
+                    top = (if (headerBackdrop == null) 0.dp else headerHeight) + 10.dp,
                     bottom = FloatingNavDefaults.contentBottomPadding() + 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -161,7 +160,7 @@ fun ListeningStatsScreen(
                 }
             }
             ListeningStatsHeader(
-                state = railState,
+                backdrop = headerBackdrop,
                 onBack = onBack,
                 modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeightPx = it.height },
             )
@@ -170,15 +169,16 @@ fun ListeningStatsScreen(
 }
 
 @Composable
-private fun ListeningStatsHeader(state: LiquidState?, onBack: (() -> Unit)?, modifier: Modifier) {
+private fun ListeningStatsHeader(backdrop: LayerBackdrop?, onBack: (() -> Unit)?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val isDark = LocalIsDarkTheme.current
-    val ink = if (state == null) colors.onSurface else if (isDark) Color.White else Color.Black
+    val ink = colors.onSurface
+    val chrome = if (backdrop == null) Modifier.background(colors.surfaceContainerHigh, CircleShape)
+    else Modifier.headerLiquidGlass(backdrop, CircleShape)
     Row(
         modifier = modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .floatingLiquidRail(state, CircleShape, colors.surfaceContainerHigh, isDark)
+            .then(chrome)
             .heightIn(min = 60.dp)
             .padding(start = if (onBack == null) 20.dp else 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -202,22 +202,22 @@ private fun ListeningStatsHeader(state: LiquidState?, onBack: (() -> Unit)?, mod
 @Composable
 private fun RecordedStatsSummary(stats: RecordedListeningStats, format: ListeningStatsFormat) {
     val colors = MaterialTheme.colorScheme
-    val glass = rememberLiquidRailState()
-    val isDark = LocalIsDarkTheme.current
-    val ink = if (glass == null) colors.onSurface else if (isDark) Color.White else Color.Black
+    val backdrop = if (isLiquidGlassBackdropSupported()) rememberLayerBackdrop() else null
+    val ink = colors.onSurface
     val tints = listOf(colors.primaryContainer, colors.surfaceContainerHigh, colors.tertiaryContainer)
     Box(Modifier.fillMaxWidth().clip(SummaryShape).background(colors.surfaceContainerHigh)) {
-        if (glass != null) {
-            Box(Modifier.matchParentSize().liquefiable(glass).background(Brush.linearGradient(tints)))
+        if (backdrop != null) {
+            Box(Modifier.matchParentSize().liquidGlassSource(backdrop).background(Brush.linearGradient(tints)))
         }
         Column(
             modifier = Modifier.fillMaxWidth()
                 .then(
-                    if (glass == null) Modifier
-                    else Modifier.navigationRail(
-                        glass,
-                        railTint(isDark).copy(alpha = 0.68f),
-                        railShape = SummaryShape,
+                    if (backdrop == null) Modifier else Modifier.liquidGlass(
+                        backdrop = backdrop,
+                        luminanceAnimation = 0.5f,
+                        shape = SummaryShape,
+                        interactive = false,
+                        minScrim = 0.56f,
                     ),
                 )
                 .padding(20.dp),
