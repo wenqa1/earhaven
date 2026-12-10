@@ -836,12 +836,7 @@
     <string name="set_usb_off">オフ • USB DAC と Bit-Perfect (またはこのトグル) が必要です</string>
     <string name="set_yt_hist_on">オン • EarHaven で聴いた曲 (ロスレスやダウンロードを含む) が YouTube Music の履歴に表示されます。</string>
     <string name="set_yt_hist_off">オフ • EarHaven でのリスニングは YouTube Music 履歴から除外されます</string>
-    <string name="set_discord_title">Discord のリッチなプレゼンス</string>
-    <string name="set_discord_on">オン • トラック、品質、カバーが Discord プロフィールに表示されます</string>
-    <string name="set_discord_off">オフ • EarHaven は Discord プロフィールから除外されます</string>
 
-    <string name="set_discord_support">Discordのサポート</string>
-    <string name="set_discord_support_sub">Discord コミュニティに参加してください</string>
     <string name="set_more_apps_sub">Telegram で @MaterialYouApp に参加してください</string>
     <string name="toast_no_browser_tg">互換性のあるブラウザまたは Telegram アプリが利用できません</string>
     <string name="toast_no_browser">対応するブラウザがありません</string>

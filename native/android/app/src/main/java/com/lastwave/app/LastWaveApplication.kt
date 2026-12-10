@@ -44,7 +44,6 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
     @Inject lateinit var trackDownloadManager: dagger.Lazy<com.lastwave.app.data.download.TrackDownloadManager>
     @Inject lateinit var directDownloadRepository: dagger.Lazy<com.lastwave.app.data.download.DirectDownloadRepository>
     @Inject lateinit var webDavRepository: dagger.Lazy<com.lastwave.app.data.webdav.WebDavRepository>
-    @Inject lateinit var discordPresenceManager: dagger.Lazy<com.lastwave.app.presence.DiscordPresenceManager>
     @Inject lateinit var appLocaleManager: dagger.Lazy<com.lastwave.app.util.AppLocaleManager>
     @Inject lateinit var settingsPreferences: SettingsPreferences
 
@@ -135,15 +134,6 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
             runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             runCatching { trackDownloadManager.get().syncDownloadsFromStorage() }
                 .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Download sync startup failed", it) }
-        }
-        // Discord Rich Presence (no-ops unless the switch is on AND the Discord
-        // app is installed and signed in). Observes playback state only; it can
-        // never affect audio delivery, and every failure stays contained here so
-        // a missing Discord install cannot reach startup.
-        applicationScope.launch {
-            delay(OPTIONAL_STARTUP_DELAY_MS)
-            runCatching { discordPresenceManager.get().start() }
-                .onFailure { com.lastwave.app.diagnostics.AppLog.e("EarHavenStartup", "Discord presence startup disabled", it) }
         }
         // A widget is a separate RemoteViews surface, so it needs an explicit
         // refresh whenever LastWave's live theme changes. The widget's palette
