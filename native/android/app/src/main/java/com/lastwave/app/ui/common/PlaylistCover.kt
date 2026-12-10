@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -78,7 +79,7 @@ fun PlaylistCover(
             }
             AsyncImage(
                 model = imageRequest,
-                contentDescription = "${playlist.title} cover",
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 placeholder = lastSuccessfulPainter,
                 error = lastSuccessfulPainter,
@@ -91,8 +92,9 @@ fun PlaylistCover(
                 name = automaticTrack.name,
                 artist = automaticTrack.artist,
                 embeddedUrl = automaticTrack.artworkUrl,
-                fallbackIcon = fallbackIcon,
+                fallbackIcon = if (automaticTrack.isVideo) Icons.Filled.VideoFile else fallbackIcon,
                 modifier = Modifier.fillMaxSize(),
+                localOnly = automaticTrack.isVideo,
             )
         }
     }

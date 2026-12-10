@@ -77,8 +77,15 @@ internal class CastPlayback(
 
     private fun attach(newSession: CastSession) {
         val playback = owner.state.value
-        if (playback.current?.isWebDavTrack() == true || playback.queue.any(PlayableTrack::isWebDavTrack)) {
-            val error = AppLocaleManager.wrap(context).getString(R.string.webdav_cast_error)
+        val castError = when {
+            playback.current?.isWebDavTrack() == true || playback.queue.any(PlayableTrack::isWebDavTrack) ->
+                R.string.webdav_cast_error
+            playback.current?.isLocalVideo() == true || playback.queue.any(PlayableTrack::isLocalVideo) ->
+                R.string.local_video_cast_unavailable
+            else -> null
+        }
+        if (castError != null) {
+            val error = AppLocaleManager.wrap(context).getString(castError)
             owner._state.update { it.copy(error = error) }
             castContext.sessionManager.endCurrentSession(false)
             return

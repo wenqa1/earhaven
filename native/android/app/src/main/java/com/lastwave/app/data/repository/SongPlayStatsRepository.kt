@@ -4,20 +4,20 @@ import com.lastwave.app.data.local.db.SongPlayStatsDao
 import com.lastwave.app.data.local.db.SongPlayStatsEntity
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private fun trackKeyOf(title: String, artist: String) = "${title.trim()}|${artist.trim()}".lowercase()
 
-/**
- * Local listening-behavior tracker: real accumulated listened time per track
- * plus how often it gets skipped. This is the signal LocalTasteSuggestionEngine
- * scores on, independent of any Last.fm/YouTube account. MusicPlayer calls
- * [recordListenedMs] on every track transition and [recordSkip] when a track
- * is abandoned early.
- */
+/** Device-local listening time, completed plays, and skips. */
 @Singleton
 class SongPlayStatsRepository @Inject constructor(
     private val dao: SongPlayStatsDao,
 ) {
+    private val writes = Mutex()
+    @Volatile internal var writeGeneration = 0L
+        private set
+
     suspend fun recordListenedMs(
         title: String,
         artist: String,
@@ -25,40 +25,54 @@ class SongPlayStatsRepository @Inject constructor(
         artworkUrl: String?,
         listenedMs: Long,
         completed: Boolean,
+        skipped: Boolean = false,
+        generation: Long = writeGeneration,
+        currentTitle: suspend () -> String? = { null },
     ) {
         if (title.isBlank() || artist.isBlank() || listenedMs <= 0L) return
         if (artist.equals("Podcast", ignoreCase = true)) return
-        val key = trackKeyOf(title, artist)
-        val existing = dao.find(key)
-        dao.upsert(
-            (existing ?: SongPlayStatsEntity(trackKey = key, title = title, artist = artist)).copy(
-                videoId = videoId ?: existing?.videoId,
-                artworkUrl = artworkUrl ?: existing?.artworkUrl,
-                totalPlayTimeMs = (existing?.totalPlayTimeMs ?: 0L) + listenedMs,
-                playCount = (existing?.playCount ?: 0) + if (completed) 1 else 0,
-                lastPlayedAtMillis = System.currentTimeMillis(),
-            ),
-        )
-    }
-
-    suspend fun recordSkip(title: String, artist: String, videoId: String?) {
-        if (title.isBlank() || artist.isBlank()) return
-        if (artist.equals("Podcast", ignoreCase = true)) return
-        val key = trackKeyOf(title, artist)
-        val existing = dao.find(key)
-        dao.upsert(
-            (existing ?: SongPlayStatsEntity(trackKey = key, title = title, artist = artist)).copy(
-                videoId = videoId ?: existing?.videoId,
-                skipCount = (existing?.skipCount ?: 0) + 1,
-                lastPlayedAtMillis = System.currentTimeMillis(),
-            ),
-        )
+        writes.withLock {
+            if (generation != writeGeneration) return@withLock
+            val resolvedTitle = currentTitle()?.takeIf(String::isNotBlank) ?: title
+            val key = trackKeyOf(resolvedTitle, artist)
+            val existing = dao.find(key)
+            dao.upsert(
+                (existing ?: SongPlayStatsEntity(trackKey = key, artist = artist)).copy(
+                    title = resolvedTitle,
+                    videoId = videoId ?: existing?.videoId,
+                    artworkUrl = artworkUrl ?: existing?.artworkUrl,
+                    totalPlayTimeMs = (existing?.totalPlayTimeMs ?: 0L) + listenedMs,
+                    playCount = (existing?.playCount ?: 0) + if (completed) 1 else 0,
+                    skipCount = (existing?.skipCount ?: 0) + if (skipped) 1 else 0,
+                    lastPlayedAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     suspend fun mostPlayedSince(days: Int = 30, limit: Int = 100): List<SongPlayStatsEntity> =
         dao.mostPlayedSince(System.currentTimeMillis() - days * 86_400_000L, limit)
 
     suspend fun recentlyPlayed(limit: Int = 20): List<SongPlayStatsEntity> = dao.recentlyPlayed(limit)
+
+    suspend fun clearAll() = writes.withLock {
+        dao.clearAll()
+        writeGeneration++
+        Unit
+    }
+
+    suspend fun renameTrack(oldTitle: String, newTitle: String, artist: String) {
+        if (oldTitle.isBlank() || newTitle.isBlank() || artist.isBlank()) return
+        if (artist.equals("Podcast", ignoreCase = true)) return
+        writes.withLock {
+            dao.renameTrack(
+                oldKey = trackKeyOf(oldTitle, artist),
+                newKey = trackKeyOf(newTitle, artist),
+                title = newTitle,
+                artist = artist,
+            )
+        }
+    }
 
     suspend fun skipCountFor(title: String, artist: String): Int =
         dao.find(trackKeyOf(title, artist))?.skipCount ?: 0

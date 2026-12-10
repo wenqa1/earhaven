@@ -59,6 +59,7 @@ private data class VideoAudioSubmission(val source: VideoAudioSource, val cover:
 class VideoAudioConversion @Inject internal constructor(
     @ApplicationContext private val context: Context,
     private val importer: VideoAudioImporter,
+    private val videoUriPermissions: LocalVideoUriPermissions = LocalVideoUriPermissions(context),
 ) {
     private val store = VideoAudioTaskStore(File(context.noBackupFilesDir, "video-audio-task"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,6 +79,11 @@ class VideoAudioConversion @Inject internal constructor(
                 store.load() to store.isDiscarded()
             }
             saved = stored
+            stored?.takeIf { it.releaseReadPermission }?.source?.let(Uri::parse)
+                ?.let(videoUriPermissions::adoptLegacyOwnership)
+            videoUriPermissions.setConversionSource(
+                stored?.source?.let(Uri::parse),
+            )
             try {
                 if (discarded) {
                     clearStored()
@@ -260,19 +266,18 @@ class VideoAudioConversion @Inject internal constructor(
         val uri = submission.source.uri
         val cover = submission.cover
         submission.source.snapshot?.let { return prepareSnapshot(task, uri, cover, it) }
+        videoUriPermissions.setConversionSource(uri)
         val initial = withContext(NonCancellable) {
             val stored = withContext(Dispatchers.IO) {
-                val resolver = context.contentResolver
-                val ownRead = resolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }
-                val record = SavedVideoAudioTask(task.id, task.title, task.durationMs, source = uri.toString(),
-                    releaseReadPermission = ownRead, artworkReady = cover == null)
-                store.save(record)
-                if (ownRead) {
-                    try {
-                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: SecurityException) {
-                    }
+                val ownsRead = try {
+                    videoUriPermissions.take(uri)
+                } catch (_: SecurityException) {
+                    // A transient grant can still be used to prepare the durable snapshot.
+                    false
                 }
+                val record = SavedVideoAudioTask(task.id, task.title, task.durationMs, source = uri.toString(),
+                    releaseReadPermission = ownsRead, artworkReady = cover == null)
+                store.save(record)
                 record
             }
             saved = stored
@@ -338,6 +343,7 @@ class VideoAudioConversion @Inject internal constructor(
                 store.clearParts()
             }
             persist(SavedVideoAudioTask(record.id, record.title, record.durationMs, resultPath = result.url))
+            videoUriPermissions.setConversionSource(null)
         } catch (_: IOException) {
             return@withContext
         }
@@ -352,6 +358,7 @@ class VideoAudioConversion @Inject internal constructor(
                     store.clearParts()
                 }
                 persist(SavedVideoAudioTask(task.id, task.title, task.durationMs, failure = failure))
+                videoUriPermissions.setConversionSource(null)
                 task.copy(phase = VideoAudioPhase.FAILED, error = failure.message)
             } catch (_: IOException) {
                 val phase = if (record?.source != null && record.artworkReady) VideoAudioPhase.INTERRUPTED else VideoAudioPhase.FAILED
@@ -421,7 +428,11 @@ class VideoAudioConversion @Inject internal constructor(
             }
             clearLibrary()
         } finally {
-            clearing = false
+            try {
+                videoUriPermissions.releaseUnusedImmediately()
+            } finally {
+                clearing = false
+            }
         }
     }
 
@@ -448,17 +459,15 @@ class VideoAudioConversion @Inject internal constructor(
         withContext(Dispatchers.IO) {
             store.load()?.let(::releaseSource)
             store.clear()
+        videoUriPermissions.setConversionSource(null)
         }
         saved = null
     }
 
     private fun releaseSource(record: SavedVideoAudioTask) {
-        if (!record.releaseReadPermission || record.source == null) return
+        if (record.source == null) return
         val uri = Uri.parse(record.source)
-        try {
-            context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
-        }
+        videoUriPermissions.release(uri, ownedByLegacyTask = record.releaseReadPermission)
     }
 
     private fun SavedVideoAudioTask.asTask(

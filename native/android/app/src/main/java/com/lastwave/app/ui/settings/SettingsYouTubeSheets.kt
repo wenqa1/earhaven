@@ -311,7 +311,7 @@ internal fun YouTubeChannelSheet(
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.set_yt_channel), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        stringResource(R.string.set_yt_channel_sub),
+                        stringResource(R.string.platform_connections_youtube_channel_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

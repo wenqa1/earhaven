@@ -57,8 +57,8 @@ data class FeedMix(val title: String, val seed: YouTubeMusicTrack)
 
 @Immutable
 data class FeedSectionData<T>(
-    val title: String,
-    val subtitle: String? = null,
+    val seedArtist: String?,
+    val seedTitle: String?,
     val items: List<T>,
 )
 
@@ -808,8 +808,8 @@ class FeedRepository @Inject constructor(
             .takeIf { it.isNotEmpty() }
             ?.let { tracks ->
                 FeedSectionData(
-                    title = personalRadioSeed?.let { "Because you listen to ${it.artist}" } ?: "Discover something new",
-                    subtitle = radioSeed?.let { "A mix inspired by ${it.title}" } ?: "Fresh tracks for your next listen",
+                    seedArtist = personalRadioSeed?.artist,
+                    seedTitle = radioSeed?.title,
                     items = tracks,
                 )
             }

@@ -3,6 +3,7 @@ package com.lastwave.app.data.local.db
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import androidx.room.Transaction
 import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -55,9 +56,40 @@ interface SongPlayStatsDao {
     @Query("SELECT * FROM song_play_stats")
     suspend fun getAll(): List<SongPlayStatsEntity>
 
+    @Query("SELECT * FROM song_play_stats")
+    fun observeAll(): Flow<List<SongPlayStatsEntity>>
+
     @Query("SELECT * FROM song_play_stats WHERE lastPlayedAtMillis >= :sinceMillis")
     suspend fun getAllSince(sinceMillis: Long): List<SongPlayStatsEntity>
 
+    @Query("DELETE FROM song_play_stats WHERE trackKey = :trackKey")
+    suspend fun deleteByTrackKey(trackKey: String)
+
     @Query("DELETE FROM song_play_stats")
     suspend fun clearAll()
+
+    @Transaction
+    suspend fun renameTrack(oldKey: String, newKey: String, title: String, artist: String) {
+        val old = find(oldKey) ?: return
+        if (oldKey == newKey) {
+            upsert(old.copy(title = title, artist = artist))
+            return
+        }
+        val current = find(newKey)
+        deleteByTrackKey(oldKey)
+        upsert(
+            old.copy(
+                trackKey = newKey,
+                title = title,
+                artist = artist,
+                videoId = current?.videoId ?: old.videoId,
+                artworkUrl = current?.artworkUrl ?: old.artworkUrl,
+                totalPlayTimeMs = old.totalPlayTimeMs + (current?.totalPlayTimeMs ?: 0L),
+                playCount = old.playCount + (current?.playCount ?: 0),
+                skipCount = old.skipCount + (current?.skipCount ?: 0),
+                lastPlayedAtMillis = maxOf(old.lastPlayedAtMillis, current?.lastPlayedAtMillis ?: 0L),
+            ),
+        )
+    }
+
 }

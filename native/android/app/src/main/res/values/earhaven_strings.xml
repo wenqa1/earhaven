@@ -238,7 +238,9 @@
     <string name="earhaven_audio_quality_youtube_sub">128–256 kbps · AAC or Opus</string>
     <string name="earhaven_audio_quality_download_fallback">Dolby Atmos is tried when selected. If unavailable, downloads fall back to Hi-Res, CD, 320 kbps, then YouTube Music. Selecting YouTube Music downloads its audio as provided.</string>
     <string name="earhaven_audio_quality_stream_fallback">Dolby Atmos is tried when selected. If unavailable, playback falls back to Hi-Res, CD, 320 kbps, then YouTube Music. Selecting YouTube Music plays its audio as provided.</string>
-    <string name="earhaven_feed_discover_badge">Discover</string>
+    <string name="earhaven_feed_radio_title">Discover something new</string>
+    <string name="earhaven_feed_radio_artist">More artists like %1$s</string>
+    <string name="earhaven_feed_radio_track">Inspired by %1$s</string>
     <string name="earhaven_feed_new_badge">New</string>
     <string name="earhaven_player_quality_audio">Audio</string>
     <string name="earhaven_player_quality_lossless">Lossless</string>

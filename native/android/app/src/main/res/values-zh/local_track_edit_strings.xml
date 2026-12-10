@@ -1,0 +1,5 @@
+<resources>
+    <string name="local_track_rename">重命名歌曲</string>
+    <string name="local_track_display_name">歌曲名称</string>
+    <string name="local_track_rename_details">只更改静听中显示的名称，原文件名会保留。</string>
+</resources>

@@ -39,6 +39,7 @@ data class GeneratedTrack(
     val albumArtist: String? = null,
     val durationMs: Long? = null,
     val lrcUri: String? = null,
+    val isVideo: Boolean = false,
 ) {
     /**
      * Normalized identity: trimmed, inner whitespace collapsed, lowercased.
@@ -237,6 +238,7 @@ data class StoredTrack(
     val albumArtist: String? = null,
     val durationMs: Long? = null,
     val lrcUri: String? = null,
+    val isVideo: Boolean? = null,
 )
 
 fun GeneratedTrack.toStored() = StoredTrack(
@@ -250,6 +252,7 @@ fun GeneratedTrack.toStored() = StoredTrack(
     albumArtist = albumArtist,
     durationMs = durationMs,
     lrcUri = lrcUri,
+    isVideo = true.takeIf { isVideo },
 )
 
 fun StoredTrack.toGenerated() = GeneratedTrack(
@@ -263,6 +266,7 @@ fun StoredTrack.toGenerated() = GeneratedTrack(
     albumArtist = albumArtist,
     durationMs = durationMs,
     lrcUri = lrcUri,
+    isVideo = isVideo == true,
 )
 
 fun GeneratedTrack.youtubeVideoIdOrNull(): String? {

@@ -4,8 +4,12 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.room.Room
 import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.generate.toStored
+import com.lastwave.app.data.local.db.AppDatabase
+import com.lastwave.app.data.local.db.SavedPlaylistEntity
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import io.mockk.coEvery
@@ -15,17 +19,22 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +60,8 @@ class DownloadedAudioStorageTest {
     private lateinit var library: LocalMusicLibrary
 
     private val outputDir: File get() = File(context.filesDir, "${LocalMusicLibrary.DIR}/download-audio")
+    private val videoDir: File get() = importedVideoDirectory(context.filesDir)
+    private val videoArtDir: File get() = File(context.filesDir, "${LocalMusicLibrary.DIR}/video-art")
 
     @Before
     fun setUp() {
@@ -65,10 +76,28 @@ class DownloadedAudioStorageTest {
         every { context.checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_DENIED
         every { resolver.openInputStream(source) } answers { ByteArrayInputStream(bytes) }
         every { resolver.persistedUriPermissions } returns emptyList()
+        every { offline.pendingTrackCount } returns MutableStateFlow(0)
         coEvery { repository.getLocalSongs() } answers { playlist }
         coEvery { repository.ensureLocalSongs() } answers { playlist }
         coEvery { repository.getAll() } answers {
             listOf(playlist, SavedPlaylist(2L, "Saved", "", "custom", extraTracks, 0L))
+        }
+        coEvery { repository.saveLocalVideoCover(any(), any()) } answers {
+            val video = firstArg<GeneratedTrack>()
+            val addIfMissing = secondArg<Boolean>()
+            val path = LocalOfflineRepository.normalizeUrl(video.url)
+            val matching = playlist.tracks.any {
+                it.isVideo && LocalOfflineRepository.normalizeUrl(it.url) == path
+            }
+            if (matching) {
+                playlist = playlist.copy(tracks = playlist.tracks.map {
+                    if (it.isVideo && LocalOfflineRepository.normalizeUrl(it.url) == path) it.copy(artworkUrl = video.artworkUrl) else it
+                })
+            } else if (addIfMissing) {
+                playlist = playlist.copy(tracks = playlist.tracks + video)
+            } else {
+                throw FileNotFoundException("Saved video is unavailable")
+            }
         }
         coEvery { repository.mergeLocalSongs(any(), any(), any()) } answers {
             val updates = firstArg<Map<String, GeneratedTrack>>()
@@ -261,19 +290,249 @@ class DownloadedAudioStorageTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun clearingSavedDataDeletesManagedDownloadsAndLeavesOriginalFiles() = runBlocking<Unit> {
+    fun clearingSavedDataDeletesManagedMediaAndLeavesOriginalFiles() = runBlocking<Unit> {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try {
             val imported = library.storeDownloadedAudio(source, "clear", "Song.webm")
+            val video = saveVideo(cover = byteArrayOf(5, 6))
+            val cover = artworkFile(video)
             val original = File(temp.root, "original.mp3").apply { writeBytes(bytes) }
 
             library.clearSavedData(null)
 
             assertThat(playlist.tracks).isEmpty()
             assertThat(File(imported.url).exists()).isFalse()
+            assertThat(File(video.url).exists()).isFalse()
+            assertThat(cover.exists()).isFalse()
             assertThat(original.readBytes()).isEqualTo(bytes)
         } finally {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun importingExactVideoRevisionKeepsOriginalBytesRenameAndArtwork() = runBlocking<Unit> {
+        val cover = byteArrayOf(2, 7, 6)
+        val imported = saveVideo(cover = cover)
+        val indexed = imported.copy(url = "file://${imported.url}")
+        playlist = playlist.copy(tracks = listOf(indexed))
+        library.renameTrack(indexed.url, "Renamed video")
+
+        val duplicate = saveVideo(filename = "Same video renamed.webm")
+        val storedFile = File(LocalOfflineRepository.normalizeUrl(duplicate.url))
+
+        assertThat(duplicate).isEqualTo(indexed.copy(name = "Renamed video"))
+        assertThat(duplicate.isVideo).isTrue()
+        assertThat(duplicate.durationMs).isEqualTo(15_000L)
+        assertThat(storedFile.parentFile).isEqualTo(videoDir)
+        assertThat(storedFile.extension).isEqualTo("mp4")
+        assertThat(storedFile.readBytes()).isEqualTo(bytes)
+        assertThat(artworkFile(duplicate).readBytes()).isEqualTo(cover)
+        assertThat(playlist.tracks).containsExactly(duplicate)
+        assertThat(videoDir.listFiles()?.toList()).containsExactly(storedFile)
+    }
+
+    @Test
+    fun newRevisionKeepsPreviousVideoAndReferencesWhileCoverEditChangesOnlyItsArtwork() = runBlocking<Unit> {
+        val original = saveVideo(cover = byteArrayOf(1))
+        extraTracks = listOf(original)
+        val replacementBytes = bytes.copyOf().apply { this[lastIndex] = 1 }
+        val replacement = saveVideo(replacementBytes, cover = byteArrayOf(2))
+        val edited = library.updateImportedVideoCover("file://${replacement.url}", byteArrayOf(3))
+
+        assertThat(replacement.url).isNotEqualTo(original.url)
+        assertThat(edited).isEqualTo(replacement.copy(artworkUrl = edited.artworkUrl))
+        assertThat(edited.artworkUrl).isNotEqualTo(replacement.artworkUrl)
+        assertThat(artworkFile(edited).readBytes()).isEqualTo(byteArrayOf(3))
+        assertThat(artworkFile(original).readBytes()).isEqualTo(byteArrayOf(1))
+        assertThat(File(original.url).readBytes()).isEqualTo(bytes)
+        assertThat(File(replacement.url).readBytes()).isEqualTo(replacementBytes)
+        assertThat(extraTracks).containsExactly(original)
+        assertThat(playlist.tracks).containsExactly(original, edited).inOrder()
+        assertThat(library.findSavedVideo(replacement.url)).isEqualTo(edited)
+        coVerify(exactly = 1) { repository.saveLocalVideoCover(edited, addIfMissing = false) }
+    }
+
+    @Test
+    fun savingTheSameCoverRepairsCorruptedBytes() = runBlocking<Unit> {
+        val cover = byteArrayOf(2, 7, 6)
+        val video = saveVideo(cover = cover)
+        val file = artworkFile(video)
+        file.writeBytes(ByteArray(cover.size))
+
+        val repaired = library.updateImportedVideoCover(video.url, cover)
+
+        assertThat(repaired.artworkUrl).isEqualTo(video.artworkUrl)
+        assertThat(file.readBytes()).isEqualTo(cover)
+    }
+
+    @Test
+    fun failedPlaylistWriteRollsBackCoverChangeAndCanBeRetried() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = db.savedPlaylistDao()
+            val playlists = PlaylistRepository(
+                dao,
+                fileExportHelper = mockk(relaxed = true),
+                exportEvents = mockk(relaxed = true),
+                publicMirror = mockk(relaxed = true),
+                innerTube = mockk(relaxed = true),
+                context = context,
+            )
+            val videoLibrary = LocalMusicLibrary(context, playlists, offline)
+            val preview = temp.newFile().apply { writeBytes(bytes) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            val original = videoLibrary.storeImportedVideo(source, digest, preview, "Video.mp4", "Video", 15_000, byteArrayOf(1))
+            val local = checkNotNull(playlists.getLocalSongs())
+            val track = original.copy(url = "file://${original.url}")
+            val tracks = Json.encodeToString(listOf(track.toStored()))
+            dao.upsert(SavedPlaylistEntity(1L, "First", "", "custom", tracks, local.createdAtMillis + 1))
+            dao.upsert(SavedPlaylistEntity(2L, "Second", "", "custom", tracks, local.createdAtMillis + 2))
+            db.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER reject_cover BEFORE UPDATE OF tracksJson ON saved_playlists
+                WHEN OLD.id = 2 BEGIN SELECT RAISE(ABORT, 'cover write blocked'); END
+                """.trimIndent(),
+            )
+
+            val failure = runCatching { videoLibrary.updateImportedVideoCover(original.url, byteArrayOf(2)) }
+
+            assertThat(failure.isFailure).isTrue()
+            assertThat(playlists.getAll().map { it.tracks.single().artworkUrl })
+                .containsExactly(original.artworkUrl, original.artworkUrl, original.artworkUrl)
+            assertThat(artworkFile(original).readBytes()).isEqualTo(byteArrayOf(1))
+
+            val importFailure = runCatching {
+                videoLibrary.storeImportedVideo(source, digest, preview, "Video.mp4", "Video", 15_000, byteArrayOf(2))
+            }
+            assertThat(importFailure.isFailure).isTrue()
+            assertThat(playlists.getAll().map { it.tracks.single().artworkUrl })
+                .containsExactly(original.artworkUrl, original.artworkUrl, original.artworkUrl)
+
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_cover")
+            val edited = videoLibrary.updateImportedVideoCover(original.url, byteArrayOf(2))
+
+            assertThat(artworkFile(edited).readBytes()).isEqualTo(byteArrayOf(2))
+            assertThat(playlists.getAll().map { it.tracks.single().artworkUrl })
+                .containsExactly(edited.artworkUrl, edited.artworkUrl, edited.artworkUrl)
+            assertThat(File(original.url).readBytes()).isEqualTo(bytes)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun savingVideoReconcilesRestoredAssociationsUsingTheMergedLibrary() = runBlocking<Unit> {
+        val previous = saveVideo()
+        every { offline.pendingTrackCount } returns MutableStateFlow(3)
+
+        val original = saveVideo(byteArrayOf(4, 2))
+
+        coVerify(exactly = 1) { offline.resolveRestoredTracks(listOf(previous, original), emptyMap()) }
+    }
+
+    @Test
+    fun videoImportStaysSuccessfulWhenRestoredAssociationsCannotBeReconnectedYet() = runBlocking<Unit> {
+        every { offline.pendingTrackCount } returns MutableStateFlow(1)
+        coEvery { offline.resolveRestoredTracks(any(), any()) } throws IOException("Offline data could not be saved")
+
+        val imported = saveVideo()
+
+        assertThat(playlist.tracks).containsExactly(imported)
+        assertThat(File(imported.url).readBytes()).isEqualTo(bytes)
+        assertThat(library.findSavedVideo(imported.url)).isEqualTo(imported)
+        assertThat(offline.pendingTrackCount.value).isEqualTo(1)
+    }
+
+    @Test
+    fun failedVideoIndexWriteKeepsThePreviewAndAFormerlyIndexedCopyAvailableForRetry() = runBlocking<Unit> {
+        val saved = saveVideo(cover = byteArrayOf(8))
+        extraTracks = listOf(saved)
+        playlist = playlist.copy(tracks = emptyList())
+        val preview = temp.newFile().apply { writeBytes(bytes) }
+        val failure = IOException("local index unavailable")
+        coEvery { repository.mergeLocalSongs(any(), any(), any()) } throws failure
+
+        val reindexError = runCatching { saveVideo(snapshot = preview) }.exceptionOrNull()
+        val replacementBytes = bytes.copyOf().apply { this[lastIndex] = 4 }
+        val newPreview = temp.newFile().apply { writeBytes(replacementBytes) }
+        val firstSaveError = runCatching { saveVideo(replacementBytes, snapshot = newPreview) }.exceptionOrNull()
+
+        assertThat(reindexError?.message).isEqualTo(failure.message)
+        assertThat(firstSaveError?.message).isEqualTo(failure.message)
+        assertThat(File(saved.url).readBytes()).isEqualTo(bytes)
+        assertThat(preview.readBytes()).isEqualTo(bytes)
+        assertThat(newPreview.readBytes()).isEqualTo(replacementBytes)
+        assertThat(videoDir.listFiles()?.toList()).containsExactly(File(saved.url))
+        assertThat(playlist.tracks).isEmpty()
+    }
+
+    @Test
+    fun snapshotChangedAfterPreviewCannotBePublishedUnderTheOldDigest() = runBlocking<Unit> {
+        val preview = temp.newFile().apply { writeBytes(bytes.reversedArray()) }
+
+        val failure = runCatching { saveVideo(snapshot = preview) }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(IOException::class.java)
+        assertThat(preview.isFile).isTrue()
+        assertThat(videoDir.listFiles()).isEmpty()
+        assertThat(playlist.tracks).isEmpty()
+    }
+
+    @Test
+    fun rescanAndRemovalProtectVideoCopiesWithReferencesAndLeaveSourceFilesIntact() = runBlocking<Unit> {
+        val present = saveVideo()
+        val missing = saveVideo(byteArrayOf(1))
+        val unused = saveVideo(byteArrayOf(2))
+        val shared = saveVideo(byteArrayOf(3))
+        val liked = saveVideo(byteArrayOf(4))
+        val original = temp.newFile("original.mp4").apply { writeBytes(bytes) }
+        val sourceTrack = GeneratedTrack(name = "Source", artist = "Artist", url = original.absolutePath, isVideo = true)
+        File(missing.url).delete()
+        extraTracks = listOf(shared)
+        coEvery { offline.withTrackUrls<Any?>(any()) } coAnswers {
+            firstArg<suspend (Set<String>) -> Any?>()(setOf(liked.url))
+        }
+
+        library.rescanAll()
+        val report = withTimeout(5_000L) {
+            (library.state.first { it is LocalMusicLibrary.ImportState.Finished } as LocalMusicLibrary.ImportState.Finished).report
+        }
+        assertThat(report.removed).isEqualTo(1)
+        assertThat(playlist.tracks).containsExactly(present, unused, shared, liked).inOrder()
+        assertThat(library.findSavedVideo(missing.url)).isNull()
+        assertThat(runCatching { requireExistingVideoAudio(context.filesDir, missing.url) }.exceptionOrNull())
+            .isInstanceOf(FileNotFoundException::class.java)
+
+        playlist = playlist.copy(tracks = playlist.tracks + sourceTrack)
+        val protected = library.removeTracks(listOf(unused.url, shared.url, liked.url, sourceTrack.url))
+
+        assertThat(protected).isEqualTo(1)
+        assertThat(playlist.tracks).containsExactly(present, liked).inOrder()
+        assertThat(File(unused.url).exists()).isFalse()
+        assertThat(File(shared.url).isFile).isTrue()
+        assertThat(File(liked.url).isFile).isTrue()
+        assertThat(library.findSavedVideo(shared.url)).isNull()
+        assertThat(library.findSavedVideo(original.absolutePath)).isNull()
+        assertThat(original.readBytes()).isEqualTo(bytes)
+    }
+
+    private suspend fun saveVideo(
+        payload: ByteArray = bytes,
+        filename: String = "Clip.mp4",
+        cover: ByteArray? = null,
+        snapshot: File = temp.newFile().apply { writeBytes(payload) },
+    ): GeneratedTrack = library.storeImportedVideo(
+        source,
+        MessageDigest.getInstance("SHA-256").digest(payload),
+        snapshot,
+        filename,
+        "Clip",
+        15_000L,
+        cover,
+    )
+
+    private fun artworkFile(track: GeneratedTrack): File =
+        videoArtDir.listFiles().orEmpty().single { Uri.fromFile(it).toString() == track.artworkUrl }
 }

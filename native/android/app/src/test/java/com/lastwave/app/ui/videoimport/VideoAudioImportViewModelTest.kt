@@ -1,6 +1,7 @@
 package com.lastwave.app.ui.videoimport
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -18,10 +19,18 @@ import com.lastwave.app.data.videoimport.VideoCoverFrame
 import com.lastwave.app.data.webdav.WebDavException
 import com.lastwave.app.data.webdav.WebDavProblem
 import com.lastwave.app.data.webdav.WebDavRepository
+import com.lastwave.app.playback.MediaType
+import com.lastwave.app.playback.MusicPlayer
+import com.lastwave.app.playback.MusicPlayerState
+import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.util.AppLocaleManager
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import java.io.IOException
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -48,6 +57,7 @@ class VideoAudioImportViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val importer = mockk<VideoAudioImporter>()
     private val conversion = mockk<VideoAudioConversion>()
+    private val player = mockk<MusicPlayer>()
     private val webDav = mockk<WebDavRepository>()
     private val source = Uri.parse("content://example.test/video/draft")
     private val destination = Uri.parse("content://example.test/destination/draft-mp3")
@@ -72,6 +82,44 @@ class VideoAudioImportViewModelTest {
     fun tearDown() {
         viewModel.viewModelScope.cancel()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun originalVideoEnqueuesTheDocumentWithoutInspectingOrConvertingIt() = runTest(dispatcher) {
+        val track = PlayableTrack("Document", "Local video", playbackUrl = source.toString(), mediaType = MediaType.LOCAL_VIDEO)
+        val playback = MutableStateFlow(MusicPlayerState())
+        val localized = mockk<Context>()
+        every { localized.getString(R.string.local_video_title) } returns "Local video"
+        mockkObject(AppLocaleManager.Companion)
+        try {
+            every { AppLocaleManager.wrap(any()) } returns localized
+            every { player.isCasting } returns false
+            every { player.state } returns playback
+            every { player.playQueue(listOf(track), 0, "Local video", false, false) } answers {
+                playback.value = MusicPlayerState(current = track, queue = listOf(track), currentIndex = 0)
+            }
+            coEvery { importer.originalVideoTrack(source, null) } returns track
+
+            assertThat(viewModel.playOriginal(source)).isEqualTo(OriginalVideoPlayback.STARTED)
+
+            assertThat(playback.value.queue).containsExactly(track)
+            coVerify(exactly = 1) { importer.originalVideoTrack(source, null) }
+            coVerify(exactly = 0) { importer.savedConversion(any()) }
+            coVerify(exactly = 0) { importer.inspect(any(), any()) }
+            verify(exactly = 0) { conversion.start(any(), any()) }
+            assertThat(viewModel.state.value.result).isEqualTo(backgroundTrack)
+        } finally {
+            unmockkObject(AppLocaleManager.Companion)
+        }
+    }
+
+    @Test
+    fun originalFileIsNeverOpenedWhileCasting() = runTest(dispatcher) {
+        every { player.isCasting } returns true
+
+        assertThat(viewModel.playOriginal(source)).isEqualTo(OriginalVideoPlayback.CASTING)
+        coVerify(exactly = 0) { importer.originalVideoTrack(any(), any()) }
+        verify(exactly = 0) { player.playQueue(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -352,5 +400,5 @@ class VideoAudioImportViewModelTest {
     }
 
     private fun createViewModel(state: SavedStateHandle) =
-        VideoAudioImportViewModel(RuntimeEnvironment.getApplication(), importer, mockk(), conversion, state, webDav)
+        VideoAudioImportViewModel(RuntimeEnvironment.getApplication(), importer, player, conversion, state, webDav)
 }

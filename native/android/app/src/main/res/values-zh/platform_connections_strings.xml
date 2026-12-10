@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="platform_connections_title">连接其他平台</string>
+    <string name="platform_connections_settings_title">平台同步</string>
+    <string name="platform_connections_summary">音乐平台账号与网络资料库</string>
+    <string name="platform_connections_services">服务</string>
+    <string name="platform_connections_account_playlists">账号与歌单</string>
+    <string name="platform_connections_webdav">浏览共享目录并生成歌单</string>
+    <string name="platform_connections_smb">SMB</string>
+    <string name="platform_connections_smb_picker">从系统文件选择器选取已配置的 SMB 共享目录</string>
+    <string name="platform_connections_smb_picker_info">请先在支持系统文件选择器的文件管理器里设置 SMB 地址和登录信息，再从系统文件选择器授权共享目录。选定目录后，资料库仅扫描已选目录。</string>
+    <string name="platform_connections_smb_added">已将文件夹加入资料库扫描范围。</string>
+    <string name="platform_connections_smb_not_added">无法添加文件夹。请确认文件管理器支持持久读取授权。</string>
+    <string name="platform_connections_spotify_title">声破天</string>
+    <string name="platform_connections_spotify">管理账号、歌单同步和动态封面</string>
+    <string name="platform_connections_youtube">油管音乐</string>
+    <string name="platform_connections_youtube_sub">管理账号、频道和歌单同步</string>
+    <string name="platform_connections_youtube_channel_sub">选择静听使用哪个频道的资料库和点赞歌曲</string>
+    <string name="platform_connections_youtube_sync_sign_in">连接账号后可开启同步</string>
+    <string name="platform_connections_youtube_sync_progress">正在同步 %1$d/%2$d · %3$s</string>
+    <string name="platform_connections_youtube_sync_finished">上次同步 %1$s</string>
+    <string name="platform_connections_youtube_sync_partial">有 %1$d 个歌单同步失败，%2$d 首曲目未匹配</string>
+    <string name="platform_connections_youtube_sync_failed">同步失败，请检查账号连接。</string>
+    <string name="platform_connections_fn_music">飞牛音乐</string>
+    <string name="platform_connections_fn_music_unavailable">暂不支持直连飞牛音乐。飞牛 NAS 共享目录可用 WebDAV 连接。</string>
+    <string name="platform_connections_local_stats">记录本地听歌统计</string>
+    <string name="platform_connections_local_stats_sub">在这台设备上记录之后的收听活动</string>
+</resources>

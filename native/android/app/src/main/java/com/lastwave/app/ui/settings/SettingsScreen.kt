@@ -51,6 +51,7 @@ import androidx.compose.ui.text.withStyle
 import com.lastwave.app.ui.common.HeaderActionIcon
 import android.content.Intent
 import android.net.Uri
+import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +102,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Wifi
@@ -173,7 +175,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -324,14 +325,14 @@ enum class SettingsTab(
         icon = Icons.Filled.Palette,
     ),
     YOUTUBE(
-        titleRes = R.string.set_cat_yt,
-        subtitleRes = R.string.set_cat_yt_sub,
-        title = "YouTube",
-        subtitle = "Account connection, 24/7 Library sync, Channels, History",
+        titleRes = R.string.platform_connections_youtube,
+        subtitleRes = R.string.platform_connections_youtube_sub,
+        title = "YouTube Music",
+        subtitle = "Account connection, channels and playlist sync",
         icon = Icons.Filled.CloudSync,
     ),
     SPOTIFY(
-        titleRes = R.string.set_cat_spotify,
+        titleRes = R.string.platform_connections_spotify_title,
         subtitleRes = R.string.set_cat_spotify_sub,
         title = "Spotify",
         subtitle = "Account connection, Canvas, Playlist imports & Liked Songs sync",
@@ -393,7 +394,7 @@ fun SettingsScreen(
     onOpenDownloads: () -> Unit = {},
     onOpenStorage: () -> Unit = {},
     onOpenWebDav: () -> Unit = {},
-    onOpenModules: () -> Unit = {},
+    onOpenPlatformConnections: () -> Unit = {},
     onOpenHomeSections: () -> Unit = {},
     onOpenExcludedSongs: () -> Unit = {},
     onOpenYouTubeImport: () -> Unit = {},
@@ -401,6 +402,7 @@ fun SettingsScreen(
     onOpenExternalImport: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onOpenSpotifyTokenImport: () -> Unit = {},
+    initialTab: SettingsTab? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -412,7 +414,6 @@ fun SettingsScreen(
     val downloadTotalBytes by viewModel.downloadTotalBytes.collectAsStateWithLifecycle()
     val ytConnection by viewModel.ytConnection.collectAsStateWithLifecycle()
     val ytSyncEnabled by viewModel.ytSyncEnabled.collectAsStateWithLifecycle()
-    val ytHistorySyncEnabled by viewModel.ytHistorySyncEnabled.collectAsStateWithLifecycle()
     val ytSyncState by viewModel.ytSyncState.collectAsStateWithLifecycle()
     val ytLastSyncAt by viewModel.ytLastSyncAt.collectAsStateWithLifecycle()
     val syncedPlaylistIds by viewModel.syncedPlaylistIds.collectAsStateWithLifecycle()
@@ -513,7 +514,7 @@ fun SettingsScreen(
     CompositionLocalProvider(
         LocalToggleDetailViewer provides { activeToggleDetail = it },
     ) {
-        var activeTab by remember { mutableStateOf<SettingsTab?>(null) }
+        var activeTab by rememberSaveable { mutableStateOf(initialTab) }
         var isSearchBarVisible by rememberSaveable { mutableStateOf(false) }
         var highlightedSettingId by remember { mutableStateOf<String?>(null) }
         val focusManager = LocalFocusManager.current
@@ -528,12 +529,12 @@ fun SettingsScreen(
             }
         }
 
-        BackHandler(enabled = searchQuery.isNotBlank() || isSearchBarVisible || activeTab != null) {
+        BackHandler(enabled = searchQuery.isNotBlank() || isSearchBarVisible || activeTab != initialTab) {
             if (searchQuery.isNotBlank() || isSearchBarVisible) {
                 viewModel.clearSearch()
                 isSearchBarVisible = false
-            } else if (activeTab != null) {
-                activeTab = null
+            } else {
+                activeTab = initialTab
             }
         }
 
@@ -545,6 +546,8 @@ fun SettingsScreen(
         ExpressiveHeader(
             modifier = headerModifier,
             backdrop = headerBackdrop,
+            titleStyle = MaterialTheme.typography.titleMedium,
+            floating = true,
             title = if (searchQuery.isNotBlank()) {
                 stringResource(R.string.settings_search_title)
             } else {
@@ -554,25 +557,27 @@ fun SettingsScreen(
                 if (searchQuery.isNotBlank() || isSearchBarVisible) {
                     viewModel.clearSearch()
                     isSearchBarVisible = false
-                } else if (activeTab != null) {
-                    activeTab = null
+                } else if (activeTab != initialTab) {
+                    activeTab = initialTab
                 } else {
                     onBack()
                 }
             },
             actions = {
-                HeaderActionIcon(
-                    icon = if (isSearchBarVisible || searchQuery.isNotBlank()) Icons.Filled.Close else Icons.Filled.Search,
-                    contentDescription = if (isSearchBarVisible || searchQuery.isNotBlank()) stringResource(R.string.settings_search_clear) else stringResource(R.string.settings_search_title),
-                    onClick = {
-                        if (isSearchBarVisible || searchQuery.isNotBlank()) {
-                            viewModel.clearSearch()
-                            isSearchBarVisible = false
-                        } else {
-                            isSearchBarVisible = true
-                        }
-                    },
-                )
+                if (initialTab == null) {
+                    HeaderActionIcon(
+                        icon = if (isSearchBarVisible || searchQuery.isNotBlank()) Icons.Filled.Close else Icons.Filled.Search,
+                        contentDescription = if (isSearchBarVisible || searchQuery.isNotBlank()) stringResource(R.string.settings_search_clear) else stringResource(R.string.settings_search_title),
+                        onClick = {
+                            if (isSearchBarVisible || searchQuery.isNotBlank()) {
+                                viewModel.clearSearch()
+                                isSearchBarVisible = false
+                            } else {
+                                isSearchBarVisible = true
+                            }
+                        },
+                    )
+                }
             },
         )
             },
@@ -610,8 +615,12 @@ fun SettingsScreen(
                     focusManager.clearFocus()
                     viewModel.clearSearch()
                     isSearchBarVisible = false
-                    activeTab = entry.parentTab
-                    highlightedSettingId = entry.id
+                    if (entry.id == PLATFORM_CONNECTIONS_SETTING_ID) {
+                        onOpenPlatformConnections()
+                    } else {
+                        activeTab = entry.parentTab
+                        highlightedSettingId = entry.id
+                    }
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -664,55 +673,17 @@ fun SettingsScreen(
                     null -> {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel(stringResource(R.string.earhaven_settings_services))
-                                SettingsGroup(rowCount = 4) { index, position ->
-                                    when (index) {
-                                        0 -> SettingsActionCard(
-                                            icon = Icons.Filled.Extension,
-                                            iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            title = stringResource(R.string.settings_modules_title),
-                                            subtitle = stringResource(R.string.settings_modules_sub),
-                                            onClick = onOpenModules,
-                                            position = position,
-                                            isHighlighted = (highlightedSettingId == "services.modules" || highlightedSettingId == "library.modules"),
-                                        )
-                                        1 -> SettingsActionCard(
-                                            icon = Icons.Filled.Album,
-                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            title = stringResource(R.string.set_cat_scrobblers),
-                                            subtitle = stringResource(R.string.set_cat_scrobblers_sub),
-                                            onClick = { activeTab = SettingsTab.SCROBBLERS },
-                                            position = position,
-                                        )
-                                        2 -> SettingsActionCard(
-                                            icon = Icons.Filled.CloudSync,
-                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            title = stringResource(R.string.set_cat_yt),
-                                            subtitle = if (ytConnection.isConnected) {
-                                                stringResource(R.string.earhaven_settings_service_connected, ytConnection.accountName.orEmpty())
-                                            } else {
-                                                stringResource(R.string.set_cat_yt_sub)
-                                            },
-                                            onClick = { activeTab = SettingsTab.YOUTUBE },
-                                            position = position,
-                                        )
-                                        else -> SettingsActionCard(
-                                            icon = QualityGlyphs.Spotify,
-                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            title = stringResource(R.string.set_cat_spotify),
-                                            subtitle = if (spotifyConnected) {
-                                                "Connected (sp_dc) • Canvas, playlist imports & Liked Songs sync"
-                                            } else {
-                                                stringResource(R.string.set_cat_spotify_sub)
-                                            },
-                                            onClick = { activeTab = SettingsTab.SPOTIFY },
-                                            position = position,
-                                        )
-                                    }
+                                SectionLabel(stringResource(R.string.platform_connections_services))
+                                SettingsGroup(rowCount = 1, glass = true) { _, position ->
+                                    SettingsActionCard(
+                                        icon = Icons.Filled.CloudSync,
+                                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        title = stringResource(R.string.platform_connections_settings_title),
+                                        subtitle = stringResource(R.string.platform_connections_summary),
+                                        onClick = onOpenPlatformConnections,
+                                        position = position,
+                                    )
                                 }
                             }
                         }
@@ -720,7 +691,7 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.earhaven_settings_playback))
-                                SettingsGroup(rowCount = 3) { index, position ->
+                                SettingsGroup(rowCount = 3, glass = true) { index, position ->
                                     when (index) {
                                         0 -> SettingsActionCard(
                                             icon = Icons.Filled.Palette,
@@ -760,7 +731,7 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.earhaven_system_about))
-                                SettingsGroup(rowCount = 2) { index, position ->
+                                SettingsGroup(rowCount = 2, glass = true) { index, position ->
                                     when (index) {
                                         0 -> SettingsActionCard(
                                             icon = Icons.Filled.Backup,
@@ -1049,8 +1020,13 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingsGroup(rowCount = audioRows.size) { index, position ->
-                        audioRows[index](position)
+                    val qualityRows = audioRows.take(4)
+                    val playbackRows = audioRows.drop(4)
+                    SettingsGroup(rowCount = qualityRows.size, glass = true) { index, position ->
+                        qualityRows[index](position)
+                    }
+                    SettingsGroup(rowCount = playbackRows.size) { index, position ->
+                        playbackRows[index](position)
                     }
                 }
             }
@@ -1063,7 +1039,7 @@ fun SettingsScreen(
                         LoudnessMode.ALBUM -> stringResource(R.string.set_loud_row_album)
                         else -> stringResource(R.string.set_loud_row_off)
                     }
-                    SettingsGroup(rowCount = 9) { index, position ->
+                    SettingsGroup(rowCount = 9, glass = true) { index, position ->
                         when (index) {
                             0 -> SettingsToggleCard(
                                 icon = Icons.Filled.Usb,
@@ -1625,17 +1601,33 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_youtube))
                     val ytConnected = ytConnection.isConnected
-                    val syncSubtitle = when (val sync = ytSyncState) {
+                    val syncSubtitle = if (!ytConnected) {
+                        stringResource(R.string.platform_connections_youtube_sync_sign_in)
+                    } else if (!ytSyncEnabled) {
+                        stringResource(R.string.earhaven_settings_youtube_sync)
+                    } else when (val sync = ytSyncState) {
                         is com.lastwave.app.data.ytmusic.YtSyncState.Running ->
-                            "Syncing ${sync.current}/${sync.total} \u2022 ${sync.label}"
-                        is com.lastwave.app.data.ytmusic.YtSyncState.Completed ->
-                            "Playlists mirror to your account \u2022 synced ${relativeTime(sync.atMillis)}"
+                            stringResource(R.string.platform_connections_youtube_sync_progress, sync.current, sync.total, sync.label)
+                        is com.lastwave.app.data.ytmusic.YtSyncState.Completed -> if (
+                            sync.failedPlaylists > 0 || sync.unmatchedTracks > 0
+                        ) {
+                            stringResource(R.string.platform_connections_youtube_sync_partial, sync.failedPlaylists, sync.unmatchedTracks)
+                        } else {
+                            stringResource(
+                                R.string.platform_connections_youtube_sync_finished,
+                                DateUtils.getRelativeTimeSpanString(sync.atMillis),
+                            )
+                        }
                         is com.lastwave.app.data.ytmusic.YtSyncState.Failed ->
-                            "Last pass failed \u2014 will retry automatically"
-                        else ->
-                            if (!ytConnected) "Connect an account first"
-                            else if (ytSyncEnabled) "Selected playlists mirror to your account, 24/7" + lastSyncSuffix(ytLastSyncAt)
-                            else stringResource(R.string.earhaven_settings_youtube_sync)
+                            stringResource(R.string.platform_connections_youtube_sync_failed)
+                        com.lastwave.app.data.ytmusic.YtSyncState.Idle -> if (ytLastSyncAt > 0L) {
+                            stringResource(
+                                R.string.platform_connections_youtube_sync_finished,
+                                DateUtils.getRelativeTimeSpanString(ytLastSyncAt),
+                            )
+                        } else {
+                            stringResource(R.string.earhaven_settings_youtube_sync)
+                        }
                     }
                     // Display name of the active channel: the picked entry when
                     // the channel list was loaded, otherwise the stored name.
@@ -1644,7 +1636,7 @@ fun SettingsScreen(
                             it.authUserIndex == ytConnection.authUserIndex &&
                             it.pageId == ytConnection.pageId
                     }?.accountName ?: ytConnection.accountName
-                    val ytRowCount = if (ytConnected) 7 else 3
+                    val ytRowCount = if (ytConnected) 6 else 4
                     SettingsGroup(rowCount = ytRowCount) { index, position ->
                         if (!ytConnected) {
                             when (index) {
@@ -1676,8 +1668,19 @@ fun SettingsScreen(
                                     subtitle = syncSubtitle,
                                     checked = false,
                                     onCheckedChange = viewModel::setYtSyncEnabled,
+                                    enabled = false,
                                     position = position,
                                     isHighlighted = (highlightedSettingId == "youtube.sync"),
+                                )
+                                3 -> SettingsActionCard(
+                                    icon = Icons.Filled.QueueMusic,
+                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    title = stringResource(R.string.set_import_yt),
+                                    subtitle = stringResource(R.string.set_import_yt_sub),
+                                    onClick = onOpenYouTubeImport,
+                                    position = position,
+                                    isHighlighted = (highlightedSettingId == "youtube.import"),
                                 )
                             }
                         } else {
@@ -1713,7 +1716,7 @@ fun SettingsScreen(
                                     position = position,
                                     isHighlighted = (highlightedSettingId == "youtube.channel"),
                                 )
-                            3 -> if (ytConnected) {
+                            3 -> {
                                 val selectedCount = syncedPlaylistIds?.size ?: allPlaylists.size
                                 val syncCountText = if (syncedPlaylistIds == null || selectedCount == allPlaylists.size) {
                                     stringResource(R.string.set_sync_all, allPlaylists.size)
@@ -1729,17 +1732,6 @@ fun SettingsScreen(
                                     onClick = { showSyncPlaylistsSheet = true },
                                     position = position,
                                     isHighlighted = (highlightedSettingId == "youtube.select_playlists"),
-                                )
-                            } else {
-                                SettingsActionCard(
-                                    icon = Icons.Filled.QueueMusic,
-                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = stringResource(R.string.set_import_yt),
-                                    subtitle = stringResource(R.string.set_import_yt_sub),
-                                    onClick = onOpenYouTubeImport,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.import"),
                                 )
                             }
                             4 -> if (ytConnected) {
@@ -1770,23 +1762,6 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "youtube.import"),
                             )
-                            6 -> if (ytConnected) {
-                                SettingsToggleCard(
-                                    icon = Icons.Filled.History,
-                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = stringResource(R.string.settings_yt_history),
-                                    subtitle = if (ytHistorySyncEnabled) {
-                                        stringResource(R.string.set_yt_hist_on)
-                                    } else {
-                                        stringResource(R.string.set_yt_hist_off)
-                                    },
-                                    checked = ytHistorySyncEnabled,
-                                    onCheckedChange = viewModel::setYtHistorySyncEnabled,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.history"),
-                                )
-                            }
                         }
                     }
                 }
@@ -2132,9 +2107,20 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_data))
-                                SettingsGroup(rowCount = 1) { index, position ->
+                                SettingsGroup(rowCount = 2) { index, position ->
                                     when (index) {
-                                        0 -> SettingsActionCard(
+                                        0 -> SettingsToggleCard(
+                                            icon = Icons.Filled.BarChart,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.platform_connections_local_stats),
+                                            subtitle = stringResource(R.string.platform_connections_local_stats_sub),
+                                            checked = misc.localListeningStatsEnabled,
+                                            onCheckedChange = viewModel::setLocalListeningStatsEnabled,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "storage.local_listening_stats",
+                                        )
+                                        else -> SettingsActionCard(
                                             icon = Icons.Filled.Delete,
                                             iconContainer = MaterialTheme.colorScheme.errorContainer,
                                             iconTint = MaterialTheme.colorScheme.onErrorContainer,

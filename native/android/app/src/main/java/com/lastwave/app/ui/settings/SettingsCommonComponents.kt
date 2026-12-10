@@ -258,6 +258,10 @@ import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.theme.ExpressivePillShape
+import com.lastwave.app.ui.theme.headerLiquidGlass
+import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
+import com.lastwave.app.ui.theme.liquidGlassSource
+import com.lastwave.app.ui.theme.rememberLayerBackdrop
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.DarkMode
@@ -272,6 +276,14 @@ data class ToggleDetailInfo(
 )
 
 val LocalToggleDetailViewer = staticCompositionLocalOf<((ToggleDetailInfo) -> Unit)?> { null }
+private val LocalSettingsGroupGlass = staticCompositionLocalOf { false }
+
+@Composable
+private fun settingsRowColor(isHighlighted: Boolean): Color = when {
+    isHighlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    LocalSettingsGroupGlass.current -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.18f)
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+}
 
 // -- Expressive shape scale used only within this screen --
 internal val CardOuterShape = RoundedCornerShape(28.dp)
@@ -307,16 +319,35 @@ internal fun groupShape(position: GroupPosition): RoundedCornerShape = when (pos
  *  reads as one connected surface with rows peeking through a hairline gap
  *  rather than a list of separate cards. */
 @Composable
-internal fun SettingsGroup(rowCount: Int, content: @Composable (index: Int, position: GroupPosition) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
-        for (i in 0 until rowCount) {
-            val position = when {
-                rowCount == 1 -> GroupPosition.SINGLE
-                i == 0 -> GroupPosition.TOP
-                i == rowCount - 1 -> GroupPosition.BOTTOM
-                else -> GroupPosition.MIDDLE
+internal fun SettingsGroup(
+    rowCount: Int,
+    glass: Boolean = false,
+    content: @Composable (index: Int, position: GroupPosition) -> Unit,
+) {
+    val backdrop = if (glass && isLiquidGlassBackdropSupported()) rememberLayerBackdrop() else null
+    Box(Modifier.fillMaxWidth()) {
+        if (backdrop != null) {
+            val colors = MaterialTheme.colorScheme
+            Box(
+                Modifier.matchParentSize().clip(CardOuterShape).liquidGlassSource(backdrop)
+                    .background(Brush.horizontalGradient(listOf(colors.primaryContainer, colors.surface))),
+            )
+        }
+        CompositionLocalProvider(LocalSettingsGroupGlass provides (backdrop != null)) {
+            Column(
+                modifier = if (backdrop == null) Modifier else Modifier.headerLiquidGlass(backdrop, CardOuterShape),
+                verticalArrangement = Arrangement.spacedBy(GROUP_GAP),
+            ) {
+                for (i in 0 until rowCount) {
+                    val position = when {
+                        rowCount == 1 -> GroupPosition.SINGLE
+                        i == 0 -> GroupPosition.TOP
+                        i == rowCount - 1 -> GroupPosition.BOTTOM
+                        else -> GroupPosition.MIDDLE
+                    }
+                    content(i, position)
+                }
             }
-            content(i, position)
         }
     }
 }
@@ -401,7 +432,7 @@ internal fun SettingsToggleCard(
     Card(
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = settingsRowColor(isHighlighted),
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -498,7 +529,7 @@ internal fun SettingsToggleCard(
     Card(
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = settingsRowColor(isHighlighted),
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -588,9 +619,7 @@ internal fun SettingsActionCard(
     Card(
         onClick = onClick,
         shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
+        colors = CardDefaults.cardColors(containerColor = settingsRowColor(isHighlighted)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         interactionSource = interactionSource,
         modifier = Modifier
@@ -608,8 +637,8 @@ internal fun SettingsActionCard(
             IconBadge(icon, iconContainer, iconTint)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Icon(
                 Icons.Filled.ChevronRight,

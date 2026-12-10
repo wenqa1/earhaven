@@ -126,6 +126,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.generate.GeneratedTrack
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.generate.isLocalFile
@@ -837,6 +838,10 @@ fun PlaylistDetailScreen(
                             },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (track.isVideo) {
+                                    menuTarget = displayTrackIndices[index] to track
+                                    return@NativeTrackRow
+                                }
                                 val safeIndex = index.coerceIn(displayTracks.indices)
                                 miniTrayTarget = TrackMiniTrayData(
                                     title = track.name,
@@ -1446,11 +1451,13 @@ private fun NativeTrackRow(
     dragHandle: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val artist = if (track.isLocalFile() && track.artist == LocalMusicLibrary.UNKNOWN_ARTIST) {
+        stringResource(com.lastwave.app.R.string.earhaven_unknown_artist)
+    } else track.artist
     ExpressiveGroupTrackRow(
         title = track.name,
-        subtitle = listOfNotNull(track.artist.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
-            .joinToString(" \u2022 ")
-            .ifBlank { track.artist },
+        subtitle = listOfNotNull(artist.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
+            .joinToString(" \u2022 "),
         position = position,
         isPlaying = isPlaying,
         onClick = onClick,
@@ -1462,6 +1469,7 @@ private fun NativeTrackRow(
                     name = track.name,
                     artist = track.artist,
                     embeddedUrl = track.artworkUrl,
+                    localOnly = track.isVideo,
                     fallbackIcon = if (isPlaying) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                 )

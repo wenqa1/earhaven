@@ -7,6 +7,7 @@ import android.content.UriPermission
 import android.content.pm.PackageManager
 import android.content.res.AssetFileDescriptor
 import android.database.MatrixCursor
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -14,6 +15,7 @@ import com.google.common.truth.Truth.assertThat
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
+import com.lastwave.app.data.repository.SongPlayStatsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -22,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,6 +44,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE, application = android.app.Application::class)
@@ -61,6 +66,7 @@ class LocalMusicLibraryScanTest {
         application.getSharedPreferences("local_music", Context.MODE_PRIVATE).edit()
             .clear().putBoolean("auto_scan_enabled", false).commit()
         every { context.filesDir } returns application.filesDir
+        every { offline.pendingTrackCount } returns MutableStateFlow(0)
         every { context.contentResolver } returns resolver
         every { context.getSharedPreferences(any(), any()) } answers {
             application.getSharedPreferences(firstArg(), secondArg())
@@ -130,7 +136,8 @@ class LocalMusicLibraryScanTest {
                 }
             }
             coEvery { repository.clearAll() } coAnswers { playlist = playlist.copy(tracks = emptyList()) }
-            val library = LocalMusicLibrary(context, repository, offline)
+            val statsRepository = mockk<SongPlayStatsRepository>(relaxed = true)
+            val library = LocalMusicLibrary(context, repository, offline, statsRepository)
             withTimeout(5_000L) { committedScan.await() }
 
             val clearing = async(UnconfinedTestDispatcher()) { library.clearSavedData(other) }
@@ -151,6 +158,7 @@ class LocalMusicLibraryScanTest {
             }
             verify(exactly = 0) { resolver.releasePersistableUriPermission(unrelated, any()) }
             coVerify(exactly = 1) { offline.clearSavedData() }
+            coVerify(exactly = 1) { statsRepository.clearAll() }
         } finally {
             allowCommit.complete(Unit)
             Dispatchers.resetMain()
@@ -173,6 +181,109 @@ class LocalMusicLibraryScanTest {
 
         assertThat(playlist.tracks).containsExactly(imported)
         assertThat(current.isFile).isTrue()
+    }
+
+    @Test
+    fun rescanKeepsReferencedLegacyCopyAndIndexesBothSameNameRecordings() = runBlocking<Unit> {
+        val root = File(context.filesDir, LocalMusicLibrary.DIR).apply { mkdirs() }
+        val copy = File(root, "old-copy.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val playlistCopy = File(root, "playlist-only.mp3").apply { writeBytes(byteArrayOf(2)) }
+        val offlineCopy = File(root, "offline-only.mp3").apply { writeBytes(byteArrayOf(3)) }
+        val orphan = File(root, "unreferenced.mp3").apply { writeBytes(byteArrayOf(4)) }
+        val legacy = GeneratedTrack(name = "Song", artist = "Artist", url = copy.invariantSeparatorsPath)
+        val firstId = "primary:Music/Artist - Song.mp3"
+        val secondId = "primary:Albums/Artist - Song.mp3"
+        files["primary:Music"] = listOf(firstId to "Artist - Song.mp3")
+        files["primary:Albums"] = listOf(secondId to "Artist - Song.mp3")
+        playlist = playlist.copy(tracks = listOf(legacy))
+        context.getSharedPreferences("local_music", Context.MODE_PRIVATE).edit()
+            .putString("folders", "$music\n$other").commit()
+        coEvery { repository.withTrackUrls(any()) } coAnswers {
+            firstArg<suspend (Collection<String>) -> Unit>()(
+                playlist.tracks.map(GeneratedTrack::url) + playlistCopy.invariantSeparatorsPath,
+            )
+        }
+        val offlineLibrary = LocalOfflineRepository(context)
+        offlineLibrary.setLiked(legacy.url, true)
+        offlineLibrary.createPlaylist("Offline", listOf(legacy.url, offlineCopy.invariantSeparatorsPath))
+        val library = LocalMusicLibrary(context, repository, offlineLibrary)
+
+        val report = awaitScan(library)
+
+        assertThat(report.added).isEqualTo(2)
+        assertThat(playlist.tracks.map(GeneratedTrack::url))
+            .containsExactly(legacy.url, track(music, firstId).url, track(other, secondId).url)
+        assertThat(copy.readBytes()).isEqualTo(byteArrayOf(1))
+        assertThat(playlistCopy.readBytes()).isEqualTo(byteArrayOf(2))
+        assertThat(offlineCopy.readBytes()).isEqualTo(byteArrayOf(3))
+        assertThat(orphan.exists()).isFalse()
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(legacy.url)
+        assertThat(offlineLibrary.playlists.value.single().trackUrls)
+            .containsExactly(legacy.url, offlineCopy.invariantSeparatorsPath).inOrder()
+    }
+
+    @Test
+    fun rescanRepairsMissingLegacyCopyWhenOriginalDocumentIsFound() = runBlocking<Unit> {
+        val id = "primary:Music/Song.mp3"
+        val legacyId = LocalMusicNaming.stableId("$music|$id")
+        val missingCopy = File(context.filesDir, "${LocalMusicLibrary.DIR}/$legacyId.mp3")
+        assertThat(missingCopy.exists()).isFalse()
+        val legacy = GeneratedTrack(name = "Saved title", artist = "Artist", url = missingCopy.invariantSeparatorsPath)
+        playlist = playlist.copy(tracks = listOf(legacy))
+        val offlineLibrary = LocalOfflineRepository(context)
+        offlineLibrary.setLiked(legacy.url, true)
+        offlineLibrary.createPlaylist("Offline", listOf(legacy.url))
+        val library = LocalMusicLibrary(context, repository, offlineLibrary)
+
+        library.addFolderAndImport(music)
+        assertThat(awaitScan(library).unreachableFolders).isEqualTo(1)
+        assertThat(playlist.tracks).containsExactly(legacy)
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(legacy.url)
+        library.acknowledgeReport()
+
+        files["primary:Music"] = listOf(id to "Song.mp3")
+        library.rescanAll()
+        val report = awaitScan(library)
+
+        val uri = track(music, id).url
+        assertThat(report.updated).isEqualTo(1)
+        assertThat(report.removed).isEqualTo(0)
+        assertThat(playlist.tracks).containsExactly(legacy.copy(url = uri))
+        assertThat(offlineLibrary.likedUrls.value).containsExactly(uri)
+        assertThat(offlineLibrary.playlists.value.single().trackUrls).containsExactly(uri)
+    }
+
+    @Test
+    fun safScanSkipsImportedVideoDocumentButAcceptsAudioInTheSameContainer() = runBlocking<Unit> {
+        val videoId = "primary:Music/Clip.mp4"
+        val audioId = "primary:Music/Audio.mp4"
+        val originalUri = DocumentsContract.buildDocumentUri(checkNotNull(music.authority), videoId)
+        val videoTreeUri = DocumentsContract.buildDocumentUriUsingTree(music, videoId)
+        files["primary:Music"] = listOf(videoId to "Clip.mp4", audioId to "Audio.mp4")
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        val source = DataSource.toDataSource(context, videoTreeUri)
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO, "yes")
+        val library = LocalMusicLibrary(context, repository, offline)
+        val payload = byteArrayOf(1, 2, 3)
+        val digest = MessageDigest.getInstance("SHA-256").digest(payload)
+        val preview = File.createTempFile("preview-", ".part", context.filesDir).apply { writeBytes(payload) }
+        val saved = library.storeImportedVideo(originalUri, digest, preview, "Clip.mp4", "Clip", 30_000L, null)
+        assertThat(library.findSavedVideoRevision(videoTreeUri, digest)).isEqualTo(saved)
+
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        val audioUri = DocumentsContract.buildDocumentUriUsingTree(music, audioId)
+        assertThat(playlist.tracks.map(GeneratedTrack::url)).containsExactly(saved.url, audioUri.toString())
+        assertThat(library.trackFolders.value).doesNotContainKey(videoTreeUri.toString())
+
+        // A provider can replace the contents while retaining the document ID.
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO, "no")
+        library.acknowledgeReport()
+        library.rescanAll()
+        awaitScan(library)
+        assertThat(playlist.tracks.map(GeneratedTrack::url))
+            .containsExactly(saved.url, audioUri.toString(), videoTreeUri.toString())
     }
 
     @Test
@@ -397,6 +508,40 @@ class LocalMusicLibraryScanTest {
         assertThat(report.failed).isEqualTo(1)
         assertThat(playlist.tracks.single().name).isEqualTo("Unknown duration")
         assertThat(playlist.tracks.single().durationMs).isNull()
+    }
+
+    @Test
+    fun renamingAffectsOnlyTheSelectedUriAndSurvivesFolderRescan() = runBlocking<Unit> {
+        val first = track(music, "primary:Music/Song.mp3")
+        val otherRecording = first.copy(url = track(music, "primary:Music/Duplicate.mp3").url)
+        playlist = playlist.copy(tracks = listOf(first, otherRecording))
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        files["primary:Music"] = listOf(
+            "primary:Music/Song.mp3" to "Song.mp3",
+            "primary:Music/Duplicate.mp3" to "Duplicate.mp3",
+        )
+        val listeningStats = mockk<SongPlayStatsRepository>(relaxed = true)
+        val library = LocalMusicLibrary(context, repository, offline, listeningStats)
+
+        library.renameTrack(first.url, "  改名后的歌曲  ")
+        library.addFolderAndImport(music)
+        awaitScan(library)
+
+        assertThat(playlist.tracks).containsExactly(first.copy(name = "改名后的歌曲"), otherRecording).inOrder()
+        coVerify(exactly = 1) { listeningStats.renameTrack(first.name, "改名后的歌曲", first.artist) }
+    }
+
+    @Test
+    fun renameRejectsBlankTitleAndMissingTrackWithoutWriting() = runBlocking<Unit> {
+        val existing = track(music, "primary:Music/Song.mp3")
+        playlist = playlist.copy(tracks = listOf(existing))
+        coEvery { repository.getLocalSongs() } answers { playlist }
+        val library = LocalMusicLibrary(context, repository, offline)
+        assertThat(runCatching { library.renameTrack(existing.url, " ") }.exceptionOrNull())
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(runCatching { library.renameTrack("content://missing/track", "Name") }.exceptionOrNull())
+            .isInstanceOf(java.io.IOException::class.java)
+        coVerify(exactly = 0) { repository.mergeLocalSongs(any(), any(), any()) }
     }
 
     private fun track(tree: Uri, documentId: String) = GeneratedTrack(

@@ -89,10 +89,11 @@ internal fun MusicPlaybackService.publishWidget(state: MusicPlayerState) {
         val otherAppIsPlaying = active?.packageName != packageName &&
             active?.playbackState?.state == PlatformPlaybackState.STATE_PLAYING
         if (!state.isPlaying && otherAppIsPlaying) return
-        val privateTrack = track.isWebDavTrack()
-        val title = if (privateTrack) getString(R.string.webdav_title) else track.title
-        val artist = if (privateTrack) "" else track.artist
-        val album = track.album.takeUnless { privateTrack }
+        val privateTrack = track.isWebDavTrack() || track.isLocalVideo()
+        val shownTrack = if (track.isLocalVideo()) track.withSafeExternalMetadata(this) else track
+        val title = if (track.isWebDavTrack()) getString(R.string.webdav_title) else shownTrack.title
+        val artist = if (privateTrack) "" else shownTrack.artist
+        val album = shownTrack.album.takeUnless { privateTrack }
         val art = artworkBitmap.takeUnless { privateTrack }
         val artUri = artworkUrl.takeUnless { privateTrack }
         val signature = "$title|$artist|${state.isPlaying}|$artUri|${art != null}"
@@ -124,6 +125,9 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             return
         }
+        val presentationState = if (track.isLocalVideo()) {
+            state.copy(current = track.withSafeExternalMetadata(this), queue = state.queue.map { it.withSafeExternalMetadata(this) })
+        } else state
         // A loaded track keeps the media-playback foreground service alive even
         // while paused. Demoting to an ordinary background service on pause is
         // what made the whole session vanish on aggressive OEMs (HyperOS/MIUI,
@@ -137,11 +141,14 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
         if (!isPlaybackForeground) {
             if (!promoteForPlayback()) return
         }
-        val signature = "${track.title}|${track.artist}|${track.album}|${state.isPlaying}|${state.isBuffering}|${state.shuffleEnabled}|${state.repeatMode}|${trackLikeController.isLiked(track)}|$artworkUrl|${artworkBitmap != null}"
+        val signature = "${presentationState.current?.title}|${presentationState.current?.artist}|${presentationState.current?.album}|${state.isPlaying}|${state.isBuffering}|${state.shuffleEnabled}|${state.repeatMode}|${trackLikeController.isLiked(track)}|${artworkUrl.takeUnless { track.isLocalVideo() }}|${artworkBitmap?.takeUnless { track.isLocalVideo() } != null}"
         if (!force && signature == notificationSignature) return
         val success = runCatching {
             getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIFICATION_ID, buildNotification(state, artworkBitmap))
+                ?.notify(NOTIFICATION_ID, buildNotification(
+                    presentationState,
+                    artworkBitmap.takeUnless { track.isLocalVideo() },
+                ))
             true
         }.onFailure { error ->
             // Some OEMs throw from notify() for transient binder failures;
@@ -157,7 +164,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
     }
 
 internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
-        if (track == null || track.isWebDavTrack()) {
+        if (track == null || track.isWebDavTrack() || track.isLocalVideo()) {
             artworkRequestKey = ""
             artworkUrl = null
             artworkBitmap = null

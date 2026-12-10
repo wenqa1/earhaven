@@ -1,6 +1,12 @@
 package com.lastwave.app.playback
 
+import android.content.Context
 import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.R
+import com.lastwave.app.data.generate.GeneratedTrack
+import io.mockk.every
+import io.mockk.mockk
+import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +73,94 @@ class PlaybackSessionRecoveryTest {
             json.decodeFromString(PersistedPlaybackSession.serializer(), invalidJson)
         }
         assertThat(result.isFailure).isTrue()
+    }
+
+    @Test
+    fun `original video's document URI and video type survive session and player queue rebuilds`() {
+        val document = PlayableTrack(
+            title = "Local clip",
+            artist = "Local video",
+            playbackUrl = "content://test/documents/local-video",
+            mediaType = MediaType.LOCAL_VIDEO,
+        )
+        val audio = PlayableTrack("Audio", "Artist", playbackUrl = "content://test/documents/local-audio")
+        val session = PersistedPlaybackSession(queue = listOf(document, audio), currentIndex = 0, positionMs = 2_500L)
+        val encoded = json.encodeToString(PersistedPlaybackSession.serializer(), session)
+        val restored = json.decodeFromString(PersistedPlaybackSession.serializer(), encoded)
+        val rebuilt = restored.queue.mapIndexed { index, track ->
+            track.toMediaItem(queueEntryId = index.toLong() + 1).toPlayableTrack()
+        }
+
+        assertThat(rebuilt).containsExactly(document, audio).inOrder()
+        assertThat(restored.positionMs).isEqualTo(2_500L)
+        assertThat(rebuilt.first().isLocalVideo()).isTrue()
+        assertThat(rebuilt.last().isLocalVideo()).isFalse()
+    }
+
+    @Test
+    fun `saved video retains its cover and local identity through the playlist and Media3 queue`() {
+        val saved = GeneratedTrack(
+            name = "Local clip",
+            artist = "Local video",
+            url = "/data/user/0/test/files/local_music/videos/My clip.mp4",
+            artworkUrl = "file:///data/user/0/test/files/local_music/artwork/cover.jpg",
+            durationMs = 18_000L,
+            isVideo = true,
+        )
+
+        val playable = saved.toPlayableTrack()
+        val item = playable.toMediaItem(queueEntryId = 9L)
+        val rebuilt = item.toPlayableTrack()
+
+        assertThat(item.queueEntryId).isEqualTo(9L)
+        assertThat(rebuilt.mediaIdKey()).isEqualTo(playable.mediaIdKey())
+        assertThat(rebuilt.hasLocalVideoUrl(saved.url)).isTrue()
+        assertThat(rebuilt.hasLocalMediaUrl(saved.url)).isTrue()
+        assertThat(rebuilt.hasLocalMediaUrl("${saved.url}.bak")).isFalse()
+        assertThat(rebuilt.hasLocalMediaUrl(requireNotNull(rebuilt.playbackUrl))).isTrue()
+        assertThat(rebuilt.copy(mediaType = MediaType.SONG).hasLocalVideoUrl(saved.url)).isFalse()
+        assertThat(rebuilt.toGeneratedTrack()).isEqualTo(saved)
+    }
+
+    @Test
+    fun `same device snapshots accept imported videos only in the app media directory`() {
+        val mediaPath = "/data/user/0/test/files/local_music/video"
+        val directory = File(mediaPath)
+        val video = PlayableTrack("Clip", "Local video", mediaType = MediaType.LOCAL_VIDEO)
+
+        assertThat(video.copy(playbackUrl = "$mediaPath/clip.mp4").savedVideoFile(directory))
+            .isEqualTo(File(directory, "clip.mp4"))
+        assertThat(video.copy(playbackUrl = "file://$mediaPath/old%20clip.mp4").savedVideoFile(directory))
+            .isEqualTo(File(directory, "old clip.mp4"))
+        assertThat(video.copy(playbackUrl = "content://test/preview/clip.mp4").savedVideoFile(directory)).isNull()
+        assertThat(video.copy(playbackUrl = "$mediaPath-other/clip.mp4").savedVideoFile(directory)).isNull()
+    }
+
+    @Test
+    fun `original video's player metadata is cleared before external presentation`() {
+        val video = PlayableTrack(
+            title = "Private interview",
+            artist = "Private creator",
+            album = "Family recordings",
+            artworkUrl = "https://private.example/poster.jpg",
+            playbackUrl = "content://test/documents/private-interview",
+            playbackMimeType = "video/mp4",
+            durationMs = 18_000L,
+            mediaType = MediaType.LOCAL_VIDEO,
+        )
+
+        val context = mockk<Context>()
+        every { context.getString(R.string.local_video_title) } returns "Local video"
+        val presentation = video.withSafeExternalMetadata(context)
+
+        assertThat(presentation.title).isEqualTo("Local video")
+        assertThat(presentation.artist).isEmpty()
+        assertThat(presentation.album).isNull()
+        assertThat(presentation.artworkUrl).isNull()
+        assertThat(presentation.playbackUrl).isNull()
+        assertThat(presentation.playbackMimeType).isNull()
+        assertThat(presentation.durationMs).isEqualTo(video.durationMs)
+        assertThat(presentation.mediaType).isEqualTo(MediaType.LOCAL_VIDEO)
     }
 
     @Test

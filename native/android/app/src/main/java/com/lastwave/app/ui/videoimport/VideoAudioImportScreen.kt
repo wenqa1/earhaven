@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,8 +66,10 @@ import com.lastwave.app.ui.common.PredictiveBackScreen
 import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
+import com.lastwave.app.ui.player.LocalOpenNowPlaying
 import com.lastwave.app.ui.player.MiniPlayerAwareSnackbarHost
 import com.lastwave.app.ui.settings.formatDuration
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun VideoAudioImportScreen(
@@ -78,6 +81,19 @@ internal fun VideoAudioImportScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val openNowPlaying = LocalOpenNowPlaying.current
+    val playOriginal: (android.net.Uri) -> Unit = { uri ->
+        scope.launch {
+            val outcome = viewModel.playOriginal(uri)
+            if (outcome == OriginalVideoPlayback.STARTED) openNowPlaying()
+            outcome.error?.let { snackbarHostState.showSnackbar(context.getString(it), withDismissAction = true) }
+        }
+    }
+    val originalPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(playOriginal)
+    }
     state.exportFeedback?.let { feedback ->
         val message = stringResource(feedback.message)
         val notice = feedback.trackName?.let { "$it\n$message" } ?: message
@@ -103,6 +119,7 @@ internal fun VideoAudioImportScreen(
         viewModel.export(uri)
     }
     val pickVideo = { videoPicker.launch(arrayOf("video/*")) }
+    val pickOriginal = { originalPicker.launch(arrayOf("video/*")) }
     val webDavVideo = initialUri?.takeIf { it.scheme == WEBDAV_SCHEME }
     val canGoBack = !state.step.exporting
     val back = { if (canGoBack && !viewModel.returnToDraft()) onBack() }
@@ -111,12 +128,14 @@ internal fun VideoAudioImportScreen(
             modifier = Modifier.fillMaxSize(),
             header = { modifier, backdrop ->
                 ExpressiveHeader(
-                    title = stringResource(R.string.video_audio_title),
+                    title = stringResource(if (webDavVideo == null) R.string.local_video_title else R.string.video_audio_title),
                     modifier = modifier,
                     onBack = back,
                     backdrop = backdrop,
                     backEnabled = canGoBack,
                     titleMaxLines = 2,
+                    titleStyle = MaterialTheme.typography.titleMedium,
+                    floating = true,
                 )
             },
         ) { topInset ->
@@ -205,6 +224,16 @@ internal fun VideoAudioImportScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(), enabled = !state.step.busy,
                             ) { Text(stringResource(R.string.video_audio_export)) }
+                            if (webDavVideo == null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val uri = state.originalVideoUri
+                                        if (uri == null) pickOriginal() else playOriginal(uri)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !state.step.busy,
+                                ) { Text(stringResource(R.string.local_video_play_original)) }
+                            }
                             TextButton(onClick = if (webDavVideo == null) pickVideo else back, enabled = !state.step.busy) {
                                 Text(stringResource(
                                     if (webDavVideo == null) R.string.video_audio_select_another else R.string.webdav_back_to_folder,
@@ -245,12 +274,15 @@ internal fun VideoAudioImportScreen(
                                         }
                                         else -> {
                                             Text(
-                                                stringResource(R.string.video_audio_intro),
+                                                stringResource(R.string.local_video_import_intro),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 style = MaterialTheme.typography.bodyLarge,
                                             )
-                                            Button(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
-                                                Text(stringResource(R.string.video_audio_select))
+                                            Button(onClick = pickOriginal, modifier = Modifier.fillMaxWidth()) {
+                                                Text(stringResource(R.string.local_video_play_original))
+                                            }
+                                            FilledTonalButton(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
+                                                Text(stringResource(R.string.local_video_choose_for_conversion))
                                             }
                                         }
                                     }
@@ -260,6 +292,14 @@ internal fun VideoAudioImportScreen(
                         else -> {
                             Text(video.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (video.durationMs > 0) Text(formatDuration(video.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (webDavVideo == null) {
+                                Button(
+                                    onClick = { playOriginal(video.uri) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !state.step.busy,
+                                ) { Text(stringResource(R.string.local_video_play_original)) }
+                            }
+                            if (state.step == ImportStep.READING) Progress(R.string.video_audio_reading)
                             CoverOptions(
                                 video = video, cover = state.cover, enabled = state.step == ImportStep.READY,
                                 onFrame = viewModel::selectFrame, onFrameAt = viewModel::loadFrame,

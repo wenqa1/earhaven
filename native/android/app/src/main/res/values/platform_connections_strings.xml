@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="platform_connections_title">Connect other platforms</string>
+    <string name="platform_connections_settings_title">Platform sync</string>
+    <string name="platform_connections_summary">Music accounts and network libraries</string>
+    <string name="platform_connections_services">Services</string>
+    <string name="platform_connections_account_playlists">Account and playlists</string>
+    <string name="platform_connections_webdav">Browse a shared folder and create a playlist</string>
+    <string name="platform_connections_smb">SMB</string>
+    <string name="platform_connections_smb_picker">Choose an SMB share already available in the Android file picker</string>
+    <string name="platform_connections_smb_picker_info">Set up the SMB address and sign-in in a file app that exposes the share to the Android file picker. Select the shared folder there. Once a folder is selected, the library scans only the folders you choose.</string>
+    <string name="platform_connections_smb_added">Folder added to the library scan.</string>
+    <string name="platform_connections_smb_not_added">Could not add the folder. Check that the file app allows ongoing read access.</string>
+    <string name="platform_connections_spotify_title">Spotify</string>
+    <string name="platform_connections_spotify">Manage your account, playlist sync, and Canvas</string>
+    <string name="platform_connections_youtube">YouTube Music</string>
+    <string name="platform_connections_youtube_sub">Manage your account, channels, and playlist sync</string>
+    <string name="platform_connections_youtube_channel_sub">Choose the channel whose library and likes EarHaven uses</string>
+    <string name="platform_connections_youtube_sync_sign_in">Connect an account to enable sync</string>
+    <string name="platform_connections_youtube_sync_progress">Syncing %1$d/%2$d · %3$s</string>
+    <string name="platform_connections_youtube_sync_finished">Last synced %1$s</string>
+    <string name="platform_connections_youtube_sync_partial">Could not sync %1$d playlists or match %2$d tracks</string>
+    <string name="platform_connections_youtube_sync_failed">Sync failed. Check your account connection.</string>
+    <string name="platform_connections_fn_music">Fn Music</string>
+    <string name="platform_connections_fn_music_unavailable">Direct Fn Music connections are unavailable. Use WebDAV for shared folders on a fnOS NAS.</string>
+    <string name="platform_connections_local_stats">Record local listening stats</string>
+    <string name="platform_connections_local_stats_sub">Save future listening activity on this device</string>
+</resources>

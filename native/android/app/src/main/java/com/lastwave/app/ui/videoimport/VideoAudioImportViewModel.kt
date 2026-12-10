@@ -3,6 +3,7 @@ package com.lastwave.app.ui.videoimport
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.webdav.WebDavException
 import com.lastwave.app.data.webdav.WebDavRepository
 import com.lastwave.app.playback.MusicPlayer
+import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
 import com.lastwave.app.ui.webdav.messageRes
@@ -50,6 +52,13 @@ internal data class CoverSelection(val bitmap: Bitmap, val timeMs: Long? = null,
 
 internal class VideoAudioExportFeedback(val trackName: String?, val message: Int)
 
+internal enum class OriginalVideoPlayback(@StringRes val error: Int? = null) {
+    STARTED,
+    IGNORED,
+    CASTING(R.string.local_video_cast_unavailable),
+    UNAVAILABLE(R.string.local_video_open_failed),
+}
+
 internal data class VideoAudioImportState(
     val step: ImportStep = ImportStep.EMPTY,
     val video: VideoAudioSource? = null,
@@ -62,6 +71,7 @@ internal data class VideoAudioImportState(
     val taskTitle: String? = null,
     val taskDurationMs: Long = 0L,
     val exportFeedback: VideoAudioExportFeedback? = null,
+    val originalVideoUri: Uri? = null,
 )
 
 @HiltViewModel
@@ -165,6 +175,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
                     releasePreview()
                     draft.value = VideoAudioImportState(
                         step = ImportStep.COMPLETE, result = existing, message = R.string.video_audio_already_converted,
+                        originalVideoUri = uri.takeUnless { remote },
                     )
                 } else {
                     val video = importer.inspect(uri, snapshot)
@@ -268,6 +279,30 @@ internal class VideoAudioImportViewModel @Inject constructor(
             enableRadioContinuation = false)
     }
 
+    suspend fun playOriginal(uri: Uri): OriginalVideoPlayback {
+        ready.join()
+        val current = currentState()
+        if (current.step.busy) return OriginalVideoPlayback.IGNORED
+        if (player.isCasting) return OriginalVideoPlayback.CASTING
+        val before = draft.value
+        draft.value = before.copy(step = ImportStep.READING)
+        try {
+            val track = importer.originalVideoTrack(uri, current.video)
+            if (player.isCasting) return OriginalVideoPlayback.CASTING
+            player.playQueue(listOf(track), sourceLabel = AppLocaleManager.wrap(context).getString(R.string.local_video_title))
+            val selected = player.state.value.current
+            return if (selected?.isLocalVideo() == true && selected.playbackUrl == track.playbackUrl) {
+                OriginalVideoPlayback.STARTED
+            } else OriginalVideoPlayback.IGNORED
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return OriginalVideoPlayback.UNAVAILABLE
+        } finally {
+            draft.value = before
+        }
+    }
+
     fun prepareExport(track: GeneratedTrack): Boolean {
         val current = currentState()
         if (current.step != ImportStep.COMPLETE || current.result?.url != track.url) return false
@@ -357,6 +392,7 @@ internal class VideoAudioImportViewModel @Inject constructor(
             result = task.result,
             message = R.string.video_audio_cancelled.takeIf { task.phase == VideoAudioPhase.CANCELLED },
             error = task.error,
+            originalVideoUri = null,
         )
     }
 }

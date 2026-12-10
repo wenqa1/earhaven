@@ -47,7 +47,6 @@ import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.TrackLikeController
-import com.lastwave.app.data.repository.ScrobbleRepository
 import com.lastwave.app.data.repository.ThemeRepository
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.util.AppLocaleManager
@@ -66,7 +65,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
@@ -95,221 +93,15 @@ internal fun MusicPlaybackService.handleWaveWidgetMediaButton(intent: Intent) {
         }
     }
 
-internal fun MusicPlaybackService.cleanTrackMetadata(title: String, artist: String): CleanTrackMetadata {
-        if (title == cleanedSourceTitle && artist == cleanedSourceArtist) return cleanedMetadata
-        var cleanArtist = artist.trim()
-            .replace(TOPIC_SUFFIX_REGEX, "")
-            .replace(VEVO_SUFFIX_REGEX, "")
-            .trim()
-        if (com.lastwave.app.util.ArtistHelper.isPlayCountOrStat(cleanArtist)) {
-            cleanArtist = ""
-        }
-        val cleanTitle = title.trim()
-            .replace(TITLE_SUFFIX_REGEX, "")
-            .trim()
-        cleanedSourceTitle = title
-        cleanedSourceArtist = artist
-        return CleanTrackMetadata(
-            cleanTitle.ifBlank { title },
-            cleanArtist.ifBlank { artist },
-        ).also { cleanedMetadata = it }
-    }
-
-internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
-        val track = state.current ?: return
-        val isEpisode = track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
-            !track.showId.isNullOrBlank() ||
-            track.artist.equals("Podcast", ignoreCase = true)
-        val (cleanTitle, cleanArtist) = cleanTrackMetadata(track.title, track.artist)
-        val privateTrack = track.isWebDavTrack()
-        val key = when {
-            privateTrack -> "webdav"
-            isEpisode -> "podcast:${track.videoId.orEmpty()}"
-            else -> "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
-        }
-        if (key == detectedKey) {
-            if (state.isPlaying && key != nowPlayingAnnouncedKey) {
-                announceNowPlaying(state)
-            }
-            return
-        }
-
-        // If previous track reached threshold before transition but wasn't submitted yet, submit now
-        val prev = pendingPreviousTrack
-        if (prev != null && !submissionAttempted && accumulatedMs >= 30_000L) {
-            val (prevTitle, prevArtist) = cleanTrackMetadata(prev.title, prev.artist)
-            val prevStartedAt = pendingPreviousStartedAt
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    scrobbleRepository.scrobble(
-                        artist = prevArtist,
-                        track = prevTitle,
-                        album = prev.album,
-                        timestampSec = prevStartedAt,
-                    )
-                }.onFailure { error ->
-                    android.util.Log.e("MusicPlaybackService", "Deferred scrobble failed", error)
-                }
-            }
-        }
-
-        detectedKey = key
-        pendingPreviousTrack = if (isEpisode || privateTrack) null else track
-        pendingPreviousStartedAt = System.currentTimeMillis() / 1000
-        nowPlayingAnnouncedKey = ""
-        scrobbleRepository.resetNowPlaying()
-        accumulatedMs = 0
-        lastPositionMs = 0
-        retryCount = 0
-        startedAtEpochSec = System.currentTimeMillis() / 1000
-        submissionAttempted = false
-
-        if (state.isPlaying) {
-            announceNowPlaying(state)
-        }
-    }
-
-internal fun MusicPlaybackService.announceNowPlaying(state: MusicPlayerState) {
-        val track = state.current ?: return
-        if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
-            !track.showId.isNullOrBlank() ||
-            track.artist.equals("Podcast", ignoreCase = true)
-        ) return
-        if (!state.isPlaying || !settings.submitNowPlaying) return
-        // One announcement in flight at a time: during a rate-limit cooldown
-        // each write can wait seconds on the shared write mutex — without this
-        // guard the 1s detector loop would stack duplicate announcements that
-        // all fire once the cooldown clears.
-        if (nowPlayingInFlight) return
-        val (cleanTitle, cleanArtist) = cleanTrackMetadata(track.title, track.artist)
-        val key = "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
-        nowPlayingAnnouncedKey = key
-        nowPlayingInFlight = true
-        scope.launch(Dispatchers.IO) {
-            try {
-                val result = scrobbleRepository.updateNowPlaying(cleanArtist, cleanTitle, track.album)
-                when {
-                    result is ScrobbleRepository.Result.Success -> Unit
-                    result is ScrobbleRepository.Result.Failed && result.retryable -> {
-                        // Transient (rate limit / network): clear the announced key so
-                        // the 1s detector loop re-attempts once the rate shield
-                        // clears, instead of leaving Now Playing silently dead for
-                        // the rest of the track.
-                        if (nowPlayingAnnouncedKey == key) nowPlayingAnnouncedKey = ""
-                    }
-                    else -> Unit
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A throw here used to escape via try/finally with no catch
-                // and (before the scope handler existed) kill the process.
-
-                android.util.Log.e("MusicPlaybackService", "updateNowPlaying failed", e)
-            } finally {
-                nowPlayingInFlight = false
-            }
-        }
-    }
-
-internal fun MusicPlaybackService.startDetector() {
-        detectorJob?.cancel()
-        detectorJob = scope.launch {
-            var wasPlaying = false
-            while (true) {
-                delay(1_000)
-                val state = musicPlayer.state.value
-                val track = state.current
-
-                if (track == null) {
-                    wasPlaying = false
-                    continue
-                }
-
-                if (track.isWebDavTrack() || track.mediaType != com.lastwave.app.playback.MediaType.SONG ||
-                    !track.showId.isNullOrBlank() ||
-                    track.artist.equals("Podcast", ignoreCase = true)
-                ) {
-                    // Keep position bookkeeping in sync for podcasts and private streams so the
-                    // timer below does not count stale seconds. The scrobble
-                    // latch stays untouched: the next song must be able to
-                    // scrobble normally.
-                    wasPlaying = state.isPlaying
-                    lastPositionMs = state.positionMs
-                    accumulatedMs = 0L
-                    continue
-                }
-
-                val (cleanTitle, cleanArtist) = cleanTrackMetadata(track.title, track.artist)
-                val key = "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
-
-                // Announce Now Playing when transitioning to playing or if not yet announced
-                if (state.isPlaying && (!wasPlaying || key != nowPlayingAnnouncedKey)) {
-                    announceNowPlaying(state)
-                }
-                wasPlaying = state.isPlaying
-
-                if (!state.isPlaying) continue
-
-                // Check for track replay / restart
-                if (state.positionMs in 1..4_000 && lastPositionMs > 20_000L && accumulatedMs > 15_000L) {
-                    accumulatedMs = 0L
-                    startedAtEpochSec = System.currentTimeMillis() / 1000
-                    submissionAttempted = false
-                    retryCount = 0
-                    nowPlayingAnnouncedKey = ""
-                    scrobbleRepository.resetNowPlaying()
-                    announceNowPlaying(state)
-                }
-                lastPositionMs = state.positionMs
-
-                accumulatedMs += 1_000
-
-                if (submissionAttempted) continue
-
-                // Calculate threshold with fallback for streaming tracks where duration is not yet reported
-                val effectiveDuration = if (state.durationMs > 0) state.durationMs else 180_000L
-                val percent = if (settings.scrobblePercent in 25..90) settings.scrobblePercent else 50
-                val threshold = minOf(effectiveDuration * percent / 100, 4 * 60_000L).coerceAtLeast(30_000L)
-
-                if (accumulatedMs < threshold) continue
-
-                submissionAttempted = true
-                val submittedStartedAt = startedAtEpochSec
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        when (val result = scrobbleRepository.scrobble(
-                            artist = cleanArtist,
-                            track = cleanTitle,
-                            album = track.album,
-                            timestampSec = submittedStartedAt,
-                        )) {
-                            ScrobbleRepository.Result.Success -> {
-                                val current = musicPlayer.state.value
-                                if (settings.submitNowPlaying && current.isPlaying &&
-                                    current.current == track && startedAtEpochSec == submittedStartedAt
-                                ) {
-                                    scrobbleRepository.updateNowPlaying(cleanArtist, cleanTitle, track.album)
-                                }
-                            }
-                            ScrobbleRepository.Result.NoSessionKey -> Unit
-                            is ScrobbleRepository.Result.Failed -> {
-                                if (result.retryable && retryCount < 3 && startedAtEpochSec == submittedStartedAt) {
-                                    retryCount++
-                                    submissionAttempted = false
-                                }
-                            }
-                        }
-                    }.onFailure { error ->
-                        android.util.Log.e("MusicPlaybackService", "Scrobble submission crashed", error)
-                    }
-                }
-            }
-        }
-    }
-
 internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         val track = state.current
+        val privateVideo = track?.isLocalVideo() == true
+        val presentationState = if (privateVideo) {
+            state.copy(
+                current = track?.withSafeExternalMetadata(this),
+                queue = state.queue.map { it.withSafeExternalMetadata(this) },
+            )
+        } else state
         // Transport-control target is cheap and must stay fresh every emission.
         val active = ActiveMediaSessionHolder.controller
         val otherAppIsPlaying = active?.packageName != packageName &&
@@ -335,30 +127,30 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         // Legacy stock-Android broadcasts KWGT/Tasker/Zooper-style widgets
         // still listen for. Sent even when the OEM media stack is broken
         // (session == null) so the fallback path keeps working.
-        broadcastLegacyState(state)
+        broadcastLegacyState(presentationState)
         val session = mediaSession ?: return
         updateMediaSessionVolumeRouting(state.isCasting, state.appVolume)
-        publishSessionQueue(session, state)
-        val isLiked = track != null && trackLikeController.isLiked(track)
+        publishSessionQueue(session, presentationState)
+        val isLiked = track != null && !privateVideo && trackLikeController.isLiked(track)
         val signature = buildString {
-            append(track?.title).append('|')
-            append(track?.artist).append('|')
-            append(track?.album).append('|')
+            append(presentationState.current?.title).append('|')
+            append(presentationState.current?.artist).append('|')
+            append(presentationState.current?.album).append('|')
             append(state.durationMs).append('|')
             append(playbackState).append('|')
             append(state.shuffleEnabled).append('|')
             append(state.repeatMode).append('|')
             append(state.isCasting).append('|')
             append(state.appVolume).append('|')
-            append(artworkUrl).append('|')
-            append(artworkBitmap != null).append('|')
+            append(artworkUrl.takeUnless { privateVideo }).append('|')
+            append(artworkBitmap?.takeUnless { privateVideo } != null).append('|')
             append(isLiked)
             if (!state.isPlaying) append("|pos=").append(state.positionMs)
         }
         if (signature == systemStateSignature) return
         systemStateSignature = signature
 
-        val artUri = artworkUrl ?: track?.artworkUrl.orEmpty()
+        val artUri = if (privateVideo) "" else artworkUrl ?: track?.artworkUrl.orEmpty()
         runCatching {
             session.setMetadata(
                 MediaMetadataCompat.Builder()
@@ -368,9 +160,9 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         MediaMetadataCompat.METADATA_KEY_MEDIA_ID,
                         track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) } ?: state.currentIndex.toString(),
                     )
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track?.title.orEmpty())
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, track?.artist.orEmpty())
-                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track?.album.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, presentationState.current?.title.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, presentationState.current?.artist.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, presentationState.current?.album.orEmpty())
                     .apply {
                         // Same artwork keys Media3 (and SimpMusic) publish: the
                         // cover URL in the three URI keys, only when there is one.
@@ -391,7 +183,7 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                         // Media3 / SimpMusic style: one bitmap in DISPLAY_ICON and
                         // ALBUM_ART, capped at the platform's own metadata artwork
                         // limit so MediaSession never rescales (or recycles) it.
-                        val rawArt = artworkBitmap?.takeIf { !it.isRecycled }
+                        val rawArt = artworkBitmap?.takeIf { !privateVideo && !it.isRecycled }
                         val limit = sessionArtworkLimitPx
                         val art = if (rawArt != null && (rawArt.width > limit || rawArt.height > limit)) {
                             val scale = limit.toFloat() / maxOf(rawArt.width, rawArt.height)
@@ -506,12 +298,13 @@ internal fun MusicPlaybackService.publishSessionQueue(session: MediaSessionCompa
         val end = (start + MAX_CAR_QUEUE_ITEMS).coerceAtMost(state.queue.size)
         val queue = (start until end).map { index ->
             val track = state.queue[index]
+            val presentationTrack = track.withSafeExternalMetadata(this)
             MediaSessionCompat.QueueItem(
                 MediaDescriptionCompat.Builder()
                     .setMediaId("queue:$index")
-                    .setTitle(track.title)
-                    .setSubtitle(track.artist)
-                    .setDescription(track.album)
+                    .setTitle(presentationTrack.title)
+                    .setSubtitle(presentationTrack.artist)
+                    .setDescription(presentationTrack.album)
                     .build(),
                 index.toLong(),
             )
@@ -584,13 +377,20 @@ internal fun MusicPlaybackService.detectWaveSeek(state: MusicPlayerState) {
 
 internal fun MusicPlaybackService.publishWaveWidget(state: MusicPlayerState, force: Boolean = false) {
         val track = state.current
-        val isLiked = track?.let(trackLikeController::isLiked) == true
+        val privateVideo = track?.isLocalVideo() == true
+        val presentationState = if (privateVideo) {
+            state.copy(
+                current = track?.withSafeExternalMetadata(this),
+                queue = state.queue.map { it.withSafeExternalMetadata(this) },
+            )
+        } else state
+        val isLiked = track?.let(trackLikeController::isLiked) == true && !privateVideo
         val shortcuts = wavePlaylistShortcuts
-        val resolvedArtworkUri = artworkUrl ?: track?.artworkUrl
-        val bitmap = artworkBitmap
+        val resolvedArtworkUri = if (privateVideo) null else artworkUrl ?: track?.artworkUrl
+        val bitmap = artworkBitmap.takeUnless { privateVideo }
         val signature = buildString {
-            append(track).append('|')
-            append(state.queue.hashCode()).append('|')
+            append(presentationState.current).append('|')
+            append(presentationState.queue.hashCode()).append('|')
             append(state.currentIndex).append('|')
             append(state.isPlaying).append('|')
             append(state.positionMs).append('|')
@@ -607,7 +407,7 @@ internal fun MusicPlaybackService.publishWaveWidget(state: MusicPlayerState, for
         scope.launch {
             WaveWidgetUpdater.publish(
                 context = this@publishWaveWidget,
-                playerState = state,
+                playerState = presentationState,
                 isLiked = isLiked,
                 artworkUri = resolvedArtworkUri,
                 bitmap = bitmap,

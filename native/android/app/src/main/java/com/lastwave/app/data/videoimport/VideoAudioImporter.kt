@@ -16,6 +16,10 @@ import android.provider.OpenableColumns
 import com.lastwave.app.R
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
+import com.lastwave.app.data.webdav.WEBDAV_SCHEME
+import com.lastwave.app.playback.MediaType
+import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -51,7 +55,11 @@ internal data class VideoAudioSource(
     val frames: List<VideoCoverFrame>,
     val suggestedFrame: VideoCoverFrame?,
     val snapshot: VideoAudioSnapshot? = null,
-)
+    val filename: String? = null,
+    val savedTrack: GeneratedTrack? = null,
+) {
+    val currentArtwork: String? get() = savedTrack?.artworkUrl
+}
 
 internal enum class VideoAudioProblem { NOT_VIDEO, NO_AUDIO, UNSUPPORTED_AUDIO }
 
@@ -60,6 +68,7 @@ internal class VideoAudioException(val problem: VideoAudioProblem) : IOException
 internal class VideoAudioImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val library: LocalMusicLibrary,
+    private val videoUriPermissions: LocalVideoUriPermissions = LocalVideoUriPermissions(context),
 ) {
     suspend fun savedConversion(uri: Uri): GeneratedTrack? = withContext(Dispatchers.IO) {
         cleanupStaleVideoAudioStagingFiles(context.cacheDir)
@@ -76,17 +85,94 @@ internal class VideoAudioImporter @Inject constructor(
         readSourceDigest(uri, destination)
     }
 
+    suspend fun originalVideoTrack(uri: Uri, knownVideo: VideoAudioSource? = null): PlayableTrack =
+        withContext(Dispatchers.IO) {
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+            val known = knownVideo?.takeIf { it.uri == uri && it.snapshot == null }
+            val title = known?.title ?: videoTitle(readDocumentName(uri))
+            videoUriPermissions.take(uri)
+            PlayableTrack(
+                title = title,
+                artist = AppLocaleManager.wrap(context).getString(R.string.local_video_title),
+                playbackUrl = uri.toString(),
+                durationMs = known?.durationMs?.takeIf { it > 0L },
+                mediaType = MediaType.LOCAL_VIDEO,
+            )
+        }
+
     suspend fun inspect(uri: Uri, snapshot: VideoAudioSnapshot? = null): VideoAudioSource = withContext(Dispatchers.IO) {
         if (snapshot == null && uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Expected a document video URI")
+        val filename = if (snapshot == null) readDocumentName(uri) else uri.lastPathSegment
+        inspectSource(uri, snapshot, filename, forMp3 = true)
+    }
+
+    suspend fun inspectForImport(uri: Uri, snapshot: VideoAudioSnapshot? = null): VideoAudioSource {
+        var localPreview: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val filename = when (uri.scheme) {
+                    ContentResolver.SCHEME_CONTENT -> readDocumentName(uri)
+                    WEBDAV_SCHEME -> uri.lastPathSegment
+                    else -> throw IOException("Expected a document or WebDAV video")
+                }
+                val preview = snapshot ?: run {
+                    cleanupStaleVideoAudioStagingFiles(context.cacheDir)
+                    val file = File.createTempFile("video-audio-import-", ".part", context.cacheDir)
+                    localPreview = file
+                    VideoAudioSnapshot(file, readSourceDigest(uri, file))
+                }
+                val inspected = inspectSource(uri, preview, filename, forMp3 = false)
+                val saved = library.findSavedVideoRevision(uri, preview.digest)
+                if (saved == null) inspected else inspected.copy(title = saved.name, savedTrack = saved)
+            }
+        } catch (error: Exception) {
+            localPreview?.delete()
+            throw error
+        }
+    }
+
+    suspend fun importVideo(source: VideoAudioSource, cover: Bitmap?): GeneratedTrack = withContext(Dispatchers.IO) {
+        val snapshot = source.snapshot ?: throw IOException("Video preview is unavailable")
+        library.storeImportedVideo(
+            source.uri, snapshot.digest, snapshot.file, source.filename, source.title, source.durationMs,
+            cover?.let(::encodeCover),
+        )
+    }
+
+    suspend fun inspectSavedVideo(url: String): VideoAudioSource = withContext(Dispatchers.IO) {
+        val track = library.findSavedVideo(url) ?: throw FileNotFoundException("Saved video is unavailable")
+        val file = File(LocalOfflineRepository.normalizeUrl(track.url))
+        inspectSource(Uri.fromFile(file), null, file.name, forMp3 = false).copy(title = track.name, savedTrack = track)
+    }
+
+    suspend fun saveVideoCover(url: String, cover: Bitmap): GeneratedTrack = withContext(Dispatchers.IO) {
+        library.updateImportedVideoCover(url, encodeCover(cover))
+    }
+
+    private suspend fun inspectSource(
+        uri: Uri,
+        snapshot: VideoAudioSnapshot?,
+        filename: String?,
+        forMp3: Boolean,
+    ): VideoAudioSource {
         val trackDuration = withExtractor({ extractor ->
             if (snapshot == null) extractor.setDataSource(context, uri, null)
             else snapshot.file.inputStream().use { extractor.setDataSource(it.fd) }
         }) { extractor ->
             val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
-            val video = formats.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") }
-                ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
-            val audio = extractor.getTrackFormat(selectVideoAudioTrack(extractor).index)
-            (video.durationUs() ?: audio.durationUs() ?: 0L) / 1000L
+            val videoIndex = formats.indices.firstOrNull { index ->
+                formats[index].getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") &&
+                    (forMp3 || extractor.hasSamples(index))
+            } ?: throw VideoAudioException(VideoAudioProblem.NOT_VIDEO)
+            val audioIndex = if (forMp3) {
+                selectVideoAudioTrack(extractor).index
+            } else {
+                formats.indices.firstOrNull { index ->
+                    formats[index].getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") &&
+                        extractor.hasSamples(index)
+                } ?: throw VideoAudioException(VideoAudioProblem.NO_AUDIO)
+            }
+            (formats[videoIndex].durationUs() ?: formats[audioIndex].durationUs() ?: 0L) / 1000L
         }
         val coroutine = currentCoroutineContext()
         var durationMs = trackDuration
@@ -103,11 +189,8 @@ internal class VideoAudioImporter @Inject constructor(
                     }
             }
         }.orEmpty()
-        val name = if (snapshot == null) readDocumentName(uri) else uri.lastPathSegment
-        val title = name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
-            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
-        VideoAudioSource(uri, title, durationMs, middleFirst.sortedBy { it.timeMs },
-            middleFirst.maxByOrNull { coverScore(it.bitmap) }, snapshot)
+        return VideoAudioSource(uri, videoTitle(filename), durationMs, middleFirst.sortedBy { it.timeMs },
+            middleFirst.maxByOrNull { coverScore(it.bitmap) }, snapshot, filename)
     }
 
     suspend fun frameAt(source: VideoAudioSource, timeMs: Long): VideoCoverFrame? = withContext(Dispatchers.IO) {
@@ -325,6 +408,16 @@ internal class VideoAudioImporter @Inject constructor(
         return false
     }
 
+    private fun MediaExtractor.hasSamples(index: Int): Boolean {
+        selectTrack(index)
+        return try {
+            // A valid initial sample can have a negative timestamp, such as AAC priming.
+            sampleSize > 0L
+        } finally {
+            unselectTrack(index)
+        }
+    }
+
     private inline fun <T> withExtractor(open: (MediaExtractor) -> Unit, block: (MediaExtractor) -> T): T {
         val extractor = MediaExtractor()
         try {
@@ -366,6 +459,10 @@ internal class VideoAudioImporter @Inject constructor(
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
 
+    private fun videoTitle(name: String?): String =
+        name.orEmpty().substringBeforeLast('.').filterNot(Char::isISOControl).trim().take(120)
+            .ifBlank { AppLocaleManager.wrap(context).getString(R.string.video_audio_default_title) }
+
     private fun MediaFormat.durationUs(): Long? =
         if (containsKey(MediaFormat.KEY_DURATION)) getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L } else null
 
@@ -377,7 +474,7 @@ internal class VideoAudioImporter @Inject constructor(
                 return output.toByteArray()
             }
         }
-        throw IOException("Could not fit selected cover into an MP3 tag")
+        throw IOException("Could not encode selected cover")
     }
 
     private fun coverScore(bitmap: Bitmap): Int {

@@ -255,7 +255,7 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
         // tail of an episode into the next one.
         val crossfadeBlocked = !crossfadeEnabled || bitPerfectEnabled ||
             autoMixCoordinator.get().isEnabled ||
-            _state.value.current?.mediaType == MediaType.PODCAST_EPISODE
+            _state.value.current?.mediaType != MediaType.SONG
         if (crossfadeBlocked) {
             // finish a fade that was already running, otherwise isCrossfading
             // stays true and the badge sticks on "Crossfade"
@@ -310,6 +310,7 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
             nextIndex != player.currentMediaItemIndex &&
             nextIndex in 0 until player.mediaItemCount
         val nextItem = if (hasNext) player.getMediaItemAt(nextIndex) else null
+        if (nextItem?.playableMediaType() == MediaType.LOCAL_VIDEO) return false
         val stream = nextItem?.localConfiguration?.customCacheKey?.let(preparedStreams::get)
             ?: preparedStreams.values.firstOrNull { it.url == nextItem?.localConfiguration?.uri?.toString() }
         val livePosMs = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
