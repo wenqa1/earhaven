@@ -245,7 +245,7 @@
 ## 2026-12-10 · Android 液态玻璃统一与外观调节
 
 - PR #49「Android 统一液态玻璃并加入外观调节」于 2026-12-10 合并进 `main`，合并提交 `9f81bdc`，代码提交为 `bd4a6ee`（Unify Android liquid glass and add appearance controls）与 `2991a57`（Keep player header readable on bright covers）。该 PR 改动 40 个文件，全部是代码，没有修改任何 `.md`。玻璃依赖统一到 Kyant Backdrop 2.0.1，`native/android/gradle/libs.versions.toml` 与 `native/android/app/build.gradle.kts` 中的 `io.github.fletchmckee.liquid:liquid:1.1.1` 已移除。
-- 外观设置新增四个预设（透亮、凝脂、磨砂、自定义）和十四项高级调节滑块（模糊程度、折射高度、折射强度、饱和度、亮度、遮罩不透明度、高光宽度、阴影半径、阴影不透明度、内阴影半径、内阴影不透明度、按压放大、色散、景深效果）。预览场景为「夜间录音室」。设备不支持实时预览时提示「当前设备不支持实时玻璃预览」，关闭玻璃时提示「开启液态玻璃后即可预览和调节」，只支持模糊染色时提示折射需要安卓 13 或更高版本。
+- 外观设置新增四个预设（透亮、凝脂、磨砂、自定义）和十二项高级调节滑块（模糊程度、折射高度、折射强度、饱和度、亮度、遮罩不透明度、高光宽度、阴影半径、阴影不透明度、内阴影半径、内阴影不透明度、按压放大）。预览场景为「夜间录音室」。设备不支持实时预览时提示「当前设备不支持实时玻璃预览」，关闭玻璃时提示「开启液态玻璃后即可预览和调节」，只支持模糊染色时提示折射需要安卓 13 或更高版本。
 - 调节参数在停止变化 300 毫秒后保存，关闭面板时保存最后一次调整；玻璃总开关默认开启。`GlassAppearanceSettings.kt` 用 `snapshotFlow { draft }.debounce(300)` 触发提交，`ThemePreferences` 的 `liquidGlass` 默认为 `true`。
 - 底栏删掉 fletchmckee 的 `liquefiable` 渲染路径，改用 `isLiquidGlassBackdropSupported()` 配合 `liquidGlassSource`，拖动与按压缩放回弹保留。低版本和不支持玻璃的设备使用不透明界面。播放器标题可读性方面，`2991a57` 把亮封面下的遮罩区间从 minScrim 0.38f / maxScrim 0.56f 调整为深色回退时 0.62f / 0.8f。
 - `main` 上合并提交的 CI 运行 48551388085（2026-12-10 push，SHA `9f81bdc`）BUILD SUCCESSFUL；1,519 项 JVM 单测，失败 0、错误 0、跳过 0；Lint 1,059 条错误级诊断，安全类 0，新增 0 项错误指纹，既有诊断分布为 UnsafeOptInUsageError 693、RestrictedApi 234、UseAppTint 47、LocalContextGetResourceValueCall 40、NewApi 20、Orientation 9、StateFlowValueCalledInComposition 6、NonObservableLocale 4 等。
