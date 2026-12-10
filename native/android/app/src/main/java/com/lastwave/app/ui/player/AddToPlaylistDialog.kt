@@ -299,6 +299,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material.icons.filled.Timer
+import com.lastwave.app.data.localmusic.LocalMusicLibrary
 import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.playback.isLocalTrack
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
@@ -849,6 +850,11 @@ private fun AddToOfflinePlaylistDialog(
     val trackUrlNorm = remember(track.playbackUrl) {
         track.playbackUrl?.let(LocalOfflineRepository.Companion::normalizeUrl)
     }
+    val displayArtist = if (track.artist == LocalMusicLibrary.UNKNOWN_ARTIST) {
+        stringResource(com.lastwave.app.R.string.earhaven_unknown_artist)
+    } else {
+        track.artist
+    }
     val playlistListMaxHeight = (LocalConfiguration.current.screenHeightDp.dp - 360.dp)
         .coerceIn(180.dp, 410.dp)
 
@@ -939,7 +945,7 @@ private fun AddToOfflinePlaylistDialog(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        track.artist,
+                        displayArtist,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

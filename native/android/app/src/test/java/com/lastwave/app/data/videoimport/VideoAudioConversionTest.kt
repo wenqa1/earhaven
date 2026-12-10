@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.UriPermission
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Base64
@@ -57,6 +58,7 @@ class VideoAudioConversionTest {
 
     private val context = mockk<Context>()
     private val resolver = mockk<ContentResolver>(relaxed = true)
+    private val persistedPermissions = mutableListOf<UriPermission>()
     private val importer = mockk<VideoAudioImporter>()
     private val uri = Uri.parse("content://example.test/document/synthetic-video")
     private val digest = ByteArray(32) { 7 }
@@ -74,6 +76,18 @@ class VideoAudioConversionTest {
         every { context.packageName } returns "com.lastwave.app"
         every { context.getSystemService(NotificationManager::class.java) } returns null
         every { context.startForegroundService(any()) } returns ComponentName("com.lastwave.app", "TestService")
+        every { resolver.persistedUriPermissions } answers { persistedPermissions.toList() }
+        every { resolver.takePersistableUriPermission(any(), any()) } answers {
+            val grantedUri = firstArg<Uri>()
+            val permission = mockk<UriPermission>()
+            every { permission.uri } returns grantedUri
+            every { permission.isReadPermission } returns true
+            persistedPermissions += permission
+        }
+        every { resolver.releasePersistableUriPermission(any(), any()) } answers {
+            val releasedUri = firstArg<Uri>()
+            persistedPermissions.removeAll { it.uri == releasedUri }
+        }
         coEvery { importer.savedConversion(uri, any()) } returns null
         coEvery { importer.savedResult(track.url) } returns track
         store.save(SavedVideoAudioTask(
@@ -359,6 +373,7 @@ class VideoAudioConversionTest {
 
     @Test
     fun repeatedLibraryLookupFailuresKeepSavedInputForResume() = runTest {
+        grantPersistedReadPermission()
         val stored = checkNotNull(store.load()).copy(releaseReadPermission = true)
         store.save(stored)
         check(store.staging.delete())
@@ -408,6 +423,7 @@ class VideoAudioConversionTest {
 
     @Test
     fun firstLibrarySaveFailureKeepsTheSnapshotAndCanBeRetried() = runTest {
+        grantPersistedReadPermission()
         val stored = checkNotNull(store.load()).copy(releaseReadPermission = true)
         store.save(stored)
         val prefs = RuntimeEnvironment.getApplication()
@@ -465,6 +481,7 @@ class VideoAudioConversionTest {
 
     @Test
     fun restartCleanupRetryHonorsPersistedCancellation() = runTest {
+        grantPersistedReadPermission()
         store.save(checkNotNull(store.load()).copy(releaseReadPermission = true))
         store.markDiscarded()
         check(store.staging.delete())
@@ -524,6 +541,7 @@ class VideoAudioConversionTest {
 
     @Test
     fun cancellationPersistedBeforeProcessDeathCannotBeResumed() = runTest {
+        grantPersistedReadPermission()
         store.save(checkNotNull(store.load()).copy(releaseReadPermission = true))
         store.markDiscarded()
         val conversion = VideoAudioConversion(context, importer)
@@ -562,6 +580,13 @@ class VideoAudioConversionTest {
         assertThat(state?.error).isEqualTo(R.string.video_audio_read_failed)
         assertThat(store.load()?.source).isNull()
         assertThat(store.load()?.artwork).isNull()
+    }
+
+    private fun grantPersistedReadPermission() {
+        val permission = mockk<UriPermission>()
+        every { permission.uri } returns uri
+        every { permission.isReadPermission } returns true
+        persistedPermissions += permission
     }
 
     private suspend fun reopen(): VideoAudioConversion =

@@ -13,7 +13,6 @@ import android.os.Environment
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.lastwave.app.R
-import com.lastwave.app.data.videoimport.selectVideoAudioTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -46,7 +45,7 @@ internal data class DirectDownloadMedia(
     val kind: DirectMediaKind,
     val mime: String,
     val extension: String,
-    val canConvertToMp3: Boolean = false,
+    val canImportVideo: Boolean = false,
 )
 
 internal data class DirectDownloadTask(
@@ -89,33 +88,28 @@ class DirectDownloadInspector @Inject constructor(@ApplicationContext private va
             val track = if (video >= 0) video else audio
             if (track < 0) throw IOException("No media track")
             extractor.selectTrack(track)
-            if (extractor.sampleTime < 0 || extractor.sampleSize <= 0) throw IOException("No media samples")
+            if (extractor.sampleSize <= 0) throw IOException("No media samples")
             retriever.setDataSource(context, uri)
             val kind = if (video >= 0) DirectMediaKind.VIDEO else DirectMediaKind.AUDIO
             // Container MIME matters: AAC in ADTS and AAC in MP4 must not get the same extension.
             val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                 ?.lowercase(java.util.Locale.ROOT) ?: "application/octet-stream"
-            return DirectDownloadMedia(kind, mime, directDownloadExtension(mime, kind), video >= 0 && hasConvertibleAudio(uri))
+            val canImportVideo = video >= 0 && formats.indices.any { index ->
+                if (!formats[index].getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) return@any false
+                extractor.unselectTrack(track)
+                extractor.selectTrack(index)
+                val hasSamples = extractor.sampleSize > 0
+                extractor.unselectTrack(index)
+                extractor.selectTrack(track)
+                hasSamples
+            }
+            return DirectDownloadMedia(kind, mime, directDownloadExtension(mime, kind), canImportVideo)
         } finally {
             extractor.release()
             retriever.release()
         }
     }
 
-    private fun hasConvertibleAudio(uri: Uri): Boolean {
-        val extractor = MediaExtractor()
-        return try {
-            extractor.setDataSource(context, uri, null)
-            selectVideoAudioTrack(extractor)
-            true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        } finally {
-            extractor.release()
-        }
-    }
 }
 
 internal fun directDownloadExtension(mime: String, kind: DirectMediaKind): String = when (mime) {
@@ -256,8 +250,16 @@ class DirectDownloadRepository @Inject constructor(
         }
     }
 
-    internal suspend fun markImported(id: String) = withContext(Dispatchers.IO) {
-        mutex.withLock { save(entries().map { if (it.id == id) it.copy(imported = true) else it }) }
+    internal suspend fun markImported(id: String, expectedImportKey: String? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = entries()
+            val updated = current.map { entry ->
+                if (entry.id == id && (expectedImportKey == null || expectedImportKey == "${entry.id}-${entry.downloadId}")) {
+                    entry.copy(imported = true)
+                } else entry
+            }
+            if (updated != current) save(updated)
+        }
     }
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {

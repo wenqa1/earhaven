@@ -141,7 +141,7 @@ import com.lastwave.app.ui.common.LiquidGlassBottomSheet
 import com.lastwave.app.ui.common.PredictiveBackScreen
 import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.feed.FeedScreen
-import com.lastwave.app.ui.home.HomeScreen
+import com.lastwave.app.ui.stats.ListeningStatsScreen
 import com.lastwave.app.ui.player.LocalChromeCollapse
 import com.lastwave.app.ui.player.collapsedNavPill
 import com.lastwave.app.ui.player.collapsingNavBar
@@ -255,6 +255,7 @@ fun MainShell(
     onOpenNewReleases: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenWebDav: () -> Unit = {},
+    onOpenPlatformConnections: () -> Unit = {},
     onOpenPodcasts: () -> Unit = {},
     onOpenPodcastShow: (String) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
@@ -377,21 +378,13 @@ fun MainShell(
                             onOpenYouTubeLogin = onOpenYouTubeLogin,
                             feedTapEvents = feedTapEvents,
                         )
-                        MainTab.STATS -> HomeScreen(
-                            onOpenSettings = { showAccountMenu = true },
-                            onOpenSearch = onOpenSearch,
-                            onOpenDiscover = onOpenDiscover,
-                            onOpenGenres = onOpenGenres,
-                            onOpenListeningStats = onOpenListeningStats,
-                            onOpenFriends = onOpenFriends,
-                            onOpenDownloads = onOpenDownloads,
-                            avatarUrl = ytConnection.photoUrl.takeIf { ytConnection.isConnected },
-                        )
+                        MainTab.STATS -> ListeningStatsScreen()
                         MainTab.PLAYLISTS -> PlaylistScreen(
                             onOpenPlaylist = onOpenPlaylist,
                             onOpenFeedPlaylist = onOpenFeedPlaylist,
                             onOpenGenerator = onOpenGenerator,
                             onOpenWebDav = onOpenWebDav,
+                            onOpenPlatformConnections = onOpenPlatformConnections,
                         )
                     }
                 }

@@ -12,7 +12,6 @@ import com.lastwave.app.data.download.DirectDownloadTask
 import com.lastwave.app.data.download.DirectMediaKind
 import com.lastwave.app.data.download.mediaFilename
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
-import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.util.AppLocaleManager
@@ -45,7 +44,7 @@ internal data class DirectDownloadsState(
 
 internal sealed interface DirectDownloadEvent {
     data object Enqueued : DirectDownloadEvent
-    data class Convert(val uri: Uri) : DirectDownloadEvent
+    data class ImportVideo(val id: String) : DirectDownloadEvent
     data class Open(val uri: Uri, val mime: String) : DirectDownloadEvent
     data class Save(val id: String, val filename: String) : DirectDownloadEvent
 }
@@ -56,7 +55,6 @@ internal class DirectDownloadsViewModel @Inject constructor(
     private val repository: DirectDownloadRepository,
     private val library: LocalMusicLibrary,
     private val player: MusicPlayer,
-    private val conversion: VideoAudioConversion,
 ) : ViewModel() {
     private val _state = MutableStateFlow(DirectDownloadsState())
     val state = _state.asStateFlow()
@@ -120,23 +118,19 @@ internal class DirectDownloadsViewModel @Inject constructor(
         val (task, uri) = repository.completed(id)
         if (task.media?.kind != DirectMediaKind.AUDIO) throw IOException("Not audio")
         val track = library.storeDownloadedAudio(uri, task.importKey, task.mediaFilename())
-        repository.markImported(id)
+        repository.markImported(id, expectedImportKey = task.importKey)
         if (play) player.playQueue(listOf(track.toPlayableTrack()), 0,
             AppLocaleManager.wrap(context).getString(R.string.earhaven_local_songs), enableRadioContinuation = false)
         _state.update { it.copy(message = R.string.direct_download_imported) }
     }
 
-    fun convert(id: String) = action(id) {
-        val (task, uri) = repository.completed(id)
-        if (task.media?.canConvertToMp3 != true) {
-            feedback(R.string.video_audio_unsupported)
+    fun openVideoImport(id: String) = action(id) {
+        val (task, _) = repository.completed(id)
+        if (task.media?.canImportVideo != true) {
+            feedback(R.string.video_audio_no_audio)
             return@action
         }
-        if (conversion.hasUnfinishedTask()) {
-            feedback(R.string.video_audio_finish_current)
-            return@action
-        }
-        eventChannel.send(DirectDownloadEvent.Convert(uri))
+        eventChannel.send(DirectDownloadEvent.ImportVideo(id))
     }
 
     fun open(id: String) = action(id) {

@@ -69,7 +69,7 @@ import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 @Composable
 internal fun DirectDownloadsScreen(
     onBack: () -> Unit,
-    onConvertVideo: (Uri) -> Unit,
+    onImportVideo: (String) -> Unit,
     viewModel: DirectDownloadsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -92,7 +92,7 @@ internal fun DirectDownloadsScreen(
         viewModel.events.collect { event ->
             when (event) {
                 DirectDownloadEvent.Enqueued -> { url = ""; filename = ""; keyboard?.hide() }
-                is DirectDownloadEvent.Convert -> onConvertVideo(event.uri)
+                is DirectDownloadEvent.ImportVideo -> onImportVideo(event.id)
                 is DirectDownloadEvent.Save -> {
                     savingId = event.id
                     try { savePicker.launch(event.filename) } catch (_: Exception) {
@@ -166,7 +166,7 @@ internal fun DirectDownloadsScreen(
                             onCancel = { viewModel.cancel(task.id) },
                             onRetry = { viewModel.retry(task.id) }, onImport = { viewModel.importAudio(task.id) },
                             onPlay = { viewModel.importAudio(task.id, play = true) }, onOpen = { viewModel.open(task.id) },
-                            onConvert = { viewModel.convert(task.id) }, onSave = { viewModel.prepareSave(task.id) },
+                            onImportVideo = { viewModel.openVideoImport(task.id) }, onSave = { viewModel.prepareSave(task.id) },
                             onDelete = { deletingId = task.id })
                     }
                 }
@@ -189,7 +189,7 @@ internal fun DirectDownloadsScreen(
 private fun DirectDownloadCard(
     task: DirectDownloadTask, busy: Boolean, working: Boolean, retryBlocked: Boolean,
     onCancel: () -> Unit, onRetry: () -> Unit, onImport: () -> Unit, onPlay: () -> Unit,
-    onOpen: () -> Unit, onConvert: () -> Unit, onSave: () -> Unit, onDelete: () -> Unit,
+    onOpen: () -> Unit, onImportVideo: () -> Unit, onSave: () -> Unit, onDelete: () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -242,8 +242,10 @@ private fun DirectDownloadCard(
                             FilledTonalButton(onClick = onPlay, enabled = !busy) { Text(stringResource(R.string.direct_download_play)) }
                             if (!task.imported) TextButton(onClick = onImport, enabled = !busy) { Text(stringResource(R.string.direct_download_import)) }
                         } else {
-                            if (task.media?.canConvertToMp3 == true) {
-                                FilledTonalButton(onClick = onConvert, enabled = !busy) { Text(stringResource(R.string.direct_download_convert)) }
+                            if (task.media?.canImportVideo == true) {
+                                FilledTonalButton(onClick = onImportVideo, enabled = !busy) {
+                                    Text(stringResource(if (task.imported) R.string.local_video_reimport else R.string.direct_download_import))
+                                }
                             }
                             TextButton(onClick = onOpen, enabled = !busy) { Text(stringResource(R.string.direct_download_open)) }
                         }

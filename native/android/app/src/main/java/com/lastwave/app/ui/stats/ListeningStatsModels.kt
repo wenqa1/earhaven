@@ -3,6 +3,7 @@ package com.lastwave.app.ui.stats
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.lastwave.app.R
+import com.lastwave.app.data.local.db.SongPlayStatsEntity
 
 enum class StatsTimeRange(
     @StringRes val label: Int,
@@ -156,26 +157,56 @@ data class ListeningStagesData(
     val discovery: ListeningStage,
 )
 
+internal sealed interface ListeningStatsUiState {
+    data object Loading : ListeningStatsUiState
+    data object Failed : ListeningStatsUiState
+    data class Ready(val stats: RecordedListeningStats) : ListeningStatsUiState
+}
+
 @Immutable
-data class ListeningStatsUiState(
-    val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val selectedRange: StatsTimeRange = StatsTimeRange.ALL_TIME,
-    val selectedTimelineMetric: TimelineMetric = TimelineMetric.LISTENING_TIME,
-    val selectedCategory: CategoryFilter = CategoryFilter.SONG,
-    val totalListeningMs: Long = 0L,
-    val totalPlays: Int = 0,
-    val timelineBars: List<TimelineBar> = emptyList(),
-    val peakSegment: TimelineBar? = null,
-    val categoryItems: List<RankedCategoryItem> = emptyList(),
-    val habits: ListeningHabitsData? = null,
-    val concentration: TrackConcentrationData? = null,
-    val tracksInRange: List<RankedTrackItem> = emptyList(),
-    val records: PersonalRecordsData? = null,
-    val weeklyRhythm: WeeklyRhythmData? = null,
-    val monthComparison: MonthComparisonData? = null,
-    val hourlyRhythm: List<HourlyRhythmBar> = emptyList(),
-    val activityHeatmap: List<HeatmapDay> = emptyList(),
-    val consistency: ConsistencyScoreData? = null,
-    val stages: ListeningStagesData? = null,
+internal data class RecordedListeningStats(
+    val totalListeningMs: Long,
+    val completedPlays: Long,
+    val trackCount: Int,
+    val topTracks: List<SongPlayStatsEntity>,
+    val recentTracks: List<SongPlayStatsEntity>,
+    val topArtists: List<RecordedListeningArtist>,
 )
+
+@Immutable
+internal data class RecordedListeningArtist(val name: String, val durationMs: Long)
+
+private const val TRACK_LIST_LIMIT = 10
+private const val ARTIST_LIST_LIMIT = 5
+
+internal fun summarizeRecordedListening(records: List<SongPlayStatsEntity>): RecordedListeningStats {
+    val listened = records.filter { it.totalPlayTimeMs > 0L || it.playCount > 0 }
+    val withDuration = listened.filter { it.totalPlayTimeMs > 0L }
+    val topTracks = withDuration.sortedWith(
+        compareByDescending(SongPlayStatsEntity::totalPlayTimeMs)
+            .thenByDescending(SongPlayStatsEntity::playCount)
+            .thenBy(SongPlayStatsEntity::trackKey),
+    ).take(TRACK_LIST_LIMIT)
+    val recentTracks = listened.filter { it.lastPlayedAtMillis > 0L }.sortedWith(
+        compareByDescending(SongPlayStatsEntity::lastPlayedAtMillis)
+            .thenBy(SongPlayStatsEntity::trackKey),
+    ).take(TRACK_LIST_LIMIT)
+    val topArtists = withDuration
+        .filter { it.artist.isNotBlank() }
+        .groupBy { it.artist.trim().lowercase() }
+        .values.map { tracks ->
+            val name = tracks.maxBy(SongPlayStatsEntity::totalPlayTimeMs).artist.trim()
+            RecordedListeningArtist(name, tracks.sumOf(SongPlayStatsEntity::totalPlayTimeMs))
+        }
+        .sortedWith(compareByDescending(RecordedListeningArtist::durationMs).thenBy(RecordedListeningArtist::name))
+        .take(ARTIST_LIST_LIMIT)
+
+    return RecordedListeningStats(
+        totalListeningMs = withDuration.sumOf(SongPlayStatsEntity::totalPlayTimeMs),
+        completedPlays = listened.sumOf { it.playCount.coerceAtLeast(0).toLong() },
+        trackCount = listened.size,
+        topTracks = topTracks,
+        recentTracks = recentTracks,
+        topArtists = topArtists,
+    )
+}

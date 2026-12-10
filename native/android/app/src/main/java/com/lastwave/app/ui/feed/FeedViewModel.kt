@@ -3,6 +3,7 @@ package com.lastwave.app.ui.feed
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.feed.FeedMix
 import com.lastwave.app.data.feed.FeedArtist
 import com.lastwave.app.data.feed.FeedData
@@ -25,6 +26,7 @@ import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.data.music.toPlayableTrack
 import com.lastwave.app.data.recommend.RecommendationRepository
 import com.lastwave.app.data.ytmusic.YtMusicAuthManager
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -281,7 +283,7 @@ class FeedViewModel @Inject constructor(
         val excluded = recommendationExclusionKeys.replayCache.lastOrNull().orEmpty()
         (feedQuickPicks(feed) + feed.ytLikedSongs + feed.freshFinds)
             .filterNot { GeneratedTrack(it.title, it.artist).key in excluded }
-            .randomOrNull()?.let { playTrack(it, "Infinite Radio") }
+            .randomOrNull()?.let { playTrack(it, AppLocaleManager.wrap(appContext).getString(R.string.home_section_infinite_radio_title)) }
     }
 
     fun playMix(mix: FeedMix) = playTrack(mix.seed, mix.title)
@@ -547,7 +549,7 @@ class FeedViewModel @Inject constructor(
     fun playPodcastEpisode(
         episode: HomeShelfItem.PodcastEpisode,
         queue: List<HomeShelfItem.PodcastEpisode> = listOf(episode),
-        sourceLabel: String = "Podcasts",
+        sourceLabel: String = AppLocaleManager.wrap(appContext).getString(R.string.podcasts_title),
     ) {
         val tracks = queue.map { it.toPlayableTrack() }
         val index = queue.indexOfFirst { it.videoId == episode.videoId }.coerceAtLeast(0)
@@ -559,22 +561,22 @@ class FeedViewModel @Inject constructor(
         )
     }
 
-    fun playTrack(track: YouTubeMusicTrack, sourceLabel: String = "Feed") {
+    fun playTrack(track: YouTubeMusicTrack, sourceLabel: String) {
         musicPlayer.play(track.toPlayableTrack(), sourceLabel = sourceLabel, startRadio = true)
     }
 
-    fun shuffleTracksQueue(tracks: List<YouTubeMusicTrack>, sourceLabel: String = "Feed") {
+    fun shuffleTracksQueue(tracks: List<YouTubeMusicTrack>, sourceLabel: String) {
         if (tracks.isEmpty()) return
         val shuffled = tracks.shuffled()
         musicPlayer.playQueue(
             shuffled.map { it.toPlayableTrack() },
             startIndex = 0,
-            sourceLabel = "$sourceLabel Shuffle",
+            sourceLabel = AppLocaleManager.wrap(appContext).getString(R.string.feed_shuffle_title_cd, sourceLabel),
             enableRadioContinuation = true,
         )
     }
 
-    fun playTracksQueue(tracks: List<YouTubeMusicTrack>, startIndex: Int = 0, sourceLabel: String = "Feed") {
+    fun playTracksQueue(tracks: List<YouTubeMusicTrack>, startIndex: Int = 0, sourceLabel: String) {
         if (tracks.isEmpty()) return
         val playable = tracks.map { it.toPlayableTrack() }
         musicPlayer.playQueue(
@@ -599,12 +601,12 @@ class FeedViewModel @Inject constructor(
         musicPlayer.playQueue(
             playable,
             startIndex = startIndex.coerceIn(0, playable.lastIndex.coerceAtLeast(0)),
-            sourceLabel = "Jump Back In",
+            sourceLabel = AppLocaleManager.wrap(appContext).getString(R.string.feed_jump),
             enableRadioContinuation = true,
         )
     }
 
-    fun playGeneratedQueue(tracks: List<GeneratedTrack>, startIndex: Int = 0, sourceLabel: String = "Heavy Rotation") {
+    fun playGeneratedQueue(tracks: List<GeneratedTrack>, startIndex: Int = 0, sourceLabel: String) {
         if (tracks.isEmpty()) return
         val playable = tracks.map {
             PlayableTrack(
@@ -791,7 +793,11 @@ class FeedViewModel @Inject constructor(
             }
             if (queue.isNotEmpty()) {
                 val playable = queue.map { it.toPlayableTrack() }
-                musicPlayer.playQueue(playable, startIndex = 0, sourceLabel = "My Mix")
+                musicPlayer.playQueue(
+                    playable,
+                    startIndex = 0,
+                    sourceLabel = AppLocaleManager.wrap(appContext).getString(R.string.earhaven_home_my_mix),
+                )
             }
         }
     }
@@ -805,7 +811,7 @@ class FeedViewModel @Inject constructor(
                 artworkUrl = tile.artworkUrl,
                 videoId = videoId.takeIf(String::isNotBlank),
             ),
-            sourceLabel = "Quick Picks",
+            sourceLabel = AppLocaleManager.wrap(appContext).getString(R.string.feed_quick_picks),
         )
     }
 

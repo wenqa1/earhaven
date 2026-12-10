@@ -237,7 +237,9 @@
     <string name="earhaven_audio_quality_youtube_sub">128–256 kbps · AAC 或 Opus</string>
     <string name="earhaven_audio_quality_download_fallback">优先下载所选音质。杜比全景声不可用时，依次尝试高解析无损、唱片级无损、标准音质和油管音乐音源。选中油管音乐时，直接下载该平台提供的音频。</string>
     <string name="earhaven_audio_quality_stream_fallback">优先播放所选音质。杜比全景声不可用时，依次尝试高解析无损、唱片级无损、标准音质和油管音乐音源。选中油管音乐时，直接播放该平台提供的音频。</string>
-    <string name="earhaven_feed_discover_badge">发现</string>
+    <string name="earhaven_feed_radio_title">换个口味</string>
+    <string name="earhaven_feed_radio_artist">和「%1$s」风格相近</string>
+    <string name="earhaven_feed_radio_track">从《%1$s》延伸</string>
     <string name="earhaven_feed_new_badge">新内容</string>
     <string name="earhaven_player_quality_audio">音频</string>
     <string name="earhaven_player_quality_lossless">无损</string>

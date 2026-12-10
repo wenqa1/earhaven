@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_local_recorded_duration">Recorded listening time</string>
+    <string name="stats_local_completed_plays">Completed plays</string>
+    <string name="stats_local_distinct_songs">Songs listened to</string>
+    <string name="stats_local_most_listened">Most listened to</string>
+    <string name="stats_local_most_listened_artists">Top artists</string>
+    <string name="stats_local_recent">Recently recorded</string>
+    <string name="stats_local_empty_title">No playback recorded on this device</string>
+    <string name="stats_local_empty_hint">Playback recorded on this device will appear here.</string>
+    <string name="stats_local_error">Playback history could not be loaded.</string>
+    <string name="stats_local_duration_under_second">&lt;1 sec</string>
+</resources>

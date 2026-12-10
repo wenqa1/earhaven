@@ -11,28 +11,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -49,104 +52,103 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lastwave.app.R
-import com.lastwave.app.ui.common.HeaderActionIcon
 import com.lastwave.app.ui.home.ProfileAvatar
-import com.lastwave.app.ui.theme.Backdrop
+import com.lastwave.app.ui.shell.floatingLiquidRail
+import com.lastwave.app.ui.theme.LayerBackdrop
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
-import com.lastwave.app.ui.theme.ThemeViewModel
 import com.lastwave.app.ui.theme.headerLiquidGlass
+import com.lastwave.app.ui.theme.ThemeViewModel
+import io.github.fletchmckee.liquid.LiquidState
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
-private val FeedHeaderShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+private val FeedHeaderWithChipsShape = RoundedCornerShape(28.dp)
 private val FeedIconShape = RoundedCornerShape(10.dp)
 
 @Composable
 internal fun FeedHeader(
     avatarUrl: String?,
-    showGreeting: Boolean,
     transparent: Boolean,
-    backdrop: Backdrop?,
+    liquidState: LiquidState?,
+    compatBackdrop: LayerBackdrop?,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    chips: (@Composable () -> Unit)? = null,
 ) {
     val themeState by hiltViewModel<ThemeViewModel>().uiState.collectAsStateWithLifecycle()
     val appIcon = themeState.appIcon
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (backdrop == null) colors.onSurface
-        else if (LocalIsDarkTheme.current) Color.White else Color.Black
-    val dateColor = if (backdrop == null) colors.onSurfaceVariant else contentColor.copy(alpha = 0.8f)
+    val isDark = LocalIsDarkTheme.current
+    val shape = if (chips == null) CircleShape else FeedHeaderWithChipsShape
+    val contentColor = when {
+        transparent -> Color.White
+        liquidState != null -> if (isDark) Color.White else Color.Black
+        else -> colors.onSurface
+    }
     val quickActionsLabel = stringResource(R.string.earhaven_quick_actions)
-    val compactHeight = LocalConfiguration.current.screenHeightDp in 1..420
-    val wash = if (transparent) {
-        Modifier
-    } else {
-        val tint = if (backdrop != null) {
-            Modifier.background((if (LocalIsDarkTheme.current) Color.Black else Color.White).copy(alpha = 0.68f))
-        } else {
-            Modifier
-        }
-        tint.background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.10f), Color.Transparent)))
+    val chrome = when {
+        transparent -> Modifier.background(Color(0x9E111319), shape)
+        liquidState != null -> Modifier.floatingLiquidRail(liquidState, shape, colors.surface, isDark)
+        compatBackdrop != null -> Modifier.headerLiquidGlass(compatBackdrop, shape)
+        else -> Modifier.background(colors.surfaceContainerHigh, shape)
     }
 
-    Surface(
-        shape = if (transparent) RectangleShape else FeedHeaderShape,
-        color = if (transparent || backdrop != null) Color.Transparent else colors.surfaceContainer,
-        modifier = Modifier
+    Column(
+        modifier = modifier
+            .widthIn(max = 600.dp)
             .fillMaxWidth()
-            .then(if (backdrop != null) Modifier.headerLiquidGlass(backdrop, FeedHeaderShape) else Modifier),
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(chrome),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(wash)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                )
-                .padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = if (showGreeting) 12.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .heightIn(min = 54.dp)
+                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Image(
+                painter = painterResource(appIcon.logoRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(FeedIconShape)
+                    .background(colorResource(appIcon.backgroundRes)),
+            )
+            Text(
+                text = stringResource(R.string.nav_feed),
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                color = contentColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Search, stringResource(R.string.search_cd), tint = contentColor)
+            }
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = quickActionsLabel },
             ) {
-                Image(
-                    painter = painterResource(appIcon.logoRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(FeedIconShape)
-                        .background(colorResource(appIcon.backgroundRes)),
-                )
-                Text(
-                    text = stringResource(R.string.feed_home),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = contentColor,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                HeaderActionIcon(Icons.Filled.Search, stringResource(R.string.search_cd), onOpenSearch)
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.semantics { contentDescription = quickActionsLabel },
-                ) {
-                    ProfileAvatar(avatarUrl = avatarUrl, modifier = Modifier.size(36.dp))
-                }
+                ProfileAvatar(avatarUrl = avatarUrl, modifier = Modifier.size(34.dp))
             }
-            if (showGreeting) {
-                FeedGreeting(compactHeight, contentColor, dateColor)
-            }
+        }
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            chips?.invoke()
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedGreeting(compactHeight: Boolean, greetingColor: Color, dateColor: Color) {
+internal fun FeedGreeting(modifier: Modifier = Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val now by produceState(LocalDateTime.now(), lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -170,21 +172,21 @@ private fun FeedGreeting(compactHeight: Boolean, greetingColor: Color, dateColor
     }
 
     FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(greetingRes),
-            modifier = if (compactHeight) Modifier else Modifier.fillMaxWidth(),
-            style = if (compactHeight) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
-            color = greetingColor,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
             text = date,
-            style = MaterialTheme.typography.bodyMedium,
-            color = dateColor,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

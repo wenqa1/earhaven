@@ -1,5 +1,6 @@
 package com.lastwave.app.playback
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.SurfaceView
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -25,6 +27,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import com.lastwave.app.data.local.musicHapticsConfig
 import com.lastwave.app.data.lyrics.LyricLine
 import com.lastwave.app.data.lyrics.LyricsResult
@@ -48,6 +51,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -71,6 +75,7 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.ts.AdtsExtractor
 import com.lastwave.app.R
 import com.lastwave.app.data.download.Fmp4IndexBuilder
+import com.lastwave.app.data.videoimport.LocalVideoUriPermissions
 import com.lastwave.app.data.plugin.SegmentedMpdBuilder
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -203,6 +208,7 @@ class MusicPlayer @Inject constructor(
     private val ytMusicAuthManager: YtMusicAuthManager,
     private val loudnessPrefs: LoudnessPrefs,
     internal val previewQueueRepository: dagger.Lazy<com.lastwave.app.data.queue.PreviewQueueRepository>,
+    internal val localVideoUriPermissions: LocalVideoUriPermissions,
 ) {
 
     private class VpnYoutubeLoginRequiredException(message: String) : java.io.IOException(message)
@@ -456,12 +462,22 @@ class MusicPlayer @Inject constructor(
      * beginning; this is the position to start from instead.
      */
     private var resumeAfterStopPositionMs: Long? = null
+    private val localListeningTimeTracker = LocalListeningTimeTracker()
+    private var updatingLocalTrackMetadata = false
+    private data class LocalVideoOutput(val deck: ExoPlayer, val entryId: Long, val surface: SurfaceView)
+    private var localVideoOutput: LocalVideoOutput? = null
+    private val _localVideoPictureFailure = MutableStateFlow<Long?>(null)
+    internal val localVideoPictureFailure = _localVideoPictureFailure.asStateFlow()
     val stopPlaybackOnTaskRemoved: Boolean
         get() = stopPlaybackOnTaskRemovedPref
+    private val _localPlaybackDeck = MutableStateFlow<ExoPlayer?>(null)
+    internal val localPlaybackDeck = _localPlaybackDeck.asStateFlow()
     internal var activePlayer: ExoPlayer? = null
         set(value) {
+            if (field !== value) clearLocalVideoOutput()
             field = value
             com.lastwave.app.playback.rhythm.FluidRhythmEngine.liveSink = value?.let { playerToSink[it] }
+            _localPlaybackDeck.value = value
         }
     internal var secondaryPlayer: ExoPlayer? = null
     internal var secondaryNativeEngine: NativeAudioEngine? = null
@@ -929,18 +945,9 @@ class MusicPlayer @Inject constructor(
         persistPodcastProgress(track, position, duration, completed)
     }
 
-    /**
-     * Feeds SongPlayStatsRepository â€” the real "how much did you actually
-     * listen to this" + skip signal that LocalTasteSuggestionEngine scores
-     * on. Called right before onMediaItemTransition overwrites [_state],
-     * since that's the last moment the outgoing track's position is known.
-     * AUTO transition = the track played out naturally; anything else
-     * (SEEK, via next()/previous()/tapping the queue) with < 85% played is
-     * counted as a skip.
-     */
-    private fun recordLocalListenSignal(reason: Int) {
+    private fun recordLocalListenSignal(reason: Int, stopped: Boolean = false) {
         val previousTrack = _state.value.current ?: return
-        if (previousTrack.isWebDavTrack()) return
+        if (previousTrack.isWebDavTrack() || previousTrack.isLocalVideo()) return
         val previousPositionMs = _state.value.positionMs
         val previousDurationMs = _state.value.durationMs
         if (previousTrack.mediaType == MediaType.PODCAST_EPISODE ||
@@ -957,30 +964,67 @@ class MusicPlayer @Inject constructor(
                 0.0
             }
             val finished = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
-                playedRatio >= PODCAST_FINISHED_RATIO
+                (previousDurationMs <= 0L || playedRatio >= PODCAST_FINISHED_RATIO)
             persistPodcastProgress(previousTrack, previousPositionMs, previousDurationMs, completed = finished)
             return
         }
-        if (previousPositionMs <= 0L) return
-        val playedRatio = if (previousDurationMs > 0L) {
-            (previousPositionMs.toDouble() / previousDurationMs.toDouble()).coerceIn(0.0, 1.0)
-        } else 1.0
-        val completedNaturally = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || playedRatio >= 0.85
-        val wasSkip = !completedNaturally
+        val listeningTime = localListeningTimeTracker.finish(previousTrack.mediaIdKey())
+        val listenedMs = listeningTime.listenedMs
+        if (!latestPlaybackSettings.localListeningStatsEnabled || listenedMs <= 0L) return
+        val naturalEnd = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+            reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+        val completed = naturalEnd && listeningTime.coversTrack(previousDurationMs)
+        val repo = songPlayStatsRepository.get()
+        val generation = repo.writeGeneration
         applicationScope.launch(Dispatchers.IO) {
-            val repo = songPlayStatsRepository.get()
-            repo.recordListenedMs(
-                title = previousTrack.title,
-                artist = previousTrack.artist,
-                videoId = previousTrack.videoId,
-                artworkUrl = previousTrack.artworkUrl,
-                listenedMs = previousPositionMs,
-                completed = completedNaturally,
-            )
-            if (wasSkip) {
-                repo.recordSkip(previousTrack.title, previousTrack.artist, previousTrack.videoId)
+            try {
+                repo.recordListenedMs(
+                    title = previousTrack.title,
+                    artist = previousTrack.artist,
+                    videoId = previousTrack.videoId,
+                    artworkUrl = previousTrack.artworkUrl,
+                    listenedMs = listenedMs,
+                    completed = completed,
+                    skipped = !naturalEnd && !stopped,
+                    generation = generation,
+                ) {
+                    if (previousTrack.mediaType == MediaType.SONG && previousTrack.isLocalTrack()) {
+                        playlistRepository.getLocalSongs()?.tracks?.firstOrNull { previousTrack.hasLocalAudioUrl(it.url) }?.name
+                    } else {
+                        null
+                    }
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                android.util.Log.w("MusicPlayer", "Could not save local listening statistics")
             }
         }
+    }
+
+    private fun sampleLocalListeningStats(
+        positionMs: Long = _state.value.positionMs,
+        isPlaying: Boolean = _state.value.isPlaying && !_state.value.isBuffering,
+        discontinuity: Boolean = false,
+    ) {
+        val snapshot = _state.value
+        val track = snapshot.current
+        val trackKey = track?.takeIf {
+            latestPlaybackSettings.localListeningStatsEnabled &&
+                !it.isWebDavTrack() &&
+                !it.isLocalVideo() &&
+                it.mediaType != MediaType.PODCAST_EPISODE &&
+                it.showId.isNullOrBlank() &&
+                !it.artist.equals("Podcast", ignoreCase = true)
+        }?.mediaIdKey()
+        localListeningTimeTracker.sample(
+            currentTrackKey = trackKey,
+            positionMs = positionMs,
+            isPlaying = isPlaying,
+            elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            playbackSpeed = snapshot.speed,
+            discontinuity = discontinuity,
+        )
     }
 
     internal val listener: Player.Listener = object : Player.Listener {
@@ -1008,7 +1052,7 @@ class MusicPlayer @Inject constructor(
                 }
             android.util.Log.i(
                 "LastWaveDecode",
-                "track='${_state.value.current?.title}' audioFormats=${audioFormats.joinToString().ifBlank { "none" }}",
+                "audioFormats=${audioFormats.joinToString().ifBlank { "none" }}",
             )
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1035,12 +1079,10 @@ class MusicPlayer @Inject constructor(
                             ":supported=${group.isTrackSupported(index)}"
                     }
                 }.joinToString().ifBlank { "none" }
-            val track = _state.value.current
-            val loggedTitle = if (track?.isWebDavTrack() == true) "WebDAV" else track?.title
-            android.util.Log.i("MusicPlayer", "Playback state changed: $stateName, isPlaying=${player.isPlaying}, currentPos=${player.currentPosition}ms / ${player.duration}ms, bufferedPos=${player.bufferedPosition}ms, track='$loggedTitle', audioTracks=$audioTracks")
+            android.util.Log.i("MusicPlayer", "Playback state changed: $stateName, isPlaying=${player.isPlaying}, currentPos=${player.currentPosition}ms / ${player.duration}ms, bufferedPos=${player.bufferedPosition}ms, audioTracks=$audioTracks")
             if (playbackState == Player.STATE_BUFFERING) {
                 // BUFFERING begins preparation; only READY ends the startup interval.
-                android.util.Log.w("MusicPlayer", "Track BUFFERING / STALLED: '$loggedTitle' at ${live.currentPosition}ms (buffered=${live.bufferedPosition}ms)")
+                android.util.Log.w("MusicPlayer", "Playback buffering at ${live.currentPosition}ms (buffered=${live.bufferedPosition}ms)")
             }
             if (playbackState == Player.STATE_READY) {
                 PlaybackStartupLog.prepareEnd()
@@ -1057,7 +1099,9 @@ class MusicPlayer @Inject constructor(
             // lossless-first advance; the call is debounced and a no-op
             // when ExoPlayer already moved on.
             if (playbackState == Player.STATE_ENDED) {
+                sampleLocalListeningStats(live.currentPosition, isPlaying = _state.value.isPlaying)
                 if (finishQueueSleepTimerAtEnd(live)) return
+                recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 checkpointPodcastProgress(completed = true)
                 if (live.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
@@ -1071,7 +1115,7 @@ class MusicPlayer @Inject constructor(
                         _state.update { it.copy(positionMs = 0L, isPlaying = true) }
                     }
                 } else {
-                    android.util.Log.i("MusicPlayer", "Playback STATE_ENDED for '$loggedTitle' -> advancing to next")
+                    android.util.Log.i("MusicPlayer", "Playback ended; checking for next item")
                     onMain { handleNaturalTrackEnd() }
                 }
             }
@@ -1085,11 +1129,23 @@ class MusicPlayer @Inject constructor(
             // A seek flushes the sink; queued haptic pulses belong to audio that
             // will never play and the tap's timeline must re-anchor. Gapless
             // auto-transitions keep the timeline continuous.
+            if (oldPosition.mediaItem?.mediaId == _state.value.current?.mediaIdKey()) {
+                sampleLocalListeningStats(oldPosition.positionMs)
+                if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                    oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+                ) {
+                    sampleLocalListeningStats(newPosition.positionMs, discontinuity = true)
+                }
+            }
             if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
                 musicHapticsController.onPositionDiscontinuity()
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val live = player
+            if (!isCasting && live.currentMediaItem?.mediaId == _state.value.current?.mediaIdKey()) {
+                sampleLocalListeningStats(live.currentPosition, isPlaying)
+            }
             musicHapticsController.onIsPlayingChanged(isPlaying, player.volume)
             outgoingPlayer?.playWhenReady = isPlaying
             if (isPlaying) {
@@ -1131,6 +1187,10 @@ class MusicPlayer @Inject constructor(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (isCasting) return
             val targetPlayer = player
+            val entryId = mediaItem?.queueEntryId
+            if (localVideoOutput?.entryId != entryId) clearLocalVideoOutput()
+            if (_localVideoPictureFailure.value != entryId) _localVideoPictureFailure.value = null
+            if (updatingLocalTrackMetadata) return
             // In-place quality swap replaces the playing item with the same
             // song at the same position from a better source. It reports as
             // a playlist change but is not the queue moving on: skip history,
@@ -1179,6 +1239,7 @@ class MusicPlayer @Inject constructor(
             val currentIndex = player.currentMediaItemIndex
             resetRenderWatchdog()
             val currentTrack = mediaItem.toPlayableTrack()
+            playheadKey = currentTrack.mediaIdKey()
             val currentQueue = (0 until targetPlayer.mediaItemCount).map(targetPlayer::getMediaItemAt)
             // The stream we staged for this exact mediaId, if any. Taken
             // before the reset so the badge survives it.
@@ -1279,6 +1340,27 @@ class MusicPlayer @Inject constructor(
             if (currentTrack?.isWebDavTrack() == true) {
                 _state.update { it.copy(
                     error = AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.webdav_playback_error),
+                    isPlaying = false,
+                    isBuffering = false,
+                ) }
+                return
+            }
+            if (currentTrack?.isLocalVideo() == true) {
+                val deck = player
+                val entryId = deck.currentMediaItem?.queueEntryId
+                if (entryId != null && _localVideoPictureFailure.value != entryId &&
+                    deck.currentMediaItem?.playableMediaType() == MediaType.LOCAL_VIDEO &&
+                    error is ExoPlaybackException && error.type == ExoPlaybackException.TYPE_RENDERER &&
+                    error.rendererIndex in 0 until deck.rendererCount &&
+                    deck.getRendererType(error.rendererIndex) == C.TRACK_TYPE_VIDEO
+                ) {
+                    _localVideoPictureFailure.value = entryId
+                    clearLocalVideoOutput()
+                    deck.prepare()
+                    return
+                }
+                _state.update { it.copy(
+                    error = AppLocaleManager.wrap(appContext).getString(R.string.local_video_playback_failed),
                     isPlaying = false,
                     isBuffering = false,
                 ) }
@@ -1563,11 +1645,18 @@ class MusicPlayer @Inject constructor(
             .setDrmSessionManagerProvider(drmProvider)
 
         val webDavFactory = ProgressiveMediaSource.Factory(webDavRepository.mediaDataSourceFactory(), extractorsFactory)
+        val localVideoFactory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(appContext), extractorsFactory)
         return object : MediaSource.Factory {
             override fun createMediaSource(mediaItem: MediaItem): MediaSource {
                 val config = mediaItem.localConfiguration
                 if (config?.uri?.scheme == WEBDAV_SCHEME) {
                     return webDavFactory.createMediaSource(mediaItem)
+                }
+                val scheme = config?.uri?.scheme
+                if ((scheme == ContentResolver.SCHEME_CONTENT || scheme == ContentResolver.SCHEME_FILE) &&
+                    mediaItem.playableMediaType() == MediaType.LOCAL_VIDEO
+                ) {
+                    return localVideoFactory.createMediaSource(mediaItem)
                 }
                 val mimeType = config?.mimeType.orEmpty()
                 val extension = config?.uri?.lastPathSegment
@@ -1937,6 +2026,9 @@ class MusicPlayer @Inject constructor(
             // Addon DASH segments are 10 s, so CLOSEST_SYNC could land seconds early.
             .setSeekParameters(SeekParameters.EXACT)
             .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
                 musicHapticsController.registerPlayerTaps(this, hapticTaps)
                 // Feed ReplayGain container tags into loudness normalization.
                 // Additive listener: never touches playback, 0 dB without tags.
@@ -2115,13 +2207,13 @@ class MusicPlayer @Inject constructor(
                 if (restoredSession != null && restoredSession.queue.isNotEmpty()) {
                     val restoredIndex = restoredSession.currentIndex.coerceIn(restoredSession.queue.indices)
                     val entryIds = _state.value.queueEntryIds
-                    restoredPlayer.setMediaItems(
-                        restoredSession.queue.mapIndexed { index, track ->
-                            track.toMediaItem(queueEntryId = entryIds.getOrElse(index) { newQueueEntryId() })
-                        },
-                        restoredIndex,
-                        restoredSession.positionMs.coerceAtLeast(0),
-                    )
+                    val mediaItems = restoredSession.queue.mapIndexed { index, track ->
+                        track.toMediaItem(queueEntryId = entryIds.getOrElse(index) { newQueueEntryId() })
+                    }
+                    val restoredPosition = restoredSession.positionMs.coerceAtLeast(0L)
+                    // Treat the restored cue as an explicit seek during the initial transition.
+                    resetPlayhead(restoredPosition, mediaItems[restoredIndex].mediaId)
+                    restoredPlayer.setMediaItems(mediaItems, restoredIndex, restoredPosition)
                     if (restoredSession.shuffleEnabled && restoredSession.queue.size > 1) {
                         // Resume the same shuffle instead of a fresh one that
                         // replays songs already heard before the restart.
@@ -2168,9 +2260,50 @@ class MusicPlayer @Inject constructor(
         get() = activePlayer ?: playerDelegate.value
 
     @MainThread
+    internal fun initializeLocalVideoDeck(entryId: Long) {
+        val snapshot = _state.value
+        if (isCasting || activePlayer != null || snapshot.current?.isLocalVideo() != true ||
+            snapshot.queueEntryIds.getOrNull(snapshot.currentIndex) != entryId
+        ) return
+        playerDelegate.value
+    }
+
+    @MainThread
+    internal fun setLocalVideoSurface(deck: ExoPlayer, entryId: Long, surface: SurfaceView) {
+        if (isCasting || deck !== activePlayer || _localVideoPictureFailure.value == entryId) return
+        val item = deck.currentMediaItem ?: return
+        if (item.queueEntryId != entryId || item.playableMediaType() != MediaType.LOCAL_VIDEO) return
+        clearLocalVideoOutput()
+        localVideoOutput = LocalVideoOutput(deck, entryId, surface)
+        deck.setVideoSurfaceView(surface)
+        deck.trackSelectionParameters = deck.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .build()
+        if (deck.playbackState == Player.STATE_IDLE && !deck.playWhenReady && deck.playerError == null) {
+            deck.prepare()
+        }
+    }
+
+    @MainThread
+    internal fun clearLocalVideoSurface(surface: SurfaceView) {
+        if (localVideoOutput?.surface === surface) clearLocalVideoOutput()
+    }
+
+    private fun clearLocalVideoOutput() {
+        val output = localVideoOutput ?: return
+        localVideoOutput = null
+        val deck = output.deck
+        deck.trackSelectionParameters = deck.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
+        deck.clearVideoSurfaceView(output.surface)
+    }
+
+    @MainThread
     fun release() {
         zeroVolumePlaybackObserver.unregister()
         cancelCrossfade()
+        clearLocalVideoOutput()
         activePlayer?.removeListener(listener)
         activePlayer?.release()
         activePlayer = null
@@ -2311,7 +2444,8 @@ class MusicPlayer @Inject constructor(
                             val stream = nextItem?.localConfiguration?.customCacheKey?.let(preparedStreams::get)
                                 ?: preparedStreams.values.firstOrNull { it.url == nextItem?.localConfiguration?.uri?.toString() }
 
-                            val transitionActive = crossfadeEnabled || autoMixCoordinator.get().isEnabled
+                            val transitionActive = (crossfadeEnabled || autoMixCoordinator.get().isEnabled) &&
+                                _state.value.current?.isLocalVideo() != true && nextTrk?.isLocalVideo() != true
                             if (transitionActive && upcomingIdx != C.INDEX_UNSET && nextItem != null) {
                                 val remainingMs = dur - pos
                                 if (dur > 0L && (pos > dur * 0.25f || remainingMs < 90_000L)) {
@@ -2492,6 +2626,7 @@ class MusicPlayer @Inject constructor(
                     }
 
                     if (isOverlapMixActive) {
+                        sampleLocalListeningStats()
                         delay(60L)
                         continue
                     }
@@ -2555,6 +2690,7 @@ class MusicPlayer @Inject constructor(
                     android.util.Log.w("MusicPlayer", "Progress ticker recovered", error)
                     cadenceMs = 500L
                 }
+                sampleLocalListeningStats()
                 delay(cadenceMs)
             }
         }
@@ -3049,7 +3185,7 @@ class MusicPlayer @Inject constructor(
                     return@launch
                 }
                 logResolutionFailure(selectedTrack, "resolve-before-prepare", 0, error)
-                if (selectedTrack.mediaIdKey() !in losslessBypassMediaIds) {
+                if (!selectedTrack.isLocalVideo() && selectedTrack.mediaIdKey() !in losslessBypassMediaIds) {
                     losslessBypassMediaIds += selectedTrack.mediaIdKey()
                     val ytFallback = try {
                         resolveYoutubeTrackAudioStream(selectedTrack, selectedTrack.videoId)
@@ -3767,9 +3903,7 @@ class MusicPlayer @Inject constructor(
         if (lastSeekTargetMs >= 0L && seekAge in 0..SEEK_SETTLE_WINDOW_MS) {
             return lastSeekTargetMs
         }
-        val key = _state.value.current?.let { track ->
-            track.videoId?.takeIf { it.isNotBlank() } ?: "${track.title}|${track.artist}"
-        }
+        val key = _state.value.current?.mediaIdKey()
         if (lastSeekTargetMs >= 0L) {
             if (seekAge in 0..SEEK_SETTLE_WINDOW_MS) {
                 playheadPosMs = lastSeekTargetMs
@@ -4222,6 +4356,7 @@ class MusicPlayer @Inject constructor(
         if (unavailableSkipJob?.isActive == true ||
             (playRequest?.isActive == true && _state.value.currentIndex != live.currentMediaItemIndex)
         ) return false
+        recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         finishQueueSleepTimer(podcastCompleted = true)
         return true
     }
@@ -4283,7 +4418,9 @@ class MusicPlayer @Inject constructor(
         disableDiscoverQueue()
         disableRadioQueue()
         unavailableSkipJob?.cancel()
-        // Save the podcast resume position before the queue is torn down.
+        // Settle listening time and the podcast position before clearing the timeline.
+        sampleLocalListeningStats(stoppedAtMs)
+        recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED, stopped = true)
         checkpointPodcastProgress()
         focusPauseAwaitingRecovery = false
         pausedResolutionMediaId = null
@@ -5520,6 +5657,7 @@ class MusicPlayer @Inject constructor(
                     _state.value.error == null
             )
         if (!stuckAtEnd) return
+        recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         if (mediaId == null) return
         val key = "$mediaId|$currentIndex|${player.mediaItemCount}|${player.shuffleModeEnabled}|${player.repeatMode}"
         val now = SystemClock.elapsedRealtime()
@@ -5695,7 +5833,8 @@ class MusicPlayer @Inject constructor(
         // was most of the main thread's playback work. 1 s is plenty for a 10 s timeout.
         if (nowMs - lastMusicActiveCheckMs < MUSIC_ACTIVE_CHECK_INTERVAL_MS) return
         lastMusicActiveCheckMs = nowMs
-        val directOutputBypass =exclusiveUsbOutput.isActive() || internalDirectOutput.isActive()
+        val directOutputBypass = exclusiveUsbOutput.isActive() || internalDirectOutput.isActive() ||
+            (snapshot.current?.isLocalVideo() == true && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
         val musicActive = directOutputBypass || runCatching { audioManager?.isMusicActive == true }.getOrDefault(true)
         if (posNow == lastAdvancingPositionMs || musicActive) {
             lastAdvancingPositionMs = posNow
@@ -6111,6 +6250,63 @@ class MusicPlayer @Inject constructor(
             _state.update { it.copy(error = null, isBuffering = true) }
             resolveAndPlayQueueItem(nextIndex)
         }
+    }
+
+    @MainThread
+    internal fun updateLocalTrackTitle(url: String, title: String) {
+        fun rename(track: PlayableTrack): PlayableTrack =
+            if (track.hasLocalMediaUrl(url) && track.title != title) track.copy(title = title) else track
+
+        pendingRestoredSession = pendingRestoredSession?.let { it.copy(queue = it.queue.map(::rename)) }
+        _state.update { it.copy(current = it.current?.let(::rename), queue = it.queue.map(::rename)) }
+        if (playerDelegate.isInitialized() && !isCasting) {
+            updatingLocalTrackMetadata = true
+            try {
+                for (index in 0 until player.mediaItemCount) {
+                    val item = player.getMediaItemAt(index)
+                    if (!item.toPlayableTrack().hasLocalMediaUrl(url) || item.mediaMetadata.title == title) continue
+                    val metadata = item.mediaMetadata.buildUpon().setTitle(title).build()
+                    replaceMediaItemPreservingShuffle(index, item.buildUpon().setMediaMetadata(metadata).build())
+                }
+            } finally {
+                updatingLocalTrackMetadata = false
+            }
+        }
+        lastPersistedSignature = ""
+        persistPlaybackSession()
+    }
+
+    @MainThread
+    internal fun updateLocalVideoArtwork(url: String, artworkUrl: String?) {
+        fun updateArtwork(track: PlayableTrack): PlayableTrack =
+            if (track.hasLocalVideoUrl(url) && track.artworkUrl != artworkUrl) {
+                track.copy(artworkUrl = artworkUrl)
+            } else track
+
+        val snapshot = _state.value
+        if (snapshot.current?.hasLocalVideoUrl(url) != true &&
+            snapshot.queue.none { it.hasLocalVideoUrl(url) } &&
+            pendingRestoredSession?.queue?.any { it.hasLocalVideoUrl(url) } != true
+        ) return
+        pendingRestoredSession = pendingRestoredSession?.let { it.copy(queue = it.queue.map(::updateArtwork)) }
+        if (playerDelegate.isInitialized() && !isCasting) {
+            updatingLocalTrackMetadata = true
+            try {
+                for (index in 0 until player.mediaItemCount) {
+                    val item = player.getMediaItemAt(index)
+                    val track = item.toPlayableTrack()
+                    if (updateArtwork(track) === track) continue
+                    val artwork = artworkUrl?.let(Uri::parse)
+                    val metadata = item.mediaMetadata.buildUpon().setArtworkUri(artwork).build()
+                    replaceMediaItemPreservingShuffle(index, item.buildUpon().setMediaMetadata(metadata).build())
+                }
+            } finally {
+                updatingLocalTrackMetadata = false
+            }
+        }
+        _state.update { it.copy(current = it.current?.let(::updateArtwork), queue = it.queue.map(::updateArtwork)) }
+        lastPersistedSignature = ""
+        persistPlaybackSession()
     }
 
     internal fun onMain(action: () -> Unit) {
@@ -9199,7 +9395,7 @@ class MusicPlayer @Inject constructor(
     }
 
     private fun publishLocalTrackQuality(track: PlayableTrack) {
-        if (track.isWebDavTrack()) return
+        if (track.isWebDavTrack() || track.isLocalVideo()) return
         val url = track.playbackUrl ?: return
         val inspected = AudioHeaderInspector.inspectLocalTrackQuality(
             context = appContext,
@@ -9662,6 +9858,28 @@ fun PlayableTrack.isLocalTrack(): Boolean =
             !url.contains("tidal_mpd") && !url.contains("segdrm_mpd")
     } == true || (mediaIdKey().startsWith("local:") && !mediaIdKey().contains("tidal_mpd") && !mediaIdKey().contains("segdrm_mpd"))
 
+internal fun PlayableTrack.hasLocalAudioUrl(url: String): Boolean =
+    mediaType == MediaType.SONG && isLocalTrack() && playbackUrl != null &&
+        (playbackUrl == url || (url.startsWith('/') && playbackUrl == Uri.fromFile(File(url)).toString()))
+
+internal fun PlayableTrack.hasLocalMediaUrl(url: String): Boolean = hasLocalAudioUrl(url) || hasLocalVideoUrl(url)
+
+internal fun PlayableTrack.hasLocalVideoUrl(url: String): Boolean {
+    val playbackUrl = playbackUrl ?: return false
+    if (!isLocalVideo()) return false
+    fun filePath(value: String): String? = when {
+        value.startsWith('/') -> value
+        value.startsWith("file://") -> Uri.parse(value).path
+        else -> null
+    }
+    return playbackUrl == url || filePath(url)?.let { it == filePath(playbackUrl) } == true
+}
+
+internal fun MediaItem.playableMediaType(): MediaType =
+    mediaMetadata.extras?.getString("mediaType")
+        ?.let { name -> runCatching { MediaType.valueOf(name) }.getOrNull() }
+        ?: MediaType.SONG
+
 internal fun MediaItem.toPlayableTrack(): PlayableTrack {
     val uriStr = localConfiguration?.uri?.toString()
     val isCachedManifest = uriStr?.contains("tidal_mpd") == true ||
@@ -9679,9 +9897,6 @@ internal fun MediaItem.toPlayableTrack(): PlayableTrack {
         else -> null
     }
     val dur = mediaMetadata.extras?.getLong("durationMs")?.takeIf { it > 0L }
-    val mediaType = mediaMetadata.extras?.getString("mediaType")
-        ?.let { name -> runCatching { MediaType.valueOf(name) }.getOrNull() }
-        ?: MediaType.SONG
     return PlayableTrack(
         title = mediaMetadata.title?.toString().orEmpty().ifBlank { "Unknown track" },
         artist = mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" },
@@ -9692,7 +9907,7 @@ internal fun MediaItem.toPlayableTrack(): PlayableTrack {
         playbackUrl = localUri,
         playbackMimeType = localConfiguration?.mimeType,
         durationMs = dur,
-        mediaType = mediaType,
+        mediaType = playableMediaType(),
         showId = mediaMetadata.extras?.getString("showId"),
         trackNumber = mediaMetadata.trackNumber ?: mediaMetadata.extras?.getInt("trackNumber")?.takeIf { it > 0 },
     )
@@ -9700,15 +9915,17 @@ internal fun MediaItem.toPlayableTrack(): PlayableTrack {
 
 fun GeneratedTrack.toPlayableTrack(): PlayableTrack {
     if (com.lastwave.app.data.generate.isLocalAudioPath(url)) {
-        // Local songs: imported file, played straight from app storage.
         return PlayableTrack(
             title = name,
             artist = artist,
             album = album,
             artworkUrl = artworkUrl,
-            playbackUrl = url,
-            playbackMimeType = com.lastwave.app.data.generate.LocalAudioFormats.mimeFor(url),
+            playbackUrl = if (isVideo && url.startsWith('/')) {
+                Uri.Builder().scheme("file").authority("").path(url).build().toString()
+            } else url,
+            playbackMimeType = if (isVideo) null else com.lastwave.app.data.generate.LocalAudioFormats.mimeFor(url),
             durationMs = durationMs,
+            mediaType = if (isVideo) MediaType.LOCAL_VIDEO else MediaType.SONG,
             trackNumber = trackNumber,
         )
     }
@@ -9760,8 +9977,8 @@ internal val accurateAudioMediaCodecSelector =
                 requiresTunnelingDecoder,
             )
         }.getOrDefault(emptyList())
-        if (decoderInfos.isEmpty()) {
-            emptyList()
+        if (!mimeType.startsWith("audio/")) {
+            decoderInfos
         } else {
             // Deprioritize buggy vendor decoders (Samsung One UI / Exynos hardware decoders)
             // across audio MIME types to avoid misreported sample rates, 1.5x fast pitch shifts,

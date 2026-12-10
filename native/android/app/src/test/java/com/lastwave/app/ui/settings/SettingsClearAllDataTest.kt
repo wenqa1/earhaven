@@ -31,11 +31,14 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -43,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.io.IOException
 
 /**
@@ -115,7 +119,6 @@ class SettingsClearAllDataTest {
         every { ytAuthManager.connection } returns MutableStateFlow(YtConnection.DISCONNECTED)
         every { ytMusicSyncManager.state } returns MutableStateFlow(YtSyncState.Idle)
         every { ytMusicPreferences.syncEnabled } returns MutableStateFlow(false)
-        every { ytMusicPreferences.historySyncEnabled } returns MutableStateFlow(true)
         every { ytMusicPreferences.lastSyncAt } returns MutableStateFlow(0L)
         every { ytMusicPreferences.syncedPlaylistIds } returns MutableStateFlow<Set<Long>?>(null)
         every { ytMusicPreferences.hiddenLibraryPlaylistIds } returns MutableStateFlow(emptySet())
@@ -195,13 +198,14 @@ class SettingsClearAllDataTest {
         var completed = 0
 
         viewModel.connectListenBrainz("token", "")
-        viewModel.confirmClearAllData { completed++ }
+        val cleanup = viewModel.confirmClearAllData { completed++ }
 
         coVerify(exactly = 0) { extraScrobblerPreferences.clear(any()) }
         coVerify(exactly = 0) { sessionPreferences.clearAll() }
         assertThat(completed).isEqualTo(0)
 
         authentication.complete(Unit)
+        awaitCleanup(cleanup)
 
         com.lastwave.app.data.scrobbler.ExtraService.entries.forEach { service ->
             coVerify(exactly = 1) { extraScrobblerPreferences.clear(service) }
@@ -229,10 +233,11 @@ class SettingsClearAllDataTest {
             order.clear()
             playerState.value = state
             var completed = 0
-            viewModel.confirmClearAllData { message ->
+            val cleanup = viewModel.confirmClearAllData { message ->
                 assertThat(message).isNull()
                 completed++
             }
+            awaitCleanup(cleanup)
             assertThat(order).containsExactly(
                 "player",
                 "downloads",
@@ -267,7 +272,7 @@ class SettingsClearAllDataTest {
             order += "downloads-end"
         }
         var completed = 0
-        viewModel.confirmClearAllData { completed++ }
+        val cleanup = viewModel.confirmClearAllData { completed++ }
 
         assertThat(started.isCompleted).isTrue()
         assertThat(order).containsExactly("player", "downloads-start").inOrder()
@@ -278,6 +283,7 @@ class SettingsClearAllDataTest {
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
 
         gate.complete(Unit)
+        awaitCleanup(cleanup)
 
         assertThat(order).containsExactly(
             "player",
@@ -303,10 +309,11 @@ class SettingsClearAllDataTest {
         val messages = mutableListOf<Int?>()
 
         viewModel.requestClearAllData()
-        viewModel.confirmClearAllData { message ->
+        val cleanup = viewModel.confirmClearAllData { message ->
             messages.add(message)
             order += "complete"
         }
+        awaitCleanup(cleanup)
 
         assertThat(order).containsExactly(
             "player",
@@ -341,15 +348,18 @@ class SettingsClearAllDataTest {
 
     @Test
     fun confirmClearAllData_whenDownloadDeleteFails_keepsCredentialsAndSurfacesTheExistingToast() {
+        val accountFile = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "music-account-0")
+        accountFile.writeText("credential fixture")
         coEvery { downloadManager.clearAllDownloads() } throws IOException("permission denied")
         viewModel.requestClearAllData()
         var completed = 0
-        viewModel.confirmClearAllData { completed++ }
+        awaitCleanup(viewModel.confirmClearAllData { completed++ })
 
         assertThat(completed).isEqualTo(0)
         assertThat(order).containsExactly("player").inOrder()
         assertThat(session.value.apiKey).isEqualTo("secret-key")
         assertThat(session.value.apiSecret).isEqualTo("secret-secret")
+        assertThat(accountFile.exists()).isTrue()
         coVerify(exactly = 0) { sessionPreferences.clearAll() }
         coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
@@ -359,8 +369,9 @@ class SettingsClearAllDataTest {
 
         order.clear()
         coEvery { downloadManager.clearAllDownloads() } coAnswers { order += "downloads" }
-        viewModel.confirmClearAllData { completed++ }
+        awaitCleanup(viewModel.confirmClearAllData { completed++ })
         assertThat(completed).isEqualTo(1)
+        assertThat(accountFile.exists()).isFalse()
         assertThat(order).containsExactly(
             "player",
             "downloads",
@@ -392,5 +403,9 @@ class SettingsClearAllDataTest {
         coVerify(exactly = 0) { downloadManager.clearAllDownloads() }
         coVerify(exactly = 0) { localMusicLibrary.clearSavedData(any()) }
         coVerify(exactly = 0) { discoverRepository.clearRecommendationExclusions() }
+    }
+
+    private fun awaitCleanup(cleanup: Job?) = runBlocking {
+        withTimeout(10_000) { checkNotNull(cleanup).join() }
     }
 }

@@ -34,6 +34,8 @@ import com.lastwave.app.data.model.AuthState
 import com.lastwave.app.ui.auth.AuthViewModel
 import com.lastwave.app.ui.auth.LoginScreen
 import com.lastwave.app.ui.settings.SettingsScreen
+import com.lastwave.app.ui.settings.SettingsTab
+import com.lastwave.app.ui.sources.PlatformConnectionsScreen
 import com.lastwave.app.ui.search.SearchScreen
 import com.lastwave.app.ui.discover.DiscoverScreen
 import com.lastwave.app.ui.genres.GenresScreen
@@ -298,6 +300,7 @@ fun LastWaveNavHost(
                     navController.navigate(Screen.Downloads.route)
                 },
                 onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
+                onOpenPlatformConnections = { navController.navigate(Screen.PlatformConnections.route) { launchSingleTop = true } },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
                 },
@@ -429,25 +432,24 @@ fun LastWaveNavHost(
         }
 
         composable(Screen.Settings.route) { backStackEntry ->
+            SettingsDestination(navController, backStackEntry)
+        }
+
+        composable(Screen.SpotifySettings.route) { backStackEntry ->
+            SettingsDestination(navController, backStackEntry, SettingsTab.SPOTIFY)
+        }
+
+        composable(Screen.YouTubeSettings.route) { backStackEntry ->
+            SettingsDestination(navController, backStackEntry, SettingsTab.YOUTUBE)
+        }
+
+        composable(Screen.PlatformConnections.route) { backStackEntry ->
             PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
-                SettingsScreen(
+                PlatformConnectionsScreen(
                     onBack = { navController.safePopBackStack(backStackEntry) },
-                    onLoggedOut = {
-                        navController.navigate(Screen.Login.route) {
-                            popUpTo(Screen.MainShell.route) { inclusive = true }
-                        }
-                    },
-                    onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
-                    onOpenStorage = { navController.navigate(Screen.Storage.route) },
                     onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
-                    onOpenModules = { navController.navigate(Screen.ProviderModules.route) },
-                    onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
-                    onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
-                    onOpenYouTubeImport = { navController.navigate(Screen.YouTubeImport.route) },
-                    onOpenYouTubeLogin = { navController.navigate(Screen.YouTubeLogin.route) },
-                    onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
-                    onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
-                    onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
+                    onOpenSpotify = { navController.navigate(Screen.SpotifySettings.route) { launchSingleTop = true } },
+                    onOpenYouTube = { navController.navigate(Screen.YouTubeSettings.route) { launchSingleTop = true } },
                 )
             }
         }
@@ -455,9 +457,24 @@ fun LastWaveNavHost(
         composable(Screen.WebDav.route) { backStackEntry ->
             com.lastwave.app.ui.webdav.WebDavScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
-                onConvertVideo = { reference ->
-                    navController.navigate(Screen.VideoAudioImport.createRoute(reference)) { launchSingleTop = true }
+                onImportVideo = { reference ->
+                    navController.navigate(Screen.LocalVideoImport.remoteRoute(reference)) { launchSingleTop = true }
                 },
+            )
+        }
+
+        composable(
+            route = Screen.LocalVideoImport.route,
+            arguments = listOf("remote", "download", "edit").map { name ->
+                androidx.navigation.navArgument(name) {
+                    type = androidx.navigation.NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            },
+        ) { backStackEntry ->
+            com.lastwave.app.ui.videoimport.LocalVideoImportScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }
 
@@ -560,7 +577,9 @@ fun LastWaveNavHost(
         composable(Screen.DirectDownloads.route) { backStackEntry ->
             com.lastwave.app.ui.settings.DirectDownloadsScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
-                onConvertVideo = { uri -> navController.navigate(Screen.VideoAudioImport.createRoute(uri.toString())) },
+                onImportVideo = { id ->
+                    navController.navigate(Screen.LocalVideoImport.downloadRoute(id)) { launchSingleTop = true }
+                },
             )
         }
 
@@ -575,7 +594,9 @@ fun LastWaveNavHost(
 
         composable(Screen.ProviderModules.route) { backStackEntry ->
             PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
-                com.lastwave.app.ui.settings.ModulesScreen(onBack = { navController.safePopBackStack(backStackEntry) })
+                com.lastwave.app.ui.settings.ModulesScreen(
+                    onBack = { navController.safePopBackStack(backStackEntry) },
+                )
             }
         }
 
@@ -719,7 +740,7 @@ fun LastWaveNavHost(
                 com.lastwave.app.ui.playlist.PlaylistDetailScreen(
                     playlistId = playlistId,
                     onBack = { navController.safePopBackStack(backStackEntry) },
-                    onImportVideo = { navController.navigate(Screen.VideoAudioImport.createRoute()) { launchSingleTop = true } },
+                    onImportVideo = { navController.navigate(Screen.LocalVideoImport.createRoute()) { launchSingleTop = true } },
                     onOpenPlaylist = { newId ->
                         navController.navigate(Screen.PlaylistDetail.createRoute(newId))
                     },
@@ -786,6 +807,36 @@ fun LastWaveNavHost(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsDestination(
+    navController: NavHostController,
+    backStackEntry: NavBackStackEntry,
+    initialTab: SettingsTab? = null,
+) {
+    PredictiveBackScreen(onBack = { navController.safePopBackStack(backStackEntry) }) {
+        SettingsScreen(
+            onBack = { navController.safePopBackStack(backStackEntry) },
+            onLoggedOut = {
+                navController.navigate(Screen.Login.route) {
+                    popUpTo(Screen.MainShell.route) { inclusive = true }
+                }
+            },
+            onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
+            onOpenStorage = { navController.navigate(Screen.Storage.route) },
+            onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
+            onOpenPlatformConnections = { navController.navigate(Screen.PlatformConnections.route) { launchSingleTop = true } },
+            onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
+            onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
+            onOpenYouTubeImport = { navController.navigate(Screen.YouTubeImport.route) },
+            onOpenYouTubeLogin = { navController.navigate(Screen.YouTubeLogin.route) },
+            onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
+            onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
+            onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
+            initialTab = initialTab,
+        )
     }
 }
 

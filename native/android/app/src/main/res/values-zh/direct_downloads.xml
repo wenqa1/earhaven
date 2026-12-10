@@ -2,7 +2,7 @@
 <resources>
     <string name="direct_download_title">直链下载</string>
     <string name="direct_download_entry">下载音频或视频直链</string>
-    <string name="direct_download_intro">粘贴 HTTPS 文件直链，离开页面也能继续下载。音频可加入资料库，视频可转为 MP3 并选择封面。</string>
+    <string name="direct_download_intro">粘贴 HTTPS 文件直链，离开页面也能继续下载。音频和带声音的视频都能加入资料库。</string>
     <string name="direct_download_url">音频或视频链接</string>
     <string name="direct_download_name">文件名（选填）</string>
     <string name="direct_download_start">开始下载</string>
@@ -26,7 +26,7 @@
     <string name="direct_download_save">另存一份</string>
     <string name="direct_download_saved">已另存文件</string>
     <string name="direct_download_delete">删除下载</string>
-    <string name="direct_download_delete_message">删除这条任务和下载文件？已加入资料库的音频会保留。</string>
+    <string name="direct_download_delete_message">删除这条任务和下载文件？已加入资料库的内容会保留。</string>
     <string name="direct_download_invalid_url">请填写 HTTPS 文件直链，链接中不能包含用户名或密码。暂不支持网页地址和流媒体播放列表。</string>
     <string name="direct_download_invalid_media">文件中没有可读取的音频或视频，请使用文件直链，不要填写网页地址。</string>
     <string name="direct_download_missing">下载文件已被移除或无法读取，请重新下载。</string>
@@ -38,7 +38,7 @@
     <string name="direct_download_action_failed">操作未完成，请检查存储空间后重试。</string>
     <string name="direct_download_cleanup_pending">系统下载仍待清理，应用会继续尝试。</string>
     <string name="direct_download_load_failed">暂时无法读取下载任务，请点重试。</string>
-    <string name="direct_download_open_failed">没有可打开这个视频的应用，可以另存文件或转为 MP3。</string>
+    <string name="direct_download_open_failed">手机上没有能打开这个视频的应用。你可以另存文件，带声音的视频也能加入资料库。</string>
     <string name="direct_download_working">正在处理…</string>
     <string name="direct_download_cannot_resume">这条链接无法从断点继续。点「重试」可从头下载。</string>
     <string name="direct_download_retry_already_active">此链接已有其他下载任务，请在那条任务中查看或重试。</string>

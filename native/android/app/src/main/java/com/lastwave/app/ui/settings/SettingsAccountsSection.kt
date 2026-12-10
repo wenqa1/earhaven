@@ -393,23 +393,6 @@ internal fun SpotifyAccountRow(
     }
 }
 
-internal fun lastSyncSuffix(lastSyncAtMillis: Long): String {
-    if (lastSyncAtMillis <= 0L) return ""
-    return " \u2022 synced ${relativeTime(lastSyncAtMillis)}"
-}
-
-internal fun relativeTime(timestampMillis: Long): String {
-    if (timestampMillis <= 0L) return "never"
-    val delta = System.currentTimeMillis() - timestampMillis
-    val minutes = delta / 60_000L
-    return when {
-        minutes < 1 -> "just now"
-        minutes < 60 -> "${minutes}m ago"
-        minutes < 60 * 24 -> "${minutes / 60}h ago"
-        else -> "${minutes / (60 * 24)}d ago"
-    }
-}
-
 internal const val LAST_FM_CREATE_KEY_URL = "https://www.last.fm/api/account/create"
 
 @Composable

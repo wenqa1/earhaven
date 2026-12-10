@@ -19,23 +19,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.lastwave.app.R
+import com.lastwave.app.ui.feed.feedArtworkGlass
+import com.lastwave.app.ui.feed.feedArtworkSource
+import com.lastwave.app.ui.feed.rememberArtworkGlassFallback
+import com.lastwave.app.ui.shell.rememberLiquidRailState
+
+private val FeaturedCoverShape = RoundedCornerShape(24.dp)
+private val FeaturedLabelShape = RoundedCornerShape(18.dp)
 
 /** Full-bleed daily song card. A caption is shown only when supplied by the response. */
 @Composable
@@ -54,6 +59,8 @@ fun ShelfFeaturedCard(
 ) {
     val context = LocalContext.current
     val inspection = LocalInspectionMode.current
+    val artworkGlass = rememberLiquidRailState()
+    val fallback = rememberArtworkGlassFallback(artworkGlass)
     var started by rememberSaveable(title, artworkUrl) { mutableStateOf(false) }
     var imageReady by remember(artworkUrl) { mutableStateOf(false) }
     val scale = remember(title, artworkUrl) { Animatable(if (started || inspection) 1f else 1.12f) }
@@ -67,45 +74,81 @@ fun ShelfFeaturedCard(
         }
     }
     Box(
-        modifier.width(cardWidth).aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .cardPressable(onClick = onClick, onLongClick = onLongClick)
-            .semantics { contentDescription = "Play $title, $artist" },
+        modifier.width(cardWidth).aspectRatio(1f).clip(FeaturedCoverShape)
+            .cardPressable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Icon(fallbackIcon, null, Modifier.size(64.dp).align(Alignment.Center),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        AsyncImage(
-            model = remember(artworkUrl, context) {
-                ImageRequest.Builder(context).data(artworkUrl).size(544).crossfade(200).build()
-            },
-            contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            },
-            onSuccess = { imageReady = true },
-        )
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.5f).align(Alignment.TopCenter)
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.76f), Color.Transparent))))
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.46f).align(Alignment.BottomCenter)
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
-        Row(Modifier.fillMaxWidth().align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 6.dp)) {
-                Text(title, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
-                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(3.dp))
-                Text(artist, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.76f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier.matchParentSize()
+                .feedArtworkSource(artworkGlass, fallback)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            Icon(
+                fallbackIcon,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp).align(Alignment.Center),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            AsyncImage(
+                model = remember(artworkUrl, context) {
+                    ImageRequest.Builder(context).data(artworkUrl).size(544).crossfade(200).build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                },
+                onSuccess = { imageReady = true },
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(10.dp)
+                .feedArtworkGlass(artworkGlass, FeaturedLabelShape, fallback)
+                .padding(start = 12.dp, end = if (onMenuClick == null) 12.dp else 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (artist.isNotBlank()) {
+                    Text(
+                        artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.88f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!caption.isNullOrBlank()) {
+                    Text(
+                        caption,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = Color.White.copy(alpha = 0.9f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            if (onMenuClick != null) IconButton(onClick = onMenuClick, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.MoreVert, "More options for $title", Modifier.size(23.dp), tint = Color.White)
+            if (onMenuClick != null) {
+                IconButton(onClick = onMenuClick, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        stringResource(R.string.feed_more_cd, title),
+                        tint = Color.White,
+                    )
+                }
             }
         }
-        if (!caption.isNullOrBlank()) Text(
-            caption, fontSize = 13.sp, lineHeight = 18.sp, fontStyle = FontStyle.Italic,
-            color = Color.White.copy(alpha = 0.92f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
-        )
     }
 }

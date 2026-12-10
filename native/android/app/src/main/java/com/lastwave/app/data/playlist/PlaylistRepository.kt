@@ -13,6 +13,7 @@ import com.lastwave.app.data.generate.sameSongAs
 import com.lastwave.app.data.generate.toGenerated
 import com.lastwave.app.data.generate.toStored
 import com.lastwave.app.data.generate.youtubeVideoIdOrNull
+import com.lastwave.app.data.localmusic.LocalOfflineRepository
 import com.lastwave.app.data.localmusic.requireExistingVideoAudio
 import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.util.FileExportHelper
@@ -39,6 +40,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import java.io.FileNotFoundException
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -602,6 +604,43 @@ class PlaylistRepository @Inject constructor(
     }
 
     suspend fun getLikedSongs(): SavedPlaylist? = newestOfMode(LIKED_SONGS_MODE)
+
+    internal suspend fun saveLocalVideoCover(video: GeneratedTrack, addIfMissing: Boolean): Unit = withTrackReferenceLease {
+        val path = LocalOfflineRepository.normalizeUrl(video.url)
+        fun matches(track: GeneratedTrack) = track.isVideo && LocalOfflineRepository.normalizeUrl(track.url) == path
+
+        val localId = dao.getNewestByMode(LOCAL_SONGS_MODE)?.id
+        val entities = dao.getAll()
+        val updates = entities.mapNotNull { entity ->
+            val current = entity.toDomain().tracks
+            val updated = if (entity.id == localId && current.none(::matches)) {
+                if (!addIfMissing) throw FileNotFoundException("Saved video is unavailable")
+                current + video
+            } else {
+                current.map { track ->
+                    if (matches(track)) track.copy(artworkUrl = video.artworkUrl) else track
+                }
+            }
+            if (updated == current) null else entity to entity.withTracks(updated).tracksJson
+        }
+        val newPlaylist = if (localId == null) {
+            if (!addIfMissing) throw FileNotFoundException("Saved video is unavailable")
+            val now = System.currentTimeMillis()
+            SavedPlaylistEntity(
+                id = maxOf(now, (entities.maxOfOrNull { it.id } ?: 0L) + 1L),
+                title = LOCAL_SONGS_TITLE,
+                subtitle = "Audio files imported from this device",
+                mode = LOCAL_SONGS_MODE,
+                tracksJson = json.encodeToString(listOf(video.toStored())),
+                createdAtMillis = now,
+                isPinned = true,
+            )
+        } else null
+        if (updates.isNotEmpty() || newPlaylist != null) {
+            dao.saveTrackLists(updates, newPlaylist)
+            notifyChanged()
+        }
+    }
 
     /** Every like and local import looks this up: read the one row instead of
      *  decoding the whole library. A failed read takes the full path, which retries. */

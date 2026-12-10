@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Faithful port of home.js's art-loading behavior for a single row:
@@ -54,18 +55,25 @@ fun ArtworkImage(
     alignment: Alignment = Alignment.Center,
     transformations: List<Transformation> = emptyList(),
     onAspect: ((Float) -> Unit)? = null,
-    artworkViewModel: ArtworkViewModel = LocalArtworkViewModel.current ?: hiltViewModel(),
+    artworkViewModel: ArtworkViewModel? = null,
+    localOnly: Boolean = false,
 ) {
+    if (localOnly) {
+        LocalArtworkImage(embeddedUrl, fallbackIcon, modifier, decodeSizePx, alignment, transformations)
+        return
+    }
+
     val context = LocalContext.current
+    val viewModel = artworkViewModel ?: LocalArtworkViewModel.current ?: hiltViewModel<ArtworkViewModel>()
     val key = remember(name, artist) { ArtworkNormalizer.cacheKey(name, artist) }
     // Collect ONLY this row's slot of the shared resolved-map. Collecting the
     // whole map meant every resolution anywhere recomposed every visible
     // artwork row; with distinctUntilChanged each row recomposes exactly once —
     // when its own URL resolves.
     val resolvedUrl by remember(key) {
-        artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
-    val isCellular = LocalArtworkCellular.current ?: artworkViewModel.isCellular.collectAsStateWithLifecycle().value
+        viewModel.resolved.map { it[key] }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = viewModel.resolved.value[key])
+    val isCellular = LocalArtworkCellular.current ?: viewModel.isCellular.collectAsStateWithLifecycle().value
     var resolvedFailed by remember(key, resolvedUrl) { mutableStateOf(false) }
     var embeddedFailed by remember(name, artist, embeddedUrl) { mutableStateOf(false) }
     var refreshRequested by remember(key) { mutableStateOf(false) }
@@ -79,9 +87,9 @@ fun ArtworkImage(
         if (localCover) return@LaunchedEffect
         if (resolvedFailed && !refreshRequested) {
             refreshRequested = true
-            artworkViewModel.refresh(name, artist)
+            viewModel.refresh(name, artist)
         } else if (resolvedUrl == null) {
-            artworkViewModel.resolve(name, artist)
+            viewModel.resolve(name, artist)
         }
     }
 
@@ -180,6 +188,56 @@ fun ArtworkImage(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (resolvedUrl == null) 0.35f else 0.6f),
                 modifier = Modifier.fillMaxSize(0.42f),
+            )
+        }
+    }
+}
+
+/** Imported video artwork must stay on device, including after a decode failure. */
+@Composable
+private fun LocalArtworkImage(
+    embeddedUrl: String?,
+    fallbackIcon: ImageVector,
+    modifier: Modifier,
+    decodeSizePx: Int?,
+    alignment: Alignment,
+    transformations: List<Transformation>,
+) {
+    val context = LocalContext.current
+    val request = remember(embeddedUrl, context, decodeSizePx, transformations) {
+        val source = when {
+            embeddedUrl == null -> null
+            embeddedUrl.startsWith('/') -> File(embeddedUrl)
+            embeddedUrl.startsWith("file:///") || embeddedUrl.startsWith("content://") -> embeddedUrl
+            else -> null
+        }
+        source?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .apply { decodeSizePx?.let { size(it) } }
+                .transformations(transformations)
+                .build()
+        }
+    }
+    var loaded by remember(request) { mutableStateOf(false) }
+    Box(modifier = modifier, contentAlignment = alignment) {
+        if (!loaded) {
+            Icon(
+                fallbackIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxSize(0.42f),
+            )
+        }
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alignment = alignment,
+                onSuccess = { loaded = true },
+                onError = { loaded = false },
             )
         }
     }

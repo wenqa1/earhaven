@@ -1,620 +1,246 @@
 package com.lastwave.app.ui.stats
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.R
-import com.lastwave.app.ui.common.ExpressiveHeader
-import com.lastwave.app.ui.common.GlassHeaderLayout
-import com.lastwave.app.ui.common.HeaderActionIcon
+import com.lastwave.app.ui.common.adaptiveContentWidth
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.shell.FloatingNavDefaults
+import com.lastwave.app.ui.shell.floatingLiquidRail
+import com.lastwave.app.ui.shell.navigationRail
+import com.lastwave.app.ui.shell.railTint
+import com.lastwave.app.ui.shell.rememberLiquidRailState
+import com.lastwave.app.ui.theme.LocalIsDarkTheme
+import io.github.fletchmckee.liquid.LiquidState
+import io.github.fletchmckee.liquid.liquefiable
+
+private val SummaryShape = RoundedCornerShape(24.dp)
+private val StatsRowShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun ListeningStatsScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: ListeningStatsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val format = rememberListeningStatsFormat()
+    val railState = rememberLiquidRailState()
+    val colors = MaterialTheme.colorScheme
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
 
-    GlassHeaderLayout(
-        modifier = Modifier.fillMaxSize(),
-        header = { modifier, backdrop ->
-            ExpressiveHeader(
-                title = stringResource(R.string.stats_title),
-                modifier = modifier,
-                backdrop = backdrop,
-                onBack = onBack,
-                titleMaxLines = 2,
-                bottomContent = {
-                    if (!uiState.isLoading) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(StatsTimeRange.entries) { range ->
-                                StatsFilterChip(
-                                    label = stringResource(range.label),
-                                    selected = uiState.selectedRange == range,
-                                    onClick = { viewModel.setTimeRange(range) },
-                                )
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = 860.dp)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
+                    .then(
+                        if (railState == null) Modifier.padding(top = headerHeight)
+                        else Modifier.liquefiable(railState).background(colors.background),
+                    )
+                    .safeHorizontalContentPadding(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = (if (railState == null) 0.dp else headerHeight) + 10.dp,
+                    bottom = FloatingNavDefaults.contentBottomPadding() + 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (val state = uiState) {
+                    ListeningStatsUiState.Loading -> item(key = "loading") {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    ListeningStatsUiState.Failed -> item(key = "error") {
+                        StatsStatusCard(title = stringResource(R.string.stats_local_error)) {
+                            Button(onClick = viewModel::retry, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.feed_retry))
                             }
                         }
                     }
-                },
-                actions = {
-                    if (uiState.isRefreshing) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp),
-                            )
+                    is ListeningStatsUiState.Ready -> {
+                        val stats = state.stats
+                        if (stats.trackCount == 0) {
+                            item(key = "empty") {
+                                StatsStatusCard(title = stringResource(R.string.stats_local_empty_title)) {
+                                    Text(
+                                        stringResource(R.string.stats_local_empty_hint),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            item(key = "summary") { RecordedStatsSummary(stats, format) }
+                            if (stats.topTracks.isNotEmpty()) {
+                                item(key = "top_tracks") { StatsSectionTitle(R.string.stats_local_most_listened) }
+                                items(stats.topTracks, key = { "top_${it.trackKey}" }) { track ->
+                                    RecordedStatsRow(
+                                        title = track.title.ifBlank { stringResource(R.string.stats_unknown_title) },
+                                        detail = stringResource(
+                                            R.string.stats_list_detail,
+                                            statsArtistLabel(track.artist),
+                                            format.recordedDuration(track.totalPlayTimeMs),
+                                        ),
+                                    )
+                                }
+                            }
+                            if (stats.topArtists.isNotEmpty()) {
+                                item(key = "top_artists") { StatsSectionTitle(R.string.stats_local_most_listened_artists) }
+                                items(stats.topArtists, key = { "artist_${it.name}" }) { artist ->
+                                    RecordedStatsRow(
+                                        title = statsArtistLabel(artist.name),
+                                        detail = format.recordedDuration(artist.durationMs),
+                                    )
+                                }
+                            }
+                            if (stats.recentTracks.isNotEmpty()) {
+                                item(key = "recent_tracks") { StatsSectionTitle(R.string.stats_local_recent) }
+                                items(stats.recentTracks, key = { "recent_${it.trackKey}" }) { track ->
+                                    RecordedStatsRow(
+                                        title = track.title.ifBlank { stringResource(R.string.stats_unknown_title) },
+                                        detail = stringResource(
+                                            R.string.stats_list_detail,
+                                            statsArtistLabel(track.artist),
+                                            format.dateTime(track.lastPlayedAtMillis),
+                                        ),
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        HeaderActionIcon(
-                            icon = Icons.Filled.Refresh,
-                            contentDescription = stringResource(R.string.ytimp_refresh),
-                            onClick = viewModel::refresh,
-                        )
                     }
-                },
-            )
-        },
-    ) { topInset ->
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = topInset),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
             }
-            return@GlassHeaderLayout
+            ListeningStatsHeader(
+                state = railState,
+                onBack = onBack,
+                modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerHeightPx = it.height },
+            )
         }
+    }
+}
 
-        val stackedSummary = LocalDensity.current.fontScale >= 1.5f
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeHorizontalContentPadding()
-                .wrapContentWidth(Alignment.CenterHorizontally)
-                .widthIn(max = 860.dp)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = topInset + 12.dp,
-                bottom = FloatingNavDefaults.contentBottomPadding() + 24.dp,
-            ),
+@Composable
+private fun ListeningStatsHeader(state: LiquidState?, onBack: (() -> Unit)?, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
+    val ink = if (state == null) colors.onSurface else if (isDark) Color.White else Color.Black
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .floatingLiquidRail(state, CircleShape, colors.surfaceContainerHigh, isDark)
+            .heightIn(min = 60.dp)
+            .padding(start = if (onBack == null) 20.dp else 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.pd_back_cd), tint = ink)
+            }
+        }
+        Text(
+            stringResource(R.string.stats_title),
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
+        )
+    }
+}
+
+@Composable
+private fun RecordedStatsSummary(stats: RecordedListeningStats, format: ListeningStatsFormat) {
+    val colors = MaterialTheme.colorScheme
+    val glass = rememberLiquidRailState()
+    val isDark = LocalIsDarkTheme.current
+    val ink = if (glass == null) colors.onSurface else if (isDark) Color.White else Color.Black
+    val tints = listOf(colors.primaryContainer, colors.surfaceContainerHigh, colors.tertiaryContainer)
+    Box(Modifier.fillMaxWidth().clip(SummaryShape).background(colors.surfaceContainerHigh)) {
+        if (glass != null) {
+            Box(Modifier.matchParentSize().liquefiable(glass).background(Brush.linearGradient(tints)))
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(
+                    if (glass == null) Modifier
+                    else Modifier.navigationRail(
+                        glass,
+                        railTint(isDark).copy(alpha = 0.68f),
+                        railShape = SummaryShape,
+                    ),
+                )
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                val colors = MaterialTheme.colorScheme
-                val listening = stringResource(R.string.stats_listening_time)
-                val duration = format.duration(uiState.totalListeningMs)
-                val plays = stringResource(R.string.stats_plays_total)
-                val count = format.number(uiState.totalPlays)
-                if (stackedSummary) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SummaryStatCard(
-                            listening, duration, Modifier.fillMaxWidth(),
-                            colors.primaryContainer, colors.onPrimaryContainer,
-                        )
-                        SummaryStatCard(
-                            plays, count, Modifier.fillMaxWidth(),
-                            colors.secondaryContainer, colors.onSecondaryContainer,
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SummaryStatCard(
-                            listening, duration, Modifier.weight(1f).fillMaxHeight(),
-                            colors.primaryContainer, colors.onPrimaryContainer,
-                        )
-                        SummaryStatCard(
-                            plays, count, Modifier.weight(1f).fillMaxHeight(),
-                            colors.secondaryContainer, colors.onSecondaryContainer,
-                        )
-                    }
+            StatsMetric(
+                label = stringResource(R.string.stats_local_recorded_duration),
+                value = format.recordedDuration(stats.totalListeningMs),
+                ink = ink,
+                prominent = true,
+            )
+            HorizontalDivider(color = ink.copy(alpha = 0.14f))
+            val playsLabel = stringResource(R.string.stats_local_completed_plays)
+            val tracksLabel = stringResource(R.string.stats_local_distinct_songs)
+            if (LocalDensity.current.fontScale >= 1.5f) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatsMetric(playsLabel, format.number(stats.completedPlays), ink)
+                    StatsMetric(tracksLabel, format.number(stats.trackCount), ink)
                 }
-            }
-
-            // ── RHYTHM & CONSISTENCY (SLEEP TRACKER INSPIRED) ──
-            uiState.consistency?.let { consistency ->
-                item {
-                    ConsistencyScoreCard(data = consistency)
-                }
-            }
-
-            // ── LISTENING STAGES (DEEP FOCUS / FLOW / DISCOVERY) ──
-            uiState.stages?.let { stages ->
-                item {
-                    ListeningStagesCard(stages = stages)
-                }
-            }
-
-            // ── PERSONAL RECORDS ──
-            uiState.records?.let { records ->
-                item {
-                    PersonalRecordsCard(records = records)
-                }
-            }
-
-            // ── WEEKLY RHYTHM & MONTH COMPARISON ──
-            uiState.weeklyRhythm?.let { rhythm ->
-                item {
-                    WeeklyRhythmCard(rhythm = rhythm)
-                }
-            }
-
-            uiState.monthComparison?.let { comparison ->
-                item {
-                    MonthComparisonCard(comparison = comparison)
-                }
-            }
-
-            // ── HOURLY LISTENING RHYTHM ──
-            if (uiState.hourlyRhythm.isNotEmpty()) {
-                item {
-                    HourlyRhythmChart(bars = uiState.hourlyRhythm)
-                }
-            }
-
-            // ── ACTIVITY HEATMAP (LAST 12 WEEKS) ──
-            if (uiState.activityHeatmap.isNotEmpty()) {
-                item {
-                    ActivityHeatmapGrid(days = uiState.activityHeatmap)
-                }
-            }
-
-            // ── SECTION 1: LISTENING TIMELINE ──
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.stats_timeline),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(uiState.selectedRange.description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    // Timeline metric chips
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(TimelineMetric.entries) { metric ->
-                            StatsFilterChip(
-                                label = stringResource(metric.label),
-                                selected = (uiState.selectedTimelineMetric == metric),
-                                onClick = { viewModel.setTimelineMetric(metric) },
-                            )
-                        }
-                    }
-
-                    // Bar Chart Card
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(uiState.selectedRange.progression),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(uiState.selectedRange.grouping),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                ) {
-                                    Text(
-                                        text = stringResource(uiState.selectedTimelineMetric.label),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(18.dp))
-
-                            ListeningStatsBarChart(
-                                bars = uiState.timelineBars,
-                                range = uiState.selectedRange,
-                                metric = uiState.selectedTimelineMetric,
-                                highlightColor = MaterialTheme.colorScheme.primary,
-                                barColor = MaterialTheme.colorScheme.surfaceVariant,
-                            )
-                        }
-                    }
-
-                    // Peak segment card
-                    uiState.peakSegment?.let { peak ->
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.TrendingUp,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.stats_peak_segment),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = format.period(uiState.selectedRange, peak.period),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = format.duration(peak.listeningMs),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 2: TOP CATEGORIES ──
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.stats_categories),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.stats_categories_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    // Filter chips: Song / Album / Artist / Genre
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(CategoryFilter.entries) { cat ->
-                            StatsFilterChip(
-                                label = stringResource(cat.label),
-                                selected = (uiState.selectedCategory == cat),
-                                onClick = { viewModel.setCategory(cat) },
-                            )
-                        }
-                    }
-
-                    // Content card
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = stringResource(uiState.selectedCategory.heading),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(14.dp))
-
-                            if (uiState.categoryItems.isEmpty()) {
-                                Text(
-                                    text = stringResource(uiState.selectedCategory.emptyMessage),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    uiState.categoryItems.forEach { item ->
-                                        RankedCategoryRow(item = item)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 3: LISTENING HABITS ──
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.stats_habits),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    val habits = uiState.habits
-                    if (habits != null) {
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_total_sessions),
-                            value = format.number(habits.totalSessions),
-                            icon = Icons.Filled.History,
-                        )
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_average_session),
-                            value = format.minutes(habits.avgSessionMinutes),
-                            icon = Icons.Filled.Timer,
-                        )
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_longest_session),
-                            value = format.duration(habits.longestSessionMs),
-                            icon = Icons.Filled.Bolt,
-                        )
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_sessions_per_day),
-                            value = format.decimal(habits.sessionsPerDay),
-                            icon = Icons.Filled.AutoAwesome,
-                        )
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_most_active_day),
-                            value = habits.mostActiveWeekday?.let { day ->
-                                stringResource(R.string.stats_segment_value, format.weekday(day), format.duration(habits.mostActiveDayMs))
-                            } ?: stringResource(R.string.stats_no_record),
-                            icon = Icons.Filled.CalendarMonth,
-                        )
-                        HabitItemRow(
-                            title = stringResource(R.string.stats_peak_timeline_slot),
-                            value = habits.peakTimelineYear?.let { year ->
-                                stringResource(R.string.stats_segment_value, format.year(year), format.duration(habits.peakTimelineMs))
-                            } ?: stringResource(R.string.stats_no_record),
-                            icon = Icons.Filled.TrendingUp,
-                        )
-                    }
-                }
-            }
-
-            // ── SECTION 4: TRACK CONCENTRATION ──
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.stats_track_concentration),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.stats_concentration_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    val conc = uiState.concentration
-                    if (conc != null) {
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                DonutConcentrationChart(
-                                    percentage = conc.top3SharePercent,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                )
-
-                                Spacer(Modifier.height(16.dp))
-
-                                Text(
-                                    text = stringResource(R.string.stats_listening_concentration),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.stats_top_three_description, format.percent(conc.top3SharePercent)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                Spacer(Modifier.height(16.dp))
-
-                                // Summary mini-cards
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                            Text(
-                                                text = format.decimal(conc.avgPlaysPerTrack),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.stats_average_plays_per_track),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                            Text(
-                                                text = format.number(conc.uniqueTracksCount),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.stats_unique_tracks),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(16.dp))
-
-                                // Breakdown rows with colored dots
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    ConcentrationRow(
-                                        label = stringResource(R.string.stats_top_one),
-                                        percentage = format.percent(conc.top1Percent),
-                                        duration = format.duration(conc.top1DurationMs),
-                                        dotColor = MaterialTheme.colorScheme.primary,
-                                    )
-                                    ConcentrationRow(
-                                        label = stringResource(R.string.stats_top_two_three),
-                                        percentage = format.percent(conc.top2To3Percent),
-                                        duration = format.duration(conc.top2To3DurationMs),
-                                        dotColor = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                    ConcentrationRow(
-                                        label = stringResource(R.string.stats_other_tracks),
-                                        percentage = format.percent(conc.othersPercent),
-                                        duration = format.duration(conc.othersDurationMs),
-                                        dotColor = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SECTION 5: TRACKS IN THIS RANGE ──
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.stats_tracks_in_range),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.stats_tracks_in_range_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    if (uiState.tracksInRange.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.stats_no_track_plays),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            uiState.tracksInRange.forEach { track ->
-                                RankedTrackCard(track = track)
-                            }
-                        }
-                    }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    StatsMetric(playsLabel, format.number(stats.completedPlays), ink, Modifier.weight(1f))
+                    StatsMetric(tracksLabel, format.number(stats.trackCount), ink, Modifier.weight(1f))
                 }
             }
         }
@@ -622,41 +248,66 @@ fun ListeningStatsScreen(
 }
 
 @Composable
-private fun ConcentrationRow(
+private fun StatsMetric(
     label: String,
-    percentage: String,
-    duration: String,
-    dotColor: androidx.compose.ui.graphics.Color,
+    value: String,
+    ink: Color,
+    modifier: Modifier = Modifier,
+    prominent: Boolean = false,
 ) {
-    Row(
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.88f))
+        Text(
+            value,
+            style = if (prominent) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleLarge,
+            color = ink,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun StatsSectionTitle(@StringRes title: Int) {
+    Text(
+        stringResource(title),
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
+private fun RecordedStatsRow(title: String, detail: String) {
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        shape = StatsRowShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = percentage,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = duration,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsStatusCard(title: String, content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SummaryShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
+        }
     }
 }

@@ -65,7 +65,7 @@ import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 
 @Composable
-internal fun WebDavScreen(onBack: () -> Unit, onConvertVideo: (String) -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
+internal fun WebDavScreen(onBack: () -> Unit, onImportVideo: (String) -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmRemoval by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
@@ -197,7 +197,7 @@ internal fun WebDavScreen(onBack: () -> Unit, onConvertVideo: (String) -> Unit, 
                         ListItem(
                             headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (entry.canConvertVideo) {
-                                { Text(stringResource(R.string.webdav_video_convert)) }
+                                { Text(stringResource(R.string.webdav_video_import)) }
                             } else null,
                             leadingContent = {
                                 Icon(when (entry.kind) {
@@ -215,7 +215,7 @@ internal fun WebDavScreen(onBack: () -> Unit, onConvertVideo: (String) -> Unit, 
                                 }
                             } else null,
                             modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
-                                if (entry.canConvertVideo) viewModel.videoReference(entry)?.let(onConvertVideo)
+                                if (entry.canConvertVideo) viewModel.videoReference(entry)?.let(onImportVideo)
                                 else viewModel.open(entry)
                             },
                         )

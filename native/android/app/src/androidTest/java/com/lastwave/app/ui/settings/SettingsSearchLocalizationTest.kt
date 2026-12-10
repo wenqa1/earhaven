@@ -26,6 +26,14 @@ class SettingsSearchLocalizationTest {
         assertTrue(FuzzyMatcher.search("Equalizer", entries).any { it.entry.id == "audio.equalizer" })
         assertEquals("appearance.liquid_glass", FuzzyMatcher.search("毛玻璃", entries).first().entry.id)
         assertEquals("storage.webdav", FuzzyMatcher.search("飞牛", entries).first().entry.id)
+        val platforms = FuzzyMatcher.search("网易云音乐", entries).first().entry
+        assertEquals(PLATFORM_CONNECTIONS_SETTING_ID, platforms.id)
+        assertEquals("平台同步", platforms.title)
+        assertEquals(PLATFORM_CONNECTIONS_SETTING_ID, FuzzyMatcher.search("SMB", entries).first().entry.id)
+        assertEquals("声破天", context.getString(R.string.platform_connections_spotify_title))
+        assertEquals("油管音乐", context.getString(R.string.platform_connections_youtube))
+        assertTrue(FuzzyMatcher.search("声破天", entries).any { it.entry.id == "spotify.account" })
+        assertTrue(FuzzyMatcher.search("油管音乐", entries).any { it.entry.id == "youtube.account" })
         assertTrue(FuzzyMatcher.search("导出备份", entries).any { it.entry.id == "backup.create" })
         val livePlaylists = FuzzyMatcher.search("实时同步歌单", entries).first().entry
         assertEquals("spotify.live_playlists", livePlaylists.id)
@@ -42,6 +50,8 @@ class SettingsSearchLocalizationTest {
         val entries = SettingsSearchIndex.entriesFor(context)
 
         assertEquals("Equalizer", FuzzyMatcher.search("Equalizer", entries).first().entry.title)
+        assertEquals(PLATFORM_CONNECTIONS_SETTING_ID, FuzzyMatcher.search("Connect other platforms", entries).first().entry.id)
+        assertTrue(entries.none { it.id == "library.modules" || it.id == "youtube.history" || it.parentTab == SettingsTab.SCROBBLERS })
         val livePlaylists = FuzzyMatcher.search("Live sync playlists", entries).first().entry
         assertEquals("spotify.live_playlists", livePlaylists.id)
         assertTrue(livePlaylists.subtitle.startsWith("Connect Spotify"))
