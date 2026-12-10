@@ -7,7 +7,7 @@
 | Android | `native/android`，Kotlin 与 Jetpack Compose | 调试构建、全量 JVM 单测和 Android Lint |
 | iOS 与 iPadOS | `native/ios`，SwiftUI 与 Xcode，最低系统 16.2 | 模拟器构建、启动界面测试和产物最低系统版本检查 |
 
-仓库根目录的 Flutter 代码是历史基线，供查阅和迁移参考。Android 配置与发行要求见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
+仓库只包含两个原生客户端，没有第二套可构建工程。Android 配置与发行要求见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
 
 ## Android
 

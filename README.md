@@ -14,7 +14,7 @@
 
 静听是一款专注于本地音频整理和播放的开源播放器。Android 客户端支持按博主和标签整理音频、建立本地歌单、播放 WebDAV 音频，以及把原视频加入本地歌曲收听。
 
-Android 使用 Kotlin 与 Jetpack Compose，iOS 与 iPadOS 使用 SwiftUI。仓库中的 Flutter 工程是历史基线，后续功能开发在原生工程中进行。
+Android 使用 Kotlin 与 Jetpack Compose，iOS 与 iPadOS 使用 SwiftUI。仓库只维护这两个原生工程。
 
 ## 界面预览
 

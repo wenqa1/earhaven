@@ -1,6 +1,6 @@
 # 静听文档
 
-静听使用 Kotlin 和 Jetpack Compose 开发 Android 客户端，使用 SwiftUI 开发 iOS 客户端。根目录 Flutter 工程和早期方案保留作历史参考。
+静听使用 Kotlin 和 Jetpack Compose 开发 Android 客户端，使用 SwiftUI 开发 iOS 客户端。
 
 ## 当前开发
 
@@ -13,14 +13,4 @@
 | 如何贡献和合并改动？ | [贡献指南](../CONTRIBUTING.md) · [PR 检查与合并规则](github-pr-policy.md) |
 | GitHub 自动检查和 AI 初审如何维护？ | [GitHub 维护手册](github-maintenance.md) |
 | 如何准备 WebDAV 服务？ | [WebDAV 连接参考](fnos-connection-guide.md) |
-
-## 历史方案
-
-以下文档记录早期 Flutter 方案、当时的任务拆分与设计决策，不代表当前原生工程已经实现或验收。现行进度、构建命令和功能范围以本页上方的原生文档为准。
-
-- [早期重建方案](rebuild-plan.md)
-- [早期任务与验收清单](work-tasks/MASTER-TASKLIST.md)
-- [早期 Android 首发范围](android-v1-scope.md)
-- [早期视觉方向](work-tasks/06-visual-direction.md)
-- [Flutter 工程结构](adr/0001-single-package-feature-first.md)与[平台接口](adr/0002-platform-abstractions.md)
-- [Flutter 资料库持久化](adr/0003-library-database.md)与[播放会话和 WebDAV 凭据](adr/0004-playback-and-webdav.md)
+| 早期 Flutter 方案与任务清单？ | [历史归档](archive/README.md) |
