@@ -135,16 +135,3 @@ jobs:
           RUN_DEPENDENCIES: ${{ needs.scope.outputs.dependencies }}
           DEPENDENCIES: ${{ needs.dependency-review.result }}
         run: python .github/scripts/review/ci_checks.py gate
-
-  ruleset-compatibility:
-    # Remove after the active main ruleset requires Native checks by name.
-    name: Flutter checks
-    needs: native-gate
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      RESULT: ${{ needs.native-gate.result }}
-    steps:
-      - name: Forward the native gate result to the current ruleset
-        run: test "$RESULT" = success

@@ -33,13 +33,17 @@ SwiftUI 工程位于 `native/ios`。在 macOS 上用 Xcode 打开 `native/ios/Ea
 
 更改原生工程或共享构建规则时，CI 执行受影响的平台任务。普通文档改动执行通用检查。iOS CI 会校验编译产物的最低系统版本为 16.2，并在托管环境可用的 iPhone 模拟器上运行启动测试。iOS 16.2 实机以及 iPad 实测另行记录。旧版 Flutter 目录用于查历史功能，原生客户端的验证入口为各自的工程。
 
-## 主分支怎么切换到新检查
+## 主分支的检查门禁
 
-当前主分支规则集需要 `Flutter checks` 和 `Secret scan`。迁移版本保留 `Flutter checks` 这个状态名，由它转交 `Native checks` 的结果。兼容任务只读取检查结论，实际构建使用 Kotlin 和 SwiftUI。`Secret scan` 继续检查凭据和私有文件。
+主分支规则集要求三项检查，全部由本仓库的工作流直接产生：
+
+- `Native checks`：汇总所有应执行任务的结论。实际构建使用 Kotlin 和 SwiftUI。
+- `Secret scan`：检查凭据和私有文件。
+- `EarHaven / review policy`：绑定到具体提交与目标分支提交的策略确认。
 
 CI 或 PR 元数据任务完成后，可信的 `Review policy` 从默认分支运行。能准确定位当前 PR 时，它会发布绑定提交的 `EarHaven / review policy` 状态。更改工作流、审核规则、权限配置等敏感内容时，维护者先独立审核，再从 Actions 的 `Review policy` 页面选 **Run workflow → main**，填入 `pr_number`、`head_sha` 和 `base_sha`。确认同时绑定 PR 编号、贡献提交和目标分支提交。版本发生变化后，按当前的两个完整 SHA 重新审核。
 
-正式切换时，先确认新工作流已经进入默认分支，并用测试 PR 上的当前提交验证 `Native checks`、`Secret scan` 和 `EarHaven / review policy` 三项都正常出结果。再由维护者批准规则集变更，用上述三个已验证的检查替代过渡配置。保留 PR 流程、禁止强推和删除、要求解决讨论，以及适用于单维护者的审核方式。
+更新规则集前，先确认相应工作流已经进入默认分支，并用测试 PR 上的当前提交验证三项都正常出结果，再由维护者批准规则集变更。保留 PR 流程、禁止强推和删除、要求解决讨论，以及适用于单维护者的审核方式。
 
 ## 依赖检查
 
