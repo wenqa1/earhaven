@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +28,6 @@ import com.lastwave.app.playback.automix.api.MixDeckView
 import com.lastwave.app.playback.automix.api.MixView
 import com.lastwave.app.ui.common.ArtworkViewModel
 import com.lastwave.app.ui.common.LocalArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
@@ -45,9 +45,8 @@ internal fun AutoMixArtwork(deck: MixDeckView, modifier: Modifier, videoId: Stri
     val context = LocalContext.current
     val artworkViewModel: ArtworkViewModel = LocalArtworkViewModel.current ?: hiltViewModel()
     val key = remember(deck.title, deck.artist) { ArtworkNormalizer.cacheKey(deck.title, deck.artist) }
-    val resolved by remember(key, artworkViewModel) {
-        artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
+    val resolvedMapState = artworkViewModel.resolved.collectAsStateWithLifecycle()
+    val resolved by remember(key, artworkViewModel) { derivedStateOf { resolvedMapState.value[key] } }
     var failed by remember(key) { mutableStateOf(emptySet<String>()) }
     var refreshed by remember(key) { mutableStateOf(false) }
     var retained by remember(key) { mutableStateOf<Painter?>(null) }

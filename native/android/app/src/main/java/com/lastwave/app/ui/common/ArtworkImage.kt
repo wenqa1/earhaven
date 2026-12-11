@@ -25,7 +25,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.transform.Transformation
 import com.lastwave.app.data.artwork.ArtworkNormalizer
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,9 +69,8 @@ fun ArtworkImage(
     // whole map meant every resolution anywhere recomposed every visible
     // artwork row; with distinctUntilChanged each row recomposes exactly once —
     // when its own URL resolves.
-    val resolvedUrl by remember(key) {
-        viewModel.resolved.map { it[key] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = viewModel.resolved.value[key])
+    val resolvedMapState = viewModel.resolved.collectAsStateWithLifecycle()
+    val resolvedUrl by remember(key) { derivedStateOf { resolvedMapState.value[key] } }
     val isCellular = LocalArtworkCellular.current ?: viewModel.isCellular.collectAsStateWithLifecycle().value
     var resolvedFailed by remember(key, resolvedUrl) { mutableStateOf(false) }
     var embeddedFailed by remember(name, artist, embeddedUrl) { mutableStateOf(false) }
