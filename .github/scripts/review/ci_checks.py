@@ -14,6 +14,37 @@ from review_paths import affects_core, affects_dependencies, platform_requested,
 
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 
+LINT_BASELINE = Path(__file__).resolve().parent / "lint_baseline.txt"
+LINT_ERROR_SEVERITIES = frozenset({"Error", "Fatal"})
+
+# A lint fingerprint is "rule id + message + file path". The line number is
+# deliberately excluded so that adding or removing a line above a finding does
+# not invalidate the baseline. The normalisation below only strips text that
+# Lint itself varies between builds of the same underlying defect; everything
+# else (rule name, offending API, group id, locale) is kept verbatim so that a
+# genuinely new finding can never hide behind an existing baseline entry.
+LINT_MESSAGE_NORMALISERS = (
+    # "Call requires API level 30 (current min is 29): `pkg.Class#member`" - both
+    # numbers move when the app retargets an API level, but the offending API
+    # after the colon stays the same.
+    (re.compile(r"Call requires API level \d+ \(current min is \d+\)"), "Call requires a newer API level"),
+    # "For locale \"ru\" (Russian) the following quantities should also be
+    # defined: `few` (e.g. \"...\")" - the example rendering is locale data that
+    # changes with the translations, the quantity names are the actual defect.
+    (re.compile(r"\(e\.g\. \"[^\"]*\"\)"), "(e.g. \"...\")"),
+)
+
+# Top level directories of this repository. A lint location is reported with an
+# absolute path on CI, so the path is reduced to its repository relative tail by
+# looking for the first of these markers.
+LINT_PATH_ROOTS = (
+    "native/", "lib/", "test/", "tool/", "docs/", "android/", "ios/",
+    "integration_test/", "drift_schemas/", ".github/",
+)
+
+# A baseline entry without a real reason is not allowed into the repository.
+LINT_REASON_PLACEHOLDER = "TODO"
+
 
 def git_paths(*arguments):
     output = subprocess.check_output(["git", *arguments, "-z"])
@@ -61,15 +92,155 @@ def ios_minimum(path):
     print("Built iOS minimum deployment target verified: 16.2")
 
 
-def lint_report(path):
+def lint_report(path, baseline_path=None):
     report = ElementTree.parse(path).getroot()
     if report.tag != "issues":
         raise ValueError("Android Lint did not provide a valid diagnostics report")
-    errors = [issue for issue in report.findall("issue") if issue.attrib.get("severity") in {"Error", "Fatal"}]
-    security = [issue for issue in errors if issue.attrib.get("category", "").split(":")[0] == "Security"]
-    print(f"Android Lint error-level findings: {len(errors)}; security findings: {len(security)}")
+    errors = [issue for issue in report.findall("issue") if issue.attrib.get("severity") in LINT_ERROR_SEVERITIES]
+    findings = lint_findings(errors)
+    counts = {}
+    for finding in findings:
+        counts[finding["fingerprint"]] = counts.get(finding["fingerprint"], 0) + 1
+    baseline = read_lint_baseline(LINT_BASELINE if baseline_path is None else Path(baseline_path))
+    security = [finding for finding in findings if finding["category"].split(":")[0] == "Security"]
+    new = sorted(set(counts) - set(baseline))
+    grown = sorted(fingerprint for fingerprint in set(counts) & set(baseline)
+                   if counts[fingerprint] > baseline[fingerprint]["count"])
+    shrunk = sorted(fingerprint for fingerprint in set(counts) & set(baseline)
+                    if counts[fingerprint] < baseline[fingerprint]["count"])
+    resolved = sorted(set(baseline) - set(counts))
+    print(f"Android Lint error-level findings: {len(errors)}; distinct fingerprints: {len(counts)}")
+    print(f"Lint baseline fingerprints: {len(baseline)}; new fingerprints: {len(new)}; "
+          f"increased fingerprints: {len(grown)}; decreased fingerprints: {len(shrunk)}; "
+          f"resolved fingerprints: {len(resolved)}")
     if security:
+        for finding in security:
+            print(f"  [Security] {finding['rule']} | {finding['file']}:{finding['line']} | {finding['message']}")
         raise ValueError("Android Lint reported error-level security findings")
+    if new:
+        print("Android Lint reported error-level findings that are not in the baseline:")
+        for finding in findings:
+            if finding["fingerprint"] in new:
+                print(f"  + {finding['rule']} | {finding['file']}:{finding['line']} | {finding['message']}")
+        raise ValueError(
+            f"Android Lint reported {len(new)} new error-level fingerprint(s) that are not in the baseline; "
+            "fix them or, if they are pre-existing, record them in the lint baseline with a reason"
+        )
+    if grown:
+        print("Android Lint reported more findings than the baseline allows for these fingerprints:")
+        for fingerprint in grown:
+            finding = next(item for item in findings if item["fingerprint"] == fingerprint)
+            print(f"  + {finding['rule']} | {finding['file']}:{finding['line']} | {finding['message']}")
+            print(f"      expected {baseline[fingerprint]['count']}, found {counts[fingerprint]}")
+        raise ValueError(
+            f"Android Lint reported {len(grown)} error-level fingerprint(s) with more findings than the "
+            "baseline allows; fix the new findings or update the baseline count with a reason"
+        )
+    if shrunk or resolved:
+        print("Lint baseline entries that shrank or disappeared; the baseline can be tightened:")
+        for fingerprint in shrunk:
+            print(f"  - {fingerprint} (expected {baseline[fingerprint]['count']}, found {counts[fingerprint]})")
+        for fingerprint in resolved:
+            print(f"  - {fingerprint} (expected {baseline[fingerprint]['count']}, found 0)")
+
+
+def normalise_lint_message(message):
+    """Strip the parts of a Lint message that change between builds of the same defect."""
+    normalised = message
+    for pattern, replacement in LINT_MESSAGE_NORMALISERS:
+        normalised = pattern.sub(replacement, normalised)
+    return normalised.strip()
+
+
+def normalise_lint_file(path):
+    """Reduce a Lint location path to a repository relative path.
+
+    CI reports absolute paths such as
+    "/home/runner/work/earhaven/earhaven/native/android/app/...". The baseline is
+    keyed on the repository relative tail so that the checkout directory does
+    not leak into the comparison.
+    """
+    text = path.replace("\\", "/")
+    for root in LINT_PATH_ROOTS:
+        index = text.find(root)
+        if index >= 0:
+            return text[index:]
+    return text.lstrip("/")
+
+
+def lint_fingerprint(rule, message, path):
+    """Build the stable identity of a Lint finding.
+
+    The fingerprint deliberately excludes the line number so that moving code
+    does not invalidate the baseline.
+    """
+    return f"{rule}|{normalise_lint_message(message)}|{normalise_lint_file(path)}"
+
+
+def lint_findings(issues):
+    """Turn Lint issue elements into comparable findings."""
+    findings = []
+    for issue in issues:
+        locations = issue.findall("location")
+        if not locations:
+            continue
+        location = locations[0]
+        path = location.attrib.get("file", "")
+        message = issue.attrib.get("message", "")
+        rule = issue.attrib.get("id", "")
+        findings.append({
+            "rule": rule,
+            "message": message,
+            "file": normalise_lint_file(path),
+            "line": location.attrib.get("line", "0"),
+            "category": issue.attrib.get("category", ""),
+            "fingerprint": lint_fingerprint(rule, message, path),
+        })
+    return findings
+
+
+def parse_lint_baseline(path):
+    """Parse the fingerprint baseline into a mapping of fingerprint to entry.
+
+    Every entry is "fingerprint<TAB>count<TAB>reason". The count is how many
+    findings of that fingerprint the repository has already accepted, so a
+    new finding in a file that already has one is still caught. Comments and
+    blank lines are ignored. A missing reason is kept as an empty string
+    here; the strict check happens in read_lint_baseline.
+    """
+    entries = {}
+    path = Path(path)
+    if not path.is_file():
+        return entries
+    for line in path.read_text(encoding="utf-8").splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        fingerprint, _, rest = entry.partition("\t")
+        count_text, _, reason = rest.partition("\t")
+        try:
+            count = int(count_text.strip())
+        except ValueError:
+            count = 0
+        entries[fingerprint.strip()] = {"count": count, "reason": reason.strip()}
+    return entries
+
+
+def read_lint_baseline(path):
+    """Read the fingerprint baseline and reject entries without a reason.
+
+    A baseline entry must always say why the finding is temporarily accepted.
+    An entry without a reason, or with an unfilled placeholder, is a defect in
+    the baseline itself and must fail the check rather than silently accept
+    the finding.
+    """
+    entries = parse_lint_baseline(path)
+    for number, (fingerprint, entry) in enumerate(entries.items(), start=1):
+        if not entry["reason"]:
+            raise ValueError(f"Lint baseline entry {number} has no reason: {fingerprint}")
+        if LINT_REASON_PLACEHOLDER in entry["reason"]:
+            raise ValueError(f"Lint baseline entry {number} still has a placeholder reason: {fingerprint}")
+    return entries
 
 
 def write_scope():
