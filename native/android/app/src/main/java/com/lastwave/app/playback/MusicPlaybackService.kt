@@ -181,6 +181,11 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     internal var retryCount = 0
     internal var pendingPreviousTrack: PlayableTrack? = null
     internal var pendingPreviousStartedAt: Long = 0L
+    /** The play the transition handler just handed to the repository, if any. */
+    internal var queuedScrobble: ScrobbleListen? = null
+    /** Plays whose only remaining retry is the repository's offline queue. */
+    internal val repositoryOwnedScrobbles: MutableSet<ScrobbleListen> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var cleanedSourceTitle = ""
     internal var cleanedSourceArtist = ""
     internal var cleanedMetadata = CleanTrackMetadata("", "")

@@ -134,11 +134,20 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
             return
         }
 
-        // If previous track reached threshold before transition but wasn't submitted yet, submit now
+        // If previous track reached threshold before transition but wasn't submitted yet, submit now.
+        // Deferred submits get the same duration/percentage threshold as the live
+        // detector, otherwise skipping a track after 30s but before its threshold
+        // (e.g. 35s into a 4-minute song at 50%) would still hit the history.
         val prev = pendingPreviousTrack
-        if (prev != null && !submissionAttempted && accumulatedMs >= 30_000L) {
+        val deferPreviousScrobble =
+            prev != null && !submissionAttempted &&
+                accumulatedMs >= scrobbleThresholdMs(prev.durationMs ?: 0L, settings)
+        if (prev != null && deferPreviousScrobble) {
             val (prevTitle, prevArtist) = cleanTrackMetadata(prev.title, prev.artist)
             val prevStartedAt = pendingPreviousStartedAt
+            // Remember this listen: a repository retry owned by the detector for
+            // this same play must not post it a second time (see startDetector).
+            queuedScrobble = ScrobbleListen(prevArtist, prevTitle, prev.album, prevStartedAt)
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     scrobbleRepository.scrobble(
@@ -163,6 +172,27 @@ internal fun MusicPlaybackService.detectTransition(state: MusicPlayerState) {
         retryCount = 0
         startedAtEpochSec = System.currentTimeMillis() / 1000
         submissionAttempted = false
+        // A listen still pending from an earlier detection belongs to this play:
+        // hand it over now. Without this, skipping songs faster than the detector
+        // ticks would leave plays that passed their threshold unscrobbled.
+        val carryOver = pendingPreviousTrack
+        if (!deferPreviousScrobble && carryOver != null) {
+            val (carryTitle, carryArtist) = cleanTrackMetadata(carryOver.title, carryOver.artist)
+            val carryStartedAt = pendingPreviousStartedAt
+            queuedScrobble = ScrobbleListen(carryArtist, carryTitle, carryOver.album, carryStartedAt)
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    scrobbleRepository.scrobble(
+                        artist = carryArtist,
+                        track = carryTitle,
+                        album = carryOver.album,
+                        timestampSec = carryStartedAt,
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e("MusicPlaybackService", "Deferred scrobble failed", error)
+                }
+            }
+        }
 
         if (state.isPlaying) {
             announceNowPlaying(state)
@@ -268,9 +298,7 @@ internal fun MusicPlaybackService.startDetector() {
                 if (submissionAttempted) continue
 
                 // Calculate threshold with fallback for streaming tracks where duration is not yet reported
-                val effectiveDuration = if (state.durationMs > 0) state.durationMs else 180_000L
-                val percent = if (settings.scrobblePercent in 25..90) settings.scrobblePercent else 50
-                val threshold = minOf(effectiveDuration * percent / 100, 4 * 60_000L).coerceAtLeast(30_000L)
+                val threshold = scrobbleThresholdMs(state.durationMs, settings)
 
                 if (accumulatedMs < threshold) continue
 
@@ -294,9 +322,20 @@ internal fun MusicPlaybackService.startDetector() {
                             }
                             ScrobbleRepository.Result.NoSessionKey -> Unit
                             is ScrobbleRepository.Result.Failed -> {
-                                if (result.retryable && retryCount < 3 && startedAtEpochSec == submittedStartedAt) {
-                                    retryCount++
-                                    submissionAttempted = false
+                                // Retry ownership stays with ScrobbleRepository: a retryable
+                                // failure was queued for an offline flush, and the repository
+                                // never queues the same listen twice. Resubmitting it from
+                                // here would post the queued copy and a fresh one, so only
+                                // give the submission back to the detector when the repository
+                                // did not take it over — and never for a play we already sent
+                                // once (deferred at transition, or still in the queue).
+                                if (result.retryable) {
+                                    val playKey = ScrobbleListen(cleanArtist, cleanTitle, track.album, submittedStartedAt)
+                                    if (playKey != queuedScrobble && repositoryOwnedScrobbles.add(playKey)) {
+                                        if (startedAtEpochSec == submittedStartedAt) {
+                                            submissionAttempted = false
+                                        }
+                                    }
                                 }
                             }
                         }
