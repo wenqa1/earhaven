@@ -1546,14 +1546,4 @@
     <string name="autoeq_freq_label">频率（Hz）</string>
     <string name="autoeq_gain_label">增益（dB）</string>
     <string name="autoeq_q_label">Q 值</string>
-
-    <!-- 覆盖 Compose Material3 库资源（#82 P2-5）：库自带的中文配置不会被本仓库
-         的 values-zh 命中，中文界面会退回库里的英文默认值。 -->
-    <string name="m3c_bottom_sheet_dismiss_description">关闭面板</string>
-    <string name="m3c_bottom_sheet_drag_handle_description">拖动柄</string>
-    <string name="m3c_bottom_sheet_collapse_description">收起面板</string>
-    <string name="m3c_bottom_sheet_expand_description">展开面板</string>
-    <string name="m3c_bottom_sheet_pane_title">面板</string>
-    <!-- 场景遮罩的关闭标签来自 compose-ui，键名 close_sheet。 -->
-    <string name="close_sheet">关闭面板</string>
 </resources>

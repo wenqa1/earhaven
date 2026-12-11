@@ -57,20 +57,4 @@ class PlayerAccessibilityStringsTest {
         val keys = strings("en").keys.filter { it.startsWith("player_") || it.startsWith("earhaven_player_") }
         assertThat(strings("zh").keys).containsAtLeastElementsIn(keys)
     }
-
-    @Test
-    fun chineseOverridesMaterialSheetLabels() {
-        val file = File("src/main/res/values-zh/strings.xml")
-        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
-        val nodes = root.getElementsByTagName("string")
-        val overrides = buildMap {
-            for (index in 0 until nodes.length) {
-                val element = nodes.item(index) as Element
-                put(element.getAttribute("name"), element.textContent)
-            }
-        }
-        assertThat(overrides["close_sheet"]).isEqualTo("关闭面板")
-        assertThat(overrides["m3c_bottom_sheet_drag_handle_description"]).isEqualTo("拖动柄")
-        assertThat(overrides["m3c_bottom_sheet_dismiss_description"]).isEqualTo("关闭面板")
-    }
 }
