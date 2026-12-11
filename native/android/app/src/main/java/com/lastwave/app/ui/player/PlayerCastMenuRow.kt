@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,9 +42,12 @@ import com.lastwave.app.ui.common.expressivePressScale
 @Composable
 internal fun PlayerCastMenuRow(player: MusicPlayer, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val available = remember(player) { player.initializeCast() }
     var routeButton by remember { mutableStateOf<MediaRouteButton?>(null) }
     val interactionSource = remember { MutableInteractionSource() }
+    // factory is not composable, so resolve the localized label first.
+    val castLabel = stringResource(R.string.player_cast_cd)
     Row(
         modifier
             .fillMaxWidth()
@@ -56,7 +60,7 @@ internal fun PlayerCastMenuRow(player: MusicPlayer, modifier: Modifier = Modifie
                 indication = ripple(),
                 onClick = hapticClick {
                     if (available) routeButton?.performClick()
-                    else Toast.makeText(context, context.getString(R.string.cast_unavailable), Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(context, resources.getString(R.string.cast_unavailable), Toast.LENGTH_SHORT).show()
                 },
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -73,7 +77,7 @@ internal fun PlayerCastMenuRow(player: MusicPlayer, modifier: Modifier = Modifie
                     factory = { viewContext ->
                         MediaRouteButton(viewContext).apply {
                             background = null
-                            contentDescription = "Chromecast"
+                            contentDescription = castLabel
                             CastButtonFactory.setUpMediaRouteButton(viewContext, this)
                             routeButton = this
                         }

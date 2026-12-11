@@ -87,6 +87,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -121,6 +122,7 @@ fun YouTubePlaylistImportScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
@@ -133,19 +135,19 @@ fun YouTubePlaylistImportScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val filename = queryFileName(context, uri) ?: context.getString(R.string.ytimp_default_csv)
+                val filename = queryFileName(context, uri) ?: resources.getString(R.string.ytimp_default_csv)
                 val stream = context.contentResolver.openInputStream(uri)
                 if (stream != null) {
                     viewModel.importCsv(stream, filename) { saved ->
                         onImportSuccess(listOf(saved))
                     }
                 } else {
-                    viewModel.showError(context.getString(R.string.ytimp_file_open_fail))
+                    viewModel.showError(resources.getString(R.string.ytimp_file_open_fail))
                 }
             } catch (error: Exception) {
-                viewModel.showError(context.getString(R.string.ytimp_file_gone))
+                viewModel.showError(resources.getString(R.string.ytimp_file_gone))
             } catch (error: LinkageError) {
-                viewModel.showError(context.getString(R.string.ytimp_file_rom))
+                viewModel.showError(resources.getString(R.string.ytimp_file_rom))
             }
         }
     }
@@ -582,9 +584,9 @@ fun YouTubePlaylistImportScreen(
                                         try {
                                             csvPickerLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "audio/x-mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "*/*"))
                                         } catch (error: Exception) {
-                                            viewModel.showError(context.getString(R.string.ytimp_no_picker))
+                                            viewModel.showError(resources.getString(R.string.ytimp_no_picker))
                                         } catch (error: LinkageError) {
-                                            viewModel.showError(context.getString(R.string.ytimp_pick_rom))
+                                            viewModel.showError(resources.getString(R.string.ytimp_pick_rom))
                                         }
                                     },
                                     enabled = !state.isCsvImporting,

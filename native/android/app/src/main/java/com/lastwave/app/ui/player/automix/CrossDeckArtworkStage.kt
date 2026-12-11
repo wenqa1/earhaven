@@ -23,9 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.lastwave.app.R
 import com.lastwave.app.playback.automix.api.DeckBlendTelemetry
 
 @Composable
@@ -90,7 +92,7 @@ fun CrossDeckArtworkStage(
                         .data(incomingArtworkUrl)
                         .crossfade(true)
                         .build(),
-                    contentDescription = "Incoming Track Artwork",
+                    contentDescription = stringResource(R.string.player_incoming_artwork_cd),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -114,7 +116,7 @@ fun CrossDeckArtworkStage(
                     .data(currentArtworkUrl)
                     .crossfade(true)
                     .build(),
-                contentDescription = "Current Track Artwork",
+                contentDescription = stringResource(R.string.player_current_artwork_cd),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )

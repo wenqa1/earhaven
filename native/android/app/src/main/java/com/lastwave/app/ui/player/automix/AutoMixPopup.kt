@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -67,6 +69,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.PlaybackProgressState
@@ -77,7 +80,6 @@ import com.lastwave.app.playback.automix.api.TransitionStyle
 import com.lastwave.app.ui.common.ExpressiveMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 
@@ -173,12 +175,10 @@ internal fun AutoMixPopupHost(
             ui.dismiss()
         }
     }
-    val availableFlow = remember(telemetry, progressState, trackKey, ui.completedTelemetry, ui.completedAtMs) {
-        progressState.map { ui.canOpen(telemetry, it, trackKey) }.distinctUntilChanged()
+    val progressStateCollected = progressState.collectAsStateWithLifecycle()
+    val available by remember(telemetry, progressState, trackKey, ui.completedTelemetry, ui.completedAtMs) {
+        derivedStateOf { ui.canOpen(telemetry, progressStateCollected.value, trackKey) }
     }
-    val available by availableFlow.collectAsStateWithLifecycle(
-        initialValue = ui.canOpen(telemetry, progressState.value, trackKey),
-    )
     LaunchedEffect(available, isPlayerOpen) {
         if (!available || !isPlayerOpen) ui.dismiss()
     }
@@ -303,7 +303,7 @@ internal fun AutoMixPopupHost(
                                 IconButton(onClick = ui::dismiss) {
                                     Icon(
                                         Icons.Filled.Close,
-                                        contentDescription = "Close AutoMix",
+                                        contentDescription = stringResource(R.string.automix_close_cd),
                                         tint = StudioContent.copy(alpha = 0.7f),
                                         modifier = Modifier.size(20.dp),
                                     )

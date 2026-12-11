@@ -151,11 +151,12 @@ fun EarHavenTheme(
             // fake-bold it on top.
             val context = LocalContext.current
             val defaultFontResolver = LocalFontFamilyResolver.current
-            val fontResolver = remember(context, themeState.useBoldFont, themeState.useCustomFont, defaultFontResolver) {
+            val configuration = LocalConfiguration.current
+            val fontResolver = remember(context, configuration, themeState.useBoldFont, themeState.useCustomFont, defaultFontResolver) {
                 if (themeState.useBoldFont && !themeState.useCustomFont &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ) {
-                    val config = Configuration(context.resources.configuration).apply {
+                    val config = Configuration(configuration).apply {
                         fontWeightAdjustment = BOLD_FONT_BOOST.toInt()
                     }
                     createFontFamilyResolver(context.createConfigurationContext(config))

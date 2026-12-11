@@ -312,7 +312,7 @@ fun ArtistDetailScreen(
         when (val state = uiState) {
             is ArtistUiState.Loading -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ExpressiveLoadingIndicator(message = "Loading $artistName...")
+                    ExpressiveLoadingIndicator(message = stringResource(R.string.art_loading, artistName))
                 }
             }
             is ArtistUiState.Error -> {
@@ -593,7 +593,7 @@ fun ArtistDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Songs (${data.topSongs.size})",
+                                    text = stringResource(R.string.art_songs_count, data.topSongs.size),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -612,15 +612,15 @@ fun ArtistDetailScreen(
                                         ) {
                                             Icon(
                                                 Icons.AutoMirrored.Filled.Sort,
-                                                contentDescription = "Sort songs",
+                                                contentDescription = stringResource(R.string.art_sort_cd),
                                                 modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.primary,
                                             )
                                             Text(
                                                 text = when (songSortOption) {
-                                                    ArtistSongSortOption.MOST_PLAYED -> "Most played"
-                                                    ArtistSongSortOption.RECENT -> "Recent"
-                                                    ArtistSongSortOption.KNOWN -> "Known"
+                                                    ArtistSongSortOption.MOST_PLAYED -> stringResource(R.string.artist_sort_most_played)
+                                                    ArtistSongSortOption.RECENT -> stringResource(R.string.artist_sort_recent)
+                                                    ArtistSongSortOption.KNOWN -> stringResource(R.string.artist_sort_known)
                                                 },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
@@ -641,21 +641,21 @@ fun ArtistDetailScreen(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("Most played", fontWeight = if (songSortOption == ArtistSongSortOption.MOST_PLAYED) FontWeight.Bold else FontWeight.Normal) },
+                                            text = { Text(stringResource(R.string.artist_sort_most_played), fontWeight = if (songSortOption == ArtistSongSortOption.MOST_PLAYED) FontWeight.Bold else FontWeight.Normal) },
                                             onClick = {
                                                 songSortOption = ArtistSongSortOption.MOST_PLAYED
                                                 sortMenuExpanded = false
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Recent", fontWeight = if (songSortOption == ArtistSongSortOption.RECENT) FontWeight.Bold else FontWeight.Normal) },
+                                            text = { Text(stringResource(R.string.artist_sort_recent), fontWeight = if (songSortOption == ArtistSongSortOption.RECENT) FontWeight.Bold else FontWeight.Normal) },
                                             onClick = {
                                                 songSortOption = ArtistSongSortOption.RECENT
                                                 sortMenuExpanded = false
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Songs that I know", fontWeight = if (songSortOption == ArtistSongSortOption.KNOWN) FontWeight.Bold else FontWeight.Normal) },
+                                            text = { Text(stringResource(R.string.artist_sort_known), fontWeight = if (songSortOption == ArtistSongSortOption.KNOWN) FontWeight.Bold else FontWeight.Normal) },
                                             onClick = {
                                                 songSortOption = ArtistSongSortOption.KNOWN
                                                 sortMenuExpanded = false
@@ -821,7 +821,7 @@ fun ArtistDetailScreen(
                     if (data.singles.isNotEmpty()) {
                         item(key = "singles_header") {
                             Text(
-                                text = "Singles & EPs",
+                                text = stringResource(R.string.art_singles_eps),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
@@ -1017,7 +1017,7 @@ fun ArtistDetailScreen(
                                     ) {
                                         Icon(
                                             Icons.Filled.Fullscreen,
-                                            contentDescription = "Expand Fullscreen",
+                                            contentDescription = stringResource(R.string.art_expand_fullscreen_cd),
                                             tint = if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
                                             modifier = Modifier.size(22.dp),
                                         )
@@ -1032,7 +1032,7 @@ fun ArtistDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (showHeaderVideo) Icons.Filled.SmartDisplay else Icons.Filled.Image,
-                                        contentDescription = if (showHeaderVideo) "Show Photo" else "Show Motion Video",
+                                        contentDescription = if (showHeaderVideo) stringResource(R.string.art_show_photo_cd) else stringResource(R.string.art_show_motion_video_cd),
                                         tint = if (showHeaderVideo) MaterialTheme.colorScheme.primary else if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -1119,7 +1119,7 @@ fun ArtistDetailScreen(
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.art_back_cd),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp),
                         )
@@ -1130,7 +1130,7 @@ fun ArtistDetailScreen(
                         color = Color.Black.copy(alpha = 0.45f),
                     ) {
                         Text(
-                            "Artist Motion",
+                            stringResource(R.string.art_motion_badge),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = 0.9f),

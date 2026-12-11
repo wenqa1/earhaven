@@ -124,7 +124,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -302,16 +302,16 @@ internal fun FeedLoadingSkeleton() {
 
 @Composable
 internal fun FeedFooter(lastUpdatedMillis: Long) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val label = remember(lastUpdatedMillis) {
-        if (lastUpdatedMillis <= 0L) context.getString(R.string.feed_footer_default)
+        if (lastUpdatedMillis <= 0L) resources.getString(R.string.feed_footer_default)
         else try {
             val time = java.time.Instant.ofEpochMilli(lastUpdatedMillis)
                 .atZone(java.time.ZoneId.systemDefault())
                 .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
-            context.getString(R.string.feed_footer_updated, time)
+            resources.getString(R.string.feed_footer_updated, time)
         } catch (_: Exception) {
-            context.getString(R.string.feed_footer_default)
+            resources.getString(R.string.feed_footer_default)
         }
     }
     Box(

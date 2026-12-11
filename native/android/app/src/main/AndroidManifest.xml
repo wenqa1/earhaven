@@ -367,9 +367,12 @@
 
         <!-- WorkManager's boot/time-change rescheduler (see RECEIVE_BOOT_COMPLETED
              above). Disabled by default and only toggled by WorkManager, which
-             tolerates the component being absent. -->
+             tolerates the component being absent. The class does exist in the
+             transitive WorkManager dependency; lint's MissingClass is a false
+             positive on a tools:node="remove" node, so ignore just that check. -->
         <receiver
             android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
+            tools:ignore="MissingClass"
             tools:node="remove" />
 
     </application>
