@@ -372,9 +372,11 @@ fun AutoEqScreen(
                 }
                 val current = device
                 if (current != null) {
-                    val currentLabel = when (current.key) {
-                        "speaker" -> stringResource(R.string.autoeq_device_speaker)
-                        "wired" -> stringResource(R.string.autoeq_device_wired)
+                    val currentLabel = when {
+                        current.key == "speaker" -> stringResource(R.string.autoeq_device_speaker)
+                        current.key == "wired" &&
+                            (current.label.isBlank() || current.label == "Wired headphones") ->
+                            stringResource(R.string.autoeq_device_wired)
                         else -> current.label
                     }
                     FilledTonalButton(onClick = { viewModel.saveForCurrentDevice() }, enabled = state.settings.filters.isNotEmpty()) {
@@ -386,10 +388,13 @@ fun AutoEqScreen(
                 deviceProfiles.forEach { (key, saved) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
-                            val savedLabel = when (key) {
-                                "speaker" -> stringResource(R.string.autoeq_device_speaker)
-                                "wired" -> stringResource(R.string.autoeq_device_wired)
-                                else -> deviceLabels[key] ?: key
+                            val storedLabel = deviceLabels[key]
+                            val savedLabel = when {
+                                key == "speaker" -> stringResource(R.string.autoeq_device_speaker)
+                                key == "wired" &&
+                                    (storedLabel.isNullOrBlank() || storedLabel == "Wired headphones") ->
+                                    stringResource(R.string.autoeq_device_wired)
+                                else -> storedLabel ?: key
                             }
                             Text(savedLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
