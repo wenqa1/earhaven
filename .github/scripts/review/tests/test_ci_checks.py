@@ -3,7 +3,7 @@ import plistlib
 import tempfile
 import unittest
 
-from ci_checks import ios_minimum, job_gate, lint_report, plan
+from ci_checks import empty_files, ios_minimum, job_gate, lint_report, plan
 
 
 class NativeCITests(unittest.TestCase):
@@ -38,3 +38,12 @@ class NativeCITests(unittest.TestCase):
             report.write_text('<issues><issue severity="Error" category="Security"/></issues>', encoding="utf-8")
             with self.assertRaises(ValueError):
                 lint_report(report)
+
+    def test_empty_tracked_files_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            empty = Path(directory) / "empty.txt"
+            empty.touch()
+            filled = Path(directory) / "filled.txt"
+            filled.write_text("content", encoding="utf-8")
+            self.assertEqual(empty_files([str(empty), str(filled)]), [str(empty)])
+            self.assertEqual(empty_files([str(filled)]), [])

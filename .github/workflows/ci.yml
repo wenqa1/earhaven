@@ -40,6 +40,10 @@ jobs:
         env:
           PYTHONPATH: .github/scripts/review
         run: python -m unittest discover -s .github/scripts/review/tests -v
+      - name: Check Android resource consistency
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python .github/scripts/review/resource_checks.py
       - name: Validate workflow syntax
         shell: bash
         run: |
@@ -96,6 +100,10 @@ jobs:
             echo 'Tracked files match repository ignore rules.' >&2
             exit 1
           fi
+      - name: Reject empty tracked files
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python .github/scripts/review/ci_checks.py empty-files
       - name: Scan reachable history for credentials
         run: |
           set -euo pipefail
