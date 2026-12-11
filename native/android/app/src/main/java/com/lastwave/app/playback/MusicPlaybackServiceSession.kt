@@ -419,7 +419,8 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                     // track whose media id is the same as the one before.
                     .putString(
                         MediaMetadataCompat.METADATA_KEY_MEDIA_ID,
-                        track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) } ?: state.currentIndex.toString(),
+                        track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it, originOsMediaIdSalt) }
+                            ?: state.currentIndex.toString(),
                     )
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, publishedTrack?.title.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, publishedTrack?.artist.orEmpty())

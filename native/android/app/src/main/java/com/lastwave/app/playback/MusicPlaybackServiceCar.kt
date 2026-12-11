@@ -129,7 +129,7 @@ internal fun MusicPlaybackService.isAllowedMediaClient(clientPackageName: String
 internal fun MusicPlaybackService.publishOriginOsLyrics(state: MusicPlayerState) {
         if (!OriginOsMusicCard.isSupportedDevice()) return
         val track = state.current
-        val mediaId = track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it) }
+        val mediaId = track?.let { OriginOsMusicCard.mediaIdOf(state.currentIndex, it, originOsMediaIdSalt) }
         if (mediaId == originLyricsMediaId) return
         originLyricsMediaId = mediaId
         originLyricsJob?.cancel()

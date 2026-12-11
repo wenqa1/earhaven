@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -37,6 +40,11 @@ data class PlaylistMirrorFile(
     val type: String = MIRROR_TYPE,
     val schemaVersion: Int = MIRROR_SCHEMA,
     val updatedAtMillis: Long,
+    /**
+     * HMAC-SHA256 of the rest of this file, keyed by a private per-install
+     * secret. Snapshots without a valid signature are not auto-restored.
+     */
+    val installSignature: String? = null,
     val playlists: List<PlaylistMirrorEntry>,
 )
 
@@ -58,7 +66,11 @@ class PlaylistPublicMirror @Inject constructor(
             return@withLock 0
         }
 
-        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(::decode, PlaylistMirrorFile::updatedAtMillis)
+        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(
+            ::decode,
+            PlaylistMirrorFile::updatedAtMillis,
+            ::isFromThisInstall,
+        )
         recovery.exceptionOrNull()?.let { Log.w(TAG, "Playlist JSON recovery failed", it) }
         val mirror = recovery.getOrNull() ?: return@withLock 0
 
@@ -97,6 +109,29 @@ class PlaylistPublicMirror @Inject constructor(
         null
     }
 
+    /**
+     * Automatic recovery only trusts a public snapshot this install wrote.
+     * The signature covers the whole file except itself, so copying it over
+     * edited playlists or timestamps does not pass. The explicit import path
+     * keeps accepting snapshots from other installs.
+     */
+    private fun isFromThisInstall(file: PlaylistMirrorFile): Boolean {
+        val signature = file.installSignature ?: return false
+        val expected = try {
+            playlistMirrorSignature(
+                fileExportHelper.playlistMirrorSigningSecret(),
+                json.encodeToString(file.copy(installSignature = null)),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Playlist snapshot signature check failed", e)
+            return false
+        }
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            signature.toByteArray(Charsets.UTF_8),
+        )
+    }
+
     internal suspend fun snapshotForExport(): String = encodeMirror(dao.getAll())
 
     /** User-initiated only (Export backup): also copies the library to Downloads. */
@@ -107,7 +142,7 @@ class PlaylistPublicMirror @Inject constructor(
         fileExportHelper.writePublicPlaylistMirror(encodeMirror(entities))
 
     private fun encodeMirror(entities: List<SavedPlaylistEntity>): String {
-        val mirror = PlaylistMirrorFile(
+        val unsigned = PlaylistMirrorFile(
             updatedAtMillis = System.currentTimeMillis(),
             playlists = entities.map { entity ->
                 PlaylistMirrorEntry(
@@ -125,7 +160,11 @@ class PlaylistPublicMirror @Inject constructor(
                 )
             },
         )
-        return json.encodeToString(mirror)
+        val signature = playlistMirrorSignature(
+            fileExportHelper.playlistMirrorSigningSecret(),
+            json.encodeToString(unsigned),
+        )
+        return json.encodeToString(unsigned.copy(installSignature = signature))
     }
 
     private fun PlaylistMirrorEntry.toEntity() = SavedPlaylistEntity(
@@ -139,4 +178,16 @@ class PlaylistPublicMirror @Inject constructor(
         customCoverUri = customCoverUri,
         isPinned = isPinned,
     )
+}
+
+/**
+ * HMAC-SHA256 of [payload] with the install's playlist signing secret, as
+ * lowercase hex. The secret never goes into the public snapshot.
+ */
+internal fun playlistMirrorSignature(secret: String, payload: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+    return mac.doFinal(payload.toByteArray(Charsets.UTF_8)).joinToString("") { byte ->
+        "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xFF)
+    }
 }

@@ -52,6 +52,7 @@ class FileExportHelper @Inject constructor(
         private const val MIRROR_PREFS = "playlist_file_mirror"
         private const val PRIVATE_MIRROR_DIR = "playlist-mirror"
         private const val MIRROR_URI_KEY = "persisted_uri"
+        private const val INSTALL_SECRET_KEY = "install_secret"
     }
 
     private fun documentsDir(): File {
@@ -385,27 +386,41 @@ class FileExportHelper @Inject constructor(
         }
     }
 
+    /**
+     * One place a recovery snapshot can come from. Private storage and a
+     * document the user picked earlier are [trusted]; the public Downloads
+     * copies can be written by any app and need this install's signature.
+     */
+    private class SnapshotSource(
+        val read: suspend () -> String?,
+        val trusted: Boolean = false,
+    )
+
     /** Recover from private snapshots first, including an empty library written by a clear. */
     internal suspend fun <T : Any> readPlaylistRecoverySnapshot(
         decode: (String) -> T?,
         updatedAtMillis: (T) -> Long,
+        isFromThisInstall: (T) -> Boolean,
     ): Result<T?> = withContext(Dispatchers.IO) {
         val privateSnapshot = readNewestPlaylistSnapshot(
             decode,
             updatedAtMillis,
-            { readPrivateMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME) },
-            { readPrivateMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME) },
+            isFromThisInstall,
+            SnapshotSource({ readPrivateMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME) }, trusted = true),
+            SnapshotSource({ readPrivateMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME) }, trusted = true),
         )
         if (privateSnapshot.getOrNull() != null) return@withContext privateSnapshot
 
         val externalSnapshot = readNewestPlaylistSnapshot(
             decode,
             updatedAtMillis,
-            { readPublicMirror(PLAYLIST_MIRROR_FILENAME, PUBLIC_EXPORT_SUBDIR) },
-            { readPublicMirror(PLAYLIST_RECOVERY_FILENAME, PUBLIC_EXPORT_SUBDIR) },
-            { persistedPlaylistMirrorUri()?.let { readTextFromUri(it) } },
-            { readPublicMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME, LEGACY_EXPORT_SUBDIR) },
-            { readPublicMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME, LEGACY_EXPORT_SUBDIR) },
+            isFromThisInstall,
+            // Any app may write these public files: only restore our own.
+            SnapshotSource({ readPublicMirror(PLAYLIST_MIRROR_FILENAME, PUBLIC_EXPORT_SUBDIR) }),
+            SnapshotSource({ readPublicMirror(PLAYLIST_RECOVERY_FILENAME, PUBLIC_EXPORT_SUBDIR) }),
+            SnapshotSource({ persistedPlaylistMirrorUri()?.let { readTextFromUri(it) } }, trusted = true),
+            SnapshotSource({ readPublicMirror(PRIVATE_PLAYLIST_MIRROR_FILENAME, LEGACY_EXPORT_SUBDIR) }),
+            SnapshotSource({ readPublicMirror(PRIVATE_PLAYLIST_RECOVERY_FILENAME, LEGACY_EXPORT_SUBDIR) }),
         )
         if (externalSnapshot.isSuccess && externalSnapshot.getOrNull() == null) privateSnapshot else externalSnapshot
     }
@@ -413,14 +428,16 @@ class FileExportHelper @Inject constructor(
     private suspend fun <T : Any> readNewestPlaylistSnapshot(
         decode: (String) -> T?,
         updatedAtMillis: (T) -> Long,
-        vararg candidates: suspend () -> String?,
+        isFromThisInstall: (T) -> Boolean,
+        vararg sources: SnapshotSource,
     ): Result<T?> {
         var newest: T? = null
         var firstFailure: Exception? = null
-        for (read in candidates) {
+        for (source in sources) {
             try {
-                val content = read() ?: continue
+                val content = source.read() ?: continue
                 val snapshot = decode(content) ?: throw IOException("Invalid playlist snapshot")
+                if (!source.trusted && !isFromThisInstall(snapshot)) continue
                 if (newest == null || updatedAtMillis(snapshot) > updatedAtMillis(newest)) {
                     newest = snapshot
                 }
@@ -440,6 +457,20 @@ class FileExportHelper @Inject constructor(
         } else {
             readMirrorViaLegacyFile(filename, subdir)
         }
+
+    /**
+     * Random per-install secret used to sign playlist snapshots. The public
+     * Downloads copies are writable by other apps, so automatic recovery only
+     * accepts content whose HMAC was made with this secret. It never leaves
+     * app-private storage and is cleared with the app's data.
+     */
+    fun playlistMirrorSigningSecret(): String {
+        val prefs = context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
+        prefs.getString(INSTALL_SECRET_KEY, null)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val secret = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(INSTALL_SECRET_KEY, secret).apply()
+        return secret
+    }
 
     /** Keeps a mirror selected via ACTION_OPEN_DOCUMENT available for recovery. */
     fun rememberPlaylistMirrorUri(uri: Uri) {
