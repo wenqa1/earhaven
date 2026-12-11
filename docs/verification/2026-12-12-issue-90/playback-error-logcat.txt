@@ -1,0 +1,4 @@
+12-12 03:59:35.548  4961  8924 I LastWaveResolver: [RESOLVE_FAILED] trackId=UvFpKXH-SZw youtubeVideoId=UvFpKXH-SZw durationMs=-1 elapsedMs=808 error=IOException message=Unable to resolve a playable audio stream for UvFpKXH-SZw
+12-12 03:59:36.885  4961  5256 I LastWaveResolver: [RESOLVE_FAILED] trackId=UvFpKXH-SZw youtubeVideoId=UvFpKXH-SZw durationMs=-1 elapsedMs=769 error=IOException message=Unable to resolve a playable audio stream for UvFpKXH-SZw
+12-12 03:59:37.679  4961  5256 I LastWaveResolver: [RESOLVE_FAILED] trackId=UvFpKXH-SZw youtubeVideoId=UvFpKXH-SZw durationMs=-1 elapsedMs=792 error=IOException message=Unable to resolve a playable audio stream for UvFpKXH-SZw
+12-12 04:01:45.762  9157  9258 I LastWaveResolver: [RESOLVE_FAILED] trackId=O1RAUOLTzBc youtubeVideoId=O1RAUOLTzBc durationMs=138000 elapsedMs=1332 error=IOException message=Unable to resolve a playable audio stream for O1RAUOLTzBc
