@@ -80,7 +80,7 @@ internal object OriginOsMusicCard {
         _playerLyrics.value = PlayerLyrics(trackKeyOf(track), lines)
     }
 
-    /** Identifies a track the same way [mediaIdOf] does, without its queue index. */
+    /** Matches the lyrics screen's track to the card's track. Never sent outside the app. */
     fun trackKeyOf(track: PlayableTrack): String = track.videoId ?: "${track.title}|${track.artist}"
 
     /** Only vivo / iQOO run the card; other phones never fetch lyrics for it. */
@@ -134,16 +134,66 @@ internal object OriginOsMusicCard {
 
     private const val QUEUE_PREFIX = "queue:"
 
+    /** Private preferences holding the per-install media-id salt. */
+    private const val MEDIA_ID_SALT_PREFS = "originos_media_ids"
+    private const val MEDIA_ID_SALT_KEY = "install_salt"
+
     fun isList(parentId: String) = parentId == LIST_CURRENT || parentId == LIST_FAVORITE || parentId == LIST_LOCAL
 
     /**
      * Media id of a queue entry. The card only notices a new track when the
      * media id changes, and the queue index alone stays the same as a new
-     * queue starts, so the track is part of it.
+     * queue starts, so the entry is part of it.
+     *
+     * Entries with a video id keep the id they always had. For every other
+     * entry (local audio, local video, podcasts, WebDAV) the title and artist
+     * never enter the id: the session is exported to every media browser
+     * client, and a 32-bit hash of `title|artist` can be reversed from a
+     * wordlist. Their id is a SHA-256 digest of fields that do not name the
+     * file, keyed with [installSalt], a random per-install secret. The same
+     * entry and salt always produce the same id, so browse clients see stable
+     * ids for a session.
      */
-    fun mediaIdOf(index: Int, track: PlayableTrack): String {
-        val identity = trackKeyOf(track)
-        return "$QUEUE_PREFIX$index:${Integer.toHexString(identity.hashCode())}"
+    fun mediaIdOf(index: Int, track: PlayableTrack, installSalt: String): String {
+        val videoId = track.videoId
+        val identity = if (videoId != null) {
+            Integer.toHexString(videoId.hashCode())
+        } else {
+            privateQueueIdentity(index, track, installSalt)
+        }
+        return "$QUEUE_PREFIX$index:$identity"
+    }
+
+    /** Non-reversible id for an entry whose title must not leave the app. */
+    private fun privateQueueIdentity(index: Int, track: PlayableTrack, installSalt: String): String {
+        val input = buildString {
+            append(installSalt).append('\u0000')
+            append(index).append('\u0000')
+            append(track.mediaType.name).append('\u0000')
+            append(track.playbackUrl.orEmpty()).append('\u0000')
+            append(track.internalTrackId.orEmpty()).append('\u0000')
+            append(track.showId.orEmpty()).append('\u0000')
+            append(track.durationMs ?: -1L).append('\u0000')
+            append(track.trackNumber ?: -1)
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { byte ->
+            "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xFF)
+        }
+    }
+
+    /**
+     * Random per-install secret for [mediaIdOf], created on first use and kept
+     * in the app's private preferences. Other apps can bind to the exported
+     * media browser service but cannot read this file.
+     */
+    fun installSalt(context: android.content.Context): String {
+        val prefs = context.getSharedPreferences(MEDIA_ID_SALT_PREFS, android.content.Context.MODE_PRIVATE)
+        prefs.getString(MEDIA_ID_SALT_KEY, null)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val salt = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(MEDIA_ID_SALT_KEY, salt).apply()
+        return salt
     }
 
     /** The `queue:index` media id the Android Auto library plays, for a [mediaIdOf] one. */

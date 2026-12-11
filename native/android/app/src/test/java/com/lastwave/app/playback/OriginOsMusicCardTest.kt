@@ -11,6 +11,13 @@ import org.junit.Test
 class OriginOsMusicCardTest {
 
     private val song = PlayableTrack(title = "Song", artist = "Artist", videoId = "abcdefghijk")
+    private val salt = "test-install-salt"
+    private val localFile = PlayableTrack(
+        title = "Private file title",
+        artist = "Private artist",
+        playbackUrl = "content://media/external/audio/media/42",
+        durationMs = 90_000L,
+    )
 
     // --- loop mode ---------------------------------------------------------------
 
@@ -57,12 +64,44 @@ class OriginOsMusicCardTest {
     @Test
     fun aNewQueueStartingAtTheSameIndexStillChangesTheMediaId() {
         val other = song.copy(title = "Other song", videoId = "kjihgfedcba")
-        assertThat(OriginOsMusicCard.mediaIdOf(0, song)).isNotEqualTo(OriginOsMusicCard.mediaIdOf(0, other))
+        assertThat(OriginOsMusicCard.mediaIdOf(0, song, salt))
+            .isNotEqualTo(OriginOsMusicCard.mediaIdOf(0, other, salt))
+        val otherFile = localFile.copy(playbackUrl = "content://media/external/audio/media/43")
+        assertThat(OriginOsMusicCard.mediaIdOf(0, localFile, salt))
+            .isNotEqualTo(OriginOsMusicCard.mediaIdOf(0, otherFile, salt))
     }
 
     @Test
     fun aMediaIdOfTheCardPlaysTheQueueEntryAtItsIndex() {
-        assertThat(OriginOsMusicCard.queueMediaIdOf(OriginOsMusicCard.mediaIdOf(12, song))).isEqualTo("queue:12")
+        assertThat(OriginOsMusicCard.queueMediaIdOf(OriginOsMusicCard.mediaIdOf(12, song, salt))).isEqualTo("queue:12")
+        assertThat(OriginOsMusicCard.queueMediaIdOf(OriginOsMusicCard.mediaIdOf(12, localFile, salt))).isEqualTo("queue:12")
+    }
+
+    @Test
+    fun remoteTracksKeepTheirExistingMediaId() {
+        assertThat(OriginOsMusicCard.mediaIdOf(0, song, salt))
+            .isEqualTo("queue:0:${Integer.toHexString("abcdefghijk".hashCode())}")
+    }
+
+    @Test
+    fun theSameLocalEntryKeepsTheSameMediaIdAcrossCalls() {
+        assertThat(OriginOsMusicCard.mediaIdOf(3, localFile, salt))
+            .isEqualTo(OriginOsMusicCard.mediaIdOf(3, localFile.copy(), salt))
+    }
+
+    @Test
+    fun localMediaIdsDoNotLeakTheLegacyTitleArtistHash() {
+        val legacyHash = Integer.toHexString("Private file title|Private artist".hashCode())
+        val mediaId = OriginOsMusicCard.mediaIdOf(0, localFile, salt)
+        assertThat(mediaId).isNotEqualTo("queue:0:$legacyHash")
+        assertThat(mediaId).doesNotContain("Private file title")
+        assertThat(mediaId).doesNotContain("Private artist")
+    }
+
+    @Test
+    fun localMediaIdsChangeWithTheInstallSalt() {
+        assertThat(OriginOsMusicCard.mediaIdOf(0, localFile, salt))
+            .isNotEqualTo(OriginOsMusicCard.mediaIdOf(0, localFile, "another-install-salt"))
     }
 
     @Test

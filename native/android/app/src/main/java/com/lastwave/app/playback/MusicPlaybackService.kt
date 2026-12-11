@@ -159,6 +159,8 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     /** Feeds synced lyrics to the OriginOS music card / Origin Island (vivo only). */
     internal var originLyricsJob: Job? = null
     internal var originLyricsMediaId: String? = null
+    /** Random per-install secret that keeps local file names out of exported media ids. */
+    internal val originOsMediaIdSalt: String by lazy { OriginOsMusicCard.installSalt(this) }
     internal var artworkUrl: String? = null
     internal var artworkBitmap: Bitmap? = null
     /**
@@ -452,7 +454,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                         MediaBrowserCompat.MediaItem(
                             MediaDescriptionCompat.Builder()
                                 // Matches the media id of the metadata, so the card marks what plays.
-                                .setMediaId(OriginOsMusicCard.mediaIdOf(index, track))
+                                .setMediaId(OriginOsMusicCard.mediaIdOf(index, track, originOsMediaIdSalt))
                                 .setTitle(presentationTrack.title)
                                 .setSubtitle(presentationTrack.artist)
                                 .build(),
