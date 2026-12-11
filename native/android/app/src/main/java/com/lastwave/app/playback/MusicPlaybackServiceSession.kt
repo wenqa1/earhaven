@@ -391,12 +391,23 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         // name inside the app but only expose a generic label to the system.
         val publishedTrack = if (isPrivate) publicTrack else presentationState.current
         val isLiked = !isPrivate && track != null && trackLikeController.isLiked(track)
+        // Android 13+ draws its media card from the session metadata, not the
+        // notification's content text, so the armed sleep-timer mode has to
+        // ride in the published metadata too. It is appended to the artist
+        // line (the only secondary line every host renders) and mirrored in
+        // the display subtitle for hosts that show one.
+        val timerMode = sleepTimerModeLabel(this, state)
+        val sessionArtist = listOfNotNull(
+            publishedTrack?.artist?.takeIf(String::isNotBlank),
+            timerMode,
+        ).joinToString(" · ")
         val signature = buildString {
             append(isPrivate).append('|')
             append(state.currentIndex).append('|')
             append(presentationState.current?.title).append('|')
-            append(presentationState.current?.artist).append('|')
+            append(sessionArtist).append('|')
             append(presentationState.current?.album).append('|')
+            append(timerMode).append('|')
             append(state.durationMs).append('|')
             append(playbackState).append('|')
             append(state.shuffleEnabled).append('|')
@@ -423,7 +434,8 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                             ?: state.currentIndex.toString(),
                     )
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, publishedTrack?.title.orEmpty())
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, publishedTrack?.artist.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, sessionArtist)
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, timerMode.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, publishedTrack?.album.orEmpty())
                     .apply {
                         // Same artwork keys Media3 (and SimpMusic) publish: the
