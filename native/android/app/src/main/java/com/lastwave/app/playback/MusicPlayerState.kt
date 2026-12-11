@@ -232,6 +232,21 @@ internal data class PersistedPlaybackSession(
     val shuffleOrder: List<Int> = emptyList(),
 )
 
+/** Where the resumable queue is kept; the stores are mutually exclusive. */
+internal enum class PlaybackSessionStore { PREFERENCES, FN_MUSIC }
+
+/**
+ * The store allowed to persist [queue], or null when the queue must stay
+ * in-memory. WebDAV keeps its existing no-persist behaviour; FnOS Music
+ * queues go through the encrypted no-backup record instead.
+ */
+internal fun playbackSessionStore(queue: List<PlayableTrack>): PlaybackSessionStore? = when {
+    queue.isEmpty() -> null
+    queue.any(PlayableTrack::isWebDavTrack) -> null
+    queue.any(PlayableTrack::isFnMusicTrack) -> PlaybackSessionStore.FN_MUSIC
+    else -> PlaybackSessionStore.PREFERENCES
+}
+
 @androidx.compose.runtime.Immutable
 data class MusicPlayerState(
     val connected: Boolean = true,

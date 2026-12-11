@@ -164,6 +164,57 @@ class PlaybackSessionRecoveryTest {
     }
 
     @Test
+    fun `fn music queues use the encrypted store while webdav keeps the no-persist rule`() {
+        val fnMusic = PlayableTrack(
+            title = "Private Song",
+            artist = "Listener",
+            playbackUrl = "earhaven-fnmusic://connection/track-one",
+        )
+        val webDav = PlayableTrack(
+            title = "NAS Song",
+            artist = "Listener",
+            playbackUrl = "earhaven-webdav://connection/Music/song.flac",
+        )
+        val online = PlayableTrack(title = "Online Song", artist = "Artist", videoId = "vid1")
+        val local = PlayableTrack(
+            title = "Local Song",
+            artist = "Artist",
+            playbackUrl = "/data/user/0/test/files/music/song.flac",
+        )
+
+        assertThat(playbackSessionStore(listOf(fnMusic))).isEqualTo(PlaybackSessionStore.FN_MUSIC)
+        assertThat(playbackSessionStore(listOf(fnMusic, local))).isEqualTo(PlaybackSessionStore.FN_MUSIC)
+        assertThat(playbackSessionStore(listOf(webDav))).isNull()
+        assertThat(playbackSessionStore(listOf(fnMusic, webDav))).isNull()
+        assertThat(playbackSessionStore(listOf(online, local))).isEqualTo(PlaybackSessionStore.PREFERENCES)
+        assertThat(playbackSessionStore(emptyList())).isNull()
+    }
+
+    @Test
+    fun `fn music queue keeps its private reference and no server address through a session round trip`() {
+        val reference = "earhaven-fnmusic://connection/track-one"
+        val track = PlayableTrack(
+            title = "Rain",
+            artist = "Listener",
+            playbackUrl = reference,
+            durationMs = 210_000L,
+        )
+        val session = PersistedPlaybackSession(
+            queue = listOf(track),
+            currentIndex = 0,
+            positionMs = 30_000L,
+            sourceLabel = "FnOS Music",
+        )
+
+        val encoded = json.encodeToString(PersistedPlaybackSession.serializer(), session)
+        val decoded = json.decodeFromString(PersistedPlaybackSession.serializer(), encoded)
+
+        assertThat(decoded.queue.single().playbackUrl).isEqualTo(reference)
+        assertThat(decoded.positionMs).isEqualTo(30_000L)
+        assertThat(encoded).doesNotContain("https://")
+    }
+
+    @Test
     fun `empty track list is identified as empty`() {
         val session = PersistedPlaybackSession(
             queue = emptyList(),

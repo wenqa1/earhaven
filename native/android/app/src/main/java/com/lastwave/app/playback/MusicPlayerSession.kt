@@ -26,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import com.lastwave.app.data.local.musicHapticsConfig
 import com.lastwave.app.data.localmusic.importedVideoDirectory
+import com.lastwave.app.data.fnmusic.FnMusicException
 import com.lastwave.app.data.lyrics.LyricLine
 import com.lastwave.app.data.lyrics.LyricsResult
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -148,7 +149,31 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 
-internal fun MusicPlayer.restorePlaybackSession(): Boolean {
+internal fun MusicPlayer.restorePlaybackSession(): Boolean =
+        restoreFnMusicPlaybackSession() ?: restorePreferencesPlaybackSession()
+
+/**
+ * Reads the queue encrypted with the FnOS Music session key. Returns null
+ * when no record exists so the shared-preferences session can be tried. A
+ * damaged record is deleted rather than retried on every launch.
+ */
+private fun MusicPlayer.restoreFnMusicPlaybackSession(): Boolean? {
+        val raw = try {
+            fnMusicRepository.loadPlaybackQueue()
+        } catch (_: FnMusicException) {
+            runCatching { fnMusicRepository.clearPlaybackQueue() }
+            return null
+        } ?: return null
+        val session = runCatching {
+            persistenceJson.decodeFromString<PersistedPlaybackSession>(raw)
+        }.getOrElse {
+            runCatching { fnMusicRepository.clearPlaybackQueue() }
+            return null
+        }
+        return restorePersistedPlaybackSession(session, PlaybackSessionStore.FN_MUSIC)
+    }
+
+private fun MusicPlayer.restorePreferencesPlaybackSession(): Boolean {
         val raw = playbackPreferences.getString(PLAYBACK_SESSION_KEY, null) ?: return false
         val session = runCatching {
             persistenceJson.decodeFromString<PersistedPlaybackSession>(raw)
@@ -156,6 +181,13 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             clearPersistedPlaybackSession()
             return false
         }
+        return restorePersistedPlaybackSession(session, PlaybackSessionStore.PREFERENCES)
+    }
+
+private fun MusicPlayer.restorePersistedPlaybackSession(
+        session: PersistedPlaybackSession,
+        store: PlaybackSessionStore,
+    ): Boolean {
         val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
         val restoredEntries = session.queue.withIndex()
             .filter { (_, track) ->
@@ -167,9 +199,14 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             val isLocal = it.playbackUrl?.let { url ->
                 url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
             } == true
-            if (isLocal) it else it.copy(playbackUrl = null, playbackMimeType = null)
+            // FnOS Music references are only meaningful through the encrypted
+            // session; every other remote URL is re-resolved after a restart.
+            if (isLocal || (store == PlaybackSessionStore.FN_MUSIC && it.isFnMusicTrack())) it
+            else it.copy(playbackUrl = null, playbackMimeType = null)
         }
-        if (restoredQueue.isEmpty()) {
+        if (restoredQueue.isEmpty() ||
+            (store == PlaybackSessionStore.FN_MUSIC && restoredQueue.none(PlayableTrack::isFnMusicTrack))
+        ) {
             clearPersistedPlaybackSession()
             return false
         }
@@ -209,6 +246,14 @@ internal fun MusicPlayer.restorePlaybackSession(): Boolean {
             durationMs = restoredDuration,
             shuffleOrder = session.shuffleOrder.takeIf { restoredEntries.size == session.queue.size }.orEmpty(),
         )
+        persistedQueueStore = store
+        if (store == PlaybackSessionStore.FN_MUSIC) {
+            // The queue lives in exactly one store; the preferences record,
+            // if any, belongs to an older queue.
+            synchronized(playbackPersistenceLock) {
+                playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
+            }
+        }
         restoredTrack.videoId?.takeIf(String::isNotBlank)?.let { videoId ->
             applicationScope.launch(Dispatchers.IO) { innerTube.warmPlaybackCipher(videoId) }
         }
@@ -257,16 +302,20 @@ internal fun MusicPlayer.persistPlaybackSession() {
             snapshot.current?.let(::listOf).orEmpty()
         }
         localVideoUriPermissions.updateActiveQueue(sourceQueue)
-        // NAS paths and temporary video documents are not reopened on a cold start.
-        if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isPrivateRemoteTrack)) return
+        // NAS paths and temporary video documents are not reopened on a cold
+        // start. WebDAV queues keep their existing no-persist behaviour; FnOS
+        // Music queues go to the encrypted no-backup record instead.
+        val store = playbackSessionStore(sourceQueue) ?: return
         val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
         if (sourceQueue.any { it.isLocalVideo() && it.savedVideoFile(savedVideoDirectory) == null }) {
             persistenceGeneration++
             playbackPersistenceJob?.cancel()
             playbackPersistenceJob = null
             lastPersistedSignature = ""
+            persistedQueueStore = null
             synchronized(playbackPersistenceLock) {
                 playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
+                runCatching { fnMusicRepository.clearPlaybackQueue() }
             }
             localVideoUriPermissions.updateSavedQueue(emptyList())
             return
@@ -282,7 +331,10 @@ internal fun MusicPlayer.persistPlaybackSession() {
             val isLocal = it.playbackUrl?.let { url ->
                 url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
             } == true
-            if (isLocal) it else it.copy(playbackUrl = null, playbackMimeType = null)
+            // The encrypted FnOS Music record keeps its private references;
+            // the shared-preferences record may never hold a remote URL.
+            if (isLocal || (store == PlaybackSessionStore.FN_MUSIC && it.isFnMusicTrack())) it
+            else it.copy(playbackUrl = null, playbackMimeType = null)
         }
         val persistedIndex = sourceIndex - startIndex
         val persistedShuffleOrder = if (
@@ -291,6 +343,7 @@ internal fun MusicPlayer.persistPlaybackSession() {
             player.shuffleModeEnabled && player.mediaItemCount == sourceQueue.size
         ) currentPlayOrder() else emptyList()
         val signature = buildString {
+            append(store).append('|')
             append(persistedQueue.size).append('|')
             append(persistedIndex).append('|')
             append(persistedQueue[persistedIndex].queueKey()).append('|')
@@ -331,8 +384,22 @@ internal fun MusicPlayer.persistPlaybackSession() {
                 ?: return@launch
             synchronized(playbackPersistenceLock) {
                 if (generation == persistenceGeneration) {
-                    playbackPreferences.edit().putString(PLAYBACK_SESSION_KEY, encoded).apply()
-                    localVideoUriPermissions.updateSavedQueue(persistedQueue)
+                    val saved = if (store == PlaybackSessionStore.FN_MUSIC) {
+                        runCatching { fnMusicRepository.savePlaybackQueue(encoded) }.isSuccess
+                    } else {
+                        playbackPreferences.edit().putString(PLAYBACK_SESSION_KEY, encoded).apply()
+                        true
+                    }
+                    if (saved) {
+                        // Keep exactly one resumable queue across both stores.
+                        if (store == PlaybackSessionStore.FN_MUSIC) {
+                            playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
+                        } else if (persistedQueueStore == PlaybackSessionStore.FN_MUSIC) {
+                            runCatching { fnMusicRepository.clearPlaybackQueue() }
+                        }
+                        persistedQueueStore = store
+                        localVideoUriPermissions.updateSavedQueue(persistedQueue)
+                    }
                 }
             }
         }
@@ -355,8 +422,10 @@ internal fun MusicPlayer.clearPersistedPlaybackSession() {
         playbackPersistenceJob?.cancel()
         playbackPersistenceJob = null
         lastPersistedSignature = ""
+        persistedQueueStore = null
         synchronized(playbackPersistenceLock) {
             playbackPreferences.edit().remove(PLAYBACK_SESSION_KEY).apply()
+            runCatching { fnMusicRepository.clearPlaybackQueue() }
         }
         localVideoUriPermissions.clearQueues()
     }

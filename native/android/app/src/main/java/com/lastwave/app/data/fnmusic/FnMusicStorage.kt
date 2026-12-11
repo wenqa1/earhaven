@@ -33,6 +33,8 @@ private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val IV_BYTES = 12
 private const val TAG_BITS = 128
 private const val MAX_RECORD_BYTES = 32 * 1024
+/** The queue keeps up to 200 tracks with their metadata; the session itself stays tiny. */
+private const val MAX_QUEUE_RECORD_BYTES = 4 * 1024 * 1024
 private val DEVICE_ID = Regex("[0-9a-f]{32}")
 
 @Singleton
@@ -60,16 +62,13 @@ internal class FnMusicStorage(
 
     private val sessionFile = AtomicFile(File(directory, "fn_music_session"))
     private val deviceFile = AtomicFile(File(directory, "fn_music_device_id"))
+    /** The [directory] is the no-backup root, so this never reaches backup or device transfer. */
+    private val queueFile = AtomicFile(File(directory, "fn_music_queue"))
 
     fun load(): FnMusicSession? = storage {
         val encrypted = read(sessionFile) ?: return@storage null
-        if (encrypted.size < IV_BYTES + TAG_BITS / Byte.SIZE_BITS) throw FnMusicException(FnMusicProblem.STORAGE)
-        val secret = existingKey() ?: throw FnMusicException(FnMusicProblem.STORAGE)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(TAG_BITS, encrypted.copyOfRange(0, IV_BYTES)))
-        val fields = Json.parseToJsonElement(
-            cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES).decodeToString(),
-        ) as? JsonObject ?: throw FnMusicException(FnMusicProblem.STORAGE)
+        val fields = Json.parseToJsonElement(decrypt(encrypted).decodeToString()) as? JsonObject
+            ?: throw FnMusicException(FnMusicProblem.STORAGE)
         val id = fields.string("id").takeIf(::isFnMusicId) ?: throw FnMusicException(FnMusicProblem.STORAGE)
         val connection = FnMusicConnection(id, fields.string("address"), fields.string("displayName"))
         val token = fields.string("token").takeIf(::isFnMusicToken) ?: throw FnMusicException(FnMusicProblem.STORAGE)
@@ -87,18 +86,32 @@ internal class FnMusicStorage(
             put("displayName", session.connection.displayName)
             put("token", session.token)
         }
-        val secret = existingKey() ?: createKey()
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secret)
-        check(cipher.iv.size == IV_BYTES)
         val plaintext = fields.toString().encodeToByteArray()
         val encrypted = try {
-            cipher.iv + cipher.doFinal(plaintext)
+            encrypt(plaintext, MAX_RECORD_BYTES)
         } finally {
             plaintext.fill(0)
         }
-        if (encrypted.size > MAX_RECORD_BYTES) throw FnMusicException(FnMusicProblem.STORAGE)
-        write(sessionFile, encrypted)
+        write(sessionFile, encrypted, MAX_RECORD_BYTES)
+    }
+
+    fun loadQueue(): String? = storage {
+        val encrypted = read(queueFile, MAX_QUEUE_RECORD_BYTES) ?: return@storage null
+        decrypt(encrypted).decodeToString()
+    }
+
+    fun saveQueue(contents: String) = storage {
+        val plaintext = contents.encodeToByteArray()
+        val encrypted = try {
+            encrypt(plaintext, MAX_QUEUE_RECORD_BYTES)
+        } finally {
+            plaintext.fill(0)
+        }
+        write(queueFile, encrypted, MAX_QUEUE_RECORD_BYTES)
+    }
+
+    fun clearQueue() = storage {
+        delete(queueFile)
     }
 
     fun deviceId(): String = storage {
@@ -115,18 +128,41 @@ internal class FnMusicStorage(
             delete(sessionFile)
         } finally {
             try {
-                keyStore().deleteEntry(KEY_ALIAS)
+                delete(queueFile)
             } finally {
-                if (resetDeviceId) delete(deviceFile)
+                try {
+                    keyStore().deleteEntry(KEY_ALIAS)
+                } finally {
+                    if (resetDeviceId) delete(deviceFile)
+                }
             }
         }
     }
 
-    private fun read(file: AtomicFile): ByteArray? {
+    private fun encrypt(plaintext: ByteArray, limit: Int): ByteArray {
+        if (plaintext.size > limit) throw FnMusicException(FnMusicProblem.STORAGE)
+        val secret = existingKey() ?: createKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secret)
+        check(cipher.iv.size == IV_BYTES)
+        val encrypted = cipher.iv + cipher.doFinal(plaintext)
+        if (encrypted.size > limit) throw FnMusicException(FnMusicProblem.STORAGE)
+        return encrypted
+    }
+
+    private fun decrypt(encrypted: ByteArray): ByteArray {
+        if (encrypted.size < IV_BYTES + TAG_BITS / Byte.SIZE_BITS) throw FnMusicException(FnMusicProblem.STORAGE)
+        val secret = existingKey() ?: throw FnMusicException(FnMusicProblem.STORAGE)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(TAG_BITS, encrypted.copyOfRange(0, IV_BYTES)))
+        return cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES)
+    }
+
+    private fun read(file: AtomicFile, limit: Int = MAX_RECORD_BYTES): ByteArray? {
         val present = exists(file)
         return try {
             file.openRead().use {
-                if (it.channel.size() > MAX_RECORD_BYTES) throw FnMusicException(FnMusicProblem.STORAGE)
+                if (it.channel.size() > limit) throw FnMusicException(FnMusicProblem.STORAGE)
                 it.readBytes()
             }
         } catch (_: FileNotFoundException) {
@@ -135,7 +171,7 @@ internal class FnMusicStorage(
         }
     }
 
-    private fun write(file: AtomicFile, contents: ByteArray) {
+    private fun write(file: AtomicFile, contents: ByteArray, limit: Int = MAX_RECORD_BYTES) {
         val stream = file.startWrite()
         try {
             stream.write(contents)
@@ -145,7 +181,7 @@ internal class FnMusicStorage(
             file.failWrite(stream)
             throw error
         }
-        if (read(file)?.contentEquals(contents) != true) throw FnMusicException(FnMusicProblem.STORAGE)
+        if (read(file, limit)?.contentEquals(contents) != true) throw FnMusicException(FnMusicProblem.STORAGE)
     }
 
     private fun delete(file: AtomicFile) {

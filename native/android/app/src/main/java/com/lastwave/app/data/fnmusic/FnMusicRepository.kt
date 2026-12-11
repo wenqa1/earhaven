@@ -99,6 +99,16 @@ class FnMusicRepository @Inject internal constructor(
         }
     }
 
+    /** Raw encrypted queue record. Playback owns the JSON schema. */
+    internal fun loadPlaybackQueue(): String? =
+        synchronized(storageMonitor) { storage.loadQueue() }
+
+    internal fun savePlaybackQueue(encoded: String) =
+        synchronized(storageMonitor) { storage.saveQueue(encoded) }
+
+    internal fun clearPlaybackQueue() =
+        synchronized(storageMonitor) { storage.clearQueue() }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     internal fun mediaDataSourceFactory(): DataSource.Factory = DataSource.Factory {
         FnMusicDataSource(::readSession, client)

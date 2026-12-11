@@ -107,6 +107,73 @@ class FnMusicRepositoryTest {
         assertThat(missing.problem).isEqualTo(FnMusicProblem.AUTH)
     }
 
+    @Test
+    fun playbackQueueIsEncryptedWithTheSessionKeyAndRemovedOnSignOut() = runBlocking {
+        val repository = repository()
+        repository.connect("https://nas.example.test:5667", "listener", "abc")
+        val queue = """
+            {"version":2,"queue":[{"title":"Rain","artist":"Listener",
+            "playbackUrl":"earhaven-fnmusic://connection/track-one","durationMs":210000}],
+            "currentIndex":0,"positionMs":30000}
+        """.trimIndent()
+
+        repository.savePlaybackQueue(queue)
+
+        val raw = File(directory.root, "fn_music_queue").readBytes().decodeToString()
+        assertThat(raw).doesNotContain("Rain")
+        assertThat(raw).doesNotContain("earhaven-fnmusic")
+        assertThat(repository().loadPlaybackQueue()).isEqualTo(queue)
+
+        repository.disconnect()
+        assertThat(repository().loadPlaybackQueue()).isNull()
+        assertThat(File(directory.root, "fn_music_queue").exists()).isFalse()
+    }
+
+    @Test
+    fun damagedQueueRecordIsDroppedWithoutTouchingTheSavedSession() = runBlocking {
+        val repository = repository()
+        val connection = repository.connect("https://nas.example.test:5667", "listener", "abc")
+        File(directory.root, "fn_music_queue").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+        val damaged = assertThrows(FnMusicException::class.java) { repository.loadPlaybackQueue() }
+        assertThat(damaged.problem).isEqualTo(FnMusicProblem.STORAGE)
+        repository.clearPlaybackQueue()
+        assertThat(File(directory.root, "fn_music_queue").exists()).isFalse()
+        assertThat(repository.connection()).isEqualTo(connection)
+    }
+
+    @Test
+    fun savedQueueIsKeptWhenTheSessionDisappearsAndPlaybackAsksToSignInAgain() = runBlocking {
+        val repository = repository()
+        val connection = repository.connect("https://nas.example.test:5667", "listener", "abc")
+        val queue = """{"version":2,"queue":[],"currentIndex":0,"positionMs":9000}"""
+        repository.savePlaybackQueue(queue)
+
+        // Simulate an unreadable/cleared session while the queue record stays.
+        File(directory.root, "fn_music_session").delete()
+
+        assertThat(repository.connection()).isNull()
+        assertThat(repository.loadPlaybackQueue()).isEqualTo(queue)
+        val missingSession = assertThrows(FnMusicException::class.java) {
+            repository.mediaDataSourceFactory().createDataSource()
+                .open(DataSpec.Builder().setUri(connection.reference("track-one")).build())
+        }
+        assertThat(missingSession.problem).isEqualTo(FnMusicProblem.AUTH)
+    }
+
+    @Test
+    fun clearingAllSavedDataDeletesTheQueueRecord() = runBlocking {
+        val repository = repository()
+        repository.connect("https://nas.example.test:5667", "listener", "abc")
+        repository.savePlaybackQueue("""{"version":2,"queue":[],"currentIndex":0,"positionMs":0}""")
+        assertThat(File(directory.root, "fn_music_queue").exists()).isTrue()
+
+        repository.clear()
+
+        assertThat(File(directory.root, "fn_music_queue").exists()).isFalse()
+        assertThat(repository.loadPlaybackQueue()).isNull()
+    }
+
     private fun repository(): FnMusicRepository {
         val storage = FnMusicStorage(directory.root, { keyStore }, keyPassword = charArrayOf()) {
             KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also {
