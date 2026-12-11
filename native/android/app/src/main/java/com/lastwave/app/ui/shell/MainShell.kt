@@ -101,6 +101,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -264,6 +265,7 @@ fun MainShell(
     val feedTapEvents = remember { kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val resources = LocalResources.current
     // Drive the dock selection from an explicit tab index instead of
     // pagerState.currentPage. currentPage flips mid-scroll (halfway through
     // animateScrollToPage), which re-triggers the pill width animation + the
@@ -609,7 +611,7 @@ fun MainShell(
                     onClick = {
                         showAccountMenu = false
                         if (castAvailable) routeButton?.performClick()
-                        else android.widget.Toast.makeText(context, context.getString(R.string.cast_unavailable), android.widget.Toast.LENGTH_SHORT).show()
+                        else android.widget.Toast.makeText(context, resources.getString(R.string.cast_unavailable), android.widget.Toast.LENGTH_SHORT).show()
                     },
                     shape = com.lastwave.app.ui.common.groupShape(com.lastwave.app.ui.common.GroupPosition.MIDDLE),
                     color = itemColor,

@@ -37,7 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -69,10 +69,10 @@ fun LoginScreen(
     isBusy: Boolean = false,
     onOpenDownloads: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var restoreReadError by remember {
         mutableStateOf(
-            if (com.lastwave.app.di.DataStoreModule.consumePrefsReset()) context.getString(R.string.login_prefs_reset) else null,
+            if (com.lastwave.app.di.DataStoreModule.consumePrefsReset()) resources.getString(R.string.login_prefs_reset) else null,
         )
     }
     val restoreBackupLauncher = rememberLauncherForActivityResult(

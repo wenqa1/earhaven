@@ -121,7 +121,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -225,7 +225,7 @@ fun FeedScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val musicPlayer = LocalMusicPlayer.current
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val homeTitle = stringResource(R.string.nav_feed)
     val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
     var menuTrack by remember { mutableStateOf<YouTubeMusicTrack?>(null) }
@@ -311,7 +311,7 @@ fun FeedScreen(
     LaunchedEffect(state.error, hasFeedContent) {
         val error = state.error ?: return@LaunchedEffect
         if (hasFeedContent) {
-            val result = snackbarHostState.showSnackbar(error, actionLabel = context.getString(R.string.feed_retry), withDismissAction = true)
+            val result = snackbarHostState.showSnackbar(error, actionLabel = resources.getString(R.string.feed_retry), withDismissAction = true)
             viewModel.dismissError()
             if (result == SnackbarResult.ActionPerformed) viewModel.refresh()
         }
@@ -1015,7 +1015,7 @@ fun FeedScreen(
                                             FeedSectionHeader(
                                                 title = stringResource(R.string.earhaven_recent_queues),
                                                 subtitle = stringResource(R.string.earhaven_recent_queues_sub),
-                                                onLongClick = { sectionMenuTarget = "preview_queues" to context.getString(R.string.earhaven_recent_queues) },
+                                                onLongClick = { sectionMenuTarget = "preview_queues" to resources.getString(R.string.earhaven_recent_queues) },
                                             )
                                             FeedMediaRow(
                                                 content = {
