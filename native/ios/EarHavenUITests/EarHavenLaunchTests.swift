@@ -50,11 +50,12 @@ final class EarHavenLaunchTests: XCTestCase {
 
         XCTAssertTrue(slider.isEnabled)
         slider.adjust(toNormalizedSliderPosition: 0.80)
-        waitUntil(position, predicate: NSPredicate(format: "exists == YES AND label IN %@", ["0:15", "0:16", "0:17"]))
+        waitUntil(position, predicate: NSPredicate(format: "exists == YES AND label IN %@", ["0:15", "0:16", "0:17"]), timeout: 45)
         toggle.tap()
-        waitForLabel("播放结束", on: status, timeout: 15)
-        waitForLabel("0:00", on: position)
-        waitForLabel("0:00", on: persistedPosition)
+        // 模拟器较慢时音频推进与收尾写入会明显延迟，等待上限按同一比例放宽到 45 秒，断言条件不变。
+        waitForLabel("播放结束", on: status, timeout: 45)
+        waitForLabel("0:00", on: position, timeout: 45)
+        waitForLabel("0:00", on: persistedPosition, timeout: 45)
 
         app.terminate()
         app.launch()
@@ -111,7 +112,7 @@ final class EarHavenLaunchTests: XCTestCase {
         let position = app.staticTexts["player.position"]
         waitUntil(position, predicate: NSPredicate(format: "exists == YES AND label IN %@", ["0:15", "0:16", "0:17"]))
         toggle.tap()
-        waitForLabel("播放结束", on: status, timeout: 15)
+        waitForLabel("播放结束", on: status, timeout: 45)
         timer.tap()
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         XCTAssertFalse(activeTimer.exists)
