@@ -241,9 +241,11 @@ android {
         versionCode = 35
         versionName = "0.9.0-preview.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Keep packaging and Lint on the same supported locales. The Chinese
-        // resources live in values-zh, which covers every zh-* device.
-        resourceConfigurations.addAll(listOf("en", "zh"))
+        // Keep packaging and Lint on the same supported locales. The app's own
+        // Chinese resources live in values-zh, which covers every zh-* device.
+        // zh-rCN is also kept so library-provided translations (AndroidX and
+        // Material bottom-sheet accessibility labels) are not stripped.
+        resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {
