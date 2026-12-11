@@ -3,6 +3,7 @@ package com.lastwave.app.ui.genres
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.generate.GenerateRepository
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.generate.GenreStat
@@ -19,8 +20,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Exact period options from genres.html's dropdown. */
-val GENRE_PERIODS = listOf("7day" to "Past 7 Days", "1month" to "This Month", "12month" to "Last 12 Months", "overall" to "Overall")
+/** Exact period options from genres.html's dropdown, with localized labels. */
+val GENRE_PERIODS = listOf(
+    "7day" to R.string.ge_period_7day,
+    "1month" to R.string.ge_period_month,
+    "12month" to R.string.ge_period_12month,
+    "overall" to R.string.ge_period_overall,
+)
 
 enum class GenreDetailSort { POPULAR, NEWEST, AZ }
 

@@ -1,5 +1,7 @@
 package com.lastwave.app.data.repository
 
+import android.content.Context
+import com.lastwave.app.R
 import com.lastwave.app.data.local.SessionPreferences
 import com.lastwave.app.data.local.awaitLoadedSession
 import com.lastwave.app.data.artwork.ArtworkNormalizer
@@ -9,6 +11,8 @@ import com.lastwave.app.data.model.ArtistSummaryItem
 import com.lastwave.app.data.music.InnerTubeMusicApi
 import com.lastwave.app.data.network.LastFmApiService
 import com.lastwave.app.playback.PlayableTrack
+import com.lastwave.app.util.AppLocaleManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -23,6 +27,7 @@ import javax.inject.Singleton
 
 @Singleton
 class ArtistRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val innerTube: InnerTubeMusicApi,
     private val relatedGraph: RelatedGraphRepository,
     private val lastFmApi: LastFmApiService,
@@ -36,7 +41,7 @@ class ArtistRepository @Inject constructor(
         onLoaded: (ArtistPageData) -> Unit = {},
     ): ArtistPageData = withContext(Dispatchers.IO) {
         val cleanName = com.lastwave.app.util.ArtistHelper.primaryArtist(artistName).trim()
-        if (cleanName.isBlank()) throw java.io.IOException("Artist name is empty.")
+        if (cleanName.isBlank()) throw java.io.IOException(AppLocaleManager.wrap(context).getString(R.string.art_error_empty_name))
 
         // The whole resolve + load runs under one timeout so a stalled
         // lookup can never leave the screen on its spinner forever — a
@@ -138,7 +143,9 @@ class ArtistRepository @Inject constructor(
                 similarArtists = pageData.similarArtists.ifEmpty { lfmData?.similarArtists.orEmpty() },
             )
             }
-        } ?: throw java.io.IOException("Couldn't load \"$cleanName\". Check your connection and try again.")
+        } ?: throw java.io.IOException(
+            AppLocaleManager.wrap(context).getString(R.string.art_error_load_named, cleanName),
+        )
 
         // Never hand the UI a completely hollow page (no songs, no albums,
         // no artwork): it looks exactly like a stuck loader with dead play
@@ -146,7 +153,9 @@ class ArtistRepository @Inject constructor(
         if (loaded.topSongs.isEmpty() && loaded.albums.isEmpty() && loaded.singles.isEmpty() &&
             !ArtworkNormalizer.isRealImage(loaded.artworkUrl)
         ) {
-            throw java.io.IOException("No playable tracks found for \"$cleanName\" right now.")
+            throw java.io.IOException(
+                AppLocaleManager.wrap(context).getString(R.string.art_error_no_tracks, cleanName),
+            )
         }
         loaded
     }

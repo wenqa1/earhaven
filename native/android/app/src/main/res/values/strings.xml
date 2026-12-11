@@ -971,6 +971,15 @@
     <string name="search_unfollow_cd">Unfollow %1$s on Last.fm</string>
     <string name="search_open_playlist_cd">Open playlist</string>
     <string name="search_play_top_cd">Play top result</string>
+    <string name="search_for_query">Search for “%1$s”</string>
+    <string name="search_top_song">TOP SONG</string>
+    <string name="search_local_match">LOCAL MATCH</string>
+    <string name="search_top_podcast">TOP PODCAST</string>
+    <string name="search_top_artist">TOP ARTIST</string>
+    <string name="search_top_album">TOP ALBUM</string>
+    <string name="search_top_playlist">TOP PLAYLIST</string>
+    <string name="search_top_user">USER</string>
+    <string name="search_artist_fallback">Artist</string>
 
     <!-- Feed playlist detail -->
     <string name="fpd_opening">Opening playlist…</string>
@@ -1360,6 +1369,9 @@
     <string name="art_albums">Albums</string>
     <string name="art_fans_like">Fans Also Like</string>
     <string name="art_load_fail">Failed to load artist details</string>
+    <string name="art_error_empty_name">Artist name is empty.</string>
+    <string name="art_error_load_named">Couldn\'t load “%1$s”. Check your connection and try again.</string>
+    <string name="art_error_no_tracks">No playable tracks found for “%1$s” right now.</string>
     <string name="art_loading">Loading %1$s…</string>
     <string name="art_songs_count">Songs (%1$d)</string>
     <string name="art_sort_cd">Sort songs</string>
@@ -1402,6 +1414,10 @@
     <string name="ge_tracks">Your Tracks</string>
     <string name="ge_discover">Discover More</string>
     <string name="ge_no_tracks">No tracks found</string>
+    <string name="ge_period_7day">Past 7 Days</string>
+    <string name="ge_period_month">This Month</string>
+    <string name="ge_period_12month">Last 12 Months</string>
+    <string name="ge_period_overall">Overall</string>
 
     <!-- Login -->
     <string name="login_tagline">Your music, your way — powered by YouTube Music</string>
@@ -1539,6 +1555,10 @@
     <string name="autoeq_add_filter">Add filter</string>
     <string name="autoeq_remove_filter">Remove filter</string>
     <string name="autoeq_devices_title">Per device</string>
+    <string name="autoeq_device_speaker">Phone speaker</string>
+    <string name="autoeq_device_wired">Wired headphones</string>
+    <string name="autoeq_device_bluetooth">Bluetooth headphones</string>
+    <string name="autoeq_device_usb">USB audio device</string>
     <string name="autoeq_devices_auto">Load each device\'s profile when it connects</string>
     <string name="autoeq_devices_save">Use for %1$s</string>
     <string name="autoeq_devices_forget">Forget device</string>

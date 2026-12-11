@@ -372,16 +372,26 @@ fun AutoEqScreen(
                 }
                 val current = device
                 if (current != null) {
+                    val currentLabel = when (current.key) {
+                        "speaker" -> stringResource(R.string.autoeq_device_speaker)
+                        "wired" -> stringResource(R.string.autoeq_device_wired)
+                        else -> current.label
+                    }
                     FilledTonalButton(onClick = { viewModel.saveForCurrentDevice() }, enabled = state.settings.filters.isNotEmpty()) {
                         Icon(Icons.Filled.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.autoeq_devices_save, current.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.autoeq_devices_save, currentLabel), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 deviceProfiles.forEach { (key, saved) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
-                            Text(deviceLabels[key] ?: key, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            val savedLabel = when (key) {
+                                "speaker" -> stringResource(R.string.autoeq_device_speaker)
+                                "wired" -> stringResource(R.string.autoeq_device_wired)
+                                else -> deviceLabels[key] ?: key
+                            }
+                            Text(savedLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
                                 profileLabel(saved),
                                 style = MaterialTheme.typography.bodySmall,
