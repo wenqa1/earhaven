@@ -278,7 +278,7 @@ class MusicPlayer @Inject constructor(
     internal val playbackPreferences = appContext.getSharedPreferences(
         PLAYBACK_PREFERENCES_NAME,
         Context.MODE_PRIVATE,
-    )
+    ).also { migrateLegacyPlaybackPreferences(appContext, it) }
     internal val persistenceJson = Json { ignoreUnknownKeys = true }
     internal var lastPersistedSignature = ""
     internal var playbackPersistenceJob: Job? = null
@@ -9611,7 +9611,43 @@ class MusicPlayer @Inject constructor(
         const val DISCOVER_QUEUE_REFILL_THRESHOLD = 8
         const val RADIO_QUEUE_BATCH_SIZE = 35
         const val RADIO_QUEUE_REFILL_THRESHOLD = 14
-        const val PLAYBACK_PREFERENCES_NAME = "lastwave_playback_session"
+        const val PLAYBACK_PREFERENCES_NAME = "earhaven_playback_session"
+        /** Pre-rename file, copied once into [PLAYBACK_PREFERENCES_NAME]. */
+        const val LEGACY_PLAYBACK_PREFERENCES_NAME = "lastwave_playback_session"
+        /** Survives session clears so an intentionally empty session never re-migrates. */
+        private const val LEGACY_MIGRATION_MARKER = "legacy_playback_session_migrated"
+
+        /**
+         * Copies a pre-rename playback-session file into the new one when the
+         * new file has no entries yet, so upgraded installs keep their saved
+         * queue and position. A marker is persisted independently of the
+         * session key, so clearing the queue cannot trigger a second copy.
+         * Idempotent; the old file is left untouched.
+         */
+        internal fun migrateLegacyPlaybackPreferences(
+            context: Context,
+            target: android.content.SharedPreferences,
+        ) {
+            if (target.getBoolean(LEGACY_MIGRATION_MARKER, false)) return
+            val editor = target.edit()
+            if (target.all.isEmpty()) {
+                context
+                    .getSharedPreferences(LEGACY_PLAYBACK_PREFERENCES_NAME, Context.MODE_PRIVATE)
+                    .all
+                    .forEach { (key, value) ->
+                        when (value) {
+                            is String -> editor.putString(key, value)
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Int -> editor.putInt(key, value)
+                            is Long -> editor.putLong(key, value)
+                            is Float -> editor.putFloat(key, value)
+                            is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                        }
+                    }
+            }
+            editor.putBoolean(LEGACY_MIGRATION_MARKER, true)
+            editor.apply()
+        }
         /** Ticker-driven session persistence cadence (explicit state changes persist immediately). */
         const val TICKER_PERSIST_INTERVAL_MS = 2_000L
         /** Collapsed-player cadence: the mini bar updates at 4 fps. */

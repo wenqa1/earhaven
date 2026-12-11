@@ -29,7 +29,7 @@
 
 #include "ParametricEq.h"
 
-namespace lastwave::audio {
+namespace earhaven::audio {
 
 class DspProcessor final {
 public:
@@ -251,4 +251,4 @@ private:
     void applyClarityTrim(std::size_t stage, float trimDb) noexcept;
 };
 
-}  // namespace lastwave::audio
+}  // namespace earhaven::audio
