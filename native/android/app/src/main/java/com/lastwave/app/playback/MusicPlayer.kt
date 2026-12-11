@@ -1432,7 +1432,7 @@ class MusicPlayer @Inject constructor(
             val httpStatus = error.httpStatusCodeOrNull()
 
             if (isGenuineLocal) {
-                _state.update { it.copy(error = error.message ?: "Local file playback error (${error.errorCodeName})", isPlaying = false, isBuffering = false) }
+                _state.update { it.copy(error = AppLocaleManager.wrap(appContext).getString(R.string.local_audio_playback_failed), isPlaying = false, isBuffering = false) }
                 scheduleUnavailableMediaSkip(failedIndex, failedMediaId, failure = error, allowAutoSkip = !playedAudibly)
                 return
             }
@@ -1608,7 +1608,7 @@ class MusicPlayer @Inject constructor(
                             )
                             return@withContext
                         }
-                        _state.update { it.copy(error = error.message ?: "Playback error (${error.errorCodeName})", isBuffering = false) }
+                        _state.update { it.copy(error = playbackFailureMessage(retryResolutionFailure ?: error), isBuffering = false) }
                         scheduleUnavailableMediaSkip(
                             failedIndex = failedIndex,
                             failedMediaId = failedMediaId,
@@ -1645,7 +1645,7 @@ class MusicPlayer @Inject constructor(
                 )
                 return
             }
-            _state.update { it.copy(error = error.message ?: "Playback error (${error.errorCodeName})", isBuffering = false) }
+            _state.update { it.copy(error = playbackFailureMessage(error), isBuffering = false) }
             val retriesExhausted = errorRetryCount >= MAX_PLAYBACK_RETRIES
             scheduleUnavailableMediaSkip(
                 failedIndex,
@@ -3275,14 +3275,11 @@ class MusicPlayer @Inject constructor(
                         unavailableAttemptCounts[failedKey] = attempts
                         val provenDead = isExplicitlyUnplayableFailure(error) || isUnsupportedMediaFailure(error)
                         if (!provenDead && attempts < MIN_UNAVAILABLE_ATTEMPTS_BEFORE_SKIP) {
-                            val isOffline = isNetworkException(error)
                             _state.update {
                                 it.copy(
                                     isPlaying = false,
                                     isBuffering = false,
-                                    error = if (isOffline) "Track not available offline"
-                                    else error.message?.takeIf(String::isNotBlank)
-                                        ?: "Couldn't load this track. Tap play to retry.",
+                                    error = playbackFailureMessage(error),
                                 )
                             }
                             return@withContext
@@ -3313,17 +3310,11 @@ class MusicPlayer @Inject constructor(
                             )
                         } else {
                             finishQueueSleepTimer()
-                            val isOffline = isNetworkException(error)
-                            val userMessage = if (isOffline) {
-                                "Track not available offline"
-                            } else {
-                                error.message ?: "Unable to resolve audio"
-                            }
                             _state.update {
                                 it.copy(
                                     isPlaying = false,
                                     isBuffering = false,
-                                    error = userMessage,
+                                    error = playbackFailureMessage(error),
                                 )
                             }
                         }
@@ -5731,12 +5722,12 @@ class MusicPlayer @Inject constructor(
         // Offline, every track fails the same way: skipping would burn the whole queue.
         if (allowAutoSkip && failedMediaId?.startsWith("local:") != true && !isDeviceOnline()) {
             player.pause()
-            _state.update { it.copy(isPlaying = false, isBuffering = false, error = "No internet connection. Tap play to retry.") }
+            _state.update { it.copy(isPlaying = false, isBuffering = false, error = AppLocaleManager.wrap(appContext).getString(R.string.playback_no_connection)) }
             return
         }
         if (!allowAutoSkip) {
             player.pause()
-            _state.update { it.copy(isPlaying = false, isBuffering = false, error = "Playback interrupted. Tap play to retry.") }
+            _state.update { it.copy(isPlaying = false, isBuffering = false, error = AppLocaleManager.wrap(appContext).getString(R.string.playback_interrupted)) }
             return
         }
         if (failedIndex == C.INDEX_UNSET || failedMediaId == null) return
@@ -5754,8 +5745,7 @@ class MusicPlayer @Inject constructor(
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    error = failure.message?.takeIf(String::isNotBlank)
-                        ?: "Couldn't load this track. Tap play to retry.",
+                    error = playbackFailureMessage(failure),
                 )
             }
             return
@@ -5788,7 +5778,7 @@ class MusicPlayer @Inject constructor(
                     finishQueueSleepTimer()
                     player.pause()
                     player.stop()
-                    _state.update { it.copy(isPlaying = false, isBuffering = false, error = "Track unavailable") }
+                    _state.update { it.copy(isPlaying = false, isBuffering = false, error = AppLocaleManager.wrap(appContext).getString(R.string.playback_track_unavailable)) }
                 } else {
                     playPendingQueueItem(nextIndex, snapshot)
                 }
@@ -5826,7 +5816,7 @@ class MusicPlayer @Inject constructor(
                 player.pause()
                 player.stop()
                 _state.update {
-                    it.copy(isPlaying = false, isBuffering = false, error = "Track unavailable")
+                    it.copy(isPlaying = false, isBuffering = false, error = AppLocaleManager.wrap(appContext).getString(R.string.playback_track_unavailable))
                 }
                 return@launch
             }
@@ -5938,6 +5928,18 @@ class MusicPlayer @Inject constructor(
             cause = cause.cause
         }
         return false
+    }
+
+    /** A user-facing, localized message for a playback failure. Raw exception
+     *  text is for logs only: it names internal ids and resolver stages. */
+    internal fun playbackFailureMessage(error: Throwable): String {
+        val messageRes = when {
+            isNetworkException(error) -> R.string.playback_offline_unavailable
+            isExplicitlyUnplayableFailure(error) || isUnsupportedMediaFailure(error) ->
+                R.string.playback_track_unavailable
+            else -> R.string.playback_load_failed
+        }
+        return AppLocaleManager.wrap(appContext).getString(messageRes)
     }
 
     private fun cleanTrackTitle(raw: String): String =
