@@ -178,21 +178,26 @@ def lint_fingerprint(rule, message, path):
 
 
 def lint_findings(issues):
-    """Turn Lint issue elements into comparable findings."""
+    """Turn Lint issue elements into comparable findings.
+
+    A finding without a <location> is kept with an empty file path instead of
+    being dropped: an error level issue must always reach the baseline
+    comparison and the security check, even when Lint could not say where it
+    is. Such a finding gets the fingerprint "<rule>|<message>|" and has to be
+    recorded in the baseline like any other, so it can never pass silently.
+    """
     findings = []
     for issue in issues:
         locations = issue.findall("location")
-        if not locations:
-            continue
-        location = locations[0]
-        path = location.attrib.get("file", "")
+        location = locations[0] if locations else None
+        path = location.attrib.get("file", "") if location is not None else ""
         message = issue.attrib.get("message", "")
         rule = issue.attrib.get("id", "")
         findings.append({
             "rule": rule,
             "message": message,
             "file": normalise_lint_file(path),
-            "line": location.attrib.get("line", "0"),
+            "line": location.attrib.get("line", "0") if location is not None else "0",
             "category": issue.attrib.get("category", ""),
             "fingerprint": lint_fingerprint(rule, message, path),
         })

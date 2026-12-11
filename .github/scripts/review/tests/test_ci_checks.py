@@ -66,7 +66,7 @@ class LintBaselineTests(unittest.TestCase):
         return path
 
     def entry(self, count=1, reason=REASON, rule=RULE, message=MESSAGE, path=None):
-        return f"{lint_fingerprint(rule, message, path or self.FILE)}\t{count}\t{reason}"
+        return f"{lint_fingerprint(rule, message, self.FILE if path is None else path)}\t{count}\t{reason}"
 
     def test_recorded_finding_passes_even_when_the_line_number_moves(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -112,3 +112,31 @@ class LintBaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             lint_report(self.write_report(directory, self.issue(severity="Warning")),
                         baseline_path=self.write_baseline(directory))
+
+    def test_error_level_finding_without_a_location_still_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = self.write_report(
+                directory,
+                f'<issue id="{self.RULE}" severity="Error" category="Correctness" message="{self.MESSAGE}"/>')
+            with self.assertRaises(ValueError):
+                lint_report(report, baseline_path=self.write_baseline(directory))
+
+    def test_locationless_finding_uses_an_empty_path_fingerprint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = self.write_report(
+                directory,
+                f'<issue id="{self.RULE}" severity="Error" category="Correctness" message="{self.MESSAGE}"/>')
+            lint_report(report, baseline_path=self.write_baseline(
+                directory, self.entry(path="")))
+            with self.assertRaises(ValueError):
+                lint_report(report, baseline_path=self.write_baseline(
+                    directory, self.entry(path="native/android/app/src/main/java/com/lastwave/app/Main.kt")))
+
+    def test_locationless_security_finding_fails_even_when_baselined(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = self.write_report(
+                directory,
+                f'<issue id="{self.RULE}" severity="Error" category="Security" message="{self.MESSAGE}"/>')
+            with self.assertRaises(ValueError):
+                lint_report(report, baseline_path=self.write_baseline(
+                    directory, self.entry(path="", reason="测试：即便写进基线也要被 Security 拦下")))
