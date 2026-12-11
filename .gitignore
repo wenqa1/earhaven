@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # 绝对不提交：签名、密钥、本机配置
 # ---------------------------------------------------------------------------
-android/key.properties
+**/key.properties
 *.jks
 *.keystore
 local.properties
@@ -27,37 +27,20 @@ out/
 coverage/
 
 # ---------------------------------------------------------------------------
-# Flutter / Dart 生成物
-# ---------------------------------------------------------------------------
-.dart_tool/
-.packages
-.pub-cache/
-.pub/
-.flutter-plugins
-.flutter-plugins-dependencies
-.metadata
-
-# ---------------------------------------------------------------------------
 # Android 本机缓存
 # ---------------------------------------------------------------------------
-android/.gradle/
-android/captures/
-android/.cxx/
-android/app/debug/
-android/app/profile/
-android/app/release/
+.gradle/
+.cxx/
 .externalNativeBuild/
+.kotlin/
 
 # ---------------------------------------------------------------------------
-# iOS 本机缓存（CocoaPods / 生成配置）
+# iOS 本机缓存
 # ---------------------------------------------------------------------------
-ios/Pods/
-ios/.symlinks/
-ios/Flutter/ephemeral/
-ios/Flutter/Generated.xcconfig
-ios/Flutter/flutter_export_environment.sh
-ios/Runner/GeneratedPluginRegistrant.*
-ios/**/*.xcuserstate
+**/Pods/
+**/.symlinks/
+**/*.xcuserstate
+**/DerivedData/
 
 # ---------------------------------------------------------------------------
 # 编辑器 / IDE
@@ -161,7 +144,6 @@ credentials.*
 *.sqlite-wal
 *.sqlite-shm
 /private/
-android/.kotlin/
 
 # 抓包、导出备份、私人截图与 Apple 签名材料
 *.[hH][aA][rR]

@@ -131,9 +131,9 @@
     <string name="stats_active_streak">已连续收听 %1$s 天。</string>
     <string name="stats_daily_consistency">每日收听节奏稳定</string>
     <string name="stats_listening_stages">收听类型</string>
-    <string name="stats_stages_description">专注聆听、日常收听与探索新歌</string>
-    <string name="stats_stage_focus">专注聆听</string>
-    <string name="stats_stage_focus_description">长时间聆听与循环播放常听曲目</string>
+    <string name="stats_stages_description">专注收听、日常收听与探索新歌</string>
+    <string name="stats_stage_focus">专注收听</string>
+    <string name="stats_stage_focus_description">长时间收听与循环播放常听曲目</string>
     <string name="stats_stage_flow">日常收听</string>
     <string name="stats_stage_flow_description">背景音乐与日常轮播</string>
     <string name="stats_stage_discovery">探索新歌</string>

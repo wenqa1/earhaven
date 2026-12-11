@@ -97,6 +97,12 @@ def write_scope():
             summary.write("- PR 说明较短，请补充修改目的和实际验证结果。\n")
 
 
+def empty_files(paths):
+    """Tracked files with no content. A zero-byte file is never intentional here."""
+    return [path for path in paths
+            if (Path(path).is_file() and Path(path).stat().st_size == 0)]
+
+
 def main():
     command = sys.argv[1]
     if command == "scope":
@@ -105,6 +111,11 @@ def main():
         rejected = sum(private_path(path) for path in git_paths("ls-files"))
         if rejected:
             print(f"Repository contains {rejected} tracked private or generated paths")
+            return 1
+    elif command == "empty-files":
+        empty = empty_files(git_paths("ls-files"))
+        if empty:
+            print("Repository contains empty tracked files: " + ", ".join(empty))
             return 1
     elif command == "gate":
         required = {"scope": os.environ["SCOPE"], "secret-scan": os.environ["SECRET_SCAN"]}

@@ -1,0 +1,30 @@
+# 复制为 native/android/local.properties 后填入真实值；该文件已被 gitignore。
+#
+# 也可用环境变量或 Gradle 属性提供同名配置，优先级为：
+#   环境变量 > Gradle 属性（-P 传入） > local.properties > .env
+#
+# 本地路径（自动生成，不要提交）
+# sdk.dir=C\:\\Users\\<用户名>\\AppData\\Local\\Android\\Sdk
+
+# 发行签名。留空时 Release 变体直接失败，不回退到调试密钥，
+# 避免装一次就再也覆盖不上的情况。
+RELEASE_STORE_FILE=earhaven-release.jks
+RELEASE_STORE_PASSWORD=change-me
+RELEASE_KEY_ALIAS=release_key
+RELEASE_KEY_PASSWORD=change-me
+
+# 可选：发行证书的 SHA-256 指纹。留空时从 keystore 读取。
+# RELEASE_CERT_SHA256=<64 位十六进制>
+
+# 可选在线服务配置。缺失时对应功能在界面上不可用。
+# EARHAVEN_LYRICS_URL=https://<歌词端点>
+# EARHAVEN_LYRICS_TOKEN=<令牌>
+# EARHAVEN_TIDAL_CLIENT_TOKEN=<令牌>
+# EARHAVEN_MUSIXMATCH_SIGNING_SECRET=<密钥>
+# EARHAVEN_YTM_WEB_API_KEY=<密钥>
+# EARHAVEN_YTM_ANDROID_API_KEY=<密钥>
+# EARHAVEN_YTM_IOS_API_KEY=<密钥>
+# EARHAVEN_YTM_TV_API_KEY=<密钥>
+# EARHAVEN_YTM_ANDROID_VR_API_KEY=<密钥>
+# EARHAVEN_YTM_BOTGUARD_REQUEST_KEY=<密钥>
+# EARHAVEN_YTM_BOTGUARD_API_KEY=<密钥>

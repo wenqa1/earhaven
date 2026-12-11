@@ -12,7 +12,7 @@
 | Jump3r `1.0.5` | Sciss 发布的 Java LAME 编码库，采用 [LGPL-2.1-or-later](docs/licenses/jump3r-LGPL-2.1.txt)。对应 [Maven POM](https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5.pom) 和[源码包](https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar)。 |
 | libsoxr `0.1.3` | CMake 从[固定版本](https://github.com/chirlu/soxr/tree/0.1.3)构建共享库。[上游 LGPL 文本](https://github.com/chirlu/soxr/blob/0.1.3/COPYING.LGPL)随发行保留。 |
 
-公开发行前，按最终 APK 核对第三方许可、版权署名、许可文本和对应源码。若发行包保留 Google Cast Framework，应先确认随 GPLv3 应用分发的授权。该依赖的 [Maven POM](https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-cast-framework/22.3.1/play-services-cast-framework-22.3.1.pom)指向 [Android SDK 许可](https://developer.android.com/studio/terms)，其中第 3.4 节对再分发有约束。发行包使用有明确授权的依赖组合。
+公开发行前，按最终 APK 核对第三方许可、版权署名、许可文本和对应源码。若发行包保留 Google Cast Framework，应先确认随 GPLv3 应用分发的授权。该依赖的 [Maven POM](https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-cast-framework/23.0.0/play-services-cast-framework-23.0.0.pom)指向 [Android SDK 许可](https://developer.android.com/studio/terms)，其中第 3.4 节对再分发有约束。发行包使用有明确授权的依赖组合。
 
 ## 第三方项目致谢
 

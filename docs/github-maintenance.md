@@ -31,7 +31,7 @@ Windows 在 E 盘工作区加载 `.local/env.ps1` 后使用 `gradlew.bat`。已�
 
 SwiftUI 工程位于 `native/ios`。在 macOS 上用 Xcode 打开 `native/ios/EarHaven.xcodeproj`，选择共享的 `EarHaven` scheme 和已安装的 iOS 模拟器后运行 Build 与 Test。产品支持目标为 iOS 和 iPadOS 16.2 起。不同模拟器版本和真机的验证范围应分别记录。
 
-更改原生工程或共享构建规则时，CI 执行受影响的平台任务。普通文档改动执行通用检查。iOS CI 会校验编译产物的最低系统版本为 16.2，并在托管环境可用的 iPhone 模拟器上运行启动测试。iOS 16.2 实机以及 iPad 实测另行记录。旧版 Flutter 目录用于查历史功能，原生客户端的验证入口为各自的工程。
+更改原生工程或共享构建规则时，CI 执行受影响的平台任务。普通文档改动执行通用检查。iOS CI 会校验编译产物的最低系统版本为 16.2，并在托管环境可用的 iPhone 模拟器上运行启动测试。iOS 16.2 实机以及 iPad 实测另行记录。原生客户端的验证入口为各自的工程。
 
 ## 主分支怎么切换到新检查
 

@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | Android | `native/android`，Kotlin、Jetpack Compose 与 Media3 | 本地资料库、分类、歌单、播放、定时、视频转 MP3 和 WebDAV 等功能。标准版最低 Android 10。[Android 路线图](native-android-roadmap.md) |
 | iOS 与 iPadOS | `native/ios`；Swift 与 SwiftUI | 最低系统 16.2。当前默认分支是可构建和运行启动测试的基础工程，尚未完成本地播放功能。 |
-| 历史实现 | 根目录 Flutter 工程 | 保留用于查阅和迁移参考，不作为当前功能开发与原生 CI 的入口。 |
+
+仓库只保留上述两个原生客户端。早期 Flutter 方案的文档已归入[历史归档](archive/README.md)，对应的工程代码不再保留。
 
 iOS 后续使用系统文件导入、AVFoundation 播放与平台媒体控制，逐步完成导入、队列、续播和锁屏控制。相关能力需要在 macOS 与 Xcode 中构建和测试，iOS 16.2 真机、iPad 及分发渠道另行验收。具体开发命令见[开发说明](DEVELOPMENT.md)。
 
