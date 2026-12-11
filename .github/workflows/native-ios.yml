@@ -7,10 +7,28 @@ permissions:
   contents: read
 
 jobs:
+  core-package:
+    name: EarHavenCore 模块边界与单元测试
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Swift module boundaries and run the EarHavenCore tests
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 native/ios/scripts/check_module_boundaries.py
+          xcrun swift test --package-path native/ios/EarHavenCore \
+            --scratch-path "$RUNNER_TEMP/EarHavenCoreBuild" \
+            --explicit-target-dependency-import-check error
+
   ios-simulator:
     name: SwiftUI 模拟器构建与启动测试
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,10 +59,13 @@ jobs:
         env:
           SIMULATOR_DEVICE: ${{ steps.simulator.outputs.device }}
         run: |
+          # 这台机器同时是模拟器的 arm64 和 x86_64 宿主，只构建当前架构，
+          # 免得本地 Swift 包被按另一种架构预编译后无法被应用目标读入。
           xcodebuild test -project native/ios/EarHaven.xcodeproj -scheme EarHaven \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/EarHavenDerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" -parallel-testing-enabled NO
+            -resultBundlePath "$RUNNER_TEMP/EarHaven.xcresult" \
+            -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES
       - name: Verify the built iOS minimum version
         if: ${{ !cancelled() }}
         env:
