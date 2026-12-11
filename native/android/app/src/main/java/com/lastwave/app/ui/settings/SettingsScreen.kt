@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -229,6 +230,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -260,7 +262,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
-import java.util.Locale
 
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.R
@@ -439,6 +440,7 @@ fun SettingsScreen(
     val lastFmAuthUrl by viewModel.lastFmAuthUrl.collectAsStateWithLifecycle()
     val lastFmConnecting by viewModel.lastFmConnecting.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val noBrowserMessage = stringResource(R.string.toast_no_browser_plain)
 
     // Last.fm web auth (Settings → Integrations): open the auth URL in Custom
@@ -449,7 +451,7 @@ fun SettingsScreen(
                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                     .launchUrl(context, android.net.Uri.parse(url))
             }.onFailure {
-                viewModel.showToast(context.getString(R.string.toast_no_browser_lfm))
+                viewModel.showToast(resources.getString(R.string.toast_no_browser_lfm))
                 viewModel.cancelLastFmConnect()
             }
         }
@@ -1513,7 +1515,7 @@ fun SettingsScreen(
                                 subtitle = if (misc.translationLanguage.isBlank()) {
                                     stringResource(R.string.set_translation_language_follows)
                                 } else {
-                                    translationLanguageName(misc.translationLanguage, Locale.getDefault())
+                                    translationLanguageName(misc.translationLanguage, LocalLocale.current.platformLocale)
                                 },
                                 onClick = { showTranslationLanguageDialog = true },
                                 position = position,
@@ -1918,7 +1920,7 @@ fun SettingsScreen(
                                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                                     .launchUrl(context, android.net.Uri.parse("https://listenbrainz.org/settings/"))
                             }.onFailure {
-                                viewModel.showToast(context.getString(R.string.set_scrobbler_browser_error))
+                                viewModel.showToast(resources.getString(R.string.set_scrobbler_browser_error))
                             }
                         },
                     )
@@ -1948,7 +1950,7 @@ fun SettingsScreen(
                                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                                     .launchUrl(context, android.net.Uri.parse(LAST_FM_CREATE_KEY_URL))
                             }.onFailure {
-                                viewModel.showToast(context.getString(R.string.toast_no_browser_open_lfm))
+                                viewModel.showToast(resources.getString(R.string.toast_no_browser_open_lfm))
                             }
                         },
                     )
@@ -2051,7 +2053,7 @@ fun SettingsScreen(
                                             onClick = {
                                                 runCatching {
                                                     csvPickerLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "audio/x-mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "*/*"))
-                                                }.onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                                }.onFailure { viewModel.showToast(resources.getString(R.string.toast_no_picker)) }
                                             },
                                             position = position,
                                             isHighlighted = (highlightedSettingId == "library.import_file"),
@@ -2130,7 +2132,7 @@ fun SettingsScreen(
                                 onClick = {
                                     if (!state.readingRestoreBackup) {
                                         runCatching { restoreLauncher.launch(arrayOf("*/*")) }
-                                            .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                            .onFailure { viewModel.showToast(resources.getString(R.string.toast_no_picker)) }
                                     }
                                 },
                                 position = position,
@@ -3161,7 +3163,7 @@ fun SettingsScreen(
             innerTube = viewModel.innerTube,
             importManager = viewModel.playlistImportManager,
             onImportSuccess = { saved ->
-                viewModel.showToast(context.getString(R.string.toast_imported, saved.title, saved.tracks.size))
+                viewModel.showToast(resources.getString(R.string.toast_imported, saved.title, saved.tracks.size))
             },
         )
     }
