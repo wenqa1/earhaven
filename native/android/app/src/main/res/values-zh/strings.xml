@@ -848,12 +848,7 @@
     <string name="set_usb_off">开启后可通过兼容的外接解码器直接输出</string>
     <string name="set_yt_hist_on">• 你在静听 中收听的歌曲（包括无损歌曲和下载歌曲）会出现在你的 YouTube Music 历史记录中</string>
     <string name="set_yt_hist_off">关闭 • 在 静听 中收听不会出现在你的 YouTube Music 历史记录中</string>
-    <string name="set_discord_title">不和谐丰富的存在</string>
-    <string name="set_discord_on">• 你的曲目、质量和封面显示在你的 Discord 个人资料上</string>
-    <string name="set_discord_off">关闭 • 静听 远离你的 Discord 个人资料</string>
 
-    <string name="set_discord_support">静听 Discord 社区</string>
-    <string name="set_discord_support_sub">加入我们的 Discord 社区</string>
     <string name="set_more_apps_sub">在 Telegram 上加入 @MaterialYouApp</string>
     <string name="toast_no_browser_tg">没有可用的兼容浏览器或 Telegram 应用程序</string>
     <string name="toast_no_browser">没有可用的兼容浏览器</string>

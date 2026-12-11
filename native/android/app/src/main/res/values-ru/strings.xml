@@ -836,12 +836,7 @@
     <string name="set_usb_off">Выкл. • Требуется USB-ЦАП и Bit-Perfect (или этот переключатель)</string>
     <string name="set_yt_hist_on">Вкл. • Песни, которые вы слушаете в EarHaven, включая файлы без потерь и загрузки, отображаются в вашей истории YouTube Music.</string>
     <string name="set_yt_hist_off">Выкл. • прослушивание в EarHaven не входит в историю YouTube Music.</string>
-    <string name="set_discord_title">Богатое присутствие Discord</string>
-    <string name="set_discord_on">Включите • ваш трек, качество и обложку в вашем профиле Discord.</string>
-    <string name="set_discord_off">Выкл. • EarHaven остается вне вашего профиля Discord.</string>
 
-    <string name="set_discord_support">Поддержка Дискорда</string>
-    <string name="set_discord_support_sub">Присоединяйтесь к нашему сообществу Discord</string>
     <string name="set_more_apps_sub">Присоединяйтесь к @MaterialYouApp в Telegram</string>
     <string name="toast_no_browser_tg">Совместимый браузер или приложение Telegram недоступны.</string>
     <string name="toast_no_browser">Совместимый браузер не доступен</string>

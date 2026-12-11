@@ -870,12 +870,7 @@
     <string name="set_usb_off">Kapalı • USB DAC ve Bit-Perfect (veya bu düğme) gerekir</string>
     <string name="set_yt_hist_on">Açık • EarHaven’de dinledikleriniz (kayıpsız ve indirmeler dahil) YouTube Music geçmişinizde görünür</string>
     <string name="set_yt_hist_off">Kapalı • EarHaven dinlemeleri YouTube Music geçmişine işlenmez</string>
-    <string name="set_discord_title">Discord Zengin Durum</string>
-    <string name="set_discord_on">Açık • parçanız, kalite ve kapak Discord profilinizde görünür</string>
-    <string name="set_discord_off">Kapalı • EarHaven Discord profilinizde görünmez</string>
 
-    <string name="set_discord_support">Discord Desteği</string>
-    <string name="set_discord_support_sub">Discord topluluğumuza katılın</string>
     <string name="set_more_apps_sub">Telegram’da @MaterialYouApp’e katılın</string>
     <string name="toast_no_browser_tg">Uyumlu tarayıcı veya Telegram uygulaması yok</string>
     <string name="toast_no_browser">Uyumlu tarayıcı yok</string>
