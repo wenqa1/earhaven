@@ -100,6 +100,10 @@ jobs:
             echo 'Tracked files match repository ignore rules.' >&2
             exit 1
           fi
+      - name: Reject empty tracked files
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python .github/scripts/review/ci_checks.py empty-files
       - name: Scan reachable history for credentials
         run: |
           set -euo pipefail
