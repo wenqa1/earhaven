@@ -1113,12 +1113,7 @@
     <string name="set_usb_off">Off • Needs a USB DAC and Bit-Perfect (or this toggle)</string>
     <string name="set_yt_hist_on">On • songs you listen to in EarHaven, including lossless &amp; downloads, appear in your YouTube Music history</string>
     <string name="set_yt_hist_off">Off • listening in EarHaven stays out of your YouTube Music history</string>
-    <string name="set_discord_title">Discord Rich Presence</string>
-    <string name="set_discord_on">On • your track, quality and cover show on your Discord profile</string>
-    <string name="set_discord_off">Off • EarHaven stays off your Discord profile</string>
 
-    <string name="set_discord_support">EarHaven Discord</string>
-    <string name="set_discord_support_sub">Join our Discord community</string>
     <string name="set_more_apps_sub">Join @MaterialYouApp on Telegram</string>
     <string name="toast_no_browser_tg">No compatible browser or Telegram app is available</string>
     <string name="toast_no_browser">No compatible browser is available</string>
