@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +78,6 @@ import com.lastwave.app.playback.automix.api.TransitionStyle
 import com.lastwave.app.ui.common.ExpressiveMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 
@@ -173,12 +173,10 @@ internal fun AutoMixPopupHost(
             ui.dismiss()
         }
     }
-    val availableFlow = remember(telemetry, progressState, trackKey, ui.completedTelemetry, ui.completedAtMs) {
-        progressState.map { ui.canOpen(telemetry, it, trackKey) }.distinctUntilChanged()
+    val progressStateCollected = progressState.collectAsStateWithLifecycle()
+    val available by remember(telemetry, progressState, trackKey, ui.completedTelemetry, ui.completedAtMs) {
+        derivedStateOf { ui.canOpen(telemetry, progressStateCollected.value, trackKey) }
     }
-    val available by availableFlow.collectAsStateWithLifecycle(
-        initialValue = ui.canOpen(telemetry, progressState.value, trackKey),
-    )
     LaunchedEffect(available, isPlayerOpen) {
         if (!available || !isPlayerOpen) ui.dismiss()
     }

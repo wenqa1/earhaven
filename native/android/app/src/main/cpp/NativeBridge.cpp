@@ -33,8 +33,8 @@
 
 namespace {
 
-using lastwave::audio::AudioEngine;
-using lastwave::audio::PcmFormat;
+using earhaven::audio::AudioEngine;
+using earhaven::audio::PcmFormat;
 
 AudioEngine* fromHandle(jlong handle) noexcept {
     return reinterpret_cast<AudioEngine*>(static_cast<std::uintptr_t>(handle));
@@ -150,7 +150,7 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeSetClarityWet(
     jlong handle,
     jfloat wet) {
     if (fromHandle(handle) == nullptr) return;
-    lastwave::audio::DspProcessor::broadcastClarityWet(wet);
+    earhaven::audio::DspProcessor::broadcastClarityWet(wet);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -161,13 +161,13 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeSetClarityTrims(
     jfloatArray trimsDb) {
     if (fromHandle(handle) == nullptr || trimsDb == nullptr ||
         env->GetArrayLength(trimsDb) !=
-            static_cast<jsize>(lastwave::audio::DspProcessor::kClarityTrimCount)) {
+            static_cast<jsize>(earhaven::audio::DspProcessor::kClarityTrimCount)) {
         return;
     }
-    std::array<float, lastwave::audio::DspProcessor::kClarityTrimCount> trims{};
+    std::array<float, earhaven::audio::DspProcessor::kClarityTrimCount> trims{};
     env->GetFloatArrayRegion(trimsDb, 0, static_cast<jsize>(trims.size()), trims.data());
     if (env->ExceptionCheck()) return;
-    lastwave::audio::DspProcessor::broadcastClarityTrims(trims.data(), trims.size());
+    earhaven::audio::DspProcessor::broadcastClarityTrims(trims.data(), trims.size());
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -177,7 +177,7 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeSetClarityPreset(
     jlong handle,
     jint preset) {
     if (fromHandle(handle) == nullptr) return;
-    lastwave::audio::DspProcessor::broadcastClarityPreset(preset);
+    earhaven::audio::DspProcessor::broadcastClarityPreset(preset);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -187,7 +187,7 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeSetClarityAtmosBypass(
     jlong handle,
     jboolean enabled) {
     if (fromHandle(handle) == nullptr) return;
-    lastwave::audio::DspProcessor::broadcastClarityAtmosBypass(enabled == JNI_TRUE);
+    earhaven::audio::DspProcessor::broadcastClarityAtmosBypass(enabled == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -222,10 +222,10 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeSetEqualizer(
     auto* engine = fromHandle(handle);
     if (engine == nullptr || gainsDb == nullptr ||
         env->GetArrayLength(gainsDb) !=
-            static_cast<jsize>(lastwave::audio::DspProcessor::kEqualizerBandCount)) {
+            static_cast<jsize>(earhaven::audio::DspProcessor::kEqualizerBandCount)) {
         return;
     }
-    std::array<float, lastwave::audio::DspProcessor::kEqualizerBandCount> gains{};
+    std::array<float, earhaven::audio::DspProcessor::kEqualizerBandCount> gains{};
     env->GetFloatArrayRegion(gainsDb, 0, static_cast<jsize>(gains.size()), gains.data());
     if (env->ExceptionCheck()) return;
     engine->setEqualizer(enabled == JNI_TRUE, gains.data(), gains.size());
@@ -283,7 +283,7 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeProcessMediaPcm(
     const std::size_t frames = static_cast<std::size_t>(frameCount);
     const std::size_t channels = static_cast<std::size_t>(channelCount);
     const std::size_t inputBytesPerFrame =
-        lastwave::audio::PcmConverter::bytesPerSample(format) * channels;
+        earhaven::audio::PcmConverter::bytesPerSample(format) * channels;
     const std::size_t outputBytesPerFrame = sizeof(float) * channels;
     if (frames > std::numeric_limits<std::size_t>::max() / inputBytesPerFrame ||
         frames > std::numeric_limits<std::size_t>::max() / outputBytesPerFrame) {
@@ -385,7 +385,7 @@ Java_com_lastwave_app_playback_NativeAudioEngine_nativeWritePcm(
         return 0;
     }
 
-    const std::size_t bytesPerFrame = lastwave::audio::PcmConverter::bytesPerSample(format) *
+    const std::size_t bytesPerFrame = earhaven::audio::PcmConverter::bytesPerSample(format) *
         static_cast<std::size_t>(inputChannelCount);
     const std::size_t frames = static_cast<std::size_t>(frameCount);
     if (bytesPerFrame == 0 || frames > std::numeric_limits<std::size_t>::max() / bytesPerFrame) {
