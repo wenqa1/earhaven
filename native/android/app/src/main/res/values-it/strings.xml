@@ -890,12 +890,7 @@
     <string name="set_usb_off">Disattivo • serve un DAC USB e il bit-perfect (o questo interruttore)</string>
     <string name="set_yt_hist_on">Attivo • i brani ascoltati in EarHaven, anche lossless e download, compaiono nella cronologia di YouTube Music</string>
     <string name="set_yt_hist_off">Disattivo • gli ascolti in EarHaven restano fuori dalla cronologia di YouTube Music</string>
-    <string name="set_discord_title">Discord Rich Presence</string>
-    <string name="set_discord_on">Attivo • brano, qualità e copertina compaiono sul profilo Discord</string>
-    <string name="set_discord_off">Disattivo • EarHaven non compare sul profilo Discord</string>
 
-    <string name="set_discord_support">Supporto Discord</string>
-    <string name="set_discord_support_sub">Entra nella community Discord</string>
     <string name="set_more_apps_sub">Unisciti a @MaterialYouApp su Telegram</string>
     <string name="toast_no_browser_tg">Nessun browser o app Telegram compatibile disponibile</string>
     <string name="toast_no_browser">Nessun browser compatibile disponibile</string>
