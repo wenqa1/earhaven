@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | Android | `native/android`，Kotlin 和 Jetpack Compose 工程 | 使用工程的 Gradle Wrapper 构建 Debug、运行单测与 Lint。 |
 | iOS | `native/ios`，SwiftUI 工程 | 在 macOS 使用 Xcode 构建与运行模拟器测试。产品最低支持 iOS 和 iPadOS 16.2。 |
-| Flutter | 根目录的旧版实现 | 查阅历史功能时使用。 |
 
 Windows 使用工作区配置的 SDK、JDK、缓存、临时文件和模拟器。本地环境有 `.local/env.ps1` 时，从工作区根目录加载它。两端命令和 GitHub 审核步骤见 [维护手册](docs/github-maintenance.md)。
 
