@@ -2,6 +2,7 @@ package com.lastwave.app.playback
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,5 +39,20 @@ class PlaybackPreferencesMigrationTest {
         MusicPlayer.migrateLegacyPlaybackPreferences(application, target)
 
         assertEquals("new", target.getString("queue", null))
+    }
+
+    @Test
+    fun clearingTheSessionDoesNotResurrectTheLegacyOne() {
+        application.getSharedPreferences("lastwave_playback_session", Context.MODE_PRIVATE)
+            .edit().putString(PLAYBACK_SESSION_KEY, "old-session").commit()
+        val target = application.getSharedPreferences("earhaven_playback_session", Context.MODE_PRIVATE)
+
+        MusicPlayer.migrateLegacyPlaybackPreferences(application, target)
+        assertEquals("old-session", target.getString(PLAYBACK_SESSION_KEY, null))
+
+        target.edit().remove(PLAYBACK_SESSION_KEY).apply()
+        MusicPlayer.migrateLegacyPlaybackPreferences(application, target)
+
+        assertNull(target.getString(PLAYBACK_SESSION_KEY, null))
     }
 }

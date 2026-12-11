@@ -9612,32 +9612,38 @@ class MusicPlayer @Inject constructor(
         const val PLAYBACK_PREFERENCES_NAME = "earhaven_playback_session"
         /** Pre-rename file, copied once into [PLAYBACK_PREFERENCES_NAME]. */
         const val LEGACY_PLAYBACK_PREFERENCES_NAME = "lastwave_playback_session"
+        /** Survives session clears so an intentionally empty session never re-migrates. */
+        private const val LEGACY_MIGRATION_MARKER = "legacy_playback_session_migrated"
 
         /**
          * Copies a pre-rename playback-session file into the new one when the
          * new file has no entries yet, so upgraded installs keep their saved
-         * queue and position. Idempotent; the old file is left untouched.
+         * queue and position. A marker is persisted independently of the
+         * session key, so clearing the queue cannot trigger a second copy.
+         * Idempotent; the old file is left untouched.
          */
         internal fun migrateLegacyPlaybackPreferences(
             context: Context,
             target: android.content.SharedPreferences,
         ) {
-            if (target.all.isNotEmpty()) return
-            val entries = context
-                .getSharedPreferences(LEGACY_PLAYBACK_PREFERENCES_NAME, Context.MODE_PRIVATE)
-                .all
-            if (entries.isEmpty()) return
+            if (target.getBoolean(LEGACY_MIGRATION_MARKER, false)) return
             val editor = target.edit()
-            entries.forEach { (key, value) ->
-                when (value) {
-                    is String -> editor.putString(key, value)
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Float -> editor.putFloat(key, value)
-                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
-                }
+            if (target.all.isEmpty()) {
+                context
+                    .getSharedPreferences(LEGACY_PLAYBACK_PREFERENCES_NAME, Context.MODE_PRIVATE)
+                    .all
+                    .forEach { (key, value) ->
+                        when (value) {
+                            is String -> editor.putString(key, value)
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Int -> editor.putInt(key, value)
+                            is Long -> editor.putLong(key, value)
+                            is Float -> editor.putFloat(key, value)
+                            is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                        }
+                    }
             }
+            editor.putBoolean(LEGACY_MIGRATION_MARKER, true)
             editor.apply()
         }
         /** Ticker-driven session persistence cadence (explicit state changes persist immediately). */
