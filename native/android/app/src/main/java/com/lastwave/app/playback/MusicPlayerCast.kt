@@ -261,6 +261,11 @@ internal fun MusicPlayer.applyCastSleepFadeVolume() {
         val receiver = castPlayback?.takeIf { it.active } ?: return
         val gain = sleepFade.gain
         if (gain >= 1f) {
+            // The countdown's pause is asynchronous on Cast. Restoring here
+            // would put the receiver back to full volume while the remote
+            // transport may still be running, turning the fade into a burst.
+            // onCastPlaybackPaused() restores once the receiver confirms.
+            if (castSleepFadeAwaitingPause) return
             val base = castSleepFadeBaseVolume ?: return
             castSleepFadeBaseVolume = null
             castSleepFadeEchoGuardUntilMs =
@@ -281,6 +286,27 @@ internal fun MusicPlayer.resetCastSleepFade() {
         castSleepFadeBaseVolume = null
         castSleepFadeSentVolume = null
         castSleepFadeEchoGuardUntilMs = 0L
+        castSleepFadeAwaitingPause = false
+    }
+
+/**
+ * The receiver confirmed PAUSED after a sleep-fade pause. Now the faded level
+ * can go back to the user's volume without being heard.
+ */
+internal fun MusicPlayer.onCastPlaybackPaused() {
+        if (!castSleepFadeAwaitingPause) return
+        castSleepFadeAwaitingPause = false
+        applyCastSleepFadeVolume()
+    }
+
+/**
+ * Cast playback is starting (user resume, new load). A fade that completed
+ * while the receiver was silent must not leave the new stream muted; an
+ * in-flight fade keeps its current level.
+ */
+internal fun MusicPlayer.onCastPlaybackStarting() {
+        castSleepFadeAwaitingPause = false
+        applyCastSleepFadeVolume()
     }
 
 /** Coarse enough for the Cast round-trip, fine enough to sound like a ramp. */

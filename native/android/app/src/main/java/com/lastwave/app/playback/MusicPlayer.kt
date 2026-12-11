@@ -584,6 +584,8 @@ class MusicPlayer @Inject constructor(
     internal var castSleepFadeSentVolume: Float? = null
     /** Until this elapsedRealtime, ignore Cast volume reports while a fade settles. */
     internal var castSleepFadeEchoGuardUntilMs: Long = 0L
+    /** True from the fade's final pause until the Cast receiver confirms PAUSED. */
+    internal var castSleepFadeAwaitingPause = false
     private var appVolumePersistJob: Job? = null
     private class StreamSwapVolumeRamp(val deck: ExoPlayer)
     private var streamSwapVolumeRamp: StreamSwapVolumeRamp? = null
@@ -2414,6 +2416,10 @@ class MusicPlayer @Inject constructor(
                                 "Sleep fade complete (gain=0) -> pause, casting=$isCasting",
                             )
                             if (sleepFade.onTick(0L)) applySleepFadeVolume()
+                            // Cast pauses asynchronously: keep the receiver
+                            // silent until it confirms, so the volume restore
+                            // cannot be heard over a still-running stream.
+                            if (isCasting) castSleepFadeAwaitingPause = true
                             pauseOnMain(focusInitiated = false)
                             updateSleepTimer(null)
                         } else {
