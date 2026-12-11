@@ -396,7 +396,8 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
         // ride in the published metadata too. It is appended to the artist
         // line (the only secondary line every host renders) and mirrored in
         // the display subtitle for hosts that show one.
-        val timerMode = sleepTimerModeLabel(this, state)
+        // AppLocaleManager.wrap: the card follows the in-app language, not the system one.
+        val timerMode = sleepTimerModeLabel(AppLocaleManager.wrap(this), state)
         val sessionArtist = listOfNotNull(
             publishedTrack?.artist?.takeIf(String::isNotBlank),
             timerMode,
@@ -435,8 +436,12 @@ internal fun MusicPlaybackService.publishSystemState(state: MusicPlayerState) {
                     )
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, publishedTrack?.title.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, sessionArtist)
-                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, timerMode.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, publishedTrack?.album.orEmpty())
+                    .apply {
+                        // Only while a timer is armed: with the key absent some
+                        // hosts fall back to the album line again.
+                        timerMode?.let { putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, it) }
+                    }
                     .apply {
                         // Same artwork keys Media3 (and SimpMusic) publish: the
                         // cover URL in the three URI keys, only when there is one.

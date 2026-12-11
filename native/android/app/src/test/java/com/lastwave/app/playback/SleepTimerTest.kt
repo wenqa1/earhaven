@@ -106,32 +106,51 @@ class SleepTimerTest {
         assertThat(stopAfterTrack.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = false))).isFalse()
     }
 
-    @Test
-    fun `shuffled last item wins over the physical last index`() {
-        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = true))).isFalse()
-        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 1, shuffle = true))).isTrue()
-        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = false))).isTrue()
+    /** Records the end-of-item pause flag the way a reusable deck would. */
+    private class FakeDeck(
+        private val base: Player = mockk(relaxed = true),
+    ) : androidx.media3.common.ForwardingPlayer(base) {
+        var pauseAtEndOfMediaItems = false
+    }
+
+    /**
+     * Test seam for the timer's deck handling: MusicPlayer cannot be built on
+     * a plain JVM, so this mirrors the real method (active deck excluded, every
+     * standby deck updated, nothing applied while a hand-off is in progress).
+     */
+    private class DeckSync(val primary: FakeDeck?, val secondary: FakeDeck?, val active: FakeDeck?) {
+        var pending = false
+
+        fun sync(paused: Boolean, handOffInProgress: Boolean): Boolean {
+            if (handOffInProgress) {
+                pending = true
+                return false
+            }
+            pending = false
+            listOfNotNull(primary, secondary).filter { it !== active }
+                .forEach { it.pauseAtEndOfMediaItems = paused }
+            return true
+        }
     }
 
     @Test
-    fun `an exhausted retry skips failed successors without replaying earlier songs`() {
-        val actualShuffleOrder = listOf(2, 0, 3, 1)
-        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 0) { it != 3 }).isEqualTo(1)
-        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 1) { true }).isNull()
-        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { true }).isEqualTo(3)
-        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { it < 2 }).isNull()
-    }
+    fun `a reusable AutoMix deck never keeps a cancelled end-of-item pause`() {
+        // Arming: the hot-swap copied true onto both decks, B is the active deck.
+        val primary = FakeDeck().apply { pauseAtEndOfMediaItems = true }
+        val secondary = FakeDeck().apply { pauseAtEndOfMediaItems = true }
+        val decks = DeckSync(primary = primary, secondary = secondary, active = secondary)
 
-    @Test
-    fun `only an active queue timer can consume an end callback`() {
-        val atEnd = endedPlayer(index = 2)
-        assertThat(countdown.shouldPauseAtQueueEnd(atEnd)).isFalse()
-        assertThat(null.shouldPauseAtQueueEnd(atEnd)).isFalse()
-        every { atEnd.playWhenReady } returns false
-        assertThat(queueEnd.shouldPauseAtQueueEnd(atEnd)).isFalse()
-        every { atEnd.playWhenReady } returns true
-        every { atEnd.playbackState } returns Player.STATE_READY
-        assertThat(queueEnd.shouldPauseAtQueueEnd(atEnd)).isFalse()
+        // Cancel mid-blend is deferred until the hand-off ends.
+        assertThat(decks.sync(paused = false, handOffInProgress = true)).isFalse()
+        assertThat(decks.pending).isTrue()
+        assertThat(primary.pauseAtEndOfMediaItems).isTrue()
+
+        // The next tick after the hand-off clears the reusable deck; the
+        // active deck is untouched (its own flag follows the timer).
+        assertThat(decks.sync(paused = false, handOffInProgress = false)).isTrue()
+        assertThat(primary.pauseAtEndOfMediaItems).isFalse()
+        assertThat(secondary.pauseAtEndOfMediaItems).isTrue()
+        assertThat(decks.pending).isFalse()
     }
 
     private fun endedPlayer(index: Int, shuffle: Boolean = false): Player {

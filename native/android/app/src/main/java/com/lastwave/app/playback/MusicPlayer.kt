@@ -446,6 +446,13 @@ class MusicPlayer @Inject constructor(
     private var tailPinnedSinceMs = 0L
     @Volatile private var sleepTimer: SleepTimer? = null
     private val canContinueQueueAutomatically: Boolean get() = !sleepTimer.pausesPlaybackAtEnd
+    /**
+     * A timer change was held back because a crossfade / overlap swap / AutoMix
+     * blend owned the other deck at that moment. The ticker applies the
+     * current value once the hand-off is over, so a cancel or finish that
+     * lands mid-hand-off is not lost.
+     */
+    @Volatile private var mediaItemEndPauseApplyPending = false
     /** Read by the automix helpers in this package; the timer field itself stays private. */
     internal val pausesAtMediaItemEndForSleepTimer: Boolean get() = sleepTimer.pausesAtMediaItemEnd
     // Media3 has no timeline while a retry is resolving. Keep the previous
@@ -1136,6 +1143,7 @@ class MusicPlayer @Inject constructor(
                 if (finishQueueSleepTimerAtEnd(live)) return
                 recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 checkpointPodcastProgress(completed = true)
+                applyPendingMediaItemEndPause()
                 if (live.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
                         if (!live.playWhenReady) return@onMain
@@ -1197,7 +1205,11 @@ class MusicPlayer @Inject constructor(
             // pause: playWhenReady turns false exactly when the current window
             // has rendered out, before the next item starts. A user pause or a
             // focus loss uses a different reason and keeps the timer armed.
-            if (sleepTimer.shouldFinishAtMediaItemEnd(playWhenReady, playWhenReadyChangeReason)) {
+            // The listener is shared with the standby/outgoing decks, so only
+            // the active deck may finish the timer.
+            if (player === this@MusicPlayer.player &&
+                sleepTimer.shouldFinishAtMediaItemEnd(playWhenReady, playWhenReadyChangeReason)
+            ) {
                 onMain { finishStopAfterTrackSleepTimer() }
             }
             // Hold focus exactly while playback is intended: requesting it
@@ -2389,6 +2401,13 @@ class MusicPlayer @Inject constructor(
             }
             incoming.shuffleModeEnabled = outgoing.shuffleModeEnabled
             incoming.repeatMode = outgoing.repeatMode
+            // Both decks are reusable: the old one becomes the next standby,
+            // so it must not keep a stop-at-song-end pause that the outgoing
+            // (armed) timer left on it. The incoming deck takes the flag from
+            // the timer itself, so a cancel that landed during the swap is
+            // not resurrected here.
+            incoming.pauseAtEndOfMediaItems = sleepTimer.pausesAtMediaItemEnd
+            outgoing.pauseAtEndOfMediaItems = false
             // Speed stays AutoMix's: a beat match runs the incoming deck at the matched tempo.
             crossfadeStandbyArmed = false
             crossfadeStandbyPreparing = false
@@ -4427,10 +4446,61 @@ class MusicPlayer @Inject constructor(
                 sleepTimerStopAfterTrack = timer == SleepTimer.StopAfterTrack,
             )
         }
+        // Cancel / trigger must also release every standby deck, not just the
+        // active one, or a later AutoMix/crossfade reuse would still stop at a
+        // song end with no timer armed. Arming mirrors the flag onto standbys
+        // too, so a deck reused mid-timer stops as well.
+        syncMediaItemEndPauseToStandbyDecks(
+            paused = timer.pausesAtMediaItemEnd,
+            handOffInProgress = crossfadeStandbyArmed || outgoingPlayer != null || hotSwapActive,
+        )
+    }
+
+    /**
+     * Timer changed: keep the deck that is not active in step. A deck that is
+     * excluded from the change right now (mid crossfade / overlap swap /
+     * AutoMix blend) takes the flag from its hand-off and the active deck
+     * applies the pending value from the ticker once the hand-off is over,
+     * so a cancel or finish during the wait is not lost.
+     */
+    @MainThread
+    @OptIn(UnstableApi::class)
+    internal fun syncMediaItemEndPauseToStandbyDecks(
+        paused: Boolean,
+        handOffInProgress: Boolean,
+    ) {
+        if (handOffInProgress) {
+            mediaItemEndPauseApplyPending = true
+            return
+        }
+        mediaItemEndPauseApplyPending = false
+        if (!playerDelegate.isInitialized()) return
+        val active = player
+        val primary = playerDelegate.value
+        val decks = listOfNotNull(primary, secondaryPlayer).distinct()
+        decks.filter { it !== active }.forEach { it.pauseAtEndOfMediaItems = paused }
+    }
+
+    /** Called from the ticker: apply a deferred standby sync after a hand-off. */
+    @MainThread
+    @OptIn(UnstableApi::class)
+    internal fun applyPendingMediaItemEndPause() {
+        if (!mediaItemEndPauseApplyPending) return
+        if (crossfadeStandbyArmed || outgoingPlayer != null || hotSwapActive) return
+        mediaItemEndPauseApplyPending = false
+        syncMediaItemEndPauseToStandbyDecks(
+            paused = sleepTimer.pausesAtMediaItemEnd,
+            handOffInProgress = false,
+        )
     }
 
     @MainThread
     internal fun clearQueueSleepTimer() {
+        // Both end-of-playback timers share this cleanup. Product decision:
+        // an end-of-playback timer is bound to the queue / track it was armed
+        // on, so opening a new queue (replaceQueue), stopping, or switching to
+        // Cast cancels it with that playback. Callers own the announcement
+        // (e.g. setSleepTimerMinutes(0) emits Cancelled).
         if (sleepTimer.pausesPlaybackAtEnd) updateSleepTimer(null)
     }
 
