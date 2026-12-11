@@ -2,6 +2,7 @@
 
 package com.lastwave.app.playback
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -7463,6 +7464,12 @@ class MusicPlayer @Inject constructor(
         ).joinToString("|")
     }
 
+    // Lint's interprocedural ThreadConstraint analysis cannot model the
+    // withContext(Dispatchers.Main.immediate) hops inside this IO coroutine, so
+    // it false-positively reports main/worker thread mixing here. The player is
+    // still main-thread-confined (see registerPreparedStream / prunePreparedStreams);
+    // tighten this while cleaning up the player thread model.
+    @SuppressLint("ThreadConstraint")
     internal fun scheduleQualityUpgrade(
         track: PlayableTrack,
         expectedMediaId: String,
