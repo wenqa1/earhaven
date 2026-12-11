@@ -840,12 +840,7 @@
     <string name="set_usb_off">बंद • USB DAC और Bit-Perfect (या यह टॉगल) की आवश्यकता है</string>
     <string name="set_yt_hist_on">EarHaven में आपके द्वारा सुने जाने वाले • गाने, दोषरहित और डाउनलोड सहित, आपके YouTube Music इतिहास में दिखाई देते हैं</string>
     <string name="set_yt_hist_off">बंद • EarHaven में सुनना आपके YouTube Music इतिहास से बाहर रहता है</string>
-    <string name="set_discord_title">कलह समृद्ध उपस्थिति</string>
-    <string name="set_discord_on">• आपका ट्रैक, गुणवत्ता और कवर आपके डिस्कॉर्ड प्रोफ़ाइल पर दिखाई देता है</string>
-    <string name="set_discord_off">बंद • EarHaven आपकी डिस्कॉर्ड प्रोफ़ाइल से दूर रहता है</string>
 
-    <string name="set_discord_support">कलह समर्थन</string>
-    <string name="set_discord_support_sub">हमारे डिस्कोर्ड समुदाय में शामिल हों</string>
     <string name="set_more_apps_sub">टेलीग्राम पर @MaterialYouApp से जुड़ें</string>
     <string name="toast_no_browser_tg">कोई संगत ब्राउज़र या टेलीग्राम ऐप उपलब्ध नहीं है</string>
     <string name="toast_no_browser">कोई संगत ब्राउज़र उपलब्ध नहीं है</string>
