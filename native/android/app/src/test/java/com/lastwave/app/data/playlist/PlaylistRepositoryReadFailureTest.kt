@@ -78,11 +78,12 @@ class PlaylistRepositoryReadFailureTest {
     fun setUp() {
         dao = mockk(relaxed = true)
         fileExportHelper = mockk(relaxed = true)
+        every { fileExportHelper.playlistMirrorSigningSecret() } returns "test-install-secret"
         publicMirror = mockk(relaxed = true)
         repository = newRepository(publicMirror)
     }
 
-    /** SharedPreferences that keeps writes in memory, so the install marker round-trips. */
+    /** SharedPreferences that keeps writes in memory, so the install secret round-trips. */
     private fun memorySharedPreferences(): SharedPreferences {
         val values = mutableMapOf<String, String?>()
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)

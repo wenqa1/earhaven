@@ -52,7 +52,7 @@ class FileExportHelper @Inject constructor(
         private const val MIRROR_PREFS = "playlist_file_mirror"
         private const val PRIVATE_MIRROR_DIR = "playlist-mirror"
         private const val MIRROR_URI_KEY = "persisted_uri"
-        private const val INSTALL_MARKER_KEY = "install_marker"
+        private const val INSTALL_SECRET_KEY = "install_secret"
     }
 
     private fun documentsDir(): File {
@@ -389,7 +389,7 @@ class FileExportHelper @Inject constructor(
     /**
      * One place a recovery snapshot can come from. Private storage and a
      * document the user picked earlier are [trusted]; the public Downloads
-     * copies can be written by any app and need the install marker.
+     * copies can be written by any app and need this install's signature.
      */
     private class SnapshotSource(
         val read: suspend () -> String?,
@@ -459,17 +459,17 @@ class FileExportHelper @Inject constructor(
         }
 
     /**
-     * Random per-install marker written into every playlist snapshot. The
-     * public Downloads copies are writable by other apps, so automatic
-     * recovery only accepts a snapshot that carries this install's marker.
-     * Cleared with the app's data, exactly like the rest of the private state.
+     * Random per-install secret used to sign playlist snapshots. The public
+     * Downloads copies are writable by other apps, so automatic recovery only
+     * accepts content whose HMAC was made with this secret. It never leaves
+     * app-private storage and is cleared with the app's data.
      */
-    fun playlistMirrorInstallMarker(): String {
+    fun playlistMirrorSigningSecret(): String {
         val prefs = context.getSharedPreferences(MIRROR_PREFS, Context.MODE_PRIVATE)
-        prefs.getString(INSTALL_MARKER_KEY, null)?.takeIf { it.isNotEmpty() }?.let { return it }
-        val marker = java.util.UUID.randomUUID().toString()
-        prefs.edit().putString(INSTALL_MARKER_KEY, marker).apply()
-        return marker
+        prefs.getString(INSTALL_SECRET_KEY, null)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val secret = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(INSTALL_SECRET_KEY, secret).apply()
+        return secret
     }
 
     /** Keeps a mirror selected via ACTION_OPEN_DOCUMENT available for recovery. */
