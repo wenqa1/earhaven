@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -654,6 +655,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     openVideo: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
     val colors = MaterialTheme.colorScheme
     val actionColor = if (glass) colors.onSurface.copy(alpha = 0.065f) else colors.surfaceContainer
@@ -773,7 +775,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                     Icons.Filled.CheckCircle, stringResource(R.string.menu_downloaded),
                                     enabled = !dismissing,
                                 ) {
-                                    android.widget.Toast.makeText(context, context.getString(R.string.menu_already_downloaded),
+                                    android.widget.Toast.makeText(context, resources.getString(R.string.menu_already_downloaded),
                                         android.widget.Toast.LENGTH_SHORT).show()
                                     dismissMenu()
                                 }
@@ -781,7 +783,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                     Icons.Outlined.Download, stringResource(R.string.menu_downloading),
                                     enabled = !dismissing,
                                 ) {
-                                    android.widget.Toast.makeText(context, context.getString(R.string.menu_download_progress),
+                                    android.widget.Toast.makeText(context, resources.getString(R.string.menu_download_progress),
                                         android.widget.Toast.LENGTH_SHORT).show()
                                     dismissMenu()
                                 }
@@ -813,7 +815,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                     add {
                         MenuActionRow(Icons.Outlined.ContentCopy, stringResource(R.string.menu_copy_song), enabled = !dismissing) {
                             clipboard.setText(AnnotatedString(t.name + " \u2014 " + t.artist))
-                            android.widget.Toast.makeText(context, context.getString(R.string.song_copied), android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, resources.getString(R.string.song_copied), android.widget.Toast.LENGTH_SHORT).show()
                             dismissMenu()
                         }
                     }
@@ -953,6 +955,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
     openVideo: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
     Column(
         modifier = Modifier
@@ -1044,7 +1047,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
                             ClassicMenuActionRow(Icons.Filled.CheckCircle, stringResource(R.string.menu_downloaded), position = pos, enabled = !dismissing) {
                                 android.widget.Toast.makeText(
                                     context,
-                                    context.getString(R.string.menu_already_downloaded),
+                                    resources.getString(R.string.menu_already_downloaded),
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                                 dismissMenu()
@@ -1054,7 +1057,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
                             ClassicMenuActionRow(Icons.Outlined.Download, stringResource(R.string.menu_downloading), position = pos, enabled = !dismissing) {
                                 android.widget.Toast.makeText(
                                     context,
-                                    context.getString(R.string.menu_download_progress),
+                                    resources.getString(R.string.menu_download_progress),
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                                 dismissMenu()
@@ -1120,7 +1123,7 @@ private fun ColumnScope.ClassicTrackMenuContent(
                         enabled = !dismissing,
                     ) {
                         clipboard.setText(AnnotatedString(t.name + " \u2014 " + t.artist))
-                        Toast.makeText(context, context.getString(R.string.song_copied), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.song_copied), Toast.LENGTH_SHORT).show()
                         dismissMenu()
                     }
                 }
