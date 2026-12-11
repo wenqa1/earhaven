@@ -720,6 +720,7 @@ fun PlayerHost(
                 sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
                 sleepTimerDurationMs = playbackState.sleepTimerDurationMs,
                 sleepTimerAtQueueEnd = playbackState.sleepTimerAtQueueEnd,
+                sleepTimerStopAfterTrack = playbackState.sleepTimerStopAfterTrack,
                 onCycleTimer = { viewModel.player.cycleSleepTimer() },
                 onOpenTimer = openSleepTimer,
                 onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },

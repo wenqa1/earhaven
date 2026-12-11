@@ -12,6 +12,7 @@ import org.junit.Test
 @OptIn(UnstableApi::class)
 class SleepTimerTest {
     private val queueEnd = SleepTimer.QueueEnd
+    private val stopAfterTrack = SleepTimer.StopAfterTrack
     private val countdown = SleepTimer.Countdown(deadlineMs = 61_000L, durationMs = 60_000L)
 
     @Test
@@ -27,9 +28,82 @@ class SleepTimerTest {
         val requestedModes = listOf(Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE)
         for (requested in requestedModes) {
             assertThat(queueEnd.effectiveRepeatMode(requested)).isEqualTo(Player.REPEAT_MODE_OFF)
+            assertThat(stopAfterTrack.effectiveRepeatMode(requested)).isEqualTo(Player.REPEAT_MODE_OFF)
             assertThat(countdown.effectiveRepeatMode(requested)).isEqualTo(requested)
             assertThat(null.effectiveRepeatMode(requested)).isEqualTo(requested)
         }
+    }
+
+    @Test
+    fun `single-track repeat stops after one pass then restores the loop`() {
+        // While armed, the engine loops nowhere; finishing the track pauses.
+        assertThat(stopAfterTrack.effectiveRepeatMode(Player.REPEAT_MODE_ONE)).isEqualTo(Player.REPEAT_MODE_OFF)
+        // Clearing the timer restores the user's single-track choice.
+        assertThat((null as SleepTimer?).effectiveRepeatMode(Player.REPEAT_MODE_ONE))
+            .isEqualTo(Player.REPEAT_MODE_ONE)
+    }
+
+    @Test
+    fun `stop after track and queue end both await a playback boundary`() {
+        assertThat(queueEnd.pausesPlaybackAtEnd).isTrue()
+        assertThat(stopAfterTrack.pausesPlaybackAtEnd).isTrue()
+        assertThat(countdown.pausesPlaybackAtEnd).isFalse()
+        assertThat((null as SleepTimer?).pausesPlaybackAtEnd).isFalse()
+    }
+
+    @Test
+    fun `a manual track change keeps the stop-after-track wait armed`() {
+        // StopAfterTrack follows whatever item is current when the end arrives,
+        // so next()/previous() never clear it; only the item-end event or an
+        // explicit cancel ends the timer.
+        assertThat(stopAfterTrack.pausesAtMediaItemEnd).isTrue()
+        assertThat(queueEnd.pausesAtMediaItemEnd).isFalse()
+        assertThat(countdown.pausesAtMediaItemEnd).isFalse()
+        assertThat((null as SleepTimer?).pausesAtMediaItemEnd).isFalse()
+    }
+
+    @Test
+    fun `only an engine end-of-item pause finishes the stop-after-track timer`() {
+        assertThat(
+            stopAfterTrack.shouldFinishAtMediaItemEnd(
+                playWhenReady = false,
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM,
+            ),
+        ).isTrue()
+        // A pause by the user, a focus loss or a remote pause leaves it armed.
+        assertThat(
+            stopAfterTrack.shouldFinishAtMediaItemEnd(
+                playWhenReady = false,
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+            ),
+        ).isFalse()
+        assertThat(
+            stopAfterTrack.shouldFinishAtMediaItemEnd(
+                playWhenReady = true,
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM,
+            ),
+        ).isFalse()
+        assertThat(
+            queueEnd.shouldFinishAtMediaItemEnd(
+                playWhenReady = false,
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM,
+            ),
+        ).isFalse()
+        assertThat(
+            countdown.shouldFinishAtMediaItemEnd(
+                playWhenReady = false,
+                playWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM,
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun `stop after track does not consult the shuffle-aware queue tail`() {
+        // Queue end keeps its existing shuffle semantics: the last window of
+        // the actual (shuffled) order decides. Stop after track pauses at the
+        // current item's boundary wherever that lands in the order.
+        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = false))).isTrue()
+        assertThat(stopAfterTrack.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = false))).isFalse()
     }
 
     @Test

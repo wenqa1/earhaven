@@ -443,7 +443,9 @@ class MusicPlayer @Inject constructor(
     private var tailPinnedKey: String? = null
     private var tailPinnedSinceMs = 0L
     @Volatile private var sleepTimer: SleepTimer? = null
-    private val canContinueQueueAutomatically: Boolean get() = sleepTimer != SleepTimer.QueueEnd
+    private val canContinueQueueAutomatically: Boolean get() = !sleepTimer.pausesPlaybackAtEnd
+    /** Read by the automix helpers in this package; the timer field itself stays private. */
+    internal val pausesAtMediaItemEndForSleepTimer: Boolean get() = sleepTimer.pausesAtMediaItemEnd
     // Media3 has no timeline while a retry is resolving. Keep the previous
     // permutation so a later retry cannot reinsert songs before its cursor.
     private var queueTimerRetryOrder: List<Int> = emptyList()
@@ -1059,7 +1061,9 @@ class MusicPlayer @Inject constructor(
         }
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (player !== this@MusicPlayer.player) return
-            if (sleepTimer == SleepTimer.QueueEnd) return
+            // Both end-of-playback timers pin the engine to repeat-off; the
+            // state keeps the user's requested mode so cancel can restore it.
+            if (sleepTimer.pausesPlaybackAtEnd) return
             _state.update { it.copy(repeatMode = repeatMode) }
         }
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -1184,6 +1188,13 @@ class MusicPlayer @Inject constructor(
             }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, playWhenReadyChangeReason: Int) {
+            // "Stop after the current track" rides on Media3's own end-of-item
+            // pause: playWhenReady turns false exactly when the current window
+            // has rendered out, before the next item starts. A user pause or a
+            // focus loss uses a different reason and keeps the timer armed.
+            if (sleepTimer.shouldFinishAtMediaItemEnd(playWhenReady, playWhenReadyChangeReason)) {
+                onMain { finishStopAfterTrackSleepTimer() }
+            }
             // Hold focus exactly while playback is intended: requesting it
             // anywhere else just fights the other apps that own focus.
             //
@@ -1731,6 +1742,7 @@ class MusicPlayer @Inject constructor(
         }
     }
 
+    @OptIn(UnstableApi::class)
     internal fun createPlayer(
         engineProvider: () -> NativeAudioEngine? = { null },
         effects: AudioEffectsEngine = audioEffectsEngine,
@@ -2059,6 +2071,11 @@ class MusicPlayer @Inject constructor(
             // Addon DASH segments are 10 s, so CLOSEST_SYNC could land seconds early.
             .setSeekParameters(SeekParameters.EXACT)
             .build().apply {
+                // A player rebuilt while the stop-after-track timer is armed
+                // (service/process lifetime, output switch) must keep pausing
+                // at item boundaries. updateSleepTimer keeps live players in
+                // sync after this.
+                pauseAtEndOfMediaItems = sleepTimer.pausesAtMediaItemEnd
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                     .build()
@@ -2477,7 +2494,11 @@ class MusicPlayer @Inject constructor(
                             val stream = nextItem?.localConfiguration?.customCacheKey?.let(preparedStreams::get)
                                 ?: preparedStreams.values.firstOrNull { it.url == nextItem?.localConfiguration?.uri?.toString() }
 
+                            // Stop-after-track must never blend the next song
+                            // in before the current one ends: the timer has to
+                            // pause on this track's own tail.
                             val transitionActive = (crossfadeEnabled || autoMixCoordinator.get().isEnabled) &&
+                                !sleepTimer.pausesAtMediaItemEnd &&
                                 _state.value.current?.isLocalVideo() != true && nextTrk?.isLocalVideo() != true
                             if (transitionActive && upcomingIdx != C.INDEX_UNSET && nextItem != null) {
                                 val remainingMs = dur - pos
@@ -4342,10 +4363,21 @@ class MusicPlayer @Inject constructor(
 
     @MainThread
     internal fun setSleepTimerAtQueueEnd(): Boolean {
-        if (!playerDelegate.isInitialized() || !canSetQueueSleepTimer(player)) return false
+        if (!playerDelegate.isInitialized() || !canSetPlaybackEndSleepTimer(player)) return false
         if (sleepTimer == SleepTimer.QueueEnd) return true
         cancelCrossfade()
         updateSleepTimer(SleepTimer.QueueEnd)
+        discoverQueueLoadJob?.cancel()
+        radioQueueLoadJob?.cancel()
+        return true
+    }
+
+    @MainThread
+    internal fun setSleepTimerAtStopAfterTrack(): Boolean {
+        if (!playerDelegate.isInitialized() || !canSetPlaybackEndSleepTimer(player)) return false
+        if (sleepTimer == SleepTimer.StopAfterTrack) return true
+        cancelCrossfade()
+        updateSleepTimer(SleepTimer.StopAfterTrack)
         discoverQueueLoadJob?.cancel()
         radioQueueLoadJob?.cancel()
         return true
@@ -4356,17 +4388,25 @@ class MusicPlayer @Inject constructor(
         return SleepTimer.Countdown(SystemClock.elapsedRealtime() + duration, duration)
     }
 
-    private fun canSetQueueSleepTimer(player: Player): Boolean =
+    private fun canSetPlaybackEndSleepTimer(player: Player): Boolean =
         !isCasting && !isUsbExclusiveActive && player.mediaItemCount > 0 && player.playerError == null &&
             (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
 
     @MainThread
+    @OptIn(UnstableApi::class)
     private fun updateSleepTimer(timer: SleepTimer?) {
-        val queueModeChanged = (sleepTimer == SleepTimer.QueueEnd) != (timer == SleepTimer.QueueEnd)
+        val repeatPinnedBefore = sleepTimer.pausesPlaybackAtEnd
         sleepTimer = timer
-        if (timer != SleepTimer.QueueEnd) queueTimerRetryOrder = emptyList()
-        if (queueModeChanged && playerDelegate.isInitialized()) {
-            player.repeatMode = timer.effectiveRepeatMode(_state.value.repeatMode)
+        if (!timer.pausesPlaybackAtEnd) queueTimerRetryOrder = emptyList()
+        if (playerDelegate.isInitialized()) {
+            // Queue-end and stop-after-track both need repeat off while armed;
+            // switching between them must not touch the engine's repeat mode.
+            if (repeatPinnedBefore != timer.pausesPlaybackAtEnd) {
+                player.repeatMode = timer.effectiveRepeatMode(_state.value.repeatMode)
+            }
+            // Media3 pauses at the end of the current window and leaves the
+            // finished item selected, so the next song never starts.
+            player.pauseAtEndOfMediaItems = timer.pausesAtMediaItemEnd
         }
         val countdown = timer as? SleepTimer.Countdown
         _state.update {
@@ -4374,13 +4414,14 @@ class MusicPlayer @Inject constructor(
                 sleepTimerRemainingMs = countdown?.remainingMs(SystemClock.elapsedRealtime()),
                 sleepTimerDurationMs = countdown?.durationMs,
                 sleepTimerAtQueueEnd = timer == SleepTimer.QueueEnd,
+                sleepTimerStopAfterTrack = timer == SleepTimer.StopAfterTrack,
             )
         }
     }
 
     @MainThread
     internal fun clearQueueSleepTimer() {
-        if (sleepTimer == SleepTimer.QueueEnd) updateSleepTimer(null)
+        if (sleepTimer.pausesPlaybackAtEnd) updateSleepTimer(null)
     }
 
     @MainThread
@@ -4404,6 +4445,23 @@ class MusicPlayer @Inject constructor(
         // must not wrap the queue or restart the final item.
         pauseOnMain(focusInitiated = false, podcastCompleted = podcastCompleted)
         clearQueueSleepTimer()
+    }
+
+    /**
+     * The stop-after-track timer fired: Media3 already turned playWhenReady
+     * off at the window edge. Mirror the queue-end finish path (record the
+     * completed listen, stop endless queueing, release focus) and restore the
+     * user's repeat choice. The finished item stays selected at its end.
+     */
+    @MainThread
+    private fun finishStopAfterTrackSleepTimer() {
+        if (sleepTimer != SleepTimer.StopAfterTrack) return
+        recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        disableDiscoverQueue()
+        disableRadioQueue()
+        _state.update { it.copy(isEndlessQueue = false) }
+        pauseOnMain(focusInitiated = false, podcastCompleted = true)
+        updateSleepTimer(null)
     }
     fun clearUpcoming() = onMain {
         if (isCasting) {
@@ -5240,6 +5298,14 @@ class MusicPlayer @Inject constructor(
                     _state.value.error == null
             )
         if (!stuckAtEnd) return
+        // The stop-after-track timer owns this boundary. Normally Media3's
+        // pauseAtEndOfMediaItems has already paused us before this watchdog
+        // runs; if a renderer stalled exactly at the tail instead, pause here
+        // rather than let the safety net advance into the next song.
+        if (sleepTimer == SleepTimer.StopAfterTrack) {
+            finishStopAfterTrackSleepTimer()
+            return
+        }
         recordLocalListenSignal(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         if (mediaId == null) return
         val key = "$mediaId|$currentIndex|${player.mediaItemCount}|${player.shuffleModeEnabled}|${player.repeatMode}"
@@ -5313,6 +5379,10 @@ class MusicPlayer @Inject constructor(
         if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until player.mediaItemCount) {
             if (sleepTimer == SleepTimer.QueueEnd) {
                 finishQueueSleepTimer()
+                return
+            }
+            if (sleepTimer == SleepTimer.StopAfterTrack) {
+                finishStopAfterTrackSleepTimer()
                 return
             }
             _state.update { it.copy(isPlaying = false, isBuffering = false) }
@@ -8216,6 +8286,7 @@ class MusicPlayer @Inject constructor(
      * The live player is untouched unless the result is [OverlapSwap.Swapped].
      */
     @MainThread
+    @OptIn(UnstableApi::class)
     private suspend fun overlapSwapToStandby(
         track: PlayableTrack,
         candidate: ResolvedStream,
@@ -8378,6 +8449,7 @@ class MusicPlayer @Inject constructor(
             }
             standby.shuffleModeEnabled = live.shuffleModeEnabled
             standby.repeatMode = live.repeatMode
+            standby.pauseAtEndOfMediaItems = live.pauseAtEndOfMediaItems
 
             live.removeListener(listener)
             activePlayer = standby
@@ -9095,7 +9167,7 @@ class MusicPlayer @Inject constructor(
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0),
             durationMs = dur,
             shuffleEnabled = player.shuffleModeEnabled,
-            repeatMode = if (sleepTimer == SleepTimer.QueueEnd) previous.repeatMode else player.repeatMode,
+            repeatMode = if (sleepTimer.pausesPlaybackAtEnd) previous.repeatMode else player.repeatMode,
             speed = (autoMixCoordinator.get().userParametersFor(player) ?: player.playbackParameters).speed,
             pitch = (autoMixCoordinator.get().userParametersFor(player) ?: player.playbackParameters).pitch,
             bitrateKbps = previous.bitrateKbps.takeIf { hasExplicitPrevious } ?: streamForCurrent?.bitrateKbps,
@@ -9103,7 +9175,7 @@ class MusicPlayer @Inject constructor(
             isLossless = (previous.isLossless && sameTrack) || (streamForCurrent?.isLossless == true),
             bitDepth = previous.bitDepth.takeIf { hasExplicitPrevious } ?: streamForCurrent?.bitDepth,
             samplingRateKHz = previous.samplingRateKHz.takeIf { hasExplicitPrevious } ?: streamForCurrent?.samplingRateKHz,
-            canSetSleepTimerAtQueueEnd = canSetQueueSleepTimer(player),
+            canSetSleepTimerAtQueueEnd = canSetPlaybackEndSleepTimer(player),
             error = if (isPlayingState) null else previous.error,
         )
         // automix telemetry is written from another thread, take it from the

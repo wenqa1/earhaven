@@ -37,6 +37,13 @@
     <string name="earhaven_timer_change">Change countdown</string>
     <string name="earhaven_timer_open">Open sleep timer</string>
     <string name="earhaven_timer_queue_badge">Queue</string>
+    <string name="earhaven_timer_stop_after_track">Stop after the current track</string>
+    <string name="earhaven_timer_stop_after_track_active">Set to stop after the current track</string>
+    <string name="earhaven_timer_stop_after_track_detail">Pauses when this track ends; the next track does not start</string>
+    <string name="earhaven_timer_stop_after_track_badge">Track</string>
+    <string name="earhaven_timer_mode_countdown">Sleep timer · Countdown</string>
+    <string name="earhaven_timer_mode_queue">Sleep timer · Stop at queue end</string>
+    <string name="earhaven_timer_mode_track">Sleep timer · Stop after this track</string>
     <string name="earhaven_timer_custom">Custom</string>
     <string name="earhaven_timer_custom_range">Enter 1 to 180 minutes</string>
     <string name="earhaven_custom_timer">Custom sleep timer</string>

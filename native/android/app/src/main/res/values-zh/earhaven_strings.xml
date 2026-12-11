@@ -36,6 +36,13 @@
     <string name="earhaven_timer_change">切换倒计时</string>
     <string name="earhaven_timer_open">打开睡眠定时器</string>
     <string name="earhaven_timer_queue_badge">队列</string>
+    <string name="earhaven_timer_stop_after_track">播完当前曲目后停止</string>
+    <string name="earhaven_timer_stop_after_track_active">已设为播完当前曲目后停止</string>
+    <string name="earhaven_timer_stop_after_track_detail">当前曲目播完即暂停，不播放下一首</string>
+    <string name="earhaven_timer_stop_after_track_badge">本曲</string>
+    <string name="earhaven_timer_mode_countdown">睡眠定时 · 倒计时</string>
+    <string name="earhaven_timer_mode_queue">睡眠定时 · 播完队列后停止</string>
+    <string name="earhaven_timer_mode_track">睡眠定时 · 播完当前曲目后停止</string>
     <string name="earhaven_timer_custom">自定义</string>
     <string name="earhaven_timer_custom_range">输入 1 到 180 分钟</string>
     <string name="earhaven_custom_timer">自定义睡眠定时</string>

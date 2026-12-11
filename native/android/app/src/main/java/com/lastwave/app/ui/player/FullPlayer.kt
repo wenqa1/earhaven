@@ -1213,6 +1213,7 @@ internal fun FullPlayer(
                                     nowPlaying -> {
                                         val timerStateLabel = stringResource(
                                             when {
+                                                state.sleepTimerStopAfterTrack -> R.string.earhaven_timer_stop_after_track_active
                                                 state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
                                                 state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
                                                 else -> R.string.earhaven_timer_inactive
@@ -1222,7 +1223,8 @@ internal fun FullPlayer(
                                             icon = Icons.Filled.Bedtime,
                                             label = stringResource(R.string.menu_sleep_timer),
                                             onClick = hapticClick(action = openSleepTimer),
-                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
+                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerStopAfterTrack ||
+                                                state.sleepTimerRemainingMs != null,
                                             modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
                                         )
                                     }

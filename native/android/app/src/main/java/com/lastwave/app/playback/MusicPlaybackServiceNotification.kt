@@ -141,7 +141,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
         if (!isPlaybackForeground) {
             if (!promoteForPlayback()) return
         }
-        val signature = "${presentationState.current?.title}|${presentationState.current?.artist}|${presentationState.current?.album}|${state.isPlaying}|${state.isBuffering}|${state.shuffleEnabled}|${state.repeatMode}|${trackLikeController.isLiked(track)}|${artworkUrl.takeUnless { track.isLocalVideo() }}|${artworkBitmap?.takeUnless { track.isLocalVideo() } != null}"
+        val signature = "${presentationState.current?.title}|${presentationState.current?.artist}|${presentationState.current?.album}|${state.isPlaying}|${state.isBuffering}|${state.shuffleEnabled}|${state.repeatMode}|${state.sleepTimerMode}|${trackLikeController.isLiked(track)}|${artworkUrl.takeUnless { track.isLocalVideo() }}|${artworkBitmap?.takeUnless { track.isLocalVideo() } != null}"
         if (!force && signature == notificationSignature) return
         val success = runCatching {
             getSystemService(NotificationManager::class.java)
@@ -314,6 +314,15 @@ internal fun MusicPlaybackService.toggleNotificationLike() {
     }
 }
 
+/** "Sleep timer · …" line for the media notification; null when no timer is armed. */
+internal fun sleepTimerModeLabel(context: Context, state: MusicPlayerState): String? =
+    when (state.sleepTimerMode) {
+        SleepTimerMode.COUNTDOWN -> context.getString(R.string.earhaven_timer_mode_countdown)
+        SleepTimerMode.QUEUE_END -> context.getString(R.string.earhaven_timer_mode_queue)
+        SleepTimerMode.STOP_AFTER_TRACK -> context.getString(R.string.earhaven_timer_mode_track)
+        null -> null
+    }
+
 internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, artwork: Bitmap?): Notification {
         val strings = AppLocaleManager.wrap(this)
         val current = playback.current
@@ -323,6 +332,14 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
         val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(this)) else playback
         val art = artwork.takeUnless { isPrivate }
         val isLiked = !isPrivate && current?.let { trackLikeController.isLiked(it) } == true
+        // The mode stays visible while any sleep timer is armed. Joined to the
+        // artist line because collapsed system media cards only guarantee the
+        // title and content text rows.
+        val timerMode = sleepTimerModeLabel(strings, state)
+        val contentText = listOfNotNull(
+            state.current?.artist?.takeIf(String::isNotBlank),
+            timerMode,
+        ).joinToString(" · ").ifBlank { strings.getString(R.string.earhaven_card_no_playback) }
         val likeIcon = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite
         val likeLabel = strings.getString(if (isLiked) R.string.earhaven_player_unlike else R.string.earhaven_player_like)
         val playPauseLabel = strings.getString(if (state.isPlaying) R.string.earhaven_player_pause else R.string.feed_play_cd)
@@ -354,7 +371,7 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
             return builder
                 .setSmallIcon(R.drawable.ic_launcher_logo)
                 .setContentTitle(state.current?.title ?: strings.getString(R.string.app_name))
-                .setContentText(state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
+                .setContentText(contentText)
                 .setSubText(state.current?.album)
                 .setContentIntent(openAppPendingIntent())
                 .setLargeIcon(scaledBitmap(art, 384))
@@ -420,7 +437,7 @@ internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, 
         return builder
             .setSmallIcon(R.drawable.ic_launcher_logo)
             .setContentTitle(state.current?.title ?: strings.getString(R.string.app_name))
-            .setContentText(state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
+            .setContentText(contentText)
             .setSubText(state.current?.album)
             .setContentIntent(openAppPendingIntent())
             .setLargeIcon(scaledBitmap(art, 384))
@@ -466,6 +483,10 @@ internal fun MusicPlaybackService.notificationRemoteViews(
         else setImageViewResource(R.id.notification_artwork, R.mipmap.ic_launcher)
         setTextViewText(R.id.notification_title, state.current?.title ?: strings.getString(R.string.app_name))
         setTextViewText(R.id.notification_artist, state.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
+        val timerMode = sleepTimerModeLabel(strings, state)
+        setTextViewText(R.id.notification_timer, timerMode.orEmpty())
+        setViewVisibility(R.id.notification_timer, if (timerMode == null) View.GONE else View.VISIBLE)
+        setTextColor(R.id.notification_timer, palette.primary)
         setTextColor(R.id.notification_title, palette.onSurface)
         setTextColor(R.id.notification_artist, palette.onSurfaceVariant)
         setImageViewResource(
