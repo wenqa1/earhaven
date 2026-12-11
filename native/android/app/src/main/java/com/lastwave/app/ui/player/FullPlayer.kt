@@ -236,9 +236,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -301,8 +298,6 @@ import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
@@ -585,9 +580,8 @@ internal fun FullPlayer(
     val context = LocalContext.current
     val artworkViewModel: ArtworkViewModel = hiltViewModel()
     val artworkKey = remember(track.title, track.artist) { ArtworkNormalizer.cacheKey(track.title, track.artist) }
-    val onlineAmbientUrl by remember(artworkKey) {
-        artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
+    val onlineAmbientMapState = artworkViewModel.resolved.collectAsStateWithLifecycle()
+    val onlineAmbientUrl by remember(artworkKey) { derivedStateOf { onlineAmbientMapState.value[artworkKey] } }
     // Local songs: the cover embedded in the user's file wins over online art.
     val resolvedAmbientUrl = if (isOriginalVideo || track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
 

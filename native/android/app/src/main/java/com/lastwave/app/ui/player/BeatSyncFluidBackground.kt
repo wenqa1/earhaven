@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -46,7 +47,6 @@ import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.rhythm.FluidRhythmEngine
 import com.lastwave.app.ui.common.ArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlin.math.PI
 import kotlin.math.cos
@@ -194,9 +194,8 @@ internal fun BeatSyncFluidArtworkBackground(
     val context = LocalContext.current
     val embeddedUrl = track.artworkUrl
     val key = remember(track.title, track.artist) { ArtworkNormalizer.cacheKey(track.title, track.artist) }
-    val resolvedUrl by remember(key) {
-        artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
+    val resolvedMapState = artworkViewModel.resolved.collectAsStateWithLifecycle()
+    val resolvedUrl by remember(key) { derivedStateOf { resolvedMapState.value[key] } }
     val localCover = embeddedUrl?.startsWith("file://") == true
     LaunchedEffect(key, localCover) {
         if (!localCover && resolvedUrl == null) artworkViewModel.resolve(track.title, track.artist)
