@@ -15,8 +15,8 @@
 | Discord 模块实际从未启用：`APPLICATION_ID = ""`，`isConfigured()` 恒为 false | `presence/DiscordPresence.kt:79,121` |
 | Discord 偏好默认 ON，但设置界面没有任何入口消费 `discordPresenceEnabled` | `SettingsViewModel.kt:252` 无引用方 |
 | Lint 门禁形同虚设：`abortOnError = false`、`ignoreWarnings = true`，报告里 1059 条 Error 级诊断 | `app/build.gradle.kts:428-432`、CI 报告 `lint-results-debug.xml` |
-| 中文资源分裂：`values-zh`（1487 条）与 `values-zh-rCN`（1430 条）并存，`values-zh` 完整、`values-zh-rCN` 缺 57 条 | `res/values-zh*/strings.xml` |
-| `values-zh-rCN` 是劣质机翻：`player_seek_back_cd` = "寻求倒带"（`values-zh` 为"快退"） | `res/values-zh-rCN/strings.xml:732` |
+| 中文资源曾分裂为 `values-zh` 与 `values-zh-rCN`（后者缺 57 条），PR #59 已删除 `values-zh-rCN`；但两套共有键 1429/1431 取值相同，`values-zh` 本身也是机翻 | `res/values-zh*/strings.xml`、PR #59 |
+| 机翻"寻求倒带"存在于两套中文资源中，PR #59 后才在 `values-zh` 修正为"快退" | PR #59 diff、`res/values-zh/strings.xml` |
 | Android 会优先命中 `values-zh` 而非 `values-zh-rCN`（`values-zh` 是 `zh` 的通用匹配） | Android 资源限定符规则 |
 | 唯一的 0 字节文件：`data/addon/sedXzeBMg`，从上游导入时带入，无任何引用 | `git log` + `git grep` 无命中 |
 | Flutter 遗留：根目录 `lib/` `test/` `integration_test/` `ios/` `android/` `tool/` `drift_schemas/` 共 161 个文件 | `git ls-files` |
@@ -73,16 +73,16 @@ B6 放在 B3 之后，是因为包路径重命名会重写 873 个文件的路�
 
 ### 任务
 
-- **T2.1 删除 `res/values-zh-rCN/`**（3 个文件：`strings.xml`、`local_organization.xml`、`moods_screen.xml`）。Android 在 `zh-CN` 设备上会优先匹配更具体的 `values-zh-rCN`，删除后统一回落到 `values-zh`——后者是完整的 1487 条且是人工翻译。
-  - **同步改 `app/build.gradle.kts:245` 的 `resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))`**：注释写明"Keep packaging and Lint on the same supported locales"，这一列表必须与实际资源目录一致。删掉 `values-zh-rCN` 后要移除 `"zh-rCN"`（改为 `listOf("en", "zh")`），否则资源明确清单里声明了一个已不存在的 locale，Lint 的 `MissingTranslation`/资源检查会与目录状态不一致。`zh-rCN` 仍会被 `zh` 的通配匹配覆盖，不影响简体中文设备的显示。
-- **T2.2 校验 `values-zh` 覆盖度**。确认 `values-zh` 相对 `values/strings.xml`（英文基线 1490 条）缺失的 3 条是有意为之（`values-zh` 有 1487 条）。逐条核对，缺的补齐，多余的标注。
-- **T2.3 修正 `values-zh` 自身的机翻残留**。`values-zh` 虽比 `values-zh-rCN` 好，但存在同源问题需排查：抽查 `feed_genre_*`、`autoeq_*`、`ge_*`、`pl_filter_*` 等从 `values-zh-rCN` 反向流入的键，确认措辞质量。
+- **T2.1 删除 `res/values-zh-rCN/`**（3 个文件：`strings.xml`、`local_organization.xml`、`moods_screen.xml`）。Android 在 `zh-CN` 设备上会优先匹配更具体的 `values-zh-rCN`，删除后统一回落到完整的 `values-zh`。**已于 PR #59 完成**。
+  - **同步改 `app/build.gradle.kts:245` 的 `resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))`**：注释写明"Keep packaging and Lint on the same supported locales"，这一列表必须与实际资源目录一致。删掉 `values-zh-rCN` 后要移除 `"zh-rCN"`（改为 `listOf("en", "zh")`），否则资源明确清单里声明了一个已不存在的 locale，Lint 的 `MissingTranslation`/资源检查会与目录状态不一致。`zh-rCN` 仍会被 `zh` 的通配匹配覆盖，不影响简体中文设备的显示。PR #59 已一并改为 `listOf("en", "zh")`（现位于 `build.gradle.kts:246`）。
+- **T2.2 校验 `values-zh` 覆盖度**。确认 `values-zh` 相对 `values/strings.xml` 的键集合一致（PR #59 后两者均为 1488 条 `<string>`）。逐条核对，缺的补齐，多余的标注。
+- **T2.3 修正 `values-zh` 自身的机翻残留**。PR #59 核实：`values-zh` 与 `values-zh-rCN` 共有的 1431 个键中 1429 个取值逐字相同（含"寻求倒带"/"向前寻求"），且存在"你的/您的"混用等机翻痕迹——**`values-zh` 本身并非人工译本**，需整份抽查（`player_seek_*`、`feed_genre_*`、`autoeq_*`、`ge_*`、`pl_filter_*` 等）并修正。
 - **T2.4 加 CI 校验**：新增 `.github/scripts/review/` 下的资源检查，禁止出现 `values-zh-rCN`，并校验各 locale 的键集合与英文基线一致（缺失或多余都报错）。接入 `ci_checks.py scope` 之后的独立 job。
 - **T2.5 同步 `AppLanguage`**。`AppLanguage.kt` 里 `CHINESE_SIMPLIFIED("zh-CN")` 保持不变——BCP-47 tag 不变，只是资源目录合并。
 
 ### 验收
 
-- `ls native/android/app/src/main/res | grep zh` 只输出 `values-zh`。
+- `ls native/android/app/src/main/res | grep zh` 只输出 `values-zh`（PR #59 已满足）。
 - `app/build.gradle.kts` 的 `resourceConfigurations` 为 `en`、`zh`，与资源目录一致。
 - CI 资源检查在故意破坏时失败，在正确时通过。
 - 中文界面抽查：设置页、播放器快退/快进按钮显示"快退"/"快进"而非"寻求倒带"/"向前寻求"。
@@ -295,7 +295,7 @@ lint {
 | T1.2 | 删除 Flutter 遗留（161 个文件） | B1 | 清理 | M |
 | T1.3 | 清理 `.gitignore` 与文档中的 Flutter 引用 | B1 | 清理 | S |
 | T1.4 | `docs/work-tasks/` 归档到 `docs/archive/` | B1 | 清理 | S |
-| T2.1 | 删除 `res/values-zh-rCN/` 并同步 `resourceConfigurations` | B2 | 修复 | S |
+| T2.1 | 删除 `res/values-zh-rCN/` 并同步 `resourceConfigurations`（PR #59 已完成） | B2 | 修复 | S |
 | T2.2 | 校验 `values-zh` 对英文基线的覆盖度 | B2 | 修复 | S |
 | T2.3 | 修正 `values-zh` 的机翻残留 | B2 | 修复 | M |
 | T2.4 | CI 增加资源一致性校验 | B2 | 增强 | M |
