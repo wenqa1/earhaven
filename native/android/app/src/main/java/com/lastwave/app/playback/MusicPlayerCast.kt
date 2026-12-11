@@ -163,6 +163,9 @@ internal fun MusicPlayer.initializeCastImpl(): Boolean = runCatching {
 
 internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
         val snapshot = _state.value
+        // A previous receiver's fade bookkeeping must not leak into the new
+        // session; the countdown itself keeps running and re-arms the fade.
+        resetCastSleepFade()
         pendingRestoredSession = null
         cancelPendingPlaybackResolution()
         queueEnrichmentJob?.cancel()
@@ -234,9 +237,56 @@ internal fun MusicPlayer.updateCastState(playing: Boolean, buffering: Boolean, p
      */
 internal fun MusicPlayer.onCastVolumeChanged(volume: Float) = onMain {
         val clamped = volume.coerceIn(0f, 1f)
+        // While the sleep fade owns the receiver level, the SDK reports the
+        // levels we just sent. Treating those as user changes would make the
+        // base volume walk down with every step of the fade. The guard window
+        // covers the last faded levels that arrive after the restore command.
+        if (castSleepFadeBaseVolume != null ||
+            SystemClock.elapsedRealtime() < castSleepFadeEchoGuardUntilMs
+        ) return@onMain
         castVolume = clamped
         if (isCasting) _state.update { it.copy(appVolume = clamped) }
     }
+
+/**
+ * Moves the Cast receiver along the sleep fade.
+ *
+ * Cast playback never passes through [MusicPlayer.localPlaybackVolume]: the
+ * receiver applies its own volume, so the only in-app path is the Cast volume
+ * command. One step per ticker pass is coarse by design (the SDK round-trip is
+ * asynchronous); [castVolume] stays the user's real level so cancelling or
+ * finishing the fade can restore it exactly.
+ */
+internal fun MusicPlayer.applyCastSleepFadeVolume() {
+        val receiver = castPlayback?.takeIf { it.active } ?: return
+        val gain = sleepFade.gain
+        if (gain >= 1f) {
+            val base = castSleepFadeBaseVolume ?: return
+            castSleepFadeBaseVolume = null
+            castSleepFadeEchoGuardUntilMs =
+                SystemClock.elapsedRealtime() + CAST_SLEEP_FADE_ECHO_GUARD_MS
+            receiver.setVolume(base)
+            return
+        }
+        val base = castSleepFadeBaseVolume ?: castVolume.also { castSleepFadeBaseVolume = it }
+        val target = (base * gain).coerceIn(0f, 1f)
+        val sent = castSleepFadeSentVolume
+        if (sent != null && kotlin.math.abs(target - sent) < CAST_SLEEP_FADE_MIN_STEP) return
+        castSleepFadeSentVolume = target
+        receiver.setVolume(target)
+    }
+
+/** Forget the cast fade base/echo state without touching the receiver. */
+internal fun MusicPlayer.resetCastSleepFade() {
+        castSleepFadeBaseVolume = null
+        castSleepFadeSentVolume = null
+        castSleepFadeEchoGuardUntilMs = 0L
+    }
+
+/** Coarse enough for the Cast round-trip, fine enough to sound like a ramp. */
+private const val CAST_SLEEP_FADE_MIN_STEP = 0.01f
+/** Ignore the last faded levels that arrive after the restore command. */
+private const val CAST_SLEEP_FADE_ECHO_GUARD_MS = 2_000L
 
 internal fun MusicPlayer.castTrackEnded() {
         if (_state.value.repeatMode == Player.REPEAT_MODE_ONE) {
@@ -248,6 +298,7 @@ internal fun MusicPlayer.castTrackEnded() {
 
 internal fun MusicPlayer.finishCasting() {
         musicHapticsController.setCastingOrAutoActive(false)
+        resetCastSleepFade()
         // Back to local output: show/use the local in-app volume again.
         _state.update {
             it.copy(
