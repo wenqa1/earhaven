@@ -36,7 +36,7 @@ class AppLocaleManager @Inject constructor(
     private var started = false
     private val localeChange = Mutex()
 
-    /** Call once from LastWaveApplication.onCreate. Never throws. */
+    /** Call once from EarHavenApplication.onCreate. Never throws. */
     fun start() {
         if (started) return
         started = true
@@ -98,6 +98,7 @@ class AppLocaleManager @Inject constructor(
 
         /** Reset the old fixed locale and transfer post-reset choices on a device upgrade. */
         fun migrateLegacyPreference(context: Context) {
+            migrateLegacySyncFile(context)
             val preferences = context.getSharedPreferences(AppLanguage.SYNC_FILE, Context.MODE_PRIVATE)
             val followsSystemMigrated = preferences.getBoolean(FOLLOW_SYSTEM_MIGRATED, false)
             val frameworkAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -122,6 +123,25 @@ class AppLocaleManager @Inject constructor(
                 edit.remove(AppLanguage.SYNC_KEY).putBoolean(FOLLOW_SYSTEM_MIGRATED, true)
             }
             edit.apply()
+        }
+
+        /**
+         * Copies the pre-rename SharedPreferences file into [AppLanguage.SYNC_FILE]
+         * when the new file has not been written yet, so upgraded installs keep
+         * their selected language. Idempotent; the old file is left untouched.
+         */
+        private fun migrateLegacySyncFile(context: Context) {
+            val current = context.getSharedPreferences(AppLanguage.SYNC_FILE, Context.MODE_PRIVATE)
+            if (current.contains(AppLanguage.SYNC_KEY) || current.contains(FOLLOW_SYSTEM_MIGRATED)) return
+            val entries = context
+                .getSharedPreferences(AppLanguage.LEGACY_SYNC_FILE, Context.MODE_PRIVATE)
+                .all
+            if (entries.isEmpty()) return
+            val editor = current.edit()
+            (entries[AppLanguage.SYNC_KEY] as? String)?.let { editor.putString(AppLanguage.SYNC_KEY, it) }
+            (entries[FOLLOW_SYSTEM_MIGRATED] as? Boolean)?.let { editor.putBoolean(FOLLOW_SYSTEM_MIGRATED, it) }
+            (entries[FRAMEWORK_LOCALE_MIGRATED] as? Boolean)?.let { editor.putBoolean(FRAMEWORK_LOCALE_MIGRATED, it) }
+            editor.apply()
         }
 
         @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)

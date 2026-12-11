@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.lastwave.app.R
@@ -113,6 +114,7 @@ fun FriendProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val musicPlayer = LocalMusicPlayer.current
     val addToPlaylist = LocalAddToPlaylist.current
     val listState = rememberLazyListState()
@@ -335,7 +337,7 @@ fun FriendProfileScreen(
                                     ) { index, track ->
                                         FriendTrackRow(
                                             track = track,
-                                            badge = if (track.playCount > 0) context.getString(R.string.fr_badge_plays, track.playCount) else null,
+                                            badge = if (track.playCount > 0) resources.getString(R.string.fr_badge_plays, track.playCount) else null,
                                             rank = index + 1,
                                             onClick = { viewModel.playQueue(tracks, index) },
                                             onLongClick = {

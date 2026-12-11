@@ -3114,8 +3114,8 @@ class InnerTubeMusicApi @Inject constructor(
         const val FALLBACK_TOKEN_SESSION = "lastwave_session"
         const val NEWPIPE_SOURCE = "NEWPIPE"
         const val ANONYMOUS_AUTH_SCOPE = "anonymous"
-        const val STREAM_LOG_TAG = "LastWaveStream"
-        const val PLAYLIST_LOG_TAG = "LastWavePlaylist"
+        const val STREAM_LOG_TAG = "EarHavenStream"
+        const val PLAYLIST_LOG_TAG = "EarHavenPlaylist"
         const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
         val FALLBACK_WEB_KEY = BuildConfig.EARHAVEN_YTM_WEB_API_KEY
         const val FALLBACK_WEB_VERSION = "1.20260707.12.00"

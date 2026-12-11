@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +80,7 @@ fun StorageScreen(
     viewModel: StorageViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var tracksAwaitingDeleteConsent by remember { mutableStateOf<List<DownloadedTrackEntity>?>(null) }
@@ -109,14 +111,14 @@ fun StorageScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is StorageViewModel.Event.Message ->
-                    snackbarHostState.showSnackbar(context.getString(event.stringRes))
+                    snackbarHostState.showSnackbar(resources.getString(event.stringRes))
                 is StorageViewModel.Event.DeleteConsentRequired -> {
                     tracksAwaitingDeleteConsent = event.tracks
                     runCatching {
                         deleteConsentLauncher.launch(IntentSenderRequest.Builder(event.request).build())
                     }.onFailure {
                         tracksAwaitingDeleteConsent = null
-                        snackbarHostState.showSnackbar(context.getString(R.string.storage_operation_failed))
+                        snackbarHostState.showSnackbar(resources.getString(R.string.storage_operation_failed))
                     }
                 }
             }

@@ -5,7 +5,7 @@ import androidx.compose.material3.ColorScheme
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
-class LastWaveThemeTest {
+class EarHavenThemeTest {
 
     @Test
     fun classicDarkSchemeKeepsTextAndControlsReadable() {

@@ -31,10 +31,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.lastwave.app.data.repository.LastFmAuthCallbackCoordinator
 import com.lastwave.app.data.videoimport.VideoAudioConversionService
-import com.lastwave.app.ui.navigation.LastWaveNavHost
+import com.lastwave.app.ui.navigation.EarHavenNavHost
 import com.lastwave.app.ui.navigation.Screen
 import com.lastwave.app.ui.player.PlayerHost
-import com.lastwave.app.ui.theme.LastWaveTheme
+import com.lastwave.app.ui.theme.EarHavenTheme
 import com.lastwave.app.ui.theme.ThemeViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -179,7 +179,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             val themeViewModel: ThemeViewModel = hiltViewModel()
             val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
 
-            LastWaveTheme(themeState = themeState) {
+            EarHavenTheme(themeState = themeState) {
                 val currentConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
                 val customViewConfig = androidx.compose.runtime.remember(currentConfig) {
                     object : androidx.compose.ui.platform.ViewConfiguration by currentConfig {
@@ -214,7 +214,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                             webContentScreen = isWebLoginScreen,
                             dismissPlayerRequest = dismissPlayerRequest,
                         ) {
-                            LastWaveNavHost(navController)
+                            EarHavenNavHost(navController)
                         }
                         // Desktop-style in-app update dialog, shared by every screen.
                         com.lastwave.app.ui.update.AppUpdateDialogHost()

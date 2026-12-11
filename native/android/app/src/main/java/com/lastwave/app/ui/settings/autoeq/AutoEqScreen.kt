@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -146,6 +147,7 @@ fun AutoEqScreen(
     viewModel: AutoEqViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -160,7 +162,7 @@ fun AutoEqScreen(
     var importDialogOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        viewModel.messages.collect { res -> Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show() }
+        viewModel.messages.collect { res -> Toast.makeText(context, resources.getString(res), Toast.LENGTH_SHORT).show() }
     }
 
     LazyColumn(
@@ -309,7 +311,7 @@ fun AutoEqScreen(
                                 putExtra(Intent.EXTRA_TEXT, exported)
                                 putExtra(Intent.EXTRA_TITLE, "ParametricEQ.txt")
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.autoeq_export_share)))
+                            context.startActivity(Intent.createChooser(sendIntent, resources.getString(R.string.autoeq_export_share)))
                         },
                         enabled = state.settings.filters.isNotEmpty(),
                         modifier = Modifier.size(36.dp),
