@@ -117,6 +117,12 @@ class LyricsSanitizerTest {
     }
 
     @Test
+    fun sanitizePlain_keepsInlineMarkupOnTheSameLine() {
+        val html = "<p>Hello <b>brave</b>&nbsp;<i>world</i></p><p>Second <strong>line</strong><br/>Third</p>"
+        assertThat(LyricsSanitizer.sanitizePlain(html)).isEqualTo("Hello brave world\nSecond line\nThird")
+    }
+
+    @Test
     fun sanitizePlain_keepsOrdinaryLyricsExactlyAsAuthored() {
         val plain = "  You <3 me &amp; I > you\r\n\r\n[00:12.34] Stay  close  "
         assertThat(LyricsSanitizer.sanitizePlain(plain)).isEqualTo(plain)
