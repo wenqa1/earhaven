@@ -1208,10 +1208,10 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_lastwave_theme),
                                 subtitle = stringResource(R.string.settings_lastwave_theme_sub),
-                                checked = theme?.isLastWaveTheme ?: false,
-                                onCheckedChange = viewModel::setLastWaveTheme,
+                                checked = theme?.isEarHavenTheme ?: false,
+                                onCheckedChange = viewModel::setEarHavenTheme,
                                 position = position,
-                                isHighlighted = (highlightedSettingId == "appearance.lastwave_theme"),
+                                isHighlighted = (highlightedSettingId == "appearance.earhaven_theme"),
                             )
                             3 -> SettingsToggleCard(
                                 icon = Icons.Filled.Contrast,
@@ -1243,10 +1243,10 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_dynamic_color),
                                 subtitle = stringResource(R.string.settings_dynamic_color_sub),
-                                checked = theme?.mode == AccentMode.DYNAMIC && !(theme?.isLastWaveTheme ?: false),
+                                checked = theme?.mode == AccentMode.DYNAMIC && !(theme?.isEarHavenTheme ?: false),
                                 onCheckedChange = { enabled ->
-                                    if (enabled && (theme?.isLastWaveTheme == true)) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (enabled && (theme?.isEarHavenTheme == true)) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setAccentMode(if (enabled) AccentMode.DYNAMIC else AccentMode.MANUAL)
                                 },
@@ -1305,11 +1305,11 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 title = stringResource(R.string.settings_dynamic_now_playing),
                                 subtitle = stringResource(
-                                    if (theme?.isLastWaveTheme == true) R.string.earhaven_settings_cover_colors_classic
+                                    if (theme?.isEarHavenTheme == true) R.string.earhaven_settings_cover_colors_classic
                                     else R.string.settings_dynamic_now_playing_sub,
                                 ),
-                                checked = misc.dynamicNowPlayingEnabled && theme?.isLastWaveTheme != true,
-                                enabled = theme?.isLastWaveTheme != true,
+                                checked = misc.dynamicNowPlayingEnabled && theme?.isEarHavenTheme != true,
+                                enabled = theme?.isEarHavenTheme != true,
                                 onCheckedChange = viewModel::setDynamicNowPlaying,
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.dynamic_now_playing"),
@@ -1395,14 +1395,14 @@ fun SettingsScreen(
                                 currentMode = theme?.mode ?: AccentMode.MANUAL,
                                 selectedHex = theme?.accentColorHex,
                                 onPickPreset = { hex ->
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (theme?.isEarHavenTheme == true) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setManualAccent(Color(android.graphics.Color.parseColor(hex)))
                                 },
                                 onPickMono = {
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (theme?.isEarHavenTheme == true) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setAccentMode(AccentMode.MONOCHROME)
                                 },

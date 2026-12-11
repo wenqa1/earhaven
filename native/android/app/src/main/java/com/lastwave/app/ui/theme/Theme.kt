@@ -92,7 +92,7 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
  * (nav bar, player, headers).
  */
 @Composable
-fun LastWaveTheme(
+fun EarHavenTheme(
     themeState: ThemeUiState,
     content: @Composable () -> Unit,
 ) {

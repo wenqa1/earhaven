@@ -65,12 +65,12 @@ data class ThemeUiState(
     /** Haptic feedback on taps, buttons, toggles and gestures (Settings toggle). */
     val uiHaptics: Boolean = true,
     /** True when the "Dynamic Now Playing" artwork override is currently
-     *  driving the schemes. LastWaveTheme uses this so S+ system dynamic
+     *  driving the schemes. EarHavenTheme uses this so S+ system dynamic
      *  (wallpaper) only takes over when no now-playing color is active:
      *  now-playing wins, wallpaper-dynamic is next, manual/mono last. */
     val isNowPlayingThemed: Boolean = false,
     /** EarHaven's classic palette. */
-    val isLastWaveTheme: Boolean = false,
+    val isEarHavenTheme: Boolean = false,
     val useLegacyColors: Boolean = false,
     val appIcon: AppIcon = AppIcon.DEFAULT,
 ) {
@@ -209,7 +209,7 @@ class ThemeRepository @Inject constructor(
 
     /** Wallpaper seed for DYNAMIC mode on pre-S devices (and as the data-layer
      *  fallback on S+ — the real S+ wallpaper Monet scheme is applied in
-     *  LastWaveTheme via dynamicDark/LightColorScheme, which are @Composable
+     *  EarHavenTheme via dynamicDark/LightColorScheme, which are @Composable
      *  and can never be called from here). Reads only
      *  WallpaperManager.getWallpaperColors(), safe on any thread. */
     private fun getSystemWallpaperColorHex(): String? {
@@ -252,14 +252,14 @@ class ThemeRepository @Inject constructor(
     ) { prefs: ThemePrefs, dynamic: String?, nowPlaying: ArtworkAccent?, misc: MiscSettings ->
         val isAmoled = prefs.amoled
         val isGlass = prefs.liquidGlass
-        val isLastWave = prefs.lastWaveTheme
+        val isEarHavenClassic = prefs.earHavenTheme
         val useLegacy = prefs.useLegacyColors
-        val nowPlayingActive = misc.dynamicNowPlayingEnabled && nowPlaying != null && !isLastWave
-        // Real wallpaper Monet on S+. Built here (not only in LastWaveTheme)
+        val nowPlayingActive = misc.dynamicNowPlayingEnabled && nowPlaying != null && !isEarHavenClassic
+        // Real wallpaper Monet on S+. Built here (not only in EarHavenTheme)
         // so widgets and the media notification use the same colors as the UI.
-        val systemDynamic = if (prefs.accentMode == AccentMode.DYNAMIC && !isLastWave) systemDynamicSchemes(isAmoled, useLegacy) else null
+        val systemDynamic = if (prefs.accentMode == AccentMode.DYNAMIC && !isEarHavenClassic) systemDynamicSchemes(isAmoled, useLegacy) else null
         val (baseDark, baseLight) = when {
-            isLastWave -> {
+            isEarHavenClassic -> {
                 val dark = Md3SchemeBuilder.buildEarHavenClassicDarkScheme(isAmoled)
                 val light = Md3SchemeBuilder.buildEarHavenClassicLightScheme()
                 dark to light
@@ -272,7 +272,7 @@ class ThemeRepository @Inject constructor(
             }
             prefs.accentMode == AccentMode.DYNAMIC -> {
                 // Wallpaper seed for the data layer. On S+ the real Monet
-                // dynamic scheme is applied in LastWaveTheme (composable);
+                // dynamic scheme is applied in EarHavenTheme (composable);
                 // here we only need a wallpaper-derived fallback so pre-S
                 // and cold-start frames already show the wallpaper accent
                 // instead of the default red or monochrome.
@@ -301,7 +301,7 @@ class ThemeRepository @Inject constructor(
             colorScheme = darkScheme,
             amoled = isAmoled,
             mode = prefs.accentMode,
-            accentColorHex = if (isLastWave) EARHAVEN_CLASSIC_ACCENT else prefs.accentColor,
+            accentColorHex = if (isEarHavenClassic) EARHAVEN_CLASSIC_ACCENT else prefs.accentColor,
             useCustomFont = misc.useCustomFont,
             useBoldFont = misc.useBoldFont,
             liquidGlass = isGlass,
@@ -312,7 +312,7 @@ class ThemeRepository @Inject constructor(
             hideNavTabs = prefs.hideNavTabs,
             uiHaptics = prefs.uiHaptics,
             isNowPlayingThemed = nowPlayingActive,
-            isLastWaveTheme = isLastWave,
+            isEarHavenTheme = isEarHavenClassic,
             useLegacyColors = useLegacy,
             appIcon = prefs.appIcon,
         )
@@ -331,7 +331,7 @@ class ThemeRepository @Inject constructor(
             liquidGlass = true,
             md3NavBar = false,
             hideNavTabs = false,
-            isLastWaveTheme = false,
+            isEarHavenTheme = false,
             useLegacyColors = false,
             appIcon = AppIcon.DEFAULT,
         ),
@@ -341,7 +341,7 @@ class ThemeRepository @Inject constructor(
         themePreferences.setThemeMode(mode)
     }
 
-    suspend fun setLastWaveTheme(enabled: Boolean) = themePreferences.setLastWaveTheme(enabled)
+    suspend fun setEarHavenTheme(enabled: Boolean) = themePreferences.setEarHavenTheme(enabled)
 
     suspend fun setLegacyColors(enabled: Boolean) = themePreferences.setLegacyColors(enabled)
 

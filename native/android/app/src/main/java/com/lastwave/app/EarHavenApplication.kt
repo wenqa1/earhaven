@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @HiltAndroidApp
-class LastWaveApplication : Application(), ImageLoaderFactory {
+class EarHavenApplication : Application(), ImageLoaderFactory {
 
     @Inject lateinit var themeRepository: dagger.Lazy<ThemeRepository>
     @Inject lateinit var applicationScope: CoroutineScope
@@ -46,6 +46,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
     @Inject lateinit var webDavRepository: dagger.Lazy<com.lastwave.app.data.webdav.WebDavRepository>
     @Inject lateinit var appLocaleManager: dagger.Lazy<com.lastwave.app.util.AppLocaleManager>
     @Inject lateinit var settingsPreferences: SettingsPreferences
+    @Inject lateinit var themePreferences: dagger.Lazy<com.lastwave.app.data.local.ThemePreferences>
 
     @Volatile private var cacheTrackingImageLoader: ImageLoader? = null
     private val artworkCacheRefreshAt = AtomicLong(0L)
@@ -83,6 +84,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         // Duplicate launcher icons after an update or icon change: make sure only
         // the saved icon's alias is enabled. No-op when already correct.
         applicationScope.launch(Dispatchers.IO) {
+            runCatching { themePreferences.get().migrateLegacyThemeKey() }
             runCatching { themeRepository.get().reconcileAppIcon() }
             runCatching { webDavRepository.get().cleanInterruptedVideoPreviews() }
         }
@@ -147,7 +149,7 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
                     .map { it.colorScheme.primary to it.colorScheme.onPrimary }
                     .distinctUntilChanged()
                     .collect {
-                        WidgetUpdater.refreshTheme(this@LastWaveApplication)
+                        WidgetUpdater.refreshTheme(this@EarHavenApplication)
                     }
             } catch (cancellation: CancellationException) {
                 throw cancellation

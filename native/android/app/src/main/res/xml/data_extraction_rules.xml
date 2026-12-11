@@ -8,6 +8,7 @@
         <exclude domain="file" path="local_music/video" />
         <exclude domain="file" path="local_music/video-art" />
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+        <exclude domain="sharedpref" path="earhaven_playback_session.xml" />
         <exclude domain="sharedpref" path="lastwave_playback_session.xml" />
         <!-- Holds the Last.fm session and the ListenBrainz / Libre.fm credentials. -->
         <exclude domain="file" path="datastore/lastwave_prefs.preferences_pb" />
@@ -20,6 +21,7 @@
         <exclude domain="file" path="local_music/video" />
         <exclude domain="file" path="local_music/video-art" />
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+        <exclude domain="sharedpref" path="earhaven_playback_session.xml" />
         <exclude domain="sharedpref" path="lastwave_playback_session.xml" />
         <!-- Holds the Last.fm session and the ListenBrainz / Libre.fm credentials. -->
         <exclude domain="file" path="datastore/lastwave_prefs.preferences_pb" />
