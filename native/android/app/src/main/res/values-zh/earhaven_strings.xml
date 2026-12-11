@@ -259,6 +259,7 @@
     <string name="earhaven_feed_radio_artist">和「%1$s」风格相近</string>
     <string name="earhaven_feed_radio_track">从《%1$s》延伸</string>
     <string name="earhaven_feed_new_badge">新内容</string>
+    <string name="earhaven_player_quality_open">打开音质选项</string>
     <string name="earhaven_player_quality_audio">音频</string>
     <string name="earhaven_player_quality_lossless">无损</string>
     <string name="earhaven_player_quality_dsd">高解析度 DSD</string>
@@ -294,4 +295,10 @@
     <string name="earhaven_notification_stop">停止播放</string>
     <string name="earhaven_notification_channel">音乐播放</string>
     <string name="earhaven_notification_channel_description">静听的播放控制</string>
+    <!-- TalkBack（#82）：播放控制、队列行、进度条与错误提示。 -->
+    <string name="player_buffering_cd">加载中</string>
+    <string name="player_row_menu_cd">%1$s 的菜单</string>
+    <string name="player_seek_cd">播放进度</string>
+    <string name="player_seek_state">%1$s / %2$s</string>
+    <string name="player_duration_unknown">时长未知</string>
 </resources>

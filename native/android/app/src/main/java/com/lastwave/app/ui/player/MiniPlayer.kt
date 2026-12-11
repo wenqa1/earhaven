@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.R
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -250,6 +251,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -342,7 +344,11 @@ import kotlin.math.roundToInt
 
 
 @Composable
-internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modifier) {
+internal fun AnimatedPlayPauseIcon(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = stringResource(com.lastwave.app.R.string.player_play_pause_cd),
+) {
     AnimatedContent(
         targetState = isPlaying,
         transitionSpec = {
@@ -356,7 +362,7 @@ internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modi
     ) { playing ->
         Icon(
             if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = stringResource(com.lastwave.app.R.string.player_play_pause_cd),
+            contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -552,12 +558,23 @@ internal fun MiniPlayer(
                             )
                         }
                         // Inner controls sit plain on the glass card (no nested glass).
+                        val toggleCd = playPauseContentDescription(
+                            isBuffering = state.isBuffering,
+                            isPlaying = state.isPlaying,
+                            bufferingLabel = stringResource(com.lastwave.app.R.string.player_buffering_cd),
+                            playLabel = stringResource(com.lastwave.app.R.string.pd_play),
+                            pauseLabel = stringResource(com.lastwave.app.R.string.earhaven_player_pause),
+                        )
                         Surface(
                             onClick = onToggle,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(48.dp).collapseScale(0.85f, compactProgress),
+                            // A buffering button shows only a spinner, so the name
+                            // must come from here; the icon is muted to avoid a
+                            // duplicate "Pause, pause" read.
+                            modifier = Modifier.size(48.dp).collapseScale(0.85f, compactProgress)
+                                .semantics { contentDescription = toggleCd },
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (state.isBuffering) {
@@ -567,7 +584,7 @@ internal fun MiniPlayer(
                                         strokeWidth = 2.5.dp,
                                     )
                                 } else {
-                                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(27.dp))
+                                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(27.dp), contentDescription = null)
                                 }
                             }
                         }
@@ -673,12 +690,20 @@ internal fun MiniPlayer(
                     }
 
                     // Clean solid play/pause button without outer progress indicator
+                    val toggleCd = playPauseContentDescription(
+                        isBuffering = state.isBuffering,
+                        isPlaying = state.isPlaying,
+                        bufferingLabel = stringResource(com.lastwave.app.R.string.player_buffering_cd),
+                        playLabel = stringResource(com.lastwave.app.R.string.pd_play),
+                        pauseLabel = stringResource(com.lastwave.app.R.string.earhaven_player_pause),
+                    )
                     Surface(
                         onClick = onToggle,
                         shape = RoundedCornerShape(percent = m3PlayPauseCornerPercent),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(42.dp).collapseScale(0.9f, compactProgress),
+                        modifier = Modifier.size(42.dp).collapseScale(0.9f, compactProgress)
+                            .semantics { contentDescription = toggleCd },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (state.isBuffering) {
@@ -688,7 +713,7 @@ internal fun MiniPlayer(
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp))
+                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp), contentDescription = null)
                             }
                         }
                     }

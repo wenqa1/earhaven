@@ -260,6 +260,7 @@
     <string name="earhaven_feed_radio_artist">More artists like %1$s</string>
     <string name="earhaven_feed_radio_track">Inspired by %1$s</string>
     <string name="earhaven_feed_new_badge">New</string>
+    <string name="earhaven_player_quality_open">Open audio quality options</string>
     <string name="earhaven_player_quality_audio">Audio</string>
     <string name="earhaven_player_quality_lossless">Lossless</string>
     <string name="earhaven_player_quality_dsd">Hi-Res DSD</string>
@@ -295,4 +296,10 @@
     <string name="earhaven_notification_stop">Stop playback</string>
     <string name="earhaven_notification_channel">Music playback</string>
     <string name="earhaven_notification_channel_description">EarHaven playback controls</string>
+    <!-- TalkBack (#82): player transport, queue rows, seek bar and errors. -->
+    <string name="player_buffering_cd">Loading</string>
+    <string name="player_row_menu_cd">Menu for %1$s</string>
+    <string name="player_seek_cd">Playback position</string>
+    <string name="player_seek_state">%1$s / %2$s</string>
+    <string name="player_duration_unknown">Unknown duration</string>
 </resources>
