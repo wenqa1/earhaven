@@ -64,9 +64,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
     @Inject
     lateinit var musicPlayer: dagger.Lazy<com.lastwave.app.playback.MusicPlayer>
 
-    @Inject
-    lateinit var discordPresenceManager: dagger.Lazy<com.lastwave.app.presence.DiscordPresenceManager>
-
     private var dismissPlayerRequest by mutableIntStateOf(0)
 
     private val audioPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -252,7 +249,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 runCatching { appLocaleManager.syncFromSystemIfNeeded() }
             }
         }
-        runCatching { discordPresenceManager.get().onAppForegrounded() }
         requestHighestSupportedRefreshRate()
     }
 

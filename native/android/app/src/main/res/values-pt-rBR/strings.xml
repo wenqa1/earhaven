@@ -836,12 +836,7 @@
     <string name="set_usb_off">Desligado • Precisa de um DAC USB e Bit-Perfect (ou este botão de alternância)</string>
     <string name="set_yt_hist_on">Em • músicas que você ouve em EarHaven, incluindo downloads e sem perdas, aparecem em seu histórico de YouTube Music</string>
     <string name="set_yt_hist_off">Desativado • ouvir em EarHaven fica fora do seu histórico de YouTube Music</string>
-    <string name="set_discord_title">Presença rica em discórdia</string>
-    <string name="set_discord_on">Em • sua faixa, qualidade e show de capa em seu perfil do Discord</string>
-    <string name="set_discord_off">Desativado • EarHaven permanece fora do seu perfil do Discord</string>
 
-    <string name="set_discord_support">Suporte para discórdia</string>
-    <string name="set_discord_support_sub">Junte-se à nossa comunidade Discord</string>
     <string name="set_more_apps_sub">Junte-se a @MaterialYouApp no Telegram</string>
     <string name="toast_no_browser_tg">Nenhum navegador compatível ou aplicativo Telegram está disponível</string>
     <string name="toast_no_browser">Nenhum navegador compatível está disponível</string>
