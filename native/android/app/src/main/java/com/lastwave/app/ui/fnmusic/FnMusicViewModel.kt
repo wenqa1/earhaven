@@ -73,6 +73,13 @@ internal class FnMusicViewModel @Inject constructor(
 
     init {
         restore()
+        viewModelScope.launch {
+            player.queueOperationFailures.collect { track ->
+                if (track.isFnMusicTrack()) {
+                    _queueFailure.tryEmit(FnMusicQueueFailure(FnMusicProblem.SERVER))
+                }
+            }
+        }
     }
 
     private fun restore() = perform(FnMusicOperation.RESTORE) {

@@ -137,7 +137,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -145,6 +147,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -514,6 +517,9 @@ class MusicPlayer @Inject constructor(
     private var cachedTickerNextTrack: PlayableTrack? = null
     internal val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
+    private val _queueOperationFailures = MutableSharedFlow<PlayableTrack>(extraBufferCapacity = 1)
+    /** Emits the track when a local play-next / add-to-queue insertion fails. */
+    val queueOperationFailures: SharedFlow<PlayableTrack> = _queueOperationFailures.asSharedFlow()
     /** Album identity for ALBUM loudness mode: one measurement spans the album. */
     private val loudnessAlbumKey: StateFlow<String?> = _state
         .map { it.current?.album }
@@ -3324,7 +3330,7 @@ class MusicPlayer @Inject constructor(
         return order
     }
 
-    fun playNext(track: PlayableTrack) = onMain {
+    fun playNext(track: PlayableTrack) = onMainQueue(track) {
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
             _state.update { snapshot ->
@@ -3334,7 +3340,7 @@ class MusicPlayer @Inject constructor(
                 snapshot.copy(queue = queue, queueEntryIds = entryIds)
             }
             persistPlaybackSession()
-            return@onMain
+            return@onMainQueue
         }
         val wasEnded = player.playbackState == Player.STATE_ENDED
         val wasEmpty = player.mediaItemCount == 0
@@ -3358,7 +3364,7 @@ class MusicPlayer @Inject constructor(
         persistPlaybackSession()
     }
 
-    fun addToQueue(track: PlayableTrack) = onMain {
+    fun addToQueue(track: PlayableTrack) = onMainQueue(track) {
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
             _state.update { it.copy(queue = it.queue + enriched, queueEntryIds = it.queueEntryIds + newQueueEntryId()) }
@@ -6325,6 +6331,16 @@ class MusicPlayer @Inject constructor(
 
     internal fun onMain(action: () -> Unit) {
         applicationScope.launch(Dispatchers.Main.immediate) { action() }
+    }
+
+    /** Runs a queue insertion on the player's main-thread scope and reports a
+     *  failure back to callers, since exceptions cannot escape [onMain]. */
+    private fun onMainQueue(track: PlayableTrack, action: () -> Unit) = onMain {
+        try {
+            action()
+        } catch (_: Exception) {
+            _queueOperationFailures.tryEmit(track)
+        }
     }
 
     data class ResolvedStream(

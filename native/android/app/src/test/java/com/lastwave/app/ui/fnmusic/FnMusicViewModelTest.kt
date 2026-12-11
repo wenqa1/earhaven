@@ -20,6 +20,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -91,6 +92,8 @@ class FnMusicViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = repository()
         val player = player()
+        val queueFailures = MutableSharedFlow<PlayableTrack>(extraBufferCapacity = 1)
+        every { player.queueOperationFailures } returns queueFailures
         val viewModel = FnMusicViewModel(repository, player)
         val failures = mutableListOf<FnMusicQueueFailure>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -98,13 +101,20 @@ class FnMusicViewModelTest {
         }
         try {
             runCurrent()
-            every { player.addToQueue(any()) } throws IllegalStateException(connection.address)
             viewModel.addToQueue(first, "Unknown artist")
-            runCurrent()
+            verify(exactly = 1) { player.addToQueue(any()) }
 
+            // The player reports insertion failures from its own main-thread scope.
+            queueFailures.tryEmit(
+                PlayableTrack(
+                    title = first.title,
+                    artist = first.artist,
+                    playbackUrl = connection.reference(first.id),
+                ),
+            )
+            runCurrent()
             assertThat(failures.single().problem).isEqualTo(FnMusicProblem.SERVER)
 
-            every { player.addToQueue(any()) } returns Unit
             viewModel.retryQueue()
             verify(exactly = 2) { player.addToQueue(any()) }
         } finally {
@@ -157,6 +167,7 @@ class FnMusicViewModelTest {
         val player = mockk<MusicPlayer>(relaxed = true)
         every { player.isCasting } returns false
         every { player.state } returns MutableStateFlow(state)
+        every { player.queueOperationFailures } returns MutableSharedFlow()
         return player
     }
 }
