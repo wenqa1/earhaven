@@ -37,6 +37,8 @@ data class PlaylistMirrorFile(
     val type: String = MIRROR_TYPE,
     val schemaVersion: Int = MIRROR_SCHEMA,
     val updatedAtMillis: Long,
+    /** Random per-install value; snapshots without this install's value are not auto-restored. */
+    val installMarker: String? = null,
     val playlists: List<PlaylistMirrorEntry>,
 )
 
@@ -58,7 +60,11 @@ class PlaylistPublicMirror @Inject constructor(
             return@withLock 0
         }
 
-        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(::decode, PlaylistMirrorFile::updatedAtMillis)
+        val recovery = fileExportHelper.readPlaylistRecoverySnapshot(
+            ::decode,
+            PlaylistMirrorFile::updatedAtMillis,
+            ::isFromThisInstall,
+        )
         recovery.exceptionOrNull()?.let { Log.w(TAG, "Playlist JSON recovery failed", it) }
         val mirror = recovery.getOrNull() ?: return@withLock 0
 
@@ -97,6 +103,13 @@ class PlaylistPublicMirror @Inject constructor(
         null
     }
 
+    /**
+     * Automatic recovery only trusts a public snapshot this install wrote.
+     * The explicit import path keeps accepting snapshots from other installs.
+     */
+    private fun isFromThisInstall(file: PlaylistMirrorFile): Boolean =
+        file.installMarker != null && file.installMarker == fileExportHelper.playlistMirrorInstallMarker()
+
     internal suspend fun snapshotForExport(): String = encodeMirror(dao.getAll())
 
     /** User-initiated only (Export backup): also copies the library to Downloads. */
@@ -109,6 +122,7 @@ class PlaylistPublicMirror @Inject constructor(
     private fun encodeMirror(entities: List<SavedPlaylistEntity>): String {
         val mirror = PlaylistMirrorFile(
             updatedAtMillis = System.currentTimeMillis(),
+            installMarker = fileExportHelper.playlistMirrorInstallMarker(),
             playlists = entities.map { entity ->
                 PlaylistMirrorEntry(
                     id = entity.id,

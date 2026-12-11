@@ -1,6 +1,7 @@
 package com.lastwave.app.data.playlist
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.generate.toStored
 import com.lastwave.app.data.local.db.SavedPlaylistDao
@@ -81,6 +82,24 @@ class PlaylistRepositoryReadFailureTest {
         repository = newRepository(publicMirror)
     }
 
+    /** SharedPreferences that keeps writes in memory, so the install marker round-trips. */
+    private fun memorySharedPreferences(): SharedPreferences {
+        val values = mutableMapOf<String, String?>()
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putString(any(), any()) } answers {
+            values[firstArg()] = secondArg()
+            editor
+        }
+        every { editor.remove(any()) } answers {
+            values.remove(firstArg())
+            editor
+        }
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.getString(any(), any()) } answers { values[firstArg()] ?: secondArg() }
+        every { prefs.edit() } returns editor
+        return prefs
+    }
+
     private fun newRepository(mirror: PlaylistPublicMirror): PlaylistRepository =
         PlaylistRepository(
             dao = dao,
@@ -96,7 +115,7 @@ class PlaylistRepositoryReadFailureTest {
     @Test
     fun transientReadFailureThrowsInsteadOfServingStaleMirror() = runTest {
         coEvery { dao.getAll() } throws IllegalStateException("database locked")
-        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } answers {
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any(), any()) } answers {
             Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))
         }
 
@@ -129,7 +148,12 @@ class PlaylistRepositoryReadFailureTest {
         val directory = File(files.root, "playlist-mirror").apply { mkdirs() }
         val primary = File(directory, "lastwave-playlists.json").apply { writeText(STALE_MIRROR_JSON) }
         val recovery = File(directory, "lastwave-playlists-recovery.json").apply { writeText(STALE_MIRROR_JSON) }
-        val exporter = FileExportHelper(mockk<Context> { every { filesDir } returns files.root })
+        val exporter = FileExportHelper(
+            mockk<Context> {
+                every { filesDir } returns files.root
+                every { getSharedPreferences(any(), any()) } returns memorySharedPreferences()
+            },
+        )
         val mirror = PlaylistPublicMirror(dao, exporter)
         coEvery { dao.getAll() } returns emptyList()
         coEvery { dao.clear() } returns Unit
@@ -431,7 +455,7 @@ class PlaylistRepositoryReadFailureTest {
         var stored = emptyList<SavedPlaylistEntity>()
         coEvery { dao.getAll() } answers { stored }
         coEvery { dao.upsertAll(any()) } answers { stored = firstArg() }
-        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any()) } coAnswers {
+        coEvery { fileExportHelper.readPlaylistRecoverySnapshot<PlaylistMirrorFile>(any(), any(), any()) } coAnswers {
             recovering.complete(Unit)
             allowRecovery.await()
             Result.success(firstArg<(String) -> PlaylistMirrorFile?>()(STALE_MIRROR_JSON))

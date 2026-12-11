@@ -37,6 +37,7 @@ class PlaylistMirrorRecoveryTest {
     private val dao = mockk<SavedPlaylistDao>()
     private val selectedDocument = Uri.parse("content://test.documents/playlist.json")
     private val downloads = mutableMapOf<Pair<String, String>, Long>()
+    private lateinit var exporter: FileExportHelper
     private lateinit var mirror: PlaylistPublicMirror
 
     @Before
@@ -56,7 +57,7 @@ class PlaylistMirrorRecoveryTest {
         }
         coEvery { dao.getAll() } returns emptyList()
         coEvery { dao.upsertAll(any()) } returns Unit
-        val exporter = FileExportHelper(context)
+        exporter = FileExportHelper(context)
         exporter.rememberPlaylistMirrorUri(selectedDocument)
         mirror = PlaylistPublicMirror(dao, exporter)
     }
@@ -92,6 +93,35 @@ class PlaylistMirrorRecoveryTest {
         verify(exactly = 0) { resolver.openInputStream(any()) }
     }
 
+    @Test
+    fun publicSnapshotWithoutThisInstallMarkerIsNotAutoImported() = runBlocking {
+        publicDownload("earhaven-playlists.json", "Download/EarHaven/Backups/", snapshot(100L, "Foreign library", marker = null))
+        publicDownload("lastwave-playlists.json", "Download/LastWave/Backups/", snapshot(200L, "Foreign legacy", legacy = true, marker = null))
+
+        assertEquals(0, mirror.restoreIfDatabaseEmpty())
+        coVerify(exactly = 0) { dao.upsertAll(any()) }
+    }
+
+    @Test
+    fun publicSnapshotMarkedByAnotherInstallIsNotAutoImported() = runBlocking {
+        publicDownload("earhaven-playlists.json", "Download/EarHaven/Backups/", snapshot(100L, "Other install", marker = "other-install"))
+
+        assertEquals(0, mirror.restoreIfDatabaseEmpty())
+        coVerify(exactly = 0) { dao.upsertAll(any()) }
+    }
+
+    @Test
+    fun publicSnapshotMarkedByThisInstallIsAutoImported() = runBlocking {
+        publicDownload(
+            "earhaven-playlists.json",
+            "Download/EarHaven/Backups/",
+            snapshot(100L, "Own export", marker = exporter.playlistMirrorInstallMarker()),
+        )
+
+        assertEquals(1, mirror.restoreIfDatabaseEmpty())
+        coVerify(exactly = 1) { dao.upsertAll(match { it.singleOrNull()?.title == "Own export" }) }
+    }
+
     private fun document(uri: Uri, content: String) {
         every { resolver.openInputStream(uri) } answers { content.byteInputStream() }
     }
@@ -107,11 +137,17 @@ class PlaylistMirrorRecoveryTest {
         File(directory, name).writeText(content)
     }
 
-    private fun snapshot(timestamp: Long, title: String?, legacy: Boolean = false): String =
+    private fun snapshot(
+        timestamp: Long,
+        title: String?,
+        legacy: Boolean = false,
+        marker: String? = exporter.playlistMirrorInstallMarker(),
+    ): String =
         Json.encodeToString(
             PlaylistMirrorFile(
                 type = if (legacy) "lastwave-playlists" else "earhaven-playlists",
                 updatedAtMillis = timestamp,
+                installMarker = marker,
                 playlists = title?.let { listOf(PlaylistMirrorEntry(1L, it, "", "custom", emptyList(), 1L)) }.orEmpty(),
             ),
         )
