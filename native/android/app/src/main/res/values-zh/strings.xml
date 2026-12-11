@@ -827,9 +827,9 @@
     <string name="set_loud_row_album">专辑 · 保留专辑内的音量差异</string>
     <string name="set_loud_row_off">已关闭 · 保留歌曲原有音量</string>
     <string name="set_clarity_title">清晰度输出预设</string>
-    <string name="set_clarity_desc">将 Studio Master Clarity 链调整到输出。参考是未修改的运输曲线。</string>
+    <string name="set_clarity_desc">将 Studio Master Clarity 链调整到输出。参考是未修改的频响曲线。</string>
     <string name="set_preset_reference">参考</string>
-    <string name="set_preset_reference_desc">未修改的运输曲线；每个阶段的微调都是 0 dB。</string>
+    <string name="set_preset_reference_desc">未修改的频响曲线；每个阶段的微调都是 0 dB。</string>
     <string name="set_preset_speaker">扬声器</string>
     <string name="set_preset_speaker_desc">为小型驱动器降低了低音提升 (-1.5 dB) 和更柔和的空气 (-0.5 dB)。</string>
     <string name="set_preset_headphone">耳机</string>
@@ -1031,7 +1031,7 @@
     <string name="art_verified_cd">验证艺术家</string>
     <string name="art_shuffle_cd">随机播放艺术家</string>
     <string name="art_radio_cd">艺术家电台</string>
-    <string name="art_play_cd">扮演艺术家</string>
+    <string name="art_play_cd">播放艺术家</string>
     <string name="art_about">关于</string>
     <string name="art_read_more">... 阅读更多</string>
     <string name="art_show_less_songs">显示较少</string>
