@@ -141,6 +141,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -486,6 +487,9 @@ class MusicPlayer @Inject constructor(
         get() = stopPlaybackOnTaskRemovedPref
     private val _localPlaybackDeck = MutableStateFlow<ExoPlayer?>(null)
     internal val localPlaybackDeck = _localPlaybackDeck.asStateFlow()
+    private val sleepTimerEventBus = SleepTimerEventBus()
+    /** Set / cancelled / expired changes the player host announces for accessibility. */
+    internal val sleepTimerEvents: SharedFlow<SleepTimerEvent> = sleepTimerEventBus.events
     internal var activePlayer: ExoPlayer? = null
         set(value) {
             if (field !== value) clearLocalVideoOutput()
@@ -2442,6 +2446,7 @@ class MusicPlayer @Inject constructor(
                             if (isCasting) castSleepFadeAwaitingPause = true
                             pauseOnMain(focusInitiated = false)
                             updateSleepTimer(null)
+                            sleepTimerEventBus.emit(SleepTimerEvent.Expired)
                         } else {
                             if (sleepFade.onTick(remaining)) {
                                 logSleepFadeStep(remaining)
@@ -4394,12 +4399,23 @@ class MusicPlayer @Inject constructor(
         val countdown = sleepTimer as? SleepTimer.Countdown ?: return@onMain
         val minutes = (countdown.durationMs / 60_000L).toInt()
         val next = SLEEP_TIMER_PRESET_MINUTES.getOrNull(SLEEP_TIMER_PRESET_MINUTES.indexOf(minutes) + 1)
-        updateSleepTimer(next?.let { countdownSleepTimer(it) })
+        if (next != null) {
+            updateSleepTimer(countdownSleepTimer(next))
+            sleepTimerEventBus.emit(SleepTimerEvent.Set(next))
+        } else {
+            updateSleepTimer(null)
+            sleepTimerEventBus.emit(SleepTimerEvent.Cancelled)
+        }
     }
 
     fun setSleepTimerMinutes(minutes: Int) = onMain {
         if (minutes !in 0..180) return@onMain
+        val hadTimer = sleepTimer != null
         updateSleepTimer(minutes.takeIf { it > 0 }?.let { countdownSleepTimer(it) })
+        when {
+            minutes > 0 -> sleepTimerEventBus.emit(SleepTimerEvent.Set(minutes))
+            hadTimer -> sleepTimerEventBus.emit(SleepTimerEvent.Cancelled)
+        }
     }
 
     @MainThread
@@ -4408,6 +4424,7 @@ class MusicPlayer @Inject constructor(
         if (sleepTimer == SleepTimer.QueueEnd) return true
         cancelCrossfade()
         updateSleepTimer(SleepTimer.QueueEnd)
+        sleepTimerEventBus.emit(SleepTimerEvent.Set(minutes = null))
         discoverQueueLoadJob?.cancel()
         radioQueueLoadJob?.cancel()
         return true
@@ -4468,6 +4485,7 @@ class MusicPlayer @Inject constructor(
         // must not wrap the queue or restart the final item.
         pauseOnMain(focusInitiated = false, podcastCompleted = podcastCompleted)
         clearQueueSleepTimer()
+        sleepTimerEventBus.emit(SleepTimerEvent.Expired)
     }
     fun clearUpcoming() = onMain {
         if (isCasting) {

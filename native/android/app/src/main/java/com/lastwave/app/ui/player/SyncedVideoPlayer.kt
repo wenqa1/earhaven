@@ -770,7 +770,7 @@ fun SyncedCoverVideoPlayer(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Filled.Close,
-                            contentDescription = "Close video, show album art",
+                            contentDescription = stringResource(R.string.player_video_close_cd),
                             tint = Color.White,
                             modifier = Modifier.size(18.dp),
                         )
@@ -793,7 +793,7 @@ fun SyncedCoverVideoPlayer(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Filled.PlayArrow,
-                        contentDescription = "Play music",
+                        contentDescription = stringResource(R.string.player_video_play_music_cd),
                         tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )
@@ -1172,7 +1172,7 @@ fun FullscreenLandscapeVideoStage(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.ExpandMore,
-                            contentDescription = "Minimize to Now Playing",
+                            contentDescription = stringResource(R.string.player_video_minimize_cd),
                             tint = Color.White,
                             modifier = Modifier.size(26.dp),
                         )
@@ -1240,7 +1240,7 @@ fun FullscreenLandscapeVideoStage(
                     modifier = Modifier.size(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Search, contentDescription = "Choose a different video", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.player_video_choose_cd), tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -1287,7 +1287,7 @@ fun FullscreenLandscapeVideoStage(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Filled.Close,
-                            contentDescription = "Close video",
+                            contentDescription = stringResource(R.string.player_video_close_cd),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp),
                         )
@@ -1322,7 +1322,7 @@ fun FullscreenLandscapeVideoStage(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Filled.Replay10,
-                            contentDescription = "-10s",
+                            contentDescription = stringResource(R.string.player_seek_back_10_cd),
                             tint = Color.White,
                             modifier = Modifier.size(30.dp),
                         )
@@ -1340,7 +1340,9 @@ fun FullscreenLandscapeVideoStage(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                            contentDescription = stringResource(
+                                if (playerState.isPlaying) R.string.earhaven_player_pause else R.string.pd_play,
+                            ),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(38.dp),
                         )
@@ -1362,7 +1364,7 @@ fun FullscreenLandscapeVideoStage(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Filled.Forward10,
-                            contentDescription = "+10s",
+                            contentDescription = stringResource(R.string.player_seek_forward_10_cd),
                             tint = Color.White,
                             modifier = Modifier.size(30.dp),
                         )
@@ -1441,7 +1443,7 @@ fun FullscreenLandscapeVideoStage(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Filled.FullscreenExit,
-                                contentDescription = "Exit Fullscreen",
+                                contentDescription = stringResource(R.string.player_video_exit_fullscreen),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp),
                             )
