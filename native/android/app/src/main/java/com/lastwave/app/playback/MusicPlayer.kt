@@ -3328,7 +3328,7 @@ class MusicPlayer @Inject constructor(
         val enriched = track.withYoutubeArtwork()
         if (isCasting) {
             _state.update { snapshot ->
-                val index = (snapshot.currentIndex + 1).coerceIn(0, snapshot.queue.size)
+                val index = queueInsertIndexAfter(snapshot.currentIndex, snapshot.queue.size)
                 val queue = snapshot.queue.toMutableList().apply { add(index, enriched) }
                 val entryIds = snapshot.queueEntryIds.toMutableList().apply { add(index, newQueueEntryId()) }
                 snapshot.copy(queue = queue, queueEntryIds = entryIds)
@@ -3339,7 +3339,7 @@ class MusicPlayer @Inject constructor(
         val wasEnded = player.playbackState == Player.STATE_ENDED
         val wasEmpty = player.mediaItemCount == 0
         val currentIndex = player.currentMediaItemIndex
-        val index = (currentIndex + 1).coerceIn(0, player.mediaItemCount)
+        val index = queueInsertIndexAfter(currentIndex, player.mediaItemCount)
         player.addMediaItem(index, enriched.toMediaItem())
         // Under shuffle the insert lands at a random permutation spot;
         // pin it directly after the current track so it truly plays next.
