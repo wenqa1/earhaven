@@ -133,7 +133,7 @@ class BackupScrobblerCredentialsTest {
     }
 
     @Test
-    fun backupExportsAndRestoresEveryScrobblerCredential() = runBlocking {
+    fun backupLeavesCredentialsBehindAndRestoreIgnoresThemInOldFiles() = runBlocking {
         val source = MemoryPreferences()
         val sourceAccounts = ExtraScrobblerPreferences(source)
         accounts.forEach { (service, account) -> sourceAccounts.save(service, account) }
@@ -143,11 +143,14 @@ class BackupScrobblerCredentialsTest {
             "lw_sessionkey" to "lastfm-session",
             "lw_username" to "lastfm-user",
         )
-        source.edit { prefs -> lastFm.forEach { (name, value) -> prefs[stringPreferencesKey(name)] = value } }
+        val keptKey = stringPreferencesKey("fixture_setting")
+        source.edit { prefs ->
+            lastFm.forEach { (name, value) -> prefs[stringPreferencesKey(name)] = value }
+            prefs[keptKey] = "kept"
+        }
 
-        val content = repository(source).buildBackup("test").content
-        val backup = Json.decodeFromString<BackupFile>(content)
-        val expectedProviderStrings = mapOf(
+        val exported = Json.decodeFromString<BackupFile>(repository(source).buildBackup("test").content)
+        val providerStrings = mapOf(
             "lw_lb_token" to accounts.getValue(ExtraService.LISTENBRAINZ).credential,
             "lw_lb_user" to accounts.getValue(ExtraService.LISTENBRAINZ).user,
             "lw_lb_server" to accounts.getValue(ExtraService.LISTENBRAINZ).server,
@@ -155,17 +158,34 @@ class BackupScrobblerCredentialsTest {
             "lw_librefm_user" to accounts.getValue(ExtraService.LIBREFM).user,
             "lw_librefm_server" to accounts.getValue(ExtraService.LIBREFM).server,
         )
-        assertThat(backup.prefs.strings).containsExactlyEntriesIn(expectedProviderStrings + lastFm)
+        assertThat(exported.prefs.strings).containsEntry(keptKey.name, "kept")
+        (lastFm.keys + providerStrings.keys).forEach { name ->
+            assertThat(exported.prefs.strings).doesNotContainKey(name)
+        }
 
+        // Backups written before the fix still carry credentials. Restoring
+        // one must succeed, keep ordinary settings and ignore those keys.
+        val legacyContent = Json.encodeToString(
+            exported.copy(
+                prefs = exported.prefs.copy(
+                    strings = exported.prefs.strings + lastFm + providerStrings,
+                ),
+            ),
+        )
         for (preserveSignedInSession in listOf(false, true)) {
             val destination = MemoryPreferences()
             destination.edit { it[stringPreferencesKey("lw_sessionkey")] = "current-lastfm-session" }
-            assertThat(repository(destination).restore(content, preserveSignedInSession))
+            assertThat(repository(destination).restore(legacyContent, preserveSignedInSession))
                 .isEqualTo(RestoreResult.Success(0, 0))
+            val restoredPrefs = destination.data.first()
             val restoredAccounts = ExtraScrobblerPreferences(destination)
-            accounts.forEach { (service, account) -> assertThat(restoredAccounts.current(service)).isEqualTo(account) }
-            assertThat(destination.data.first()[stringPreferencesKey("lw_sessionkey")])
-                .isEqualTo(if (preserveSignedInSession) "current-lastfm-session" else "lastfm-session")
+            accounts.forEach { (service, _) ->
+                assertThat(restoredAccounts.current(service)).isEqualTo(ScrobblerAccount())
+            }
+            assertThat(restoredPrefs[keptKey]).isEqualTo("kept")
+            assertThat(restoredPrefs[stringPreferencesKey("lw_apikey")]).isNull()
+            assertThat(restoredPrefs[stringPreferencesKey("lw_sessionkey")])
+                .isEqualTo(if (preserveSignedInSession) "current-lastfm-session" else null)
         }
     }
 

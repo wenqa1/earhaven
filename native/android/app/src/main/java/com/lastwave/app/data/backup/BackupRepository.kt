@@ -25,6 +25,7 @@ import com.lastwave.app.data.localmusic.pendingTrackCount
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistPublicMirror
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.scrobbler.ExtraService
 import com.lastwave.app.playback.loudnessDataStore
 import com.lastwave.app.playback.usb.internalDirectDataStore
 import com.lastwave.app.playback.usb.usbExclusiveDataStore
@@ -358,6 +359,9 @@ class BackupRepository @Inject constructor(
         for (entry in asMap()) {
             val key = entry.key.name
             if (key == APP_LANGUAGE_PREFERENCE.name) continue
+            // Exported files leave the device through a document picker and
+            // cloud drives; login and scrobble credentials stay behind.
+            if (key in CREDENTIAL_PREFERENCE_NAMES) continue
             when (val value = entry.value) {
                 is String -> strings[key] = value
                 is Boolean -> booleans[key] = value
@@ -375,7 +379,13 @@ class BackupRepository @Inject constructor(
     }
 
     private fun MutablePreferences.applySnapshot(snapshot: BackupPrefsSnapshot) {
-        snapshot.strings.forEach { (k, v) -> this[stringPreferencesKey(k)] = v }
+        snapshot.strings.forEach { (k, v) ->
+            // Backups made before credentials were stripped may still carry
+            // them. Ignore those keys instead of failing the restore; the
+            // user reconnects those accounts on this device.
+            if (k in CREDENTIAL_PREFERENCE_NAMES) return@forEach
+            this[stringPreferencesKey(k)] = v
+        }
         snapshot.booleans.forEach { (k, v) -> this[booleanPreferencesKey(k)] = v }
         // Repair v7-and-older backups that wrote Long preferences into the integer bucket.
         snapshot.integers.forEach { (k, v) ->
@@ -400,5 +410,13 @@ class BackupRepository @Inject constructor(
             "lw_sessionkey",
             "lw_username",
         )
+
+        /** ListenBrainz / Libre.fm connection settings, from [ExtraService]. */
+        val SCROBBLER_PREFERENCE_NAMES = ExtraService.values().flatMap {
+            listOf(it.credentialKey.name, it.userKey.name, it.serverKey.name)
+        }
+
+        /** Keys never written to a backup and ignored when an older one has them. */
+        val CREDENTIAL_PREFERENCE_NAMES: Set<String> = (AUTH_PREFERENCE_NAMES + SCROBBLER_PREFERENCE_NAMES).toSet()
     }
 }
