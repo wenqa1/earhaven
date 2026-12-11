@@ -849,7 +849,9 @@ internal fun YouTubeLikeButton(liked: Boolean?, onClick: () -> Unit, size: andro
             Icon(
                 if (liked) androidx.compose.material.icons.Icons.Filled.CheckCircle
                 else androidx.compose.material.icons.Icons.Outlined.AddCircleOutline,
-                contentDescription = if (liked) "Remove from YouTube Liked" else "Add to YouTube Liked",
+                contentDescription = stringResource(
+                    if (liked) R.string.earhaven_youtube_like_remove else R.string.earhaven_youtube_like_add,
+                ),
                 modifier = Modifier.size(size * 0.5f),
             )
         }
