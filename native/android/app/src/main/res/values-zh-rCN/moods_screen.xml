@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="moods_title">心情与风格</string>
-    <string name="moods_open_all">浏览所有心情和风格</string>
-    <string name="moods_load_failed">页面加载失败，请重试。</string>
-    <string name="moods_empty">暂时没有内容，请稍后再试。</string>
-    <string name="moods_retry">重试</string>
-    <string name="moods_loading">正在加载心情与风格</string>
-</resources>
