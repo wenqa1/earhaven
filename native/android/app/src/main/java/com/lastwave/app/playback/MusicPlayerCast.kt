@@ -190,7 +190,9 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
 
 internal suspend fun MusicPlayer.resolveCastStream(track: PlayableTrack): ResolvedStream =
         track.playbackUrl?.let { url ->
-            if (track.isWebDavTrack()) throw IOException(appContext.getString(com.lastwave.app.R.string.webdav_cast_error))
+            if (track.isPrivateRemoteTrack()) {
+                throw IOException(AppLocaleManager.wrap(appContext).getString(track.privateRemoteCastError()))
+            }
             if (track.isLocalVideo()) throw IOException(AppLocaleManager.wrap(appContext).getString(R.string.local_video_cast_unavailable))
             val mime = track.playbackMimeType ?: withContext(Dispatchers.IO) {
                 if (url.startsWith("content://")) appContext.contentResolver.getType(Uri.parse(url)) else null

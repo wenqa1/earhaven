@@ -291,7 +291,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
@@ -464,7 +464,7 @@ internal fun FullPlayerLandscape(
                                     .clickable(
                                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                         indication = null,
-                                        enabled = !track.isWebDavTrack() && !track.isLocalVideo(),
+                                        enabled = !track.isPrivateRemoteTrack() && !track.isLocalVideo(),
                                         onClick = hapticClick { onOpenArtist(artName) },
                                     ),
                             )
@@ -491,7 +491,7 @@ internal fun FullPlayerLandscape(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!track.isWebDavTrack()) {
+                    if (!track.isPrivateRemoteTrack()) {
                         PlayerLikeButton(
                             liked = isLiked,
                             onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onToggleLiked),

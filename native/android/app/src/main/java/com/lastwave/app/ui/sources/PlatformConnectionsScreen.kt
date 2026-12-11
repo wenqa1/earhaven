@@ -87,6 +87,7 @@ internal fun PlatformConnectionsScreen(
     onOpenWebDav: () -> Unit,
     onOpenSpotify: () -> Unit,
     onOpenYouTube: () -> Unit,
+    onOpenFnMusic: () -> Unit,
     viewModel: LocalMusicHubViewModel = hiltViewModel(),
 ) {
     var accountProvider by rememberSaveable { mutableStateOf<MusicAccountProvider?>(null) }
@@ -121,7 +122,7 @@ internal fun PlatformConnectionsScreen(
         },
         PlatformConnection(R.string.platform_connections_spotify_title, R.string.platform_connections_spotify, QualityGlyphs.Spotify, onOpenSpotify),
         PlatformConnection(R.string.platform_connections_youtube, R.string.platform_connections_youtube_sub, Icons.Filled.PlayCircle, onOpenYouTube),
-        PlatformConnection(R.string.platform_connections_fn_music, R.string.platform_connections_fn_music_unavailable, Icons.Filled.Storage),
+        PlatformConnection(R.string.platform_connections_fn_music, R.string.fn_music_settings_description, Icons.Filled.Storage, onOpenFnMusic),
     )
     GlassHeaderLayout(
         modifier = Modifier.fillMaxSize(),

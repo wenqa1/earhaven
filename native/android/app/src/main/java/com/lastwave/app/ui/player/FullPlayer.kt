@@ -293,7 +293,7 @@ import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
-import com.lastwave.app.playback.isWebDavTrack
+import com.lastwave.app.playback.isPrivateRemoteTrack
 import com.lastwave.app.playback.isLocalVideo
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.QueueRemovalUndo
@@ -406,7 +406,7 @@ internal fun FullPlayer(
 ) {
     val track = state.current ?: return
     val isOriginalVideo = track.isLocalVideo()
-    val privateTrack = track.isWebDavTrack() || isOriginalVideo
+    val privateTrack = track.isPrivateRemoteTrack() || isOriginalVideo
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
     val localVideoEntryId = state.queueEntryIds.getOrNull(state.currentIndex)?.takeIf { isOriginalVideo }
