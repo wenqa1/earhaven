@@ -109,6 +109,10 @@ internal class CastPlayback(
 
     fun load(snapshot: MusicPlayerState, autoplay: Boolean = true) {
         val track = snapshot.current ?: return
+        // A direct load (next/previous, queue pick) can replace the track that
+        // a completed fade paused. It bypasses play(), so clear the waiting
+        // state here too or the new stream starts at the faded level.
+        owner.onCastPlaybackStarting()
         loadJob?.cancel()
         contentId = null
         loading = true
