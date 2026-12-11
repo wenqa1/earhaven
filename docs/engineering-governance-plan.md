@@ -29,6 +29,7 @@
 2. **彻底删除 Discord 模块**，而不是关闭开关。设置界面本就没有入口，删除的是死代码。
 3. **巨型文件先拆 3000 行以上的**，`MusicPlayer.kt`（10007 行）分批处理。
 4. **GPL 版权声明保留**。GPL-3.0 要求保留版权与许可声明，删除上游署名会构成许可证违规。目标是消除"用户能看出是换牌"的**用户可见**痕迹，而不是抹去上游来源。
+5. **许可证取舍（T6.5）走"保留上游版权行 + 加修改声明"的折中合规方案**（已定）。31 个带 GPL 头的文件保留 `Copyright (C) 2026 LastWave Authors`，加修改声明，并补齐 GPL-3.0 §5(a)、§5(d) 两项当前缺失的合规要求。**不**走"彻底重做文件头、改版权人"的路线——评审已判定该路线不合规（GPL 是许可不是版权转让；上游有 55 位贡献者，wenqa1 在上游 0 提交，无权把版权人改成自己）。
 
 ## 交付批次
 
@@ -73,6 +74,7 @@ B6 放在 B3 之后，是因为包路径重命名会重写 873 个文件的路�
 ### 任务
 
 - **T2.1 删除 `res/values-zh-rCN/`**（3 个文件：`strings.xml`、`local_organization.xml`、`moods_screen.xml`）。Android 在 `zh-CN` 设备上会优先匹配更具体的 `values-zh-rCN`，删除后统一回落到 `values-zh`——后者是完整的 1487 条且是人工翻译。
+  - **同步改 `app/build.gradle.kts:245` 的 `resourceConfigurations.addAll(listOf("en", "zh", "zh-rCN"))`**：注释写明"Keep packaging and Lint on the same supported locales"，这一列表必须与实际资源目录一致。删掉 `values-zh-rCN` 后要移除 `"zh-rCN"`（改为 `listOf("en", "zh")`），否则资源明确清单里声明了一个已不存在的 locale，Lint 的 `MissingTranslation`/资源检查会与目录状态不一致。`zh-rCN` 仍会被 `zh` 的通配匹配覆盖，不影响简体中文设备的显示。
 - **T2.2 校验 `values-zh` 覆盖度**。确认 `values-zh` 相对 `values/strings.xml`（英文基线 1490 条）缺失的 3 条是有意为之（`values-zh` 有 1487 条）。逐条核对，缺的补齐，多余的标注。
 - **T2.3 修正 `values-zh` 自身的机翻残留**。`values-zh` 虽比 `values-zh-rCN` 好，但存在同源问题需排查：抽查 `feed_genre_*`、`autoeq_*`、`ge_*`、`pl_filter_*` 等从 `values-zh-rCN` 反向流入的键，确认措辞质量。
 - **T2.4 加 CI 校验**：新增 `.github/scripts/review/` 下的资源检查，禁止出现 `values-zh-rCN`，并校验各 locale 的键集合与英文基线一致（缺失或多余都报错）。接入 `ci_checks.py scope` 之后的独立 job。
@@ -81,6 +83,7 @@ B6 放在 B3 之后，是因为包路径重命名会重写 873 个文件的路�
 ### 验收
 
 - `ls native/android/app/src/main/res | grep zh` 只输出 `values-zh`。
+- `app/build.gradle.kts` 的 `resourceConfigurations` 为 `en`、`zh`，与资源目录一致。
 - CI 资源检查在故意破坏时失败，在正确时通过。
 - 中文界面抽查：设置页、播放器快退/快进按钮显示"快退"/"快进"而非"寻求倒带"/"向前寻求"。
 
@@ -196,9 +199,11 @@ lint {
   - `AndroidManifest.xml:65` 的 `.LastWaveApplication` 改为 `.EarHavenApplication`
   - `AndroidManifest.xml:84` 的 `com.lastwave.app.playback.cast.LastWaveCastOptionsProvider` 改为新包路径
   - `AndroidManifest.xml:355-356` 的 `com.lastwave.app.ACTION_CANCEL_DOWNLOAD` / `ACTION_RECONNECT_DOWNLOAD` 改为新包路径
-  - `baseline-prof.txt` 的 8 行 `com/lastwave/app/...` 全部替换
   - `proguard-rules.pro` 的 `com.lastwave.app.**` 规则全部替换
-  - `cpp/` 的 `namespace lastwave::audio` 等 C++ 命名空间同步调整
+  - **JNI 符号表同步改（易漏，漏了就运行时崩）**：C++ 侧有 **55 处** `Java_com_lastwave_*` 硬编码旧包路径（`git grep -c "Java_com_lastwave_" -- native/android/app/src/main/cpp` 核对：`NativeBridge.cpp` 38、`DirectOutputBridge.cpp` 11、`ParametricEqBridge.cpp` 7、`DsdJniBridge.cpp` 4、`SecretsBridge.cpp` 1，共 5 个文件）。JNI 按 `Java_<包名>_<类名>_<方法名>` 精确匹配 `external fun`，Kotlin 侧包名一改、这些符号不改，调用时即抛 `UnsatisfiedLinkError`（"No implementation found for …"）。必须与包重命名放在**同一个 commit** 里，55 处 `Java_com_lastwave_app_…` 全部改为 `Java_com_pcxx_earhaven_…`。注意 `NativeSecrets.kt` 这类加载点：`System.loadLibrary` 失败被 `catch` 吞掉（`NativeSecrets.kt:41`），而 `loadSecret` 的解密异常同样被 `catch (t: Throwable) { null }`（`NativeSecrets.kt:32-34`）吞成 `null`——`UnsatisfiedLinkError` 不会让应用启动崩溃，而是悄悄退化为"密钥读取失败"，难以发现。验收必须正反双向核对：每条 Kotlin `external fun` 都能在 C++ 里找到对应的新符号名，`git grep "Java_com_lastwave_"` 零命中；并在真机上确认无损播放/密钥读取功能正常，而不只是 CI 编译通过。
+  - `cpp/` 的 `namespace lastwave::audio` 等 C++ 命名空间同步调整（纯 C++ 内部命名空间，与 JNI 符号无关，但同批一起改以免残留）
+  - **`baseline-prof.txt` 路径为 `native/android/app/src/main/baseline-prof.txt`**，8 行 `com/lastwave/app/...`（`MainActivity`、`MainShellActivity`、`LastWaveApplication`、`ui/**`、`playback/MusicPlayer**`、`playback/MusicPlaybackService**`、`data/artwork/**`、`Lcom/lastwave/app/ui/**;`）全部替换为新包路径。漏改不会崩溃，但 baseline profile 静默失效，启动性能回归。
+  - **`native/android/compose_compiler_config.conf`**（注意在 `app/` 之外，与 `build.gradle.kts` 同级）：第 7–11 行 5 个具体类与第 13–17 行 5 个通配条目共 10 行 `com.lastwave.app`，全部替换为新包路径。这是 Compose 编译器的稳定性配置文件，包名对不上时这些类会被当作 unstable，引发多余重组（性能问题，不报错），同样必须同批改。
 - **T6.2 类名与常量重命名**：
   - `LastWaveApplication` → `EarHavenApplication`
   - `LastWaveNavHost` → `EarHavenNavHost`、`LastWaveTheme` → `EarHavenTheme`
@@ -213,14 +218,24 @@ lint {
   - `PLAYBACK_PREFERENCES_NAME = "lastwave_playback_session"` → `"earhaven_playback_session"`，同步 `backup_rules.xml` / `data_extraction_rules.xml` 的 3 处 exclude 路径，**保留对旧 prefs 文件的读取**
   - `AppLanguage.SYNC_FILE = "lastwave_locale_prefs"` → `"earhaven_locale_prefs"`，同样保留旧文件读取
 - **T6.4 用户可见文案中的 LastWave 残留**：遍历 17 个 locale 的 `strings.xml`，把 `settings_lastwave_theme` 的显示值统一为"静听经典配色"/"EarHaven Classic"（已经是了），清除其他 `LastWave` 字样（当前仅 `values-*/strings.xml` 的 `settings_lastwave_theme` 键名）。
-- **T6.5 保留 GPL 版权声明**：31 个文件的 `Copyright (C) 2026 LastWave Authors` 头**保留不动**。这既是法律要求，也恰好是"来源可追溯"的正面证据——问题在于用户可见的换牌痕迹，不在于版权署名。
+- **T6.5 GPL 许可证合规：保留上游版权行 + 加修改声明**（方案已定，为折中合规路线）：
+  - **保留**31 个文件（15 个 `cpp/*.cpp|*.h` + 11 个 `playback/*.kt` + 5 个 `presence/*.kt`）的 `Copyright (C) 2026 LastWave Authors` 头**原样不动**。这既是法律要求，也恰好是"来源可追溯"的正面证据。
+  - **每个文件加一行修改声明**：`Modifications: <简述> 2026-12`。简述写清对该文件做了什么（如 `Modifications: renamed package to com.pcxx.earhaven 2026-12`；C++ 侧如 `Modifications: renamed JNI entry symbols to Java_com_pcxx_earhaven_* 2026-12`）。
+  - **把 `This file is part of LastWave` 改为 `Originally part of LastWave, modified for EarHaven`**（31 个文件全部含这一行）。
+  - **补齐 GPL-3.0 §5(a)（修改文件须有显著修改声明及日期）**：当前 31 个文件**0 个**有修改+日期声明，属于不合规，B6 改完即失效，必须同批补上。
+  - **补齐 GPL-3.0 §5(d)（分发物须随附许可证副本与法律声明）**：当前只有 `SettingsScreen.kt:2249` 一个 "Source Code" 链接（指向仓库 URL），**缺完整法律声明**——既没有"本程序按 GPL-3.0 分发、不附带任何担保"的声明，也没有指向应用内可读的许可证全文。需在设置页"关于"区块加入：程序名/版本、版权声明（含上游 LastWave Authors）、GPL-3.0 分发声明与无担保声明、指向源码获取处（现有链接即可）、许可证全文入口（把 `LICENSE` 内置为可滚动页面或资源）。
+  - **不做的事**：不走"彻底重做文件头 / 改版权人"。评审已判定不合规——GPL 是**许可**不是**版权转让**，改 `Copyright` 行为自己的名字是虚假归属；上游有 55 位贡献者、wenqa1 在上游 0 提交，没有任何权利把版权人改成 EarHaven 相关方。
+  - `presence/*.kt` 被 B3（T3.1）整体删除后只剩 26 个文件需要处理；若 B6 在 B3 之后执行，以 `git grep -l "Copyright (C) 2026 LastWave Authors"` 的实际结果为准。
 - **T6.6 README 与文档的致谢段**：`README.md:66` 的"感谢 LastWave Native 项目及其贡献者"**保留**。GPL-3.0 的归属要求需要它。
 - **T6.7 iOS 侧对齐**：iOS 已是 `com.pcxx.earhaven.ios`，与 Android 新的 `com.pcxx.earhaven` 不冲突，无需改动。
 
 ### 验收
 
 - `git grep -in "lastwave" -- native/` 只剩 GPL 版权头、C++ 命名空间残留（若 T6.1 未改完）、以及刻意保留的兼容读取常量。
-- `git grep -rn "com\.lastwave\." -- .` 零命中。
+- `git grep -rn "com\.lastwave\." -- .` 零命中（含 `compose_compiler_config.conf`）。
+- `git grep -n "Java_com_lastwave_"` 零命中；每条 Kotlin `external fun` 在 C++ 中都有对应新符号。
+- 31 个 GPL 文件头保留 `Copyright (C) 2026 LastWave Authors`，且每个都有 `Modifications: … 2026-12` 行、均有 `Originally part of LastWave, modified for EarHaven`；`git grep -L "Modifications:" -- $(git grep -l "Copyright (C) 2026 LastWave Authors" | grep -v docs/)` 为空。
+- 设置页可看到 GPL-3.0 法律声明与许可证全文入口（§5(d)）。
 - APK 的 `applicationId` 为 `com.pcxx.earhaven`；`aapt dump badging` 确认。
 - 全量单测通过。
 
@@ -280,7 +295,7 @@ lint {
 | T1.2 | 删除 Flutter 遗留（161 个文件） | B1 | 清理 | M |
 | T1.3 | 清理 `.gitignore` 与文档中的 Flutter 引用 | B1 | 清理 | S |
 | T1.4 | `docs/work-tasks/` 归档到 `docs/archive/` | B1 | 清理 | S |
-| T2.1 | 删除 `res/values-zh-rCN/` | B2 | 修复 | S |
+| T2.1 | 删除 `res/values-zh-rCN/` 并同步 `resourceConfigurations` | B2 | 修复 | S |
 | T2.2 | 校验 `values-zh` 对英文基线的覆盖度 | B2 | 修复 | S |
 | T2.3 | 修正 `values-zh` 的机翻残留 | B2 | 修复 | M |
 | T2.4 | CI 增加资源一致性校验 | B2 | 增强 | M |
@@ -300,11 +315,11 @@ lint {
 | T5.3 | 更新 PR 策略与维护文档 | B5 | 文档 | S |
 | T5.4 | 核对 `review_paths.py` / `ci_checks.py` 与新结构一致 | B5 | 核对 | XS |
 | T5.5 | 核对 `dependabot.yml` 覆盖范围 | B5 | 核对 | XS |
-| T6.1 | `com.lastwave.app` → `com.pcxx.earhaven` 全量重命名 | B6 | 重构 | XL |
+| T6.1 | `com.lastwave.app` → `com.pcxx.earhaven` 全量重命名（含 55 处 JNI 符号、baseline-prof、compose_compiler_config） | B6 | 重构 | XL |
 | T6.2 | 类名 / 常量 / 字符串键去 LastWave 化 | B6 | 重构 | L |
 | T6.3 | 日志 tag 与偏好文件名去 LastWave 化（含旧值兼容读） | B6 | 重构 | M |
 | T6.4 | 清理用户可见文案中的 LastWave 残留 | B6 | 修复 | S |
-| T6.5 | 保留 GPL 版权声明（不改） | B6 | 合规 | XS |
+| T6.5 | GPL 合规：保留上游版权行 + 修改声明 + §5(a)/§5(d) 补齐 | B6 | 合规 | M |
 | T6.6 | 保留 README 致谢（不改） | B6 | 合规 | XS |
 | T6.7 | 核对 iOS 包名无需改动 | B6 | 核对 | XS |
 | T7.1 | `MusicPlayer.kt` 分 5 批拆分 | B7 | 重构 | XL |
