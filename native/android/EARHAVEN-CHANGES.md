@@ -19,6 +19,7 @@
 - Gradle Wrapper `9.3.1`，JDK 21 启动 Gradle，GitHub CI 使用 JDK 17 启动 JVM 测试。
 - Android SDK `platforms;android-37.0`、Build Tools `36.0.0`、NDK `28.2.13676358`、CMake `3.22.1`。标准版最低 API 29，目标 API 35。
 - Windows 本地工具和构建缓存放在项目工作区。先加载本机 `.local/env.ps1`，在 `native/android` 运行 `gradlew.bat`。其他平台改用 `./gradlew`。
+- 发行签名与可选服务配置见 [`local.properties.example`](local.properties.example)。复制为 `local.properties` 后填入真实值，该文件不入库。留空签名时 Release 变体直接失败，不回退到调试密钥。
 
 ```sh
 ./gradlew --no-daemon --console=plain --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
