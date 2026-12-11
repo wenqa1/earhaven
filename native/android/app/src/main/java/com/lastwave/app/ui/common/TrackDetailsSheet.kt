@@ -66,6 +66,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.lastwave.app.R
 import androidx.compose.ui.text.AnnotatedString
@@ -639,6 +641,7 @@ fun TrackDetailsSheet(
     viewModel: TrackDetailsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val specs by viewModel.specs.collectAsStateWithLifecycle()
@@ -670,7 +673,7 @@ fun TrackDetailsSheet(
     ) {
         EdgeToEdgeDialogWindow()
         val currentSpecs = specs ?: TrackSpecs(title = title, artist = artist, album = album, artworkUrl = artworkUrl)
-        val numberFormatter = NumberFormat.getNumberInstance(Locale.getDefault())
+        val numberFormatter = NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
 
         Column(
             modifier = Modifier
@@ -871,7 +874,7 @@ fun TrackDetailsSheet(
                         currentSpecs.label?.let { DetailRow(label = stringResource(R.string.details_label), value = it) }
                         if (currentSpecs.trackNumber != null) {
                             val trackText = if (currentSpecs.trackCount != null && currentSpecs.trackCount > 0) {
-                                context.getString(R.string.details_count_of, currentSpecs.trackNumber, currentSpecs.trackCount)
+                                resources.getString(R.string.details_count_of, currentSpecs.trackNumber, currentSpecs.trackCount)
                             } else {
                                 "${currentSpecs.trackNumber}"
                             }
@@ -879,7 +882,7 @@ fun TrackDetailsSheet(
                         }
                         if (currentSpecs.discNumber != null && (currentSpecs.discCount ?: 1) > 1) {
                             val discText = if (currentSpecs.discCount != null) {
-                                context.getString(R.string.details_count_of, currentSpecs.discNumber, currentSpecs.discCount)
+                                resources.getString(R.string.details_count_of, currentSpecs.discNumber, currentSpecs.discCount)
                             } else {
                                 "${currentSpecs.discNumber}"
                             }

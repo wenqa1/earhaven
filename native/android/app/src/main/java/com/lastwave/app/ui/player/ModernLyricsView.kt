@@ -126,6 +126,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
@@ -230,6 +231,7 @@ fun ModernLyricsPanel(
     // the shown mode, the loading flags and one shared reveal that grows all
     // sub-lines in and out together with the list.
     val translationContext = LocalContext.current
+    val translationResources = LocalResources.current
     val translationScope = rememberCoroutineScope()
     val translationTrackKey = state.current?.let { track ->
         track.videoId ?: "${track.artist}|${track.title}"
@@ -331,13 +333,13 @@ fun ModernLyricsPanel(
                                 displayMode = LyricsDisplayMode.Translated
                             }
                             is LyricsTranslation.Result.SameLanguage -> showLyricsToast(
-                                translationContext.getString(
+                                translationResources.getString(
                                     R.string.ly_toast_already_language,
                                     translationLanguageName(result.language, Locale.getDefault()),
                                 ),
                             )
                             LyricsTranslation.Result.Unavailable -> showLyricsToast(
-                                translationContext.getString(R.string.ly_toast_translation_unavailable),
+                                translationResources.getString(R.string.ly_toast_translation_unavailable),
                             )
                         }
                     } finally {
@@ -374,10 +376,10 @@ fun ModernLyricsPanel(
                                 displayMode = LyricsDisplayMode.Romanized
                             }
                             LyricsTranslation.RomanizationResult.AlreadyRomanized -> showLyricsToast(
-                                translationContext.getString(R.string.ly_toast_already_romanized),
+                                translationResources.getString(R.string.ly_toast_already_romanized),
                             )
                             LyricsTranslation.RomanizationResult.Unavailable -> showLyricsToast(
-                                translationContext.getString(R.string.ly_toast_romanization_unavailable),
+                                translationResources.getString(R.string.ly_toast_romanization_unavailable),
                             )
                         }
                     } finally {
