@@ -40,6 +40,10 @@ jobs:
         env:
           PYTHONPATH: .github/scripts/review
         run: python -m unittest discover -s .github/scripts/review/tests -v
+      - name: Check Android resource consistency
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python .github/scripts/review/resource_checks.py
       - name: Validate workflow syntax
         shell: bash
         run: |
