@@ -19,7 +19,7 @@
 - 扫描可达提交历史中的凭据，拒绝被跟踪的私有文件和构建产物。
 - 通过 `Native checks` 汇总所有应执行任务的结果。普通文档改动跳过原生构建。
 
-`Flutter checks` 是旧规则集使用的兼容状态名，仅转交 `Native checks` 的结果，不运行 Flutter。当前原生平台检查由各自的工作流执行。
+`Native checks` 汇总所有应执行任务的结果，`EarHaven / review policy` 汇总策略确认结果，两者都由本仓库的工作流直接产生。当前原生平台检查由各自的工作流执行。
 
 普通 CI 使用只读权限。可信的元数据、策略检查和可选 AI 初审从默认分支读取审核代码，分别申请写标签、评论或提交状态所需的权限，不执行 PR 提供的审核脚本。模型密钥仅在受控的 `ai-review` 环境中使用。配置与权限说明见[维护手册](github-maintenance.md)。
 
@@ -35,6 +35,6 @@ CI 或 PR 元数据任务完成后，[`Review policy`](../.github/workflows/revi
 
 工作流产生检查结果，GitHub 的分支规则决定能否合并。规则集应保留 PR 流程、禁止强制推送和删除、要求解决审查讨论，以及适用于当前维护人数的审批要求。
 
-仓库现有维护记录使用 `Flutter checks` 和 `Secret scan` 两项兼容门禁。切换到 `Native checks`、`Secret scan` 和 `EarHaven / review policy` 前，先确认相应工作流已进入默认分支，并在当前提交的测试 PR 上验证状态正常产生，再由维护者确认更新规则集。实际启用项以 [GitHub 仓库规则](https://github.com/wenqa1/earhaven/rules)为准。
+仓库的门禁由 `Native checks`、`Secret scan` 和 `EarHaven / review policy` 三项组成，全部由本仓库的工作流直接产生。更新规则集前，先确认相应工作流已进入默认分支，并在当前提交的测试 PR 上验证三项状态都正常产生，再由维护者确认更新规则集。实际启用项以 [GitHub 仓库规则](https://github.com/wenqa1/earhaven/rules)为准。
 
 自动检查通过后仍由维护者手动合并。独立审阅者加入后，可进一步要求至少一位独立批准。
