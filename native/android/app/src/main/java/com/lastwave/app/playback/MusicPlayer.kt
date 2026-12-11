@@ -6338,6 +6338,8 @@ class MusicPlayer @Inject constructor(
     private fun onMainQueue(track: PlayableTrack, action: () -> Unit) = onMain {
         try {
             action()
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             _queueOperationFailures.tryEmit(track)
         }
