@@ -147,12 +147,14 @@ internal object OriginOsMusicCard {
      *
      * Entries with a video id keep the id they always had. For every other
      * entry (local audio, local video, podcasts, WebDAV) the title and artist
-     * never enter the id: the session is exported to every media browser
-     * client, and a 32-bit hash of `title|artist` can be reversed from a
-     * wordlist. Their id is a SHA-256 digest of fields that do not name the
-     * file, keyed with [installSalt], a random per-install secret. The same
-     * entry and salt always produce the same id, so browse clients see stable
-     * ids for a session.
+     * never enter the id as text: the session is exported to every media
+     * browser client, and a 32-bit hash of `title|artist` can be reversed from
+     * a wordlist. Their id is a SHA-256 digest of fields that do not name the
+     * file plus a SHA-256 digest of the title and artist, all keyed with
+     * [installSalt], a random per-install secret. The inner digest keeps two
+     * unresolved remote entries at the same queue index apart without
+     * exposing their names. The same entry and salt always produce the same
+     * id, so browse clients see stable ids for a session.
      */
     fun mediaIdOf(index: Int, track: PlayableTrack, installSalt: String): String {
         val videoId = track.videoId
@@ -166,6 +168,7 @@ internal object OriginOsMusicCard {
 
     /** Non-reversible id for an entry whose title must not leave the app. */
     private fun privateQueueIdentity(index: Int, track: PlayableTrack, installSalt: String): String {
+        val titleArtistDigest = sha256Hex("${track.title}\u0000${track.artist}")
         val input = buildString {
             append(installSalt).append('\u0000')
             append(index).append('\u0000')
@@ -174,14 +177,16 @@ internal object OriginOsMusicCard {
             append(track.internalTrackId.orEmpty()).append('\u0000')
             append(track.showId.orEmpty()).append('\u0000')
             append(track.durationMs ?: -1L).append('\u0000')
-            append(track.trackNumber ?: -1)
+            append(track.trackNumber ?: -1).append('\u0000')
+            append(titleArtistDigest)
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { byte ->
-            "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xFF)
-        }
+        return sha256Hex(input).take(16)
     }
+
+    private fun sha256Hex(value: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 0xFF) }
 
     /**
      * Random per-install secret for [mediaIdOf], created on first use and kept

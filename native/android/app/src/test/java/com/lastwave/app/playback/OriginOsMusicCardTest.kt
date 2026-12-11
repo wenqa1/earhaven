@@ -2,6 +2,7 @@ package com.lastwave.app.playback
 
 import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.data.generate.GeneratedTrack
 import org.junit.Test
 
 /**
@@ -87,6 +88,18 @@ class OriginOsMusicCardTest {
     fun theSameLocalEntryKeepsTheSameMediaIdAcrossCalls() {
         assertThat(OriginOsMusicCard.mediaIdOf(3, localFile, salt))
             .isEqualTo(OriginOsMusicCard.mediaIdOf(3, localFile.copy(), salt))
+    }
+
+    @Test
+    fun unresolvedRemoteEntriesAtTheSameIndexGetDifferentMediaIds() {
+        val first = GeneratedTrack(name = "First unresolved", artist = "Shared artist").toPlayableTrack()
+        val second = GeneratedTrack(name = "Second unresolved", artist = "Shared artist").toPlayableTrack()
+
+        assertThat(first.videoId).isNull()
+        assertThat(OriginOsMusicCard.mediaIdOf(0, first, salt))
+            .isNotEqualTo(OriginOsMusicCard.mediaIdOf(0, second, salt))
+        assertThat(OriginOsMusicCard.mediaIdOf(0, first, salt))
+            .isEqualTo(OriginOsMusicCard.mediaIdOf(0, first.copy(), salt))
     }
 
     @Test
