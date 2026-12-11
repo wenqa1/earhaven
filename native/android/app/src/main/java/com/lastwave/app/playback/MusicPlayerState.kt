@@ -88,6 +88,7 @@ import com.lastwave.app.data.lossless.LosslessAudioStream
 import com.lastwave.app.data.lossless.LosslessMusicApi
 import com.lastwave.app.data.network.NetworkMonitor
 import com.lastwave.app.data.playlist.PlaylistRepository
+import com.lastwave.app.data.fnmusic.FN_MUSIC_SCHEME
 import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.plugin.ModuleDrmFactory
 import com.lastwave.app.data.plugin.SegmentedDashBridge
@@ -190,6 +191,29 @@ internal fun PlayableTrack.withSafeExternalMetadata(context: android.content.Con
         playbackUrl = null,
         playbackMimeType = null,
     ) else this
+
+internal fun PlayableTrack.isFnMusicTrack(): Boolean =
+    playbackUrl?.startsWith("$FN_MUSIC_SCHEME://") == true
+
+internal fun PlayableTrack.isPrivateRemoteTrack(): Boolean = isWebDavTrack() || isFnMusicTrack()
+
+internal const val PRIVATE_PLAYBACK_LOG_LABEL = "private stream"
+
+internal fun PlayableTrack.playbackLogTitle(): String = if (isPrivateRemoteTrack()) PRIVATE_PLAYBACK_LOG_LABEL else title
+
+internal fun MediaItem.playbackLogTitle(): CharSequence? = when (localConfiguration?.uri?.scheme) {
+    WEBDAV_SCHEME, FN_MUSIC_SCHEME -> PRIVATE_PLAYBACK_LOG_LABEL
+    else -> mediaMetadata.title
+}
+
+internal fun PlayableTrack.asExternalMediaMetadata(context: Context): PlayableTrack = when {
+    isFnMusicTrack() -> PlayableTrack(title = context.getString(R.string.fn_music_title), artist = "", durationMs = durationMs)
+    isWebDavTrack() -> PlayableTrack(title = context.getString(R.string.webdav_title), artist = "", durationMs = durationMs)
+    else -> this
+}
+
+internal fun PlayableTrack.privateRemoteCastError(): Int =
+    if (isFnMusicTrack()) R.string.fn_music_cast_unsupported else R.string.webdav_cast_error
 
 @Serializable
 internal data class PersistedPlaybackSession(

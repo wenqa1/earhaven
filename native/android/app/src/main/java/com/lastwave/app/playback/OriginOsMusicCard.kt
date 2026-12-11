@@ -145,18 +145,21 @@ internal object OriginOsMusicCard {
      * media id changes, and the queue index alone stays the same as a new
      * queue starts, so the entry is part of it.
      *
-     * Entries with a video id keep the id they always had. For every other
-     * entry (local audio, local video, podcasts, WebDAV) the title and artist
-     * never enter the id as text: the session is exported to every media
-     * browser client, and a 32-bit hash of `title|artist` can be reversed from
-     * a wordlist. Their id is a SHA-256 digest of fields that do not name the
-     * file plus a SHA-256 digest of the title and artist, all keyed with
-     * [installSalt], a random per-install secret. The inner digest keeps two
-     * unresolved remote entries at the same queue index apart without
-     * exposing their names. The same entry and salt always produce the same
-     * id, so browse clients see stable ids for a session.
+     * Private remote entries (WebDAV, FN music) are played by the queue index
+     * alone, as they always were. Entries with a video id keep the id they
+     * always had. For every other entry (local audio, local video, podcasts,
+     * unresolved remote) the title and artist never enter the id as text: the
+     * session is exported to every media browser client, and a 32-bit hash of
+     * `title|artist` can be reversed from a wordlist. Their id is a SHA-256
+     * digest of fields that do not name the file plus a SHA-256 digest of the
+     * title and artist, all keyed with [installSalt], a random per-install
+     * secret. The inner digest keeps two unresolved remote entries at the
+     * same queue index apart without exposing their names. The same entry and
+     * salt always produce the same id, so browse clients see stable ids for a
+     * session.
      */
     fun mediaIdOf(index: Int, track: PlayableTrack, installSalt: String): String {
+        if (track.isPrivateRemoteTrack()) return "$QUEUE_PREFIX$index"
         val videoId = track.videoId
         val identity = if (videoId != null) {
             Integer.toHexString(videoId.hashCode())

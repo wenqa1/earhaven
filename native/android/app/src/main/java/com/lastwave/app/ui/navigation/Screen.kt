@@ -28,6 +28,7 @@ sealed class Screen(val route: String) {
     data object SpotifySettings : Screen("spotify_settings")
     data object YouTubeSettings : Screen("youtube_settings")
     data object WebDav : Screen("webdav")
+    data object FnMusic : Screen("fn_music")
     data object Storage : Screen("storage")
     data object Friends : Screen("friends")
     data object Downloads : Screen("downloads")

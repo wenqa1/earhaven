@@ -89,9 +89,9 @@ internal fun MusicPlaybackService.publishWidget(state: MusicPlayerState) {
         val otherAppIsPlaying = active?.packageName != packageName &&
             active?.playbackState?.state == PlatformPlaybackState.STATE_PLAYING
         if (!state.isPlaying && otherAppIsPlaying) return
-        val privateTrack = track.isWebDavTrack() || track.isLocalVideo()
-        val shownTrack = if (track.isLocalVideo()) track.withSafeExternalMetadata(this) else track
-        val title = if (track.isWebDavTrack()) getString(R.string.webdav_title) else shownTrack.title
+        val privateTrack = track.isPrivateRemoteTrack() || track.isLocalVideo()
+        val shownTrack = track.withSafeExternalMetadata(this).asExternalMediaMetadata(this)
+        val title = shownTrack.title
         val artist = if (privateTrack) "" else shownTrack.artist
         val album = shownTrack.album.takeUnless { privateTrack }
         val art = artworkBitmap.takeUnless { privateTrack }
@@ -164,7 +164,7 @@ internal fun MusicPlaybackService.publishNotification(state: MusicPlayerState, f
     }
 
 internal fun MusicPlaybackService.requestArtwork(track: PlayableTrack?) {
-        if (track == null || track.isWebDavTrack() || track.isLocalVideo()) {
+        if (track == null || track.isPrivateRemoteTrack() || track.isLocalVideo()) {
             artworkRequestKey = ""
             artworkUrl = null
             artworkBitmap = null
@@ -314,9 +314,15 @@ internal fun MusicPlaybackService.toggleNotificationLike() {
     }
 }
 
-internal fun MusicPlaybackService.buildNotification(state: MusicPlayerState, art: Bitmap?): Notification {
+internal fun MusicPlaybackService.buildNotification(playback: MusicPlayerState, artwork: Bitmap?): Notification {
         val strings = AppLocaleManager.wrap(this)
-        val isLiked = state.current?.let { trackLikeController.isLiked(it) } == true
+        val current = playback.current
+        // Local videos are already masked by publishNotification(); fnOS Music
+        // and WebDAV tracks get their generic label here.
+        val isPrivate = current?.isPrivateRemoteTrack() == true
+        val state = if (isPrivate) playback.copy(current = current?.asExternalMediaMetadata(this)) else playback
+        val art = artwork.takeUnless { isPrivate }
+        val isLiked = !isPrivate && current?.let { trackLikeController.isLiked(it) } == true
         val likeIcon = if (isLiked) R.drawable.ic_wave_widget_favorite_filled else R.drawable.ic_wave_widget_favorite
         val likeLabel = strings.getString(if (isLiked) R.string.earhaven_player_unlike else R.string.earhaven_player_like)
         val playPauseLabel = strings.getString(if (state.isPlaying) R.string.earhaven_player_pause else R.string.feed_play_cd)

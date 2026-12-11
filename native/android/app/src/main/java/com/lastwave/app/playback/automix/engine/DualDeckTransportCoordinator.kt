@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.isLocalVideo
+import com.lastwave.app.playback.playbackLogTitle
 import com.lastwave.app.playback.automix.analysis.AcousticSignatureExtractor
 import com.lastwave.app.playback.automix.analysis.AcousticSignature
 import com.lastwave.app.playback.automix.analysis.AnalysisInput
@@ -562,7 +563,7 @@ class DualDeckTransportCoordinator @Inject constructor(
             is MixBypass -> "bypass (${decision.reason})"
             is MixPlan -> describe(decision)
         }
-        Log.i(TAG, "Plan '${outgoing.title}' -> '${incoming.title}': $detail")
+        Log.i(TAG, "Plan '${outgoing.playbackLogTitle()}' -> '${incoming.playbackLogTitle()}': $detail")
     }
 
     private fun describe(plan: MixPlan) =

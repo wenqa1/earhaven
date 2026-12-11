@@ -44,7 +44,10 @@ import com.lastwave.app.R
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.playlist.SavedPlaylist
+import com.lastwave.app.data.local.ScrobblerPreferences
+import com.lastwave.app.data.local.ScrobblerSettings
 import com.lastwave.app.data.playlist.TrackLikeController
+import com.lastwave.app.data.repository.ScrobbleRepository
 import com.lastwave.app.data.repository.ThemeRepository
 import com.lastwave.app.playback.resolve.MetadataLog
 
@@ -99,6 +102,14 @@ internal const val ACTION_REPEAT = "com.lastwave.app.playback.REPEAT"
 internal const val ACTION_TOGGLE_REPEAT = "com.lastwave.app.playback.TOGGLE_REPEAT"
 internal const val ACTION_STOP = "com.lastwave.app.playback.STOP"
 
+internal val TOPIC_SUFFIX_REGEX = Regex("""(?i)\s*-\s*topic$""")
+internal val VEVO_SUFFIX_REGEX = Regex("""(?i)\s*vevo$""")
+internal val TITLE_SUFFIX_REGEX = Regex(
+    """(?i)\s*[\(\[](official\s*(music\s*)?video|official\s*audio|visualizer|audio|lyric\s*video|lyrics|hd|4k|remastered|hq)[\)\]]""",
+)
+
+internal data class CleanTrackMetadata(val title: String, val artist: String)
+
 internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerState): Boolean =
     previous.current == current.current &&
         previous.queue == current.queue &&
@@ -122,6 +133,8 @@ internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerSt
 @AndroidEntryPoint
 class MusicPlaybackService : MediaBrowserServiceCompat() {
     @Inject lateinit var musicPlayer: MusicPlayer
+    @Inject lateinit var scrobbleRepository: ScrobbleRepository
+    @Inject lateinit var scrobblerPreferences: ScrobblerPreferences
 
     @Inject lateinit var themeRepository: ThemeRepository
     @Inject lateinit var artworkRepository: com.lastwave.app.data.artwork.ArtworkRepository
@@ -155,6 +168,26 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     internal var mediaSession: MediaSessionCompat? = null
     internal var platformSessionToken: MediaSession.Token? = null
     internal var ownController: MediaController? = null
+    internal var settings = ScrobblerSettings()
+    internal var detectorJob: Job? = null
+    internal var detectedKey = ""
+    internal var nowPlayingAnnouncedKey = ""
+    @Volatile internal var nowPlayingInFlight = false
+    internal var accumulatedMs = 0L
+    internal var lastPositionMs = 0L
+    internal var startedAtEpochSec = 0L
+    internal var submissionAttempted = false
+    internal var retryCount = 0
+    internal var pendingPreviousTrack: PlayableTrack? = null
+    internal var pendingPreviousStartedAt: Long = 0L
+    /** The play the transition handler just handed to the repository, if any. */
+    internal var queuedScrobble: ScrobbleListen? = null
+    /** Plays whose only remaining retry is the repository's offline queue. */
+    internal val repositoryOwnedScrobbles: MutableSet<ScrobbleListen> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal var cleanedSourceTitle = ""
+    internal var cleanedSourceArtist = ""
+    internal var cleanedMetadata = CleanTrackMetadata("", "")
     internal var artworkJob: Job? = null
     /** Feeds synced lyrics to the OriginOS music card / Origin Island (vivo only). */
     internal var originLyricsJob: Job? = null
@@ -304,6 +337,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             wavePlaylistShortcuts = loadWavePlaylistShortcuts()
             publishWaveWidget(musicPlayer.state.value, force = true)
         }
+        scope.launch { scrobblerPreferences.settings.collect { settings = it } }
         scope.launch {
             themeRepository.uiState.collectLatest { theme ->
                 val newPalette = NotificationPalette.from(theme.colorScheme)
@@ -340,8 +374,9 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     publishOriginOsLyrics(state)
                     publishWaveWidget(state)
                     publishCarBrowseState(state)
+                    detectTransition(state)
                     val themeTrack = state.current?.takeUnless {
-                        it.isWebDavTrack() || it.isLocalVideo()
+                        it.isPrivateRemoteTrack() || it.isLocalVideo()
                     }
                     themeRepository.updateNowPlayingArtwork(themeTrack?.title, themeTrack?.artist, themeTrack?.artworkUrl)
                 }
@@ -349,7 +384,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         scope.launch {
             artworkRepository.resolved.collect { map ->
                 val current = musicPlayer.state.value.current?.takeUnless {
-                    it.isWebDavTrack() || it.isLocalVideo()
+                    it.isPrivateRemoteTrack() || it.isLocalVideo()
                 }
                     ?: return@collect
                 val key = com.lastwave.app.data.artwork.ArtworkNormalizer.cacheKey(current.title, current.artist)
@@ -383,6 +418,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 publishWaveWidget(musicPlayer.state.value, force = true)
             }
         }
+        startDetector()
     }
 
     override fun onGetRoot(
@@ -450,7 +486,9 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 val strings = com.lastwave.app.util.AppLocaleManager.wrap(this@MusicPlaybackService)
                 when (parentId) {
                     OriginOsMusicCard.LIST_CURRENT -> state.queue.mapIndexed { index, track ->
-                        val presentationTrack = track.withSafeExternalMetadata(this@MusicPlaybackService)
+                        val presentationTrack = track
+                            .withSafeExternalMetadata(this@MusicPlaybackService)
+                            .asExternalMediaMetadata(this@MusicPlaybackService)
                         MediaBrowserCompat.MediaItem(
                             MediaDescriptionCompat.Builder()
                                 // Matches the media id of the metadata, so the card marks what plays.
@@ -518,10 +556,11 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
      * are intentionally NOT rebroadcast.
      */
     internal fun broadcastLegacyState(state: MusicPlayerState) {
-        val track = state.current
+        val track = state.current?.asExternalMediaMetadata(this)
         val playing = state.isPlaying
-        val privateTrack = track?.let { it.isWebDavTrack() || it.isLocalVideo() } == true
+        val privateTrack = track?.let { it.isPrivateRemoteTrack() || it.isLocalVideo() } == true
         val title = when {
+            track?.isFnMusicTrack() == true -> getString(R.string.fn_music_title)
             track?.isWebDavTrack() == true -> getString(R.string.webdav_title)
             track?.isLocalVideo() == true -> getString(R.string.local_video_title)
             else -> track?.title.orEmpty()
@@ -605,13 +644,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             android.util.Log.w("MusicPlaybackService", "Rich startup notification rejected; retrying minimal", firstError)
         }.recoverCatching {
             val strings = com.lastwave.app.util.AppLocaleManager.wrap(this)
+            val publicTrack = musicPlayer.state.value.current?.asExternalMediaMetadata(this)
             val minimal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, CHANNEL_ID)
             } else {
                 @Suppress("DEPRECATION") Notification.Builder(this)
             }.setSmallIcon(R.drawable.ic_launcher_logo)
-             .setContentTitle(musicPlayer.state.value.current?.title ?: strings.getString(R.string.app_name))
-             .setContentText(musicPlayer.state.value.current?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
+             .setContentTitle(publicTrack?.title ?: strings.getString(R.string.app_name))
+             .setContentText(publicTrack?.artist ?: strings.getString(R.string.earhaven_card_no_playback))
              .setOnlyAlertOnce(true)
              .build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -709,6 +749,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         // The service is the last thing standing in a playback-only session, so
         // this is the last chance to get buffered log records onto disk.
         com.lastwave.app.diagnostics.AppLog.flush()
+        detectorJob?.cancel()
         artworkJob?.cancel()
         WaveWidgetUpdater.setPlaybackServiceActive(false)
         if (isPlaybackForeground) {

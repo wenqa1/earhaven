@@ -258,7 +258,7 @@ internal fun MusicPlayer.persistPlaybackSession() {
         }
         localVideoUriPermissions.updateActiveQueue(sourceQueue)
         // NAS paths and temporary video documents are not reopened on a cold start.
-        if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isWebDavTrack)) return
+        if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isPrivateRemoteTrack)) return
         val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
         if (sourceQueue.any { it.isLocalVideo() && it.savedVideoFile(savedVideoDirectory) == null }) {
             persistenceGeneration++

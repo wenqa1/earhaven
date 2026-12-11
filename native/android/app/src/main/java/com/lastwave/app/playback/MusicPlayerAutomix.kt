@@ -228,7 +228,7 @@ internal fun MusicPlayer.armCrossfadeStandby(nextIndex: Int, nextItem: MediaItem
         crossfadeStandbyPreparing = true
         logCrossfadeDecision(
             "armed",
-            "index=$nextIndex track='${nextItem.mediaMetadata.title}'",
+            "index=$nextIndex track='${nextItem.playbackLogTitle()}'",
         )
     }
 
@@ -475,8 +475,8 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         _state.update { it.copy(isCrossfading = true) }
         android.util.Log.i(
             "MusicPlayer",
-            "Crossfade: handing off '${outgoing.currentMediaItem?.mediaMetadata?.title}' -> " +
-                "'${standby.currentMediaItem?.mediaMetadata?.title}' (overlap ${overlapDurationMs}ms)",
+            "Crossfade: handing off '${outgoing.currentMediaItem?.playbackLogTitle()}' -> " +
+                "'${standby.currentMediaItem?.playbackLogTitle()}' (overlap ${overlapDurationMs}ms)",
         )
         listener.onMediaItemTransition(standby.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         refresh(standby)

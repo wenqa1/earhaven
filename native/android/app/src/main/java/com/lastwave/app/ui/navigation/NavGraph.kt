@@ -450,6 +450,7 @@ fun LastWaveNavHost(
                     onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
                     onOpenSpotify = { navController.navigate(Screen.SpotifySettings.route) { launchSingleTop = true } },
                     onOpenYouTube = { navController.navigate(Screen.YouTubeSettings.route) { launchSingleTop = true } },
+                    onOpenFnMusic = { navController.navigate(Screen.FnMusic.route) { launchSingleTop = true } },
                 )
             }
         }
@@ -460,6 +461,12 @@ fun LastWaveNavHost(
                 onImportVideo = { reference ->
                     navController.navigate(Screen.LocalVideoImport.remoteRoute(reference)) { launchSingleTop = true }
                 },
+            )
+        }
+
+        composable(Screen.FnMusic.route) { backStackEntry ->
+            com.lastwave.app.ui.fnmusic.FnMusicScreen(
+                onBack = { navController.safePopBackStack(backStackEntry) },
             )
         }
 
@@ -828,6 +835,7 @@ private fun SettingsDestination(
             onOpenStorage = { navController.navigate(Screen.Storage.route) },
             onOpenWebDav = { navController.navigate(Screen.WebDav.route) { launchSingleTop = true } },
             onOpenPlatformConnections = { navController.navigate(Screen.PlatformConnections.route) { launchSingleTop = true } },
+            onOpenFnMusic = { navController.navigate(Screen.FnMusic.route) { launchSingleTop = true } },
             onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
             onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
             onOpenYouTubeImport = { navController.navigate(Screen.YouTubeImport.route) },
