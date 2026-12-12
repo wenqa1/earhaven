@@ -1,0 +1,18 @@
+--------- beginning of main
+12-12 03:58:08.748 I/MusicPlayer( 8954): BIT-PERFECT REQUEST enabled=false nativeApplied=true (primary=true secondary=true)
+12-12 03:58:08.757 I/MusicPlayer( 8954): AudioInputFormatChanged: mime=audio/raw, rate=44100Hz, bitrate=705600, detectedCodec=null -> qualityPill=[codec=16/44.1kHz, depth=16, bitrate=705kbps, rate=44.1kHz]
+12-12 03:58:10.945 I/MusicPlayer( 8954): BIT-PERFECT OUTPUT REQUEST srcRate=null dac=null routed=false exclusive=false wanted=false bitPerfect=false isSpatial=false rateFallback=none
+12-12 03:58:10.956 I/MusicPlayer( 8954): BIT-PERFECT REQUEST enabled=false nativeApplied=true (primary=true secondary=true)
+12-12 03:58:11.040 I/MusicPlayer( 8954): BIT-PERFECT REQUEST enabled=false nativeApplied=true (primary=true secondary=true)
+12-12 03:58:11.042 I/MusicPlayer( 8954): BIT-PERFECT OUTPUT REQUEST srcRate=44100 dac=null routed=false exclusive=false wanted=false bitPerfect=false isSpatial=false rateFallback=none
+12-12 03:58:57.745 I/MusicPlayer( 8954): Sleep fade t-9s gain=0.997 casting=false
+12-12 03:58:58.731 I/MusicPlayer( 8954): Sleep fade t-8s gain=0.898 casting=false
+12-12 03:58:59.725 I/MusicPlayer( 8954): Sleep fade t-7s gain=0.799 casting=false
+12-12 03:59:00.714 I/MusicPlayer( 8954): Sleep fade t-6s gain=0.700 casting=false
+12-12 03:59:01.756 I/MusicPlayer( 8954): Sleep fade t-5s gain=0.595 casting=false
+12-12 03:59:02.754 I/MusicPlayer( 8954): Sleep fade t-4s gain=0.496 casting=false
+12-12 03:59:03.753 I/MusicPlayer( 8954): Sleep fade t-3s gain=0.396 casting=false
+12-12 03:59:04.713 I/MusicPlayer( 8954): Sleep fade t-2s gain=0.300 casting=false
+12-12 03:59:05.713 I/MusicPlayer( 8954): Sleep fade t-1s gain=0.200 casting=false
+12-12 03:59:06.750 I/MusicPlayer( 8954): Sleep fade t-0s gain=0.096 casting=false
+12-12 03:59:07.743 I/MusicPlayer( 8954): Sleep fade complete (gain=0) -> pause, casting=false

@@ -241,7 +241,7 @@ class MusicHapticsController @Inject constructor(
             if (hapticGenerator == null) {
                 hapticGenerator = HapticGenerator.create(sessionId)
             }
-            hapticGenerator?.enabled = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = true
         } catch (_: Throwable) {
             // Fallback seamlessly to DSP processor if OEM HAL rejects HapticGenerator
             releaseHardwareGenerator()
@@ -251,14 +251,14 @@ class MusicHapticsController @Inject constructor(
 
     private fun disableHardwareGenerator() {
         try {
-            hapticGenerator?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = false
         } catch (_: Throwable) {
         }
     }
 
     private fun releaseHardwareGenerator() {
         try {
-            hapticGenerator?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = false
             hapticGenerator?.release()
         } catch (_: Throwable) {
         } finally {
