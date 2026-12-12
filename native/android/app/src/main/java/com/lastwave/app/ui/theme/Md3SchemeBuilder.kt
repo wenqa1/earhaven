@@ -5,12 +5,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.google.android.material.color.utilities.DynamicScheme
-import com.google.android.material.color.utilities.Hct
-import com.google.android.material.color.utilities.MaterialDynamicColors
-import com.google.android.material.color.utilities.SchemeNeutral
-import com.google.android.material.color.utilities.TonalPalette
-import com.google.android.material.color.utilities.Variant
+import com.lastwave.app.materialcolor.DynamicScheme
+import com.lastwave.app.materialcolor.Hct
+import com.lastwave.app.materialcolor.MaterialDynamicColors
+import com.lastwave.app.materialcolor.SchemeNeutral
+import com.lastwave.app.materialcolor.TonalPalette
+import com.lastwave.app.materialcolor.Variant
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
