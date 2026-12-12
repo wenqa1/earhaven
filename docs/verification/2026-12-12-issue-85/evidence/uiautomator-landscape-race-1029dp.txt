@@ -1,0 +1,7 @@
+note=user_rotation=1 (1920x1544 landscape) font_scale=2.0
+run=1 dump_ms=2494 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=2 dump_ms=3405 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=3 dump_ms=4596 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=4 dump_ms=4611 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=5 dump_ms=3128 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=6 dump_ms=2851 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'

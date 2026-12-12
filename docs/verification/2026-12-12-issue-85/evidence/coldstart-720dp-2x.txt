@@ -1,0 +1,15 @@
+apk=app-debug.apk sha256=4cc386f0aa82c431e04515270a5130cd24d2349a735658d0c2ee74ace9ccea83
+git=8bdb03d (no code change; docs/verification only)
+device=127.0.0.1:16448
+wm=Physical size: 900x1600 Override size: 1080x1920 
+density=Physical density: 240 
+font_scale=2.0
+locale=zh-Hans-CN
+sdk=35
+rotation=0
+run=1 am_start_wall_ms=3059 am_TotalTime=2858 status=ok focus_ms=3400 focus=mCurrentFocus=Window{24ad2e3 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+run=2 am_start_wall_ms=2802 am_TotalTime=2600 status=ok focus_ms=3255 focus=mCurrentFocus=Window{f5c62b0 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+run=3 am_start_wall_ms=2605 am_TotalTime=2391 status=ok focus_ms=3010 focus=mCurrentFocus=Window{41d375e u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+run=4 am_start_wall_ms=2582 am_TotalTime=2375 status=ok focus_ms=2957 focus=mCurrentFocus=Window{e603bb0 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+run=5 am_start_wall_ms=2834 am_TotalTime=2388 status=ok focus_ms=3245 focus=mCurrentFocus=Window{2a121f8 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+run=6 am_start_wall_ms=2678 am_TotalTime=2468 status=ok focus_ms=3046 focus=mCurrentFocus=Window{b02da6b u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
