@@ -199,7 +199,7 @@ class MusicPlayer @Inject constructor(
     private val discoverRepository: DiscoverRepository,
     private val playlistRepository: PlaylistRepository,
     private val webDavRepository: WebDavRepository,
-    private val fnMusicRepository: FnMusicRepository,
+    internal val fnMusicRepository: FnMusicRepository,
     internal val nativeAudioEngine: dagger.Lazy<NativeAudioEngine>,
     internal val audioEffectsEngine: AudioEffectsEngine,
     internal val applicationScope: CoroutineScope,
@@ -287,6 +287,8 @@ class MusicPlayer @Inject constructor(
     internal var lastPersistedSignature = ""
     internal var playbackPersistenceJob: Job? = null
     internal var pendingRestoredSession: PersistedPlaybackSession? = null
+    /** Store that currently holds the resumable queue, so the other copy can be dropped. */
+    @Volatile internal var persistedQueueStore: PlaybackSessionStore? = null
     @Volatile internal var persistenceGeneration = 0L
     internal val playbackPersistenceLock = Any()
     private var ticker: Job? = null
