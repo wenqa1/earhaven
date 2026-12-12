@@ -30,6 +30,15 @@ class MusicPlayerStateTest {
     }
 
     @Test
+    fun `play next inserts directly after the current track`() {
+        assertThat(queueInsertIndexAfter(currentIndex = 0, queueSize = 3)).isEqualTo(1)
+        assertThat(queueInsertIndexAfter(currentIndex = 1, queueSize = 3)).isEqualTo(2)
+        assertThat(queueInsertIndexAfter(currentIndex = 2, queueSize = 3)).isEqualTo(3)
+        assertThat(queueInsertIndexAfter(currentIndex = -1, queueSize = 0)).isEqualTo(0)
+        assertThat(queueInsertIndexAfter(currentIndex = 4, queueSize = 3)).isEqualTo(3)
+    }
+
+    @Test
     fun `a state rebuild keeps a stop-after-track timer armed across UI recreation`() {
         // The timer lives in the player singleton, not the Composable: a
         // rebuilt player screen re-reads the flag from the same state flow.

@@ -197,6 +197,10 @@ internal fun PlayableTrack.isFnMusicTrack(): Boolean =
 
 internal fun PlayableTrack.isPrivateRemoteTrack(): Boolean = isWebDavTrack() || isFnMusicTrack()
 
+/** Where "play next" inserts so the new entry follows the current track. */
+internal fun queueInsertIndexAfter(currentIndex: Int, queueSize: Int): Int =
+    (currentIndex + 1).coerceIn(0, queueSize)
+
 internal const val PRIVATE_PLAYBACK_LOG_LABEL = "private stream"
 
 internal fun PlayableTrack.playbackLogTitle(): String = if (isPrivateRemoteTrack()) PRIVATE_PLAYBACK_LOG_LABEL else title
