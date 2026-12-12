@@ -34,17 +34,31 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 private val contentRange = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
 private val extraAudioTypes = setOf("application/octet-stream", "application/ogg", "video/mp4")
 
+private val fnMusicSchemes = listOf("http://", "https://")
+
 internal fun fnMusicOrigin(address: String): HttpUrl {
     val value = address.trim()
-    if (value.length > 2048 || !value.startsWith("https://", ignoreCase = true) ||
-        value.any { it == '\\' || it == '@' || it.isISOControl() }
-    ) throw FnMusicException(FnMusicProblem.ADDRESS)
-    val url = value.toHttpUrlOrNull() ?: throw FnMusicException(FnMusicProblem.ADDRESS)
+    if (value.length > 2048 || value.any { it == '\\' || it == '@' || it.isISOControl() }) {
+        throw FnMusicException(FnMusicProblem.ADDRESS)
+    }
+    // FnOS NAS devices commonly serve their web UI over plain HTTP and users enter
+    // either a bare host or a full URL. A missing scheme therefore defaults to
+    // http://, while an explicit https:// stays https and is never downgraded.
+    val candidate = when {
+        fnMusicSchemes.any { value.startsWith(it, ignoreCase = true) } -> value
+        "://" in value -> throw FnMusicException(FnMusicProblem.ADDRESS)
+        else -> "http://$value"
+    }
+    val url = candidate.toHttpUrlOrNull() ?: throw FnMusicException(FnMusicProblem.ADDRESS)
     if (url.query != null || url.fragment != null ||
         url.encodedPath.trimEnd('/') !in setOf("", "/music", "/music/api/v1")
     ) throw FnMusicException(FnMusicProblem.ADDRESS)
     return url.newBuilder().encodedPath("/").build()
 }
+
+/** True when [address] resolves to a plain-HTTP FnOS origin, including bare host input. */
+internal fun fnMusicUsesCleartext(address: String): Boolean =
+    runCatching { fnMusicOrigin(address) }.getOrNull()?.scheme == "http"
 
 internal fun isFnMusicId(value: String): Boolean = value.length in 1..256 && value.first().isAsciiLetterOrDigit() &&
     value.all { it.isAsciiLetterOrDigit() || it in "._:-" }

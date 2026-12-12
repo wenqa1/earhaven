@@ -2,8 +2,9 @@
 <resources>
     <string name="fn_music_title">飞牛音乐</string>
     <string name="fn_music_settings_description">连接飞牛音乐，播放账号里的歌曲和个人歌单。</string>
-    <string name="fn_music_connect_description">填写飞牛服务器的 HTTPS 地址，使用飞牛账号登录。</string>
-    <string name="fn_music_server_address">服务器 HTTPS 地址</string>
+    <string name="fn_music_connect_description">填写飞牛服务器地址，使用飞牛账号登录。</string>
+    <string name="fn_music_server_address">服务器地址（http 或 https）</string>
+    <string name="fn_music_http_hint">HTTP 连接仅建议在家庭网络内使用。</string>
     <string name="fn_music_username">用户名</string>
     <string name="fn_music_password">密码</string>
     <string name="fn_music_sign_in">登录</string>
@@ -19,7 +20,7 @@
     <string name="fn_music_load_more">加载更多歌曲</string>
     <string name="fn_music_refresh">刷新音乐库</string>
     <string name="fn_music_retry">重试</string>
-    <string name="fn_music_error_address">请输入有效的飞牛服务器 HTTPS 地址。</string>
+    <string name="fn_music_error_address">请输入有效的飞牛服务器地址。</string>
     <string name="fn_music_error_auth">登录失败，请检查用户名和密码。</string>
     <string name="fn_music_error_network">无法连接飞牛服务器，请检查网络后重试。</string>
     <string name="fn_music_error_server">飞牛音乐未能完成请求，请重试。</string>

@@ -79,6 +79,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.R
 import com.lastwave.app.data.fnmusic.FnMusicProblem
+import com.lastwave.app.data.fnmusic.fnMusicUsesCleartext
 import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.GlassHeaderLayout
 import com.lastwave.app.ui.common.PredictiveBackScreen
@@ -373,6 +374,7 @@ private fun FnMusicLoginForm(
     var address by remember(initialAddress) { mutableStateOf(initialAddress) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val cleartextAddress = remember(address) { fnMusicUsesCleartext(address) }
     val focusManager = LocalFocusManager.current
     val enabled = !busy && !blockedByStorage
 
@@ -405,6 +407,11 @@ private fun FnMusicLoginForm(
                 value = address,
                 onValueChange = { address = it },
                 label = { Text(stringResource(R.string.fn_music_server_address)) },
+                supportingText = if (cleartextAddress) {
+                    { Text(stringResource(R.string.fn_music_http_hint)) }
+                } else {
+                    null
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 enabled = enabled,
                 singleLine = true,
