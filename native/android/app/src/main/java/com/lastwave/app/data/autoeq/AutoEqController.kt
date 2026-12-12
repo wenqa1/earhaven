@@ -14,7 +14,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lastwave.app.R
 import com.lastwave.app.playback.eq.ParametricEqNative
+import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -317,9 +319,12 @@ class AutoEqController @Inject constructor(
             2 -> "wired"
             else -> "speaker"
         }
+        val strings = AppLocaleManager.wrap(context)
         val label = when (kind) {
-            "wired" -> name.ifBlank { "Wired headphones" }
-            "speaker" -> "Phone speaker"
+            "wired" -> name.ifBlank { strings.getString(R.string.autoeq_device_wired) }
+            "speaker" -> strings.getString(R.string.autoeq_device_speaker)
+            "bt" -> name.ifBlank { strings.getString(R.string.autoeq_device_bluetooth) }
+            "usb" -> name.ifBlank { strings.getString(R.string.autoeq_device_usb) }
             else -> name.ifBlank { kind.uppercase() }
         }
         // Wired jacks report the phone model as product name: one key for all.

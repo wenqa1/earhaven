@@ -405,7 +405,7 @@ fun SearchScreen(
                                 )
                                 Spacer(Modifier.width(16.dp))
                                 Text(
-                                    text = "Search for \"${state.query.trim()}\"",
+                                    text = stringResource(R.string.search_for_query, state.query.trim()),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
@@ -769,13 +769,13 @@ private fun TopResultCard(
                 ) {
                     Text(
                         when (tab) {
-                            SearchTab.TRACKS -> "TOP SONG"
-                            SearchTab.LOCAL -> "LOCAL MATCH"
-                            SearchTab.PODCASTS -> "TOP PODCAST"
-                            SearchTab.ARTISTS -> "TOP ARTIST"
-                            SearchTab.ALBUMS -> "TOP ALBUM"
-                            SearchTab.PLAYLISTS -> "TOP PLAYLIST"
-                            SearchTab.USERS -> "USER"
+                            SearchTab.TRACKS -> stringResource(R.string.search_top_song)
+                            SearchTab.LOCAL -> stringResource(R.string.search_local_match)
+                            SearchTab.PODCASTS -> stringResource(R.string.search_top_podcast)
+                            SearchTab.ARTISTS -> stringResource(R.string.search_top_artist)
+                            SearchTab.ALBUMS -> stringResource(R.string.search_top_album)
+                            SearchTab.PLAYLISTS -> stringResource(R.string.search_top_playlist)
+                            SearchTab.USERS -> stringResource(R.string.search_top_user)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
@@ -796,7 +796,7 @@ private fun TopResultCard(
                     SearchTab.PODCASTS -> listOfNotNull(item.artist, item.subtitle).distinct().joinToString(" • ")
                     SearchTab.ALBUMS -> item.artist.orEmpty()
                     SearchTab.PLAYLISTS -> item.subtitle.orEmpty()
-                    SearchTab.ARTISTS -> item.subtitle.orEmpty().ifBlank { "Artist" }
+                    SearchTab.ARTISTS -> item.subtitle.orEmpty().ifBlank { stringResource(R.string.search_artist_fallback) }
                     SearchTab.USERS -> item.artist.orEmpty()
                 }
                 if (subtitle.isNotBlank()) {
@@ -821,7 +821,7 @@ private fun TopResultCard(
             ) {
                 Icon(
                     if (tab == SearchTab.PLAYLISTS) Icons.AutoMirrored.Filled.ArrowForward else Icons.Filled.PlayArrow,
-                    contentDescription = if (tab == SearchTab.PLAYLISTS) "Open playlist" else "Play top result",
+                    contentDescription = if (tab == SearchTab.PLAYLISTS) stringResource(R.string.search_open_playlist_cd) else stringResource(R.string.search_play_top_cd),
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(26.dp),
                 )

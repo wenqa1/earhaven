@@ -1,0 +1,66 @@
+    resource 0x7f12003b string/art_error_empty_name
+      () "Artist name is empty."
+      (zh) "艺术家名称为空。"
+    resource 0x7f12003c string/art_error_load_named
+      () "Couldn't load “%1$s”. Check your connection and try again."
+      (zh) "无法加载“%1$s”。请检查网络连接后重试。"
+    resource 0x7f12003d string/art_error_no_tracks
+      () "No playable tracks found for “%1$s” right now."
+      (zh) "暂时找不到“%1$s”的可播放曲目。"
+--
+    resource 0x7f12005c string/autoeq_device_bluetooth
+      () "Bluetooth headphones"
+      (zh) "蓝牙耳机"
+    resource 0x7f12005d string/autoeq_device_speaker
+      () "Phone speaker"
+      (zh) "手机扬声器"
+    resource 0x7f12005e string/autoeq_device_usb
+      () "USB audio device"
+      (zh) "USB 音频设备"
+    resource 0x7f12005f string/autoeq_device_wired
+      () "Wired headphones"
+      (zh) "有线耳机"
+--
+    resource 0x7f1203ef string/ge_period_12month
+      () "Last 12 Months"
+      (zh) "过去 12 个月"
+    resource 0x7f1203f0 string/ge_period_7day
+      () "Past 7 Days"
+      (zh) "过去 7 天"
+    resource 0x7f1203f1 string/ge_period_month
+      () "This Month"
+      (zh) "本月"
+    resource 0x7f1203f2 string/ge_period_overall
+      () "Overall"
+      (zh) "全部时间"
+--
+    resource 0x7f12071e string/search_artist_fallback
+      () "Artist"
+      (zh) "艺术家"
+--
+    resource 0x7f120724 string/search_for_query
+      () "Search for “%1$s”"
+      (zh) "搜索“%1$s”"
+--
+    resource 0x7f120729 string/search_local_match
+      () "LOCAL MATCH"
+      (zh) "本地匹配"
+--
+    resource 0x7f120737 string/search_top_album
+      () "TOP ALBUM"
+      (zh) "最佳专辑"
+    resource 0x7f120738 string/search_top_artist
+      () "TOP ARTIST"
+      (zh) "最佳艺术家"
+    resource 0x7f120739 string/search_top_playlist
+      () "TOP PLAYLIST"
+      (zh) "最佳播放列表"
+    resource 0x7f12073a string/search_top_podcast
+      () "TOP PODCAST"
+      (zh) "最佳播客"
+    resource 0x7f12073b string/search_top_song
+      () "TOP SONG"
+      (zh) "最佳单曲"
+    resource 0x7f12073c string/search_top_user
+      () "USER"
+      (zh) "用户"
