@@ -76,6 +76,6 @@
 
 ## 自动化检查
 
-- `./gradlew :app:testDebugUnitTest`：1535 个测试通过（含 `SleepFadeTest` 10 个）。
-- `./gradlew :app:lintDebug`：`BUILD SUCCESSFUL`；改动文件没有新增诊断，报告中剩余条目均为仓库既有基线。
-- GitHub Actions：`Native checks`、`Secret scan`、`EarHaven / review policy` 均通过。
+- `./gradlew :app:testDebugUnitTest`：1553 个测试通过（含 `SleepFadeTest` 11 个；最终代码已合并 main 的 #96 StopAfterTrack）。
+- `./gradlew :app:lintDebug`：`BUILD SUCCESSFUL`；`.github/scripts/review/ci_checks.py lint` 校验 new fingerprints = 0、increased fingerprints = 0。
+- GitHub Actions：`Native checks`、`Secret scan`、`EarHaven / review policy` 在对应 head 上运行，结果见 PR 检查页。
