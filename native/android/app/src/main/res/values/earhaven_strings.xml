@@ -37,6 +37,13 @@
     <string name="earhaven_timer_change">Change countdown</string>
     <string name="earhaven_timer_open">Open sleep timer</string>
     <string name="earhaven_timer_queue_badge">Queue</string>
+    <string name="earhaven_timer_stop_after_track">Stop after the current track</string>
+    <string name="earhaven_timer_stop_after_track_active">Set to stop after the current track</string>
+    <string name="earhaven_timer_stop_after_track_detail">Pauses when this track ends; the next track does not start</string>
+    <string name="earhaven_timer_stop_after_track_badge">Track</string>
+    <string name="earhaven_timer_mode_countdown">Sleep timer · Countdown</string>
+    <string name="earhaven_timer_mode_queue">Sleep timer · Stop at queue end</string>
+    <string name="earhaven_timer_mode_track">Sleep timer · Stop after this track</string>
     <string name="earhaven_timer_custom">Custom</string>
     <string name="earhaven_timer_custom_range">Enter 1 to 180 minutes</string>
     <string name="earhaven_custom_timer">Custom sleep timer</string>
@@ -260,6 +267,7 @@
     <string name="earhaven_feed_radio_artist">More artists like %1$s</string>
     <string name="earhaven_feed_radio_track">Inspired by %1$s</string>
     <string name="earhaven_feed_new_badge">New</string>
+    <string name="earhaven_player_quality_open">Open audio quality options</string>
     <string name="earhaven_player_quality_audio">Audio</string>
     <string name="earhaven_player_quality_lossless">Lossless</string>
     <string name="earhaven_player_quality_dsd">Hi-Res DSD</string>
@@ -295,4 +303,10 @@
     <string name="earhaven_notification_stop">Stop playback</string>
     <string name="earhaven_notification_channel">Music playback</string>
     <string name="earhaven_notification_channel_description">EarHaven playback controls</string>
+    <!-- TalkBack (#82): player transport, queue rows, seek bar and errors. -->
+    <string name="player_buffering_cd">Loading</string>
+    <string name="player_row_menu_cd">Menu for %1$s</string>
+    <string name="player_seek_cd">Playback position</string>
+    <string name="player_seek_state">%1$s / %2$s</string>
+    <string name="player_duration_unknown">Unknown duration</string>
 </resources>

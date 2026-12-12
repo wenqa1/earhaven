@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.R
 import com.lastwave.app.data.local.SeekbarStyle
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
@@ -252,6 +253,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
@@ -356,6 +358,8 @@ internal fun PlayerProgressSlider(
     wavy: Boolean = (seekbarStyle == SeekbarStyle.WAVY),
     isPlaying: Boolean = false,
     secondaryColor: Color = MaterialTheme.colorScheme.secondary,
+    /** Optional accessibility state line ("0:42 / 3:18"); shown by the player's seek bar. */
+    accessibilityState: String? = null,
 ) {
     val effectiveStyle = if (seekbarStyle != SeekbarStyle.DEFAULT) seekbarStyle else if (wavy) SeekbarStyle.WAVY else SeekbarStyle.DEFAULT
     val dragged by interactionSource.collectIsDraggedAsState()
@@ -369,6 +373,14 @@ internal fun PlayerProgressSlider(
     val range = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / range).coerceIn(0f, 1f)
     val thumbColor = if (enabled) primary else Color.White.copy(alpha = 0.34f)
+    val seekCd = stringResource(R.string.player_seek_cd)
+    // mergeDescendants lifts the Slider's progress info and its adjustable
+    // action onto this node, so TalkBack reads the name, the times and the
+    // adjust hint from one stop instead of two.
+    val seekSemantics = Modifier.semantics(mergeDescendants = true) {
+        contentDescription = seekCd
+        if (accessibilityState != null) stateDescription = accessibilityState
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
@@ -388,7 +400,7 @@ internal fun PlayerProgressSlider(
                     isTranslucent = true,
                     trackHeight = 44.dp,
                     enabled = enabled,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(seekSemantics),
                 )
             } else {
                 if (effectiveStyle == SeekbarStyle.WAVY) WavyProgressTrack(
@@ -517,7 +529,7 @@ internal fun PlayerProgressSlider(
                 valueRange = valueRange,
                 enabled = enabled,
                 interactionSource = interactionSource,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(seekSemantics),
                 colors = SliderDefaults.colors(
                     thumbColor = Color.Transparent,
                     activeTrackColor = Color.Transparent,
@@ -701,6 +713,16 @@ internal fun SeekBar(
     // (or while dragging), so SeekBar composition stays off the 60 ms ticker.
     val sliderValue = (dragFraction ?: sliderFraction.floatValue).coerceIn(0f, 1f)
 
+    // TalkBack only announces a bare percentage from the invisible Slider, and
+    // nothing at all while the duration is unknown and the Slider is disabled.
+    // Name the control and spell out position / duration (P2-7).
+    val seekCd = stringResource(R.string.player_seek_cd)
+    val seekStateCd = seekStateTimes(
+        elapsedMs = (sliderValue * boundedDurationMs).toLong(),
+        durationMs = boundedDurationMs,
+    )?.let { (elapsed, total) -> stringResource(R.string.player_seek_state, elapsed, total) }
+        ?: stringResource(R.string.player_duration_unknown)
+
     val isGlassActive = LocalLiquidGlass.current &&
         isLiquidGlassBackdropSupported() &&
         LocalLiquidGlassBackdrop.current != null
@@ -758,7 +780,11 @@ internal fun SeekBar(
                     isTranslucent = isTranslucent,
                     trackHeight = 44.dp,
                     enabled = boundedDurationMs > 0L,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = seekCd
+                            stateDescription = seekStateCd
+                        },
                 )
             } else {
                 if (effectiveStyle == SeekbarStyle.WAVY) WavyProgressTrack(
@@ -863,7 +889,11 @@ internal fun SeekBar(
                 valueRange = 0f..1f,
                 enabled = boundedDurationMs > 0L,
                 interactionSource = seekInteraction,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = seekCd
+                        stateDescription = seekStateCd
+                    },
                 colors = SliderDefaults.colors(
                     thumbColor = Color.Transparent,
                     activeTrackColor = Color.Transparent,

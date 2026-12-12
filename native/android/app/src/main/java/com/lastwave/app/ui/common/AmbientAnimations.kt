@@ -41,6 +41,8 @@ fun rememberAmbientFloat(
 }
 
 // An endless marquee on a long title redrew the paused player every frame (~50 fps, measured).
-// 0 iterations stops it and returns the text to its start.
+// A paused title must keep its normal wrapping: basicMarquee forces a single clipped line and
+// swallows TextOverflow.Ellipsis, so the caller's maxLines = 2 never got an ellipsis. Applying
+// it only while playing returns the text to maxLines + Ellipsis when playback stops.
 fun Modifier.playingMarquee(isPlaying: Boolean): Modifier =
-    basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
+    if (isPlaying) basicMarquee(iterations = Int.MAX_VALUE) else this

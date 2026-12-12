@@ -464,7 +464,9 @@ fun PlayerHost(
     LaunchedEffect(Unit) {
         viewModel.player.sleepTimerEvents.collect { event ->
             currentView.announceForAccessibility(
-                event.announcementText { resId, formatArgs ->
+                event.announcementText(
+                    stopAfterTrack = viewModel.player.state.value.sleepTimerStopAfterTrack,
+                ) { resId, formatArgs ->
                     if (formatArgs.isEmpty()) resources.getString(resId)
                     else resources.getString(resId, *formatArgs.toTypedArray())
                 },
@@ -734,6 +736,7 @@ fun PlayerHost(
                 sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
                 sleepTimerDurationMs = playbackState.sleepTimerDurationMs,
                 sleepTimerAtQueueEnd = playbackState.sleepTimerAtQueueEnd,
+                sleepTimerStopAfterTrack = playbackState.sleepTimerStopAfterTrack,
                 onCycleTimer = { viewModel.player.cycleSleepTimer() },
                 onOpenTimer = openSleepTimer,
                 onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },

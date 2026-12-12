@@ -52,6 +52,16 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/notification_timer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textSize="10sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <ImageButton
