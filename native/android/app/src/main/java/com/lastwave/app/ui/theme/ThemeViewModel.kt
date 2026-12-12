@@ -32,7 +32,7 @@ class ThemeViewModel @Inject constructor(
         themeRepository.setThemeMode(mode)
     }
 
-    fun setLastWaveTheme(enabled: Boolean) = viewModelScope.launch {
-        themeRepository.setLastWaveTheme(enabled)
+    fun setEarHavenTheme(enabled: Boolean) = viewModelScope.launch {
+        themeRepository.setEarHavenTheme(enabled)
     }
 }

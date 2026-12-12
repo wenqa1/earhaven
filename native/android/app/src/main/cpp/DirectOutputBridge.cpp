@@ -29,8 +29,8 @@
 
 namespace {
 
-using lastwave::audio::DirectOutputStream;
-using lastwave::audio::DirectProbe;
+using earhaven::audio::DirectOutputStream;
+using earhaven::audio::DirectProbe;
 
 DirectOutputStream* fromHandle(jlong handle) noexcept {
     return reinterpret_cast<DirectOutputStream*>(static_cast<std::uintptr_t>(handle));
@@ -83,7 +83,7 @@ Java_com_lastwave_app_playback_InternalDirectStream_nativeOpen(
     jint channelCount,
     jint encoding) {
     auto* stream = fromHandle(handle);
-    if (stream == nullptr) return lastwave::audio::kOpenBadArgs;
+    if (stream == nullptr) return earhaven::audio::kOpenBadArgs;
     return stream->open(sampleRate, channelCount, encoding);
 }
 

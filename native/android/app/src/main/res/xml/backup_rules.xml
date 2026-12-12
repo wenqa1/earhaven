@@ -7,6 +7,7 @@
     <exclude domain="external" path="Download/direct-downloads" />
     <exclude domain="sharedpref" path="direct_downloads.xml" />
     <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+    <exclude domain="sharedpref" path="earhaven_playback_session.xml" />
     <exclude domain="sharedpref" path="lastwave_playback_session.xml" />
     <!-- Encrypted FnOS Music queue: private source, no-backup directory. -->
     <exclude domain="root" path="no_backup/fn_music_queue" />

@@ -236,9 +236,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -255,6 +252,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
@@ -301,8 +300,6 @@ import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
@@ -512,6 +509,12 @@ internal fun FullPlayer(
         }
     }
     var isVideoFullscreen by remember(track.videoId, track.title) { mutableStateOf(false) }
+    // The card may reuse its node between errors, so announcement is explicit
+    // here as well; the effect fires once per distinct message.
+    val visibleError = state.error?.takeIf { !lyricsFullscreen }
+    LaunchedEffect(visibleError) {
+        if (visibleError != null) view.announceForAccessibility(visibleError)
+    }
     val videoFullscreenActive = isVideoFullscreen && isSyncedVideoActive
     DisposableEffect(view, videoFullscreenActive) {
         val activity = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -585,9 +588,8 @@ internal fun FullPlayer(
     val context = LocalContext.current
     val artworkViewModel: ArtworkViewModel = hiltViewModel()
     val artworkKey = remember(track.title, track.artist) { ArtworkNormalizer.cacheKey(track.title, track.artist) }
-    val onlineAmbientUrl by remember(artworkKey) {
-        artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
+    val onlineAmbientMapState = artworkViewModel.resolved.collectAsStateWithLifecycle()
+    val onlineAmbientUrl by remember(artworkKey) { derivedStateOf { onlineAmbientMapState.value[artworkKey] } }
     // Local songs: the cover embedded in the user's file wins over online art.
     val resolvedAmbientUrl = if (isOriginalVideo || track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
 
@@ -1213,6 +1215,7 @@ internal fun FullPlayer(
                                     nowPlaying -> {
                                         val timerStateLabel = stringResource(
                                             when {
+                                                state.sleepTimerStopAfterTrack -> R.string.earhaven_timer_stop_after_track_active
                                                 state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
                                                 state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
                                                 else -> R.string.earhaven_timer_inactive
@@ -1222,7 +1225,8 @@ internal fun FullPlayer(
                                             icon = Icons.Filled.Bedtime,
                                             label = stringResource(R.string.menu_sleep_timer),
                                             onClick = hapticClick(action = openSleepTimer),
-                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
+                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerStopAfterTrack ||
+                                                state.sleepTimerRemainingMs != null,
                                             modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
                                         )
                                     }
@@ -1857,7 +1861,8 @@ internal fun FullPlayer(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .playingMarquee(state.isPlaying && windowActive && configuration.fontScale < 1.3f),
+                                                    .playingMarquee(state.isPlaying && windowActive && configuration.fontScale < 1.3f)
+                                                    .semantics { liveRegion = LiveRegionMode.Polite },
                                             )
                                             Spacer(Modifier.height(4.dp))
                                             val splitArtists = remember(track.artist) {
@@ -2030,7 +2035,13 @@ internal fun FullPlayer(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp + bottomInset),
+                        // A node inserted with new text is not read on its own;
+                        // liveRegion covers the visible card, the LaunchedEffect
+                        // below announces once in case the node is reused.
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp + bottomInset)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     ) {
                         Row(
                             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

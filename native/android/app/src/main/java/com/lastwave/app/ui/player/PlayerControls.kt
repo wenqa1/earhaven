@@ -246,6 +246,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -366,6 +368,12 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
     val isNextPressed by nextInteraction.collectIsPressedAsState()
     val nextScale by animateFloatAsState(if (isNextPressed) 0.85f else 1.0f, ExpressiveMotion.spatialSpring(), label = "nextScale")
 
+    // Play/pause must read the current state, not the fixed "play or pause"
+    // label the icon used to carry (P2-1); buffering names itself (P1-1).
+    val bufferingCd = stringResource(R.string.player_buffering_cd)
+    val playCd = stringResource(R.string.pd_play)
+    val pauseCd = stringResource(R.string.earhaven_player_pause)
+
     // Adaptive transport row: fixed 58+188+58dp used to overflow narrow
     // screens (320dp class + parent padding), clipping the side buttons so
     // Next looked crushed against the edge. The pill now flexes between a
@@ -431,13 +439,27 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
             modifier = Modifier
                 .width(pillWidth)
                 .height(if (isTranslucent) 56.dp else 60.dp)
+                // Buffering shows only a spinner, so the button must name the
+                // state itself; otherwise TalkBack announces a bare "button".
+                .semantics {
+                    contentDescription = playPauseContentDescription(
+                        isBuffering = state.isBuffering,
+                        isPlaying = state.isPlaying,
+                        bufferingLabel = bufferingCd,
+                        playLabel = playCd,
+                        pauseLabel = pauseCd,
+                    )
+                }
                 .graphicsLayer {
                     scaleX = playScale
                     scaleY = playScale
                 },
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                // The button carries the state label above; dropping the icon's
+                // duplicate name and the visible word keeps TalkBack from
+                // reading "Pause, pause".
+                modifier = Modifier.fillMaxSize().clearAndSetSemantics { },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -448,7 +470,7 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
                         strokeWidth = 3.dp,
                     )
                 } else {
-                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(if (isTranslucent) 28.dp else 30.dp))
+                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(if (isTranslucent) 28.dp else 30.dp), contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(if (state.isPlaying) com.lastwave.app.R.string.earhaven_player_pause else com.lastwave.app.R.string.pd_play),
@@ -849,7 +871,9 @@ internal fun YouTubeLikeButton(liked: Boolean?, onClick: () -> Unit, size: andro
             Icon(
                 if (liked) androidx.compose.material.icons.Icons.Filled.CheckCircle
                 else androidx.compose.material.icons.Icons.Outlined.AddCircleOutline,
-                contentDescription = if (liked) "Remove from YouTube Liked" else "Add to YouTube Liked",
+                contentDescription = stringResource(
+                    if (liked) R.string.earhaven_youtube_like_remove else R.string.earhaven_youtube_like_add,
+                ),
                 modifier = Modifier.size(size * 0.5f),
             )
         }

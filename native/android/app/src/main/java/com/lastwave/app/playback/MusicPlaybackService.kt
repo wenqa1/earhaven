@@ -120,6 +120,9 @@ internal fun sameServiceState(previous: MusicPlayerState, current: MusicPlayerSt
         previous.speed == current.speed &&
         previous.shuffleEnabled == current.shuffleEnabled &&
         previous.repeatMode == current.repeatMode &&
+        previous.sleepTimerAtQueueEnd == current.sleepTimerAtQueueEnd &&
+        previous.sleepTimerStopAfterTrack == current.sleepTimerStopAfterTrack &&
+        (previous.sleepTimerRemainingMs != null) == (current.sleepTimerRemainingMs != null) &&
         previous.isCasting == current.isCasting &&
         previous.appVolume == current.appVolume &&
         (previous.isPlaying || current.isPlaying || previous.positionMs == current.positionMs)

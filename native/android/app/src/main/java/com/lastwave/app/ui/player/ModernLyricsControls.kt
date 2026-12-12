@@ -651,6 +651,11 @@ internal fun ModernLyricsControls(
             wavy = wavySeekbarEnabled,
             isPlaying = state.isPlaying,
             secondaryColor = secondaryColor,
+            accessibilityState = seekStateTimes(
+                elapsedMs = shown.toLong(),
+                durationMs = totalDurationMs,
+            )?.let { (elapsed, total) -> stringResource(R.string.player_seek_state, elapsed, total) }
+                ?: stringResource(R.string.player_duration_unknown),
         )
 
         val currentSecond = shown.toLong() / 1000L

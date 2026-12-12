@@ -53,7 +53,7 @@ data class ThemePrefs(
     /** Haptic feedback on taps, buttons, toggles and gestures across the app. */
     val uiHaptics: Boolean = true,
     /** EarHaven's classic palette. Existing preference keys are kept for upgrades. */
-    val lastWaveTheme: Boolean = false,
+    val earHavenTheme: Boolean = false,
     val useLegacyColors: Boolean = false,
     val appIcon: AppIcon = AppIcon.DEFAULT,
 )
@@ -75,7 +75,9 @@ class ThemePreferences @Inject constructor(
         val MD3_NAV_BAR = booleanPreferencesKey("lw_md3NavBar")
         val HIDE_NAV_TABS = booleanPreferencesKey("lw_hideNavTabs")
         val UI_HAPTICS = booleanPreferencesKey("lw_ui_haptics")
-        val LASTWAVE_THEME = booleanPreferencesKey("lw_lastwave_theme")
+        val EARHAVEN_THEME = booleanPreferencesKey("lw_earhaven_theme")
+        /** Pre-rename key, read once and migrated to [EARHAVEN_THEME]. */
+        val LEGACY_LASTWAVE_THEME = booleanPreferencesKey("lw_lastwave_theme")
         val USE_LEGACY_COLORS = booleanPreferencesKey("lw_useLegacyColors")
         val APP_ICON = stringPreferencesKey("lw_app_icon")
     }
@@ -102,7 +104,9 @@ class ThemePreferences @Inject constructor(
                 md3NavBar = p.readSafely(Keys.MD3_NAV_BAR) ?: false,
                 hideNavTabs = p.readSafely(Keys.HIDE_NAV_TABS) ?: false,
                 uiHaptics = p.readSafely(Keys.UI_HAPTICS) ?: true,
-                lastWaveTheme = p.readSafely(Keys.LASTWAVE_THEME) ?: false,
+                earHavenTheme = p.readSafely(Keys.EARHAVEN_THEME)
+                    ?: p.readSafely(Keys.LEGACY_LASTWAVE_THEME)
+                    ?: false,
                 useLegacyColors = p.readSafely(Keys.USE_LEGACY_COLORS) ?: false,
                 appIcon = AppIcon.fromId(p.readSafely(Keys.APP_ICON)),
             )
@@ -117,7 +121,7 @@ class ThemePreferences @Inject constructor(
             it[Keys.ACCENT_COLOR] = color
             it[Keys.ACCENT_LIGHT] = light
             it[Keys.ACCENT_MODE] = AccentMode.MANUAL.storageValue
-            it[Keys.LASTWAVE_THEME] = false
+            it[Keys.EARHAVEN_THEME] = false
         }
     }
 
@@ -125,7 +129,7 @@ class ThemePreferences @Inject constructor(
         dataStore.edit {
             it[Keys.ACCENT_MODE] = mode.storageValue
             if (mode == AccentMode.DYNAMIC || mode == AccentMode.MONOCHROME) {
-                it[Keys.LASTWAVE_THEME] = false
+                it[Keys.EARHAVEN_THEME] = false
             }
         }
     }
@@ -196,9 +200,23 @@ class ThemePreferences @Inject constructor(
         dataStore.edit { it[Keys.USE_LEGACY_COLORS] = enabled }
     }
 
-    suspend fun setLastWaveTheme(enabled: Boolean) {
+    /**
+     * Moves the pre-rename [Keys.LEGACY_LASTWAVE_THEME] value to
+     * [Keys.EARHAVEN_THEME] so upgraded installs keep their choice.
+     * Idempotent; a no-op when the legacy key is absent.
+     */
+    suspend fun migrateLegacyThemeKey() {
         dataStore.edit {
-            it[Keys.LASTWAVE_THEME] = enabled
+            val legacy = it[Keys.LEGACY_LASTWAVE_THEME] ?: return@edit
+            if (it[Keys.EARHAVEN_THEME] == null) it[Keys.EARHAVEN_THEME] = legacy
+            it.remove(Keys.LEGACY_LASTWAVE_THEME)
+        }
+    }
+
+    suspend fun setEarHavenTheme(enabled: Boolean) {
+        dataStore.edit {
+            it[Keys.EARHAVEN_THEME] = enabled
+            it.remove(Keys.LEGACY_LASTWAVE_THEME)
             if (enabled) {
                 it[Keys.ACCENT_COLOR] = EARHAVEN_CLASSIC_ACCENT
                 it[Keys.ACCENT_LIGHT] = EARHAVEN_CLASSIC_ACCENT

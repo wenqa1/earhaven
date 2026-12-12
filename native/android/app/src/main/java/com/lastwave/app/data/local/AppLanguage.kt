@@ -37,7 +37,9 @@ enum class AppLanguage(val tag: String) {
 
     companion object {
         /** Synchronous mirror read by `attachBaseContext` (DataStore is async). */
-        const val SYNC_FILE = "lastwave_locale_prefs"
+        const val SYNC_FILE = "earhaven_locale_prefs"
+        /** Pre-rename file, read once and migrated to [SYNC_FILE]. */
+        const val LEGACY_SYNC_FILE = "lastwave_locale_prefs"
         const val SYNC_KEY = "app_language_tag"
 
         /** Languages enabled in the current EarHaven release. */

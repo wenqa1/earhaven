@@ -33,6 +33,16 @@ internal enum class FnMusicOperation { RESTORE, SIGN_IN, BROWSE, NEXT_PAGE, SIGN
 
 internal data class FnMusicFailure(val operation: FnMusicOperation, val problem: FnMusicProblem)
 
+internal enum class FnMusicQueueAction { PLAY_NEXT, ADD_TO_QUEUE }
+
+internal data class FnMusicQueueFailure(val problem: FnMusicProblem)
+
+private data class FnMusicQueueRequest(
+    val track: FnMusicTrack,
+    val action: FnMusicQueueAction,
+    val unknownArtist: String,
+)
+
 internal data class FnMusicUiState(
     val connection: FnMusicConnection? = null,
     val authExpired: Boolean = false,
@@ -56,10 +66,20 @@ internal class FnMusicViewModel @Inject constructor(
     val state = _state.asStateFlow()
     private val _castUnsupported = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val castUnsupported = _castUnsupported.asSharedFlow()
+    private val _queueFailure = MutableSharedFlow<FnMusicQueueFailure>(extraBufferCapacity = 1)
+    val queueFailure = _queueFailure.asSharedFlow()
+    private var pendingQueueRequest: FnMusicQueueRequest? = null
     private var operationJob: Job? = null
 
     init {
         restore()
+        viewModelScope.launch {
+            player.queueOperationFailures.collect { track ->
+                if (track.isFnMusicTrack()) {
+                    _queueFailure.tryEmit(FnMusicQueueFailure(FnMusicProblem.SERVER))
+                }
+            }
+        }
     }
 
     private fun restore() = perform(FnMusicOperation.RESTORE) {
@@ -155,6 +175,53 @@ internal class FnMusicViewModel @Inject constructor(
             )
         }
         player.playQueue(queue, startIndex = index, sourceLabel = sourceLabel, enableRadioContinuation = false)
+    }
+
+    fun playNext(track: FnMusicTrack, unknownArtist: String) =
+        queueTrack(FnMusicQueueRequest(track, FnMusicQueueAction.PLAY_NEXT, unknownArtist))
+
+    fun addToQueue(track: FnMusicTrack, unknownArtist: String) =
+        queueTrack(FnMusicQueueRequest(track, FnMusicQueueAction.ADD_TO_QUEUE, unknownArtist))
+
+    /** Retries the last append that could not be queued. */
+    fun retryQueue() {
+        pendingQueueRequest?.let(::queueTrack)
+    }
+
+    private fun queueTrack(request: FnMusicQueueRequest) {
+        val current = _state.value
+        val connection = current.connection
+        if (current.busy) return
+        if (!current.signedIn || connection == null) {
+            _queueFailure.tryEmit(FnMusicQueueFailure(FnMusicProblem.AUTH))
+            return
+        }
+        if (current.tracks.none { it.id == request.track.id }) return
+        if (player.isCasting) {
+            _castUnsupported.tryEmit(Unit)
+            return
+        }
+        pendingQueueRequest = request
+        val playable = try {
+            PlayableTrack(
+                title = request.track.title,
+                artist = request.track.artist.ifBlank { request.unknownArtist },
+                album = request.track.album,
+                playbackUrl = connection.reference(request.track.id),
+                durationMs = request.track.durationMs,
+            )
+        } catch (error: FnMusicException) {
+            _queueFailure.tryEmit(FnMusicQueueFailure(error.problem))
+            return
+        }
+        try {
+            when (request.action) {
+                FnMusicQueueAction.PLAY_NEXT -> player.playNext(playable)
+                FnMusicQueueAction.ADD_TO_QUEUE -> player.addToQueue(playable)
+            }
+        } catch (_: Exception) {
+            _queueFailure.tryEmit(FnMusicQueueFailure(FnMusicProblem.SERVER))
+        }
     }
 
     private suspend fun loadContent() {

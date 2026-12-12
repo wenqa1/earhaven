@@ -41,7 +41,7 @@ object PlaybackDiagnostics {
     @Volatile
     private var debuggable: Boolean? = null
 
-    /** Called once from [com.lastwave.app.LastWaveApplication]. Safe to skip; logging stays off. */
+    /** Called once from [com.lastwave.app.EarHavenApplication]. Safe to skip; logging stays off. */
     fun install(context: Context) {
         debuggable = try {
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

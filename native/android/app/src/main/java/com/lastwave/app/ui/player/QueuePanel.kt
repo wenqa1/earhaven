@@ -599,7 +599,7 @@ internal fun QueuePanel(
                             color = Color.White.copy(alpha = 0.88f),
                         )
                     }
-                    if (state.isEndlessQueue && !state.sleepTimerAtQueueEnd) {
+                    if (state.isEndlessQueue && !state.sleepTimerAtQueueEnd && !state.sleepTimerStopAfterTrack) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -898,13 +898,18 @@ internal fun QueuePanel(
                                     ) {
                                         Icon(
                                             Icons.Filled.MoreVert,
-                                            contentDescription = stringResource(R.string.player_menu_cd),
+                                            contentDescription = stringResource(R.string.player_row_menu_cd, item.title),
                                         )
                                     }
                                     if (!isQueueLocked && state.queue.size > 1) {
+                                        // Drag is pure noise for TalkBack: the node is
+                                        // focusable but only answers pointerInput. Row
+                                        // custom actions already move the track, so the
+                                        // handle leaves the semantics tree; pointerInput
+                                        // still drives touch reordering.
                                         Icon(
                                             Icons.Filled.DragHandle,
-                                            stringResource(R.string.queue_drag_hint),
+                                            contentDescription = null,
                                             tint = secondaryText,
                                             modifier = Modifier
                                                 .size(48.dp)
@@ -912,6 +917,7 @@ internal fun QueuePanel(
                                                 .background(
                                                     if (isDragging) colors.primary.copy(alpha = 0.18f) else Color.Transparent,
                                                 )
+                                                .clearAndSetSemantics { }
                                                 .pointerInput(stableKey) {
                                                     detectVerticalDragGestures(
                                                         onDragStart = {

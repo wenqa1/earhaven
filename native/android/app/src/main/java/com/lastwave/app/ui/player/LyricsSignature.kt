@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -80,7 +81,6 @@ import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.ui.theme.LocalUseBoldFont
 import com.lastwave.app.ui.theme.lyricsLeadFontFamily
 import com.lastwave.app.ui.theme.lyricsSubLineFontFamily
-import java.util.Locale
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -268,7 +268,7 @@ internal fun LyricsSignatureCard(
         val provider = signature.provider
         if (mode == SignatureMode.Intro && provider != null) {
             Text(
-                text = stringResource(R.string.ly_signature_credit, provider).uppercase(Locale.getDefault()),
+                text = stringResource(R.string.ly_signature_credit, provider).uppercase(LocalLocale.current.platformLocale),
                 style = TextStyle(
                     brush = Brush.horizontalGradient(SignatureGold),
                     fontFamily = subFont,

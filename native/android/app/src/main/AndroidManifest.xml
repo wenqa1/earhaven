@@ -54,7 +54,7 @@
         android:required="false" />
 
     <application
-        android:name=".LastWaveApplication"
+        android:name=".EarHavenApplication"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -73,7 +73,7 @@
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
-            android:value="com.lastwave.app.playback.cast.LastWaveCastOptionsProvider" />
+            android:value="com.lastwave.app.playback.cast.EarHavenCastOptionsProvider" />
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
@@ -367,9 +367,12 @@
 
         <!-- WorkManager's boot/time-change rescheduler (see RECEIVE_BOOT_COMPLETED
              above). Disabled by default and only toggled by WorkManager, which
-             tolerates the component being absent. -->
+             tolerates the component being absent. The class does exist in the
+             transitive WorkManager dependency; lint's MissingClass is a false
+             positive on a tools:node="remove" node, so ignore just that check. -->
         <receiver
             android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
+            tools:ignore="MissingClass"
             tools:node="remove" />
 
     </application>

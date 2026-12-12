@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,6 @@ import com.lastwave.app.ui.common.ArtworkViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.intellij.lang.annotations.Language
@@ -345,9 +345,8 @@ fun FluidArtworkBackground(
     val embeddedUrl = track.artworkUrl
 
     val key = remember(track.title, track.artist) { ArtworkNormalizer.cacheKey(track.title, track.artist) }
-    val resolvedUrl by remember(key) {
-        artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
+    val resolvedMapState = artworkViewModel.resolved.collectAsStateWithLifecycle()
+    val resolvedUrl by remember(key) { derivedStateOf { resolvedMapState.value[key] } }
 
     val localCover = embeddedUrl?.startsWith("file://") == true
     val highResUrl = resolvedUrl?.takeIf { it.isNotBlank() }
@@ -466,7 +465,7 @@ fun FluidArtworkBackground(
                         val cur = current ?: return@drawBehind
                         val prv = previous ?: cur
 
-                        if (agslRenderer != null) {
+                        if (agslRenderer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             drawIntoCanvas { canvas ->
                                 agslRenderer.render(
                                     canvas = canvas.nativeCanvas,

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -52,7 +53,7 @@ class MusicHapticsController @Inject constructor(
 
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
-    private val hapticThread = HandlerThread("LastWave-MusicHaptics", Thread.NORM_PRIORITY).apply {
+    private val hapticThread = HandlerThread("LastWave-MusicHaptics", Process.THREAD_PRIORITY_DEFAULT).apply {
         start()
     }
     private val hapticHandler = Handler(hapticThread.looper)
@@ -240,7 +241,7 @@ class MusicHapticsController @Inject constructor(
             if (hapticGenerator == null) {
                 hapticGenerator = HapticGenerator.create(sessionId)
             }
-            hapticGenerator?.enabled = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = true
         } catch (_: Throwable) {
             // Fallback seamlessly to DSP processor if OEM HAL rejects HapticGenerator
             releaseHardwareGenerator()
@@ -250,14 +251,14 @@ class MusicHapticsController @Inject constructor(
 
     private fun disableHardwareGenerator() {
         try {
-            hapticGenerator?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = false
         } catch (_: Throwable) {
         }
     }
 
     private fun releaseHardwareGenerator() {
         try {
-            hapticGenerator?.enabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hapticGenerator?.enabled = false
             hapticGenerator?.release()
         } catch (_: Throwable) {
         } finally {

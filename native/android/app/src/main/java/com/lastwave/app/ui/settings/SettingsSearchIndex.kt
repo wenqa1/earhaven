@@ -626,7 +626,7 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
-                    id = "appearance.lastwave_theme",
+                    id = "appearance.earhaven_theme",
                     title = "EarHaven Theme",
                     subtitle = "Use the EarHaven light and dark palette",
                     titleRes = R.string.settings_lastwave_theme,

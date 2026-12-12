@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/** Thin bridge so LastWaveNavHost (a plain composable, no direct Hilt
+/** Thin bridge so EarHavenNavHost (a plain composable, no direct Hilt
  *  singleton access) can observe GenreExplorer's pending genre and
  *  navigate — same reasoning as MainShellViewModel's bridge to
  *  MixLauncher. */
@@ -146,7 +146,7 @@ private fun NavController.safePopBackStack(fromEntry: NavBackStackEntry? = null)
 }
 
 @Composable
-fun LastWaveNavHost(
+fun EarHavenNavHost(
     navController: NavHostController = rememberNavController(),
 ) {
     val appRouteBridge: AppRouteNavBridge = hiltViewModel()

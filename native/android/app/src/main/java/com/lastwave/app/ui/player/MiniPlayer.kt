@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.R
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -248,6 +249,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -338,7 +344,11 @@ import kotlin.math.roundToInt
 
 
 @Composable
-internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modifier) {
+internal fun AnimatedPlayPauseIcon(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = stringResource(com.lastwave.app.R.string.player_play_pause_cd),
+) {
     AnimatedContent(
         targetState = isPlaying,
         transitionSpec = {
@@ -352,7 +362,7 @@ internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modi
     ) { playing ->
         Icon(
             if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = stringResource(com.lastwave.app.R.string.player_play_pause_cd),
+            contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -391,6 +401,9 @@ internal fun MiniPlayer(
     val onExpand: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); onExpand() }
     @Suppress("NAME_SHADOWING")
     val onClose: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.GestureEnd); onClose() }
+    val openLabel = stringResource(com.lastwave.app.R.string.earhaven_mini_open)
+    val previousLabel = stringResource(com.lastwave.app.R.string.earhaven_player_previous)
+    val closeLabel = stringResource(com.lastwave.app.R.string.earhaven_mini_close)
     // MiniPlayer: single glass card sampling sibling feed content.
     // Luminance loop (5x5 avg, 0.3..0.8, tween 500, 1s).
     val liquidGlass = LocalLiquidGlass.current
@@ -408,6 +421,19 @@ internal fun MiniPlayer(
     }
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val isTablet = isTabletOrWideScreen()
+    // Swipe-only gestures get TalkBack equivalents on the card itself: the card opens
+    // the player, and its actions menu exposes previous-track and close. The card is
+    // one merged semantics node, so it also carries the polite live region that
+    // announces a track change (a child Text's liveRegion would be merged away).
+    val miniCardSemantics = Modifier.semantics {
+        liveRegion = LiveRegionMode.Polite
+        customActions = miniPlayerAccessibilityActions(
+            previousLabel = previousLabel,
+            closeLabel = closeLabel,
+            onPrevious = onPrevious,
+            onClose = onClose,
+        )
+    }
     val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(100)
     val positionedModifier = if (isGlass && edgeToEdge && !isTablet) {
         modifier.fillMaxWidth()
@@ -471,7 +497,13 @@ internal fun MiniPlayer(
                         Modifier.liquidGlass(backdrop, luminance, shape, minScrim = if (isDark) 0.58f else 0.50f)
                     } else Modifier
                 )
-                .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
+                .then(miniCardSemantics)
+                .clickable(
+                    interactionSource = barInteraction,
+                    indication = null,
+                    onClickLabel = openLabel,
+                    onClick = onExpand,
+                ),
             ) {
                 Column(
                     modifier = if (edgeToEdge) {
@@ -513,7 +545,8 @@ internal fun MiniPlayer(
                                 color = miniTitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().playingMarquee(state.isPlaying && windowActive),
+                                modifier = Modifier.fillMaxWidth()
+                                    .playingMarquee(state.isPlaying && windowActive),
                             )
                             Text(
                                 if (track.artist == com.lastwave.app.data.localmusic.LocalMusicLibrary.UNKNOWN_ARTIST) stringResource(com.lastwave.app.R.string.earhaven_unknown_artist) else track.artist,
@@ -525,12 +558,23 @@ internal fun MiniPlayer(
                             )
                         }
                         // Inner controls sit plain on the glass card (no nested glass).
+                        val toggleCd = playPauseContentDescription(
+                            isBuffering = state.isBuffering,
+                            isPlaying = state.isPlaying,
+                            bufferingLabel = stringResource(com.lastwave.app.R.string.player_buffering_cd),
+                            playLabel = stringResource(com.lastwave.app.R.string.pd_play),
+                            pauseLabel = stringResource(com.lastwave.app.R.string.earhaven_player_pause),
+                        )
                         Surface(
                             onClick = onToggle,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(48.dp).collapseScale(0.85f, compactProgress),
+                            // A buffering button shows only a spinner, so the name
+                            // must come from here; the icon is muted to avoid a
+                            // duplicate "Pause, pause" read.
+                            modifier = Modifier.size(48.dp).collapseScale(0.85f, compactProgress)
+                                .semantics { contentDescription = toggleCd },
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (state.isBuffering) {
@@ -540,7 +584,7 @@ internal fun MiniPlayer(
                                         strokeWidth = 2.5.dp,
                                     )
                                 } else {
-                                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(27.dp))
+                                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(27.dp), contentDescription = null)
                                 }
                             }
                         }
@@ -586,7 +630,13 @@ internal fun MiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .collapseHeight(72.dp, 56.dp, compactProgress)
-                    .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
+                    .then(miniCardSemantics)
+                    .clickable(
+                        interactionSource = barInteraction,
+                        indication = null,
+                        onClickLabel = openLabel,
+                        onClick = onExpand,
+                    ),
             ) {
                 Row(
                     modifier = Modifier
@@ -624,7 +674,8 @@ internal fun MiniPlayer(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().playingMarquee(state.isPlaying && windowActive),
+                            modifier = Modifier.fillMaxWidth()
+                                .playingMarquee(state.isPlaying && windowActive),
                         )
                         Spacer(Modifier.height(1.dp))
                         Text(
@@ -639,12 +690,20 @@ internal fun MiniPlayer(
                     }
 
                     // Clean solid play/pause button without outer progress indicator
+                    val toggleCd = playPauseContentDescription(
+                        isBuffering = state.isBuffering,
+                        isPlaying = state.isPlaying,
+                        bufferingLabel = stringResource(com.lastwave.app.R.string.player_buffering_cd),
+                        playLabel = stringResource(com.lastwave.app.R.string.pd_play),
+                        pauseLabel = stringResource(com.lastwave.app.R.string.earhaven_player_pause),
+                    )
                     Surface(
                         onClick = onToggle,
                         shape = RoundedCornerShape(percent = m3PlayPauseCornerPercent),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(42.dp).collapseScale(0.9f, compactProgress),
+                        modifier = Modifier.size(42.dp).collapseScale(0.9f, compactProgress)
+                            .semantics { contentDescription = toggleCd },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (state.isBuffering) {
@@ -654,7 +713,7 @@ internal fun MiniPlayer(
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp))
+                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp), contentDescription = null)
                             }
                         }
                     }
@@ -687,6 +746,26 @@ internal fun MiniPlayer(
         }
     }
 }
+
+/**
+ * Promotes the mini player's swipe-only gestures to TalkBack custom actions. Kept as a
+ * plain function so the labels and callbacks stay covered without a Compose test.
+ */
+internal fun miniPlayerAccessibilityActions(
+    previousLabel: String,
+    closeLabel: String,
+    onPrevious: () -> Unit,
+    onClose: () -> Unit,
+): List<CustomAccessibilityAction> = listOf(
+    CustomAccessibilityAction(previousLabel) {
+        onPrevious()
+        true
+    },
+    CustomAccessibilityAction(closeLabel) {
+        onClose()
+        true
+    },
+)
 
 @Composable
 internal fun MiniPlayerProgress(progressState: StateFlow<PlaybackProgressState>) {

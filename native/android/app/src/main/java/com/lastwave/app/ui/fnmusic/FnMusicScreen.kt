@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -27,12 +28,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.QueuePlayNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +48,9 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,6 +96,9 @@ internal fun FnMusicScreen(onBack: () -> Unit, viewModel: FnMusicViewModel = hil
     val title = stringResource(R.string.fn_music_title)
     val unknownArtist = stringResource(R.string.earhaven_unknown_artist)
     val castMessage = stringResource(R.string.fn_music_cast_unsupported)
+    val queueFailedMessage = stringResource(R.string.fn_music_queue_failed)
+    val sessionExpiredMessage = stringResource(R.string.fn_music_session_expired)
+    val retryLabel = stringResource(R.string.fn_music_retry)
     val snackbar = remember { SnackbarHostState() }
     val bottomInset = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
         .asPaddingValues().calculateBottomPadding()
@@ -96,6 +107,19 @@ internal fun FnMusicScreen(onBack: () -> Unit, viewModel: FnMusicViewModel = hil
 
     LaunchedEffect(viewModel, castMessage) {
         viewModel.castUnsupported.collectLatest { snackbar.showSnackbar(castMessage) }
+    }
+
+    LaunchedEffect(viewModel, queueFailedMessage, sessionExpiredMessage, retryLabel) {
+        viewModel.queueFailure.collectLatest { failure ->
+            val expired = failure.problem == FnMusicProblem.AUTH
+            val result = snackbar.showSnackbar(
+                message = if (expired) sessionExpiredMessage else queueFailedMessage,
+                actionLabel = if (expired) null else retryLabel,
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.retryQueue()
+        }
     }
 
     val back: () -> Unit = {
@@ -232,6 +256,7 @@ internal fun FnMusicScreen(onBack: () -> Unit, viewModel: FnMusicViewModel = hil
                                     }
                                     itemsIndexed(state.tracks, key = { index, track -> "track-$index-${track.id}" }) { index, track ->
                                         val artist = track.artist.ifBlank { unknownArtist }
+                                        var queueMenuOpen by remember(track.id) { mutableStateOf(false) }
                                         FnMusicListRow(
                                             title = track.title,
                                             subtitle = listOfNotNull(artist, track.album).joinToString(" · "),
@@ -244,6 +269,44 @@ internal fun FnMusicScreen(onBack: () -> Unit, viewModel: FnMusicViewModel = hil
                                                     Text(formatTime(duration), style = MaterialTheme.typography.labelMedium)
                                                 } else {
                                                     Icon(Icons.Filled.PlayArrow, null)
+                                                }
+                                            },
+                                            menu = {
+                                                Box {
+                                                    IconButton(
+                                                        onClick = { queueMenuOpen = true },
+                                                        enabled = !state.busy,
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.MoreVert,
+                                                            stringResource(R.string.fn_music_track_options),
+                                                        )
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = queueMenuOpen,
+                                                        onDismissRequest = { queueMenuOpen = false },
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.local_play_next)) },
+                                                            leadingIcon = {
+                                                                Icon(Icons.Outlined.QueuePlayNext, contentDescription = null)
+                                                            },
+                                                            onClick = {
+                                                                queueMenuOpen = false
+                                                                viewModel.playNext(track, unknownArtist)
+                                                            },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.local_add_queue)) },
+                                                            leadingIcon = {
+                                                                Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null)
+                                                            },
+                                                            onClick = {
+                                                                queueMenuOpen = false
+                                                                viewModel.addToQueue(track, unknownArtist)
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             },
                                         )
@@ -386,6 +449,7 @@ private fun FnMusicListRow(
     enabled: Boolean,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
+    menu: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val supportingContent: (@Composable () -> Unit)? = if (subtitle != null) {
@@ -404,7 +468,12 @@ private fun FnMusicListRow(
                 Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null) }
             }
         },
-        trailingContent = trailing,
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailing()
+                menu?.invoke()
+            }
+        },
         colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),

@@ -159,7 +159,7 @@ fun GenresScreen(
 @Composable
 private fun PeriodDropdown(period: String, onChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val label = GENRE_PERIODS.firstOrNull { it.first == period }?.second ?: "Overall"
+    val labelRes = GENRE_PERIODS.firstOrNull { it.first == period }?.second ?: R.string.ge_period_overall
     Box {
         Surface(
             shape = RoundedCornerShape(50),
@@ -167,12 +167,12 @@ private fun PeriodDropdown(period: String, onChange: (String) -> Unit) {
             modifier = Modifier.clickable { expanded = true },
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(labelRes), style = MaterialTheme.typography.labelLarge)
             }
         }
         androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            GENRE_PERIODS.forEach { (value, text) ->
-                androidx.compose.material3.DropdownMenuItem(text = { Text(text) }, onClick = { onChange(value); expanded = false })
+            GENRE_PERIODS.forEach { (value, textRes) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(textRes)) }, onClick = { onChange(value); expanded = false })
             }
         }
     }

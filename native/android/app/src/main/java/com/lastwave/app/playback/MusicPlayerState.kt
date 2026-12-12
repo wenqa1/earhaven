@@ -197,6 +197,10 @@ internal fun PlayableTrack.isFnMusicTrack(): Boolean =
 
 internal fun PlayableTrack.isPrivateRemoteTrack(): Boolean = isWebDavTrack() || isFnMusicTrack()
 
+/** Where "play next" inserts so the new entry follows the current track. */
+internal fun queueInsertIndexAfter(currentIndex: Int, queueSize: Int): Int =
+    (currentIndex + 1).coerceIn(0, queueSize)
+
 internal const val PRIVATE_PLAYBACK_LOG_LABEL = "private stream"
 
 internal fun PlayableTrack.playbackLogTitle(): String = if (isPrivateRemoteTrack()) PRIVATE_PLAYBACK_LOG_LABEL else title
@@ -272,6 +276,7 @@ data class MusicPlayerState(
     val sleepTimerRemainingMs: Long? = null,
     val sleepTimerDurationMs: Long? = null,
     val sleepTimerAtQueueEnd: Boolean = false,
+    val sleepTimerStopAfterTrack: Boolean = false,
     val canSetSleepTimerAtQueueEnd: Boolean = false,
     val error: String? = null,
     val isJamActive: Boolean = false,
@@ -285,7 +290,20 @@ data class MusicPlayerState(
     internal val queueGeneration: Long = 0L,
     /** In-memory identity of each queue occurrence, in timeline order. */
     internal val queueEntryIds: List<Long> = emptyList(),
-)
+) {
+    /**
+     * The armed sleep timer mode, for the floating badge and the media
+     * notification. Countdown is the fallback once its remaining time is
+     * published; the two object modes carry their own flag.
+     */
+    internal val sleepTimerMode: SleepTimerMode?
+        get() = when {
+            sleepTimerStopAfterTrack -> SleepTimerMode.STOP_AFTER_TRACK
+            sleepTimerAtQueueEnd -> SleepTimerMode.QUEUE_END
+            sleepTimerRemainingMs != null -> SleepTimerMode.COUNTDOWN
+            else -> null
+        }
+}
 
 
 class QualitySwitch(val upgrade: Boolean, val tier: AudioQualityTier)
@@ -349,6 +367,7 @@ internal fun MusicPlayerState.withSubsystemStateFrom(
         sleepTimerRemainingMs = live.sleepTimerRemainingMs,
         sleepTimerDurationMs = live.sleepTimerDurationMs,
         sleepTimerAtQueueEnd = live.sleepTimerAtQueueEnd,
+        sleepTimerStopAfterTrack = live.sleepTimerStopAfterTrack,
         isJamActive = live.isJamActive,
         appVolume = live.appVolume,
         isCasting = live.isCasting,

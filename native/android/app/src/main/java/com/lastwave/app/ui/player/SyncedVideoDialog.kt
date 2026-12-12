@@ -505,7 +505,7 @@ fun SyncedVideoPlayerDialog(
                             ) {
                                 Icon(
                                     Icons.Filled.Search,
-                                    contentDescription = "Choose a different video",
+                                    contentDescription = stringResource(R.string.player_video_choose_cd),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -725,7 +725,7 @@ fun SyncedVideoPlayerDialog(
                                     IconButton(
                                         onClick = { viewModel.openVideoPicker(track.title, track.artist, track.videoId, track.durationMs) },
                                     ) {
-                                        Icon(Icons.Filled.Search, contentDescription = "Choose a different video", tint = Color.White)
+                                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.player_video_choose_cd), tint = Color.White)
                                     }
                                     Spacer(Modifier.width(4.dp))
                                     // Fullscreen Quality Pill
@@ -792,7 +792,7 @@ fun SyncedVideoPlayerDialog(
                                 ) {
                                     Icon(
                                         Icons.Filled.Replay10,
-                                        contentDescription = "-10s",
+                                        contentDescription = stringResource(R.string.player_seek_back_10_cd),
                                         tint = Color.White,
                                         modifier = Modifier.size(26.dp),
                                     )
@@ -808,7 +808,9 @@ fun SyncedVideoPlayerDialog(
                                 ) {
                                     Icon(
                                         imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                                        contentDescription = stringResource(
+                                            if (playerState.isPlaying) R.string.earhaven_player_pause else R.string.pd_play,
+                                        ),
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(36.dp),
                                     )
@@ -829,7 +831,7 @@ fun SyncedVideoPlayerDialog(
                                 ) {
                                     Icon(
                                         Icons.Filled.Forward10,
-                                        contentDescription = "+10s",
+                                        contentDescription = stringResource(R.string.player_seek_forward_10_cd),
                                         tint = Color.White,
                                         modifier = Modifier.size(26.dp),
                                     )

@@ -529,6 +529,8 @@ internal fun AppleMusicQualityBadge(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onClick()
                     },
+                    // The pill reads "Audio"; the label tells TalkBack it opens options.
+                    onClickLabel = stringResource(R.string.earhaven_player_quality_open),
                 )
                 .padding(
                     start = androidx.compose.ui.unit.lerp(9.dp, 11.dp, mix),

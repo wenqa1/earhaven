@@ -16,7 +16,7 @@ object ParametricEqNative {
     private const val TAG = "ParametricEqNative"
 
     val isAvailable: Boolean = runCatching {
-        System.loadLibrary("lastwave_audio")
+        System.loadLibrary("earhaven_audio")
         true
     }.getOrElse { error ->
         Log.w(TAG, "Native parametric EQ unavailable", error)

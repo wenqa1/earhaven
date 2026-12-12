@@ -83,12 +83,13 @@ internal fun VideoAudioImportScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val openNowPlaying = LocalOpenNowPlaying.current
     val playOriginal: (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             val outcome = viewModel.playOriginal(uri)
             if (outcome == OriginalVideoPlayback.STARTED) openNowPlaying()
-            outcome.error?.let { snackbarHostState.showSnackbar(context.getString(it), withDismissAction = true) }
+            outcome.error?.let { snackbarHostState.showSnackbar(resources.getString(it), withDismissAction = true) }
         }
     }
     val originalPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

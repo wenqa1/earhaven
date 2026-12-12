@@ -25,4 +25,6 @@
     <string name="fn_music_error_server">飞牛音乐未能完成请求，请重试。</string>
     <string name="fn_music_error_storage">无法访问已保存的连接。</string>
     <string name="fn_music_cast_unsupported">投屏期间无法播放飞牛音乐。</string>
+    <string name="fn_music_track_options">歌曲选项</string>
+    <string name="fn_music_queue_failed">无法加入播放队列，请重试。</string>
 </resources>
