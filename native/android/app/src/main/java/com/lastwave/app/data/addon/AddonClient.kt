@@ -78,7 +78,7 @@ class AddonClient(
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
             client.newCall(req).awaitAddonResponse().let { res ->
-                Log.i("LastWaveAddonHttp", "operation=manifest elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                Log.i("EarHavenAddonHttp", "operation=manifest elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Manifest request failed (HTTP ${res.code})"))
                 }
@@ -117,7 +117,7 @@ class AddonClient(
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
             client.newCall(req).awaitAddonResponse().let { res ->
-                Log.i("LastWaveAddonHttp", "operation=search elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                Log.i("EarHavenAddonHttp", "operation=search elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Search failed (HTTP ${res.code})"))
                 }
@@ -186,7 +186,7 @@ class AddonClient(
             val reqBuilder = Request.Builder().url(url).get()
             signRequest(url, "GET", reqBuilder)
             client.newCall(reqBuilder.build()).awaitAddonResponse().let { res ->
-                Log.i("LastWaveAddonHttp", "operation=prewarm elapsedMs=${res.elapsedMs} status=${res.code}")
+                Log.i("EarHavenAddonHttp", "operation=prewarm elapsedMs=${res.elapsedMs} status=${res.code}")
                 res.code == 202
             }
         } catch (e: CancellationException) {
@@ -222,7 +222,7 @@ class AddonClient(
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
             client.newCall(req).awaitAddonResponse().let { res ->
-                Log.i("LastWaveAddonHttp", "operation=stream elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                Log.i("EarHavenAddonHttp", "operation=stream elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Stream failed (HTTP ${res.code})"))
                 }

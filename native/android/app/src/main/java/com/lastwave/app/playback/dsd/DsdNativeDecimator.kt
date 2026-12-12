@@ -4,7 +4,7 @@ import com.lastwave.app.playback.NativeAudioEngine
 import java.io.Closeable
 
 /**
- * JNI bridge to `lastwave::dsd::DsdDecimator` in `liblastwave_audio.so`.
+ * JNI bridge to `earhaven::dsd::DsdDecimator` in `libearhaven_audio.so`.
  *
  * Converts 1-bit DSD bitstreams (DSD64 / DSD128 / DSD256 / DSD512) into
  * interleaved 32-bit float PCM at a DAC-friendly rate (176.4 kHz or 192 kHz)

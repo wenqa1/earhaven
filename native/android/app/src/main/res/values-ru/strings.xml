@@ -1053,6 +1053,8 @@
     <string name="login_downloads">Открыть автономные загрузки</string>
     <plurals name="local_report_unsupported">
         <item quantity="one">Файл %1$d пропущен (неподдерживаемый формат: %2$s)</item>
+        <item quantity="few">Файлы %1$d пропущены (неподдерживаемый формат: %2$s).</item>
+        <item quantity="many">Файлов %1$d пропущено (неподдерживаемый формат: %2$s).</item>
         <item quantity="other">Файлы %1$d пропущены (неподдерживаемый формат: %2$s).</item>
     </plurals>
     <string name="ly_source_cd">Сменить источник текста песни</string>

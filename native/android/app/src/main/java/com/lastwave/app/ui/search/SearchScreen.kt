@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -160,6 +161,7 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val voiceSearchLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -316,7 +318,7 @@ fun SearchScreen(
                                 )
                                 putExtra(
                                     RecognizerIntent.EXTRA_PROMPT,
-                                    context.getString(R.string.search_voice_prompt),
+                                    resources.getString(R.string.search_voice_prompt),
                                 )
                                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                             }

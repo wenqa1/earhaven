@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -229,6 +230,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -260,7 +262,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
-import java.util.Locale
 
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.R
@@ -439,6 +440,7 @@ fun SettingsScreen(
     val lastFmAuthUrl by viewModel.lastFmAuthUrl.collectAsStateWithLifecycle()
     val lastFmConnecting by viewModel.lastFmConnecting.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val noBrowserMessage = stringResource(R.string.toast_no_browser_plain)
 
     // Last.fm web auth (Settings → Integrations): open the auth URL in Custom
@@ -449,7 +451,7 @@ fun SettingsScreen(
                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                     .launchUrl(context, android.net.Uri.parse(url))
             }.onFailure {
-                viewModel.showToast(context.getString(R.string.toast_no_browser_lfm))
+                viewModel.showToast(resources.getString(R.string.toast_no_browser_lfm))
                 viewModel.cancelLastFmConnect()
             }
         }
@@ -1208,10 +1210,10 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_lastwave_theme),
                                 subtitle = stringResource(R.string.settings_lastwave_theme_sub),
-                                checked = theme?.isLastWaveTheme ?: false,
-                                onCheckedChange = viewModel::setLastWaveTheme,
+                                checked = theme?.isEarHavenTheme ?: false,
+                                onCheckedChange = viewModel::setEarHavenTheme,
                                 position = position,
-                                isHighlighted = (highlightedSettingId == "appearance.lastwave_theme"),
+                                isHighlighted = (highlightedSettingId == "appearance.earhaven_theme"),
                             )
                             3 -> SettingsToggleCard(
                                 icon = Icons.Filled.Contrast,
@@ -1243,10 +1245,10 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 title = stringResource(R.string.settings_dynamic_color),
                                 subtitle = stringResource(R.string.settings_dynamic_color_sub),
-                                checked = theme?.mode == AccentMode.DYNAMIC && !(theme?.isLastWaveTheme ?: false),
+                                checked = theme?.mode == AccentMode.DYNAMIC && !(theme?.isEarHavenTheme ?: false),
                                 onCheckedChange = { enabled ->
-                                    if (enabled && (theme?.isLastWaveTheme == true)) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (enabled && (theme?.isEarHavenTheme == true)) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setAccentMode(if (enabled) AccentMode.DYNAMIC else AccentMode.MANUAL)
                                 },
@@ -1305,11 +1307,11 @@ fun SettingsScreen(
                                 iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 title = stringResource(R.string.settings_dynamic_now_playing),
                                 subtitle = stringResource(
-                                    if (theme?.isLastWaveTheme == true) R.string.earhaven_settings_cover_colors_classic
+                                    if (theme?.isEarHavenTheme == true) R.string.earhaven_settings_cover_colors_classic
                                     else R.string.settings_dynamic_now_playing_sub,
                                 ),
-                                checked = misc.dynamicNowPlayingEnabled && theme?.isLastWaveTheme != true,
-                                enabled = theme?.isLastWaveTheme != true,
+                                checked = misc.dynamicNowPlayingEnabled && theme?.isEarHavenTheme != true,
+                                enabled = theme?.isEarHavenTheme != true,
                                 onCheckedChange = viewModel::setDynamicNowPlaying,
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.dynamic_now_playing"),
@@ -1395,14 +1397,14 @@ fun SettingsScreen(
                                 currentMode = theme?.mode ?: AccentMode.MANUAL,
                                 selectedHex = theme?.accentColorHex,
                                 onPickPreset = { hex ->
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (theme?.isEarHavenTheme == true) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setManualAccent(Color(android.graphics.Color.parseColor(hex)))
                                 },
                                 onPickMono = {
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
+                                    if (theme?.isEarHavenTheme == true) {
+                                        viewModel.setEarHavenTheme(false)
                                     }
                                     viewModel.setAccentMode(AccentMode.MONOCHROME)
                                 },
@@ -1513,7 +1515,7 @@ fun SettingsScreen(
                                 subtitle = if (misc.translationLanguage.isBlank()) {
                                     stringResource(R.string.set_translation_language_follows)
                                 } else {
-                                    translationLanguageName(misc.translationLanguage, Locale.getDefault())
+                                    translationLanguageName(misc.translationLanguage, LocalLocale.current.platformLocale)
                                 },
                                 onClick = { showTranslationLanguageDialog = true },
                                 position = position,
@@ -1918,7 +1920,7 @@ fun SettingsScreen(
                                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                                     .launchUrl(context, android.net.Uri.parse("https://listenbrainz.org/settings/"))
                             }.onFailure {
-                                viewModel.showToast(context.getString(R.string.set_scrobbler_browser_error))
+                                viewModel.showToast(resources.getString(R.string.set_scrobbler_browser_error))
                             }
                         },
                     )
@@ -1948,7 +1950,7 @@ fun SettingsScreen(
                                 androidx.browser.customtabs.CustomTabsIntent.Builder().build()
                                     .launchUrl(context, android.net.Uri.parse(LAST_FM_CREATE_KEY_URL))
                             }.onFailure {
-                                viewModel.showToast(context.getString(R.string.toast_no_browser_open_lfm))
+                                viewModel.showToast(resources.getString(R.string.toast_no_browser_open_lfm))
                             }
                         },
                     )
@@ -2051,7 +2053,7 @@ fun SettingsScreen(
                                             onClick = {
                                                 runCatching {
                                                     csvPickerLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "audio/x-mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "*/*"))
-                                                }.onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                                }.onFailure { viewModel.showToast(resources.getString(R.string.toast_no_picker)) }
                                             },
                                             position = position,
                                             isHighlighted = (highlightedSettingId == "library.import_file"),
@@ -2130,7 +2132,7 @@ fun SettingsScreen(
                                 onClick = {
                                     if (!state.readingRestoreBackup) {
                                         runCatching { restoreLauncher.launch(arrayOf("*/*")) }
-                                            .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                            .onFailure { viewModel.showToast(resources.getString(R.string.toast_no_picker)) }
                                     }
                                 },
                                 position = position,
@@ -3161,7 +3163,7 @@ fun SettingsScreen(
             innerTube = viewModel.innerTube,
             importManager = viewModel.playlistImportManager,
             onImportSuccess = { saved ->
-                viewModel.showToast(context.getString(R.string.toast_imported, saved.title, saved.tracks.size))
+                viewModel.showToast(resources.getString(R.string.toast_imported, saved.title, saved.tracks.size))
             },
         )
     }

@@ -1052,7 +1052,11 @@
     <string name="login_restore">استعادة النسخة الاحتياطية</string>
     <string name="login_downloads">افتح التنزيلات دون اتصال</string>
     <plurals name="local_report_unsupported">
+        <item quantity="zero">لم يتم تخطي أي ملف (تنسيق غير مدعوم: %2$s)</item>
         <item quantity="one">تم تخطي ملف %1$d (تنسيق غير مدعوم: %2$s)</item>
+        <item quantity="two">تم تخطي ملفين %1$d (تنسيق غير مدعوم: %2$s)</item>
+        <item quantity="few">تم تخطي %1$d ملفات (تنسيق غير مدعوم: %2$s)</item>
+        <item quantity="many">تم تخطي %1$d ملفًا (تنسيق غير مدعوم: %2$s)</item>
         <item quantity="other">تم تخطي ملفات %1$d (تنسيق غير مدعوم: %2$s)</item>
     </plurals>
     <string name="ly_source_cd">تغيير مزود كلمات الأغاني</string>

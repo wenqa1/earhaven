@@ -18,7 +18,7 @@
  * along with LastWave. If not, see <https://www.gnu.org/licenses/>.
  */
 
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.lastwave.app.playback
 

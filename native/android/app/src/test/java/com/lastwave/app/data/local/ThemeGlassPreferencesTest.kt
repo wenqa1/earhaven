@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeGlassPreferencesTest {
@@ -123,6 +124,31 @@ class ThemeGlassPreferencesTest {
 
         preferences.resetGlassParams()
         assertEquals(GlassPreset.HEADER, ThemePreferences(store).prefs.first().glassHeaderPreset)
+    }
+
+    @Test
+    fun legacyClassicThemeKeyIsReadAndMigratedToTheNewKey() = runTest {
+        val legacyKey = booleanPreferencesKey("lw_lastwave_theme")
+        val currentKey = booleanPreferencesKey("lw_earhaven_theme")
+        val store = MemoryPreferences(preferencesOf(legacyKey to true))
+        val preferences = ThemePreferences(store)
+
+        assertTrue(preferences.prefs.first().earHavenTheme)
+
+        preferences.migrateLegacyThemeKey()
+
+        val migrated = store.data.first()
+        assertEquals(true, migrated[currentKey])
+        assertNull(migrated[legacyKey])
+    }
+
+    @Test
+    fun theNewClassicThemeKeyWinsOverTheLegacyOne() = runTest {
+        val legacyKey = booleanPreferencesKey("lw_lastwave_theme")
+        val currentKey = booleanPreferencesKey("lw_earhaven_theme")
+        val store = MemoryPreferences(preferencesOf(legacyKey to true, currentKey to false))
+
+        assertFalse(ThemePreferences(store).prefs.first().earHavenTheme)
     }
 
     private class MemoryPreferences(initial: Preferences) : DataStore<Preferences> {

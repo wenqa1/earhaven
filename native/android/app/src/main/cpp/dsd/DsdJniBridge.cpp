@@ -9,7 +9,7 @@
 
 namespace {
 
-using lastwave::dsd::DsdDecimator;
+using earhaven::dsd::DsdDecimator;
 
 DsdDecimator* fromHandle(jlong handle) noexcept {
     return reinterpret_cast<DsdDecimator*>(static_cast<std::uintptr_t>(handle));
