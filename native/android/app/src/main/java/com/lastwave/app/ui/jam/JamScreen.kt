@@ -98,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.R
 import com.lastwave.app.data.jam.ChatMessagePayload
 import com.lastwave.app.data.jam.JamProtocolConstants
 import com.lastwave.app.data.jam.JamRepository
@@ -140,6 +141,7 @@ fun JamScreen(
     var replyTo by remember { mutableStateOf<ChatMessagePayload?>(null) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val secureServerMessage = androidx.compose.ui.res.stringResource(R.string.jam_secure_server_required)
 
     // High contrast adaptive theme colors: deep rich green in light mode, neon lime in dark mode
     val isDark = LocalIsDarkTheme.current
@@ -484,8 +486,15 @@ fun JamScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = {
-                                                viewModel.setCustomServerUrl(customServerUrlInput)
-                                                Toast.makeText(context, "Server URL updated", Toast.LENGTH_SHORT).show()
+                                                if (viewModel.setCustomServerUrl(customServerUrlInput)) {
+                                                    Toast.makeText(context, "Server URL updated", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(
+                                                        context,
+                                                        secureServerMessage,
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
                                             },
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(
