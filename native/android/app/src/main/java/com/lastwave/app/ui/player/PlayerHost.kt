@@ -557,8 +557,8 @@ fun PlayerHost(
         }
     }
     val miniPlayerVisible = state.current != null && !expanded && !settings.buttonNowPlayingEnabled && !hideMiniPlayer
-    // Measured banner height; the snackbar clearance needs the real value so a
-    // snackbar stays above the error explanation instead of covering it (#126).
+    // Measured banner height; the scroll and snackbar clearances need the real
+    // value so content and snackbars stay above the error explanation (#126).
     var miniErrorBannerHeight by remember { mutableStateOf(0.dp) }
 
     // Sibling pattern: ONE backdrop capturing feed content,
@@ -667,7 +667,10 @@ fun PlayerHost(
         LocalOpenSleepTimer provides openSleepTimer,
         LocalAddToPlaylist provides requestAddToPlaylist,
         LocalShowLastQueueRemovalUndo provides showLastQueueRemovalUndo,
-        LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp,
+        LocalMiniPlayerScrollClearance provides
+            (if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp) +
+            // The error banner makes the mini player taller while it is shown.
+            (if (playbackState.error != null) miniErrorBannerHeight + 8.dp else 0.dp),
         LocalMiniPlayerSnackbarClearance provides if (miniPlayerVisible) {
             // Keep snackbars clear of the tray: its bottom lift, its ~80dp card,
             // and the error banner when the error card is showing above it.
