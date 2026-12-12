@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.webdav
 
+import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lastwave.app.BuildConfig
 import com.lastwave.app.R
 import com.lastwave.app.data.webdav.WebDavEntryKind
 import com.lastwave.app.data.webdav.WebDavProblem
@@ -65,6 +68,8 @@ import com.lastwave.app.ui.common.safeDrawingBottomPadding
 import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 
+private const val TAG = "WebDavScreen"
+
 @Composable
 internal fun WebDavScreen(
     onBack: () -> Unit,
@@ -73,6 +78,14 @@ internal fun WebDavScreen(
     viewModel: WebDavViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    if (BuildConfig.DEBUG) {
+        LaunchedEffect(state.busy, state.interactionLocked) {
+            Log.d(
+                TAG,
+                "rows enabled=${!state.interactionLocked} busy=${state.busy} locked=${state.interactionLocked}",
+            )
+        }
+    }
     var confirmRemoval by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
     val playlist = state.playlist
@@ -201,6 +214,13 @@ internal fun WebDavScreen(
                     items(entries, key = { it.url.toString() }, contentType = { it.kind }) { entry ->
                         val canPlayAudio = entry.kind == WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK
                         var showVideoActions by remember(entry.url) { mutableStateOf(false) }
+                        // Folder taps stay available during a background refresh (the tap
+                        // supersedes it) but not while another folder load is running.
+                        val rowEnabled = if (entry.kind == WebDavEntryKind.FOLDER) {
+                            !state.interactionLocked
+                        } else {
+                            !state.busy
+                        }
                         ListItem(
                             headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (entry.canConvertVideo) {
@@ -263,7 +283,14 @@ internal fun WebDavScreen(
                                     }
                                 }
                             } else null,
-                            modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
+                            modifier = Modifier.clickable(enabled = rowEnabled, role = Role.Button) {
+                                if (BuildConfig.DEBUG) {
+                                    Log.d(
+                                        TAG,
+                                        "row.tap kind=${entry.kind} enabled=$rowEnabled " +
+                                            "busy=${state.busy} locked=${state.interactionLocked}",
+                                    )
+                                }
                                 if (entry.canConvertVideo) viewModel.videoReference(entry)?.let(onImportVideo)
                                 else viewModel.open(entry)
                             },
