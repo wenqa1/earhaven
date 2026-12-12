@@ -509,12 +509,6 @@ internal fun FullPlayer(
         }
     }
     var isVideoFullscreen by remember(track.videoId, track.title) { mutableStateOf(false) }
-    // The card may reuse its node between errors, so announcement is explicit
-    // here as well; the effect fires once per distinct message.
-    val visibleError = state.error?.takeIf { !lyricsFullscreen }
-    LaunchedEffect(visibleError) {
-        if (visibleError != null) view.announceForAccessibility(visibleError)
-    }
     val videoFullscreenActive = isVideoFullscreen && isSyncedVideoActive
     DisposableEffect(view, videoFullscreenActive) {
         val activity = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -2035,13 +2029,13 @@ internal fun FullPlayer(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        // A node inserted with new text is not read on its own;
-                        // liveRegion covers the visible card, the LaunchedEffect
-                        // below announces once in case the node is reused.
+                        // The card is only a visible, focusable explanation: PlayerHost
+                        // owns the single error announcement (#126). A liveRegion here
+                        // would be a second channel for the same message when the card
+                        // node is reused for a replacement error.
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp + bottomInset)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
+                            .padding(bottom = 12.dp + bottomInset),
                     ) {
                         Row(
                             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

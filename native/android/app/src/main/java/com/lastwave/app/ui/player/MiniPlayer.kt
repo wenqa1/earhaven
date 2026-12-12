@@ -86,6 +86,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -371,6 +372,10 @@ internal fun AnimatedPlayPauseIcon(
 @Composable
 internal fun MiniPlayer(
     state: PlaybackChromeState,
+    /** Playback error shown as a compact banner; announced once by PlayerHost (#126). */
+    error: String?,
+    /** Reports the banner height so snackbars can stay above it (#126). */
+    onErrorBannerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
     progressState: StateFlow<PlaybackProgressState>,
     onExpand: () -> Unit,
     onToggle: () -> Unit,
@@ -420,6 +425,7 @@ internal fun MiniPlayer(
         dragScope.launch { dragY.animateTo(0f, ExpressiveMotion.spatialDefault()) }
     }
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val density = LocalDensity.current
     val isTablet = isTabletOrWideScreen()
     // Swipe-only gestures get TalkBack equivalents on the card itself: the card opens
     // the player, and its actions menu exposes previous-track and close. The card is
@@ -435,7 +441,8 @@ internal fun MiniPlayer(
         )
     }
     val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(100)
-    val positionedModifier = if (isGlass && edgeToEdge && !isTablet) {
+    val edgeToEdgeBar = isGlass && edgeToEdge && !isTablet
+    val positionedModifier = if (edgeToEdgeBar) {
         modifier.fillMaxWidth()
     } else {
         modifier
@@ -447,7 +454,7 @@ internal fun MiniPlayer(
             .widthIn(max = 680.dp)
             .fillMaxWidth()
     }
-    Box(
+    Column(
         modifier = positionedModifier
             .then(
                 if (onCardBounds != null) {
@@ -481,8 +488,17 @@ internal fun MiniPlayer(
                     else dragScope.launch(start = CoroutineStart.UNDISPATCHED) { dragY.snapTo(y) }
                 }
             },
-        contentAlignment = Alignment.Center,
+        verticalArrangement = Arrangement.Bottom,
     ) {
+        if (error != null) {
+            MiniPlayerErrorBanner(
+                message = error,
+                modifier = Modifier
+                    .padding(bottom = 8.dp)
+                    .onSizeChanged { onErrorBannerHeight(with(density) { it.height.toDp() }) }
+                    .then(if (edgeToEdgeBar) Modifier.padding(horizontal = 14.dp) else Modifier),
+            )
+        }
         if (isGlass) {
             val isDark = LocalIsDarkTheme.current
             Surface(
@@ -743,6 +759,45 @@ internal fun MiniPlayer(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Visible error state for the collapsed player (#126). The full player's error
+ * card is not mounted while the mini player is showing, so playback failures
+ * used to be completely silent here. This banner is deliberately not a live
+ * region: PlayerHost owns the single TalkBack announcement for every surface,
+ * so the visible hint and the spoken message stay exactly one channel each.
+ */
+@Composable
+private fun MiniPlayerErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

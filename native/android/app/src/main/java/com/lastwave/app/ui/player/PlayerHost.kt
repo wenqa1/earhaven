@@ -473,6 +473,17 @@ fun PlayerHost(
             )
         }
     }
+    // #126: one TalkBack channel for playback errors, owned by the host instead of
+    // a player surface. The mini player has no announcement of its own, while the
+    // full player and the mini player can both be composed during the open/close
+    // morph; a single collector keyed on the error makes the announcement count
+    // independent of which surfaces are in the tree. The surfaces only render the
+    // error (full-player card, mini-player banner), never announce it themselves.
+    val playbackErrorAnnouncer = remember { PlaybackErrorAnnouncer() }
+    LaunchedEffect(playbackState.error) {
+        playbackErrorAnnouncer.consume(playbackState.error)
+            ?.let(currentView::announceForAccessibility)
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val expandPlayer = remember(focusManager, keyboardController) {
@@ -546,6 +557,9 @@ fun PlayerHost(
         }
     }
     val miniPlayerVisible = state.current != null && !expanded && !settings.buttonNowPlayingEnabled && !hideMiniPlayer
+    // Measured banner height; the scroll and snackbar clearances need the real
+    // value so content and snackbars stay above the error explanation (#126).
+    var miniErrorBannerHeight by remember { mutableStateOf(0.dp) }
 
     // Sibling pattern: ONE backdrop capturing feed content,
     // consumed by the sibling MiniPlayer. Unconditional remember keeps composition stable.
@@ -653,14 +667,19 @@ fun PlayerHost(
         LocalOpenSleepTimer provides openSleepTimer,
         LocalAddToPlaylist provides requestAddToPlaylist,
         LocalShowLastQueueRemovalUndo provides showLastQueueRemovalUndo,
-        LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp,
+        LocalMiniPlayerScrollClearance provides
+            (if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp) +
+            // The error banner makes the mini player taller while it is shown.
+            (if (playbackState.error != null) miniErrorBannerHeight + 8.dp else 0.dp),
         LocalMiniPlayerSnackbarClearance provides if (miniPlayerVisible) {
-            // Keep snackbars clear of the tray: its bottom lift plus its ~80dp card.
+            // Keep snackbars clear of the tray: its bottom lift, its ~80dp card,
+            // and the error banner when the error card is showing above it.
+            val bannerClearance = if (playbackState.error != null) miniErrorBannerHeight + 8.dp else 0.dp
             (if (hasBottomNavigation) {
                 if (material3NavigationEnabled) 84.dp else 80.dp
             } else {
                 14.dp
-            }) + 80.dp
+            }) + 80.dp + bannerClearance
         } else {
             0.dp
         },
@@ -702,6 +721,8 @@ fun PlayerHost(
                 }
                 MiniPlayer(
                     state = state,
+                    error = playbackState.error,
+                    onErrorBannerHeight = { miniErrorBannerHeight = it },
                     progressState = viewModel.miniProgressState,
                     onExpand = expandPlayer,
                     onToggle = viewModel.player::togglePlayPause,
