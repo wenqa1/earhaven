@@ -86,6 +86,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -373,6 +374,8 @@ internal fun MiniPlayer(
     state: PlaybackChromeState,
     /** Playback error shown as a compact banner; announced once by PlayerHost (#126). */
     error: String?,
+    /** Reports the banner height so snackbars can stay above it (#126). */
+    onErrorBannerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
     progressState: StateFlow<PlaybackProgressState>,
     onExpand: () -> Unit,
     onToggle: () -> Unit,
@@ -422,6 +425,7 @@ internal fun MiniPlayer(
         dragScope.launch { dragY.animateTo(0f, ExpressiveMotion.spatialDefault()) }
     }
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val density = LocalDensity.current
     val isTablet = isTabletOrWideScreen()
     // Swipe-only gestures get TalkBack equivalents on the card itself: the card opens
     // the player, and its actions menu exposes previous-track and close. The card is
@@ -491,6 +495,7 @@ internal fun MiniPlayer(
                 message = error,
                 modifier = Modifier
                     .padding(bottom = 8.dp)
+                    .onSizeChanged { onErrorBannerHeight(with(density) { it.height.toDp() }) }
                     .then(if (edgeToEdgeBar) Modifier.padding(horizontal = 14.dp) else Modifier),
             )
         }

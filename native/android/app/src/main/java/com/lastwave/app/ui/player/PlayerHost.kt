@@ -557,6 +557,9 @@ fun PlayerHost(
         }
     }
     val miniPlayerVisible = state.current != null && !expanded && !settings.buttonNowPlayingEnabled && !hideMiniPlayer
+    // Measured banner height; the snackbar clearance needs the real value so a
+    // snackbar stays above the error explanation instead of covering it (#126).
+    var miniErrorBannerHeight by remember { mutableStateOf(0.dp) }
 
     // Sibling pattern: ONE backdrop capturing feed content,
     // consumed by the sibling MiniPlayer. Unconditional remember keeps composition stable.
@@ -666,12 +669,14 @@ fun PlayerHost(
         LocalShowLastQueueRemovalUndo provides showLastQueueRemovalUndo,
         LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled && !hideMiniPlayer) 98.dp else 0.dp,
         LocalMiniPlayerSnackbarClearance provides if (miniPlayerVisible) {
-            // Keep snackbars clear of the tray: its bottom lift plus its ~80dp card.
+            // Keep snackbars clear of the tray: its bottom lift, its ~80dp card,
+            // and the error banner when the error card is showing above it.
+            val bannerClearance = if (playbackState.error != null) miniErrorBannerHeight + 8.dp else 0.dp
             (if (hasBottomNavigation) {
                 if (material3NavigationEnabled) 84.dp else 80.dp
             } else {
                 14.dp
-            }) + 80.dp
+            }) + 80.dp + bannerClearance
         } else {
             0.dp
         },
@@ -714,6 +719,7 @@ fun PlayerHost(
                 MiniPlayer(
                     state = state,
                     error = playbackState.error,
+                    onErrorBannerHeight = { miniErrorBannerHeight = it },
                     progressState = viewModel.miniProgressState,
                     onExpand = expandPlayer,
                     onToggle = viewModel.player::togglePlayPause,
