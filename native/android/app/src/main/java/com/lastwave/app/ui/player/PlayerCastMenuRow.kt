@@ -46,6 +46,8 @@ internal fun PlayerCastMenuRow(player: MusicPlayer, modifier: Modifier = Modifie
     val available = remember(player) { player.initializeCast() }
     var routeButton by remember { mutableStateOf<MediaRouteButton?>(null) }
     val interactionSource = remember { MutableInteractionSource() }
+    // factory is not composable, so resolve the localized label first.
+    val castLabel = stringResource(R.string.player_cast_cd)
     Row(
         modifier
             .fillMaxWidth()
@@ -75,7 +77,7 @@ internal fun PlayerCastMenuRow(player: MusicPlayer, modifier: Modifier = Modifie
                     factory = { viewContext ->
                         MediaRouteButton(viewContext).apply {
                             background = null
-                            contentDescription = "Chromecast"
+                            contentDescription = castLabel
                             CastButtonFactory.setUpMediaRouteButton(viewContext, this)
                             routeButton = this
                         }
