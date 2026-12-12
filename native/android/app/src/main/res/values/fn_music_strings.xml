@@ -2,8 +2,9 @@
 <resources>
     <string name="fn_music_title">FnOS Music</string>
     <string name="fn_music_settings_description">Connect to FnOS Music to play your songs and playlists.</string>
-    <string name="fn_music_connect_description">Use your FnOS server’s HTTPS address and your FnOS account.</string>
-    <string name="fn_music_server_address">Server HTTPS address</string>
+    <string name="fn_music_connect_description">Use your FnOS server’s address and your FnOS account.</string>
+    <string name="fn_music_server_address">Server address (http or https)</string>
+    <string name="fn_music_http_hint">Use HTTP only on your home network.</string>
     <string name="fn_music_username">Username</string>
     <string name="fn_music_password">Password</string>
     <string name="fn_music_sign_in">Sign in</string>
@@ -19,7 +20,7 @@
     <string name="fn_music_load_more">Load more songs</string>
     <string name="fn_music_refresh">Refresh library</string>
     <string name="fn_music_retry">Retry</string>
-    <string name="fn_music_error_address">Enter a valid HTTPS address for your FnOS server.</string>
+    <string name="fn_music_error_address">Enter a valid address for your FnOS server.</string>
     <string name="fn_music_error_auth">Could not sign in. Check your username and password.</string>
     <string name="fn_music_error_network">Could not reach your FnOS server. Check your connection and try again.</string>
     <string name="fn_music_error_server">FnOS Music could not complete the request. Try again.</string>

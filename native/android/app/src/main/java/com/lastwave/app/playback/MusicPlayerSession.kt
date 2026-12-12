@@ -199,14 +199,13 @@ private fun MusicPlayer.restorePersistedPlaybackSession(
             val isLocal = it.playbackUrl?.let { url ->
                 url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
             } == true
-            // FnOS Music references are only meaningful through the encrypted
-            // session; every other remote URL is re-resolved after a restart.
+            // The encrypted FnOS Music record keeps its private references
+            // and the FnOS URLs its session can replay; the shared-preferences
+            // record may never hold a remote URL.
             if (isLocal || (store == PlaybackSessionStore.FN_MUSIC && it.isFnMusicTrack())) it
             else it.copy(playbackUrl = null, playbackMimeType = null)
         }
-        if (restoredQueue.isEmpty() ||
-            (store == PlaybackSessionStore.FN_MUSIC && restoredQueue.none(PlayableTrack::isFnMusicTrack))
-        ) {
+        if (restoredQueue.isEmpty()) {
             clearPersistedPlaybackSession()
             return false
         }
@@ -303,9 +302,8 @@ internal fun MusicPlayer.persistPlaybackSession() {
         }
         localVideoUriPermissions.updateActiveQueue(sourceQueue)
         // NAS paths and temporary video documents are not reopened on a cold
-        // start. WebDAV queues keep their existing no-persist behaviour; FnOS
-        // Music queues go to the encrypted no-backup record instead.
-        val store = playbackSessionStore(sourceQueue) ?: return
+        // start. WebDAV queues keep their existing no-persist behaviour.
+        if (sourceQueue.isEmpty() || sourceQueue.any(PlayableTrack::isWebDavTrack)) return
         val savedVideoDirectory = importedVideoDirectory(appContext.filesDir)
         if (sourceQueue.any { it.isLocalVideo() && it.savedVideoFile(savedVideoDirectory) == null }) {
             persistenceGeneration++
@@ -333,9 +331,13 @@ internal fun MusicPlayer.persistPlaybackSession() {
             } == true
             // The encrypted FnOS Music record keeps its private references;
             // the shared-preferences record may never hold a remote URL.
-            if (isLocal || (store == PlaybackSessionStore.FN_MUSIC && it.isFnMusicTrack())) it
+            if (isLocal || it.isFnMusicTrack()) it
             else it.copy(playbackUrl = null, playbackMimeType = null)
         }
+        // The store follows the saved window, not the whole queue: a long
+        // queue can leave its only FnOS Music track outside the window, and
+        // the encrypted record must then still hold the window's remote URLs.
+        val store = playbackSessionStore(persistedQueue) ?: return
         val persistedIndex = sourceIndex - startIndex
         val persistedShuffleOrder = if (
             snapshot.shuffleEnabled && startIndex == 0 && endIndex == sourceQueue.size &&

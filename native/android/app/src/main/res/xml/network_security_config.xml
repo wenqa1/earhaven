@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext stays off everywhere except the loopback origin that serves
-     locally decrypted hybrid addon audio to the player. -->
+<!-- Cleartext HTTP has to be permitted app-wide because FnOS Music connects to a
+     self-hosted NAS whose address the user enters at runtime, and a domain-config
+     can only list fixed hostnames - it cannot cover arbitrary LAN hosts. The app
+     itself still sends cleartext only to the FnOS origin the user configured (and
+     to the loopback server that feeds locally decrypted hybrid addon audio); every
+     other network client keeps using HTTPS. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
