@@ -46,6 +46,19 @@ class AddonClient(
     private fun cleartextFailure(): AddonHttpsRequiredException? =
         if (usesCleartextBase) AddonHttpsRequiredException() else null
 
+    /**
+     * Addon traffic never follows a cross-scheme redirect, so an https endpoint
+     * cannot downgrade a signed request (token + signature) to cleartext HTTP.
+     * The derived client shares the caller's pool, dispatcher and interceptors.
+     */
+    private val transport: OkHttpClient = client.newBuilder()
+        .followSslRedirects(false)
+        .build()
+
+    /** A redirect OkHttp refused to follow is an https→http downgrade here. */
+    private fun isRefusedRedirect(code: Int): Boolean =
+        code == 301 || code == 302 || code == 303 || code == 307 || code == 308
+
     private val json = Json {
         isLenient = true
         ignoreUnknownKeys = true
@@ -90,8 +103,12 @@ class AddonClient(
             val reqBuilder = Request.Builder().url(url).get()
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
-            client.newCall(req).awaitAddonResponse().let { res ->
+            transport.newCall(req).awaitAddonResponse().let { res ->
                 Log.i("EarHavenAddonHttp", "operation=manifest elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                if (isRefusedRedirect(res.code)) {
+                    Log.w(TAG, "Refusing addon manifest redirect (https required)")
+                    return@withContext Result.failure(AddonHttpsRequiredException())
+                }
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Manifest request failed (HTTP ${res.code})"))
                 }
@@ -130,8 +147,12 @@ class AddonClient(
             if (!warmTarget.isNullOrBlank()) reqBuilder.header("X-LW-Warm-Target", warmTarget)
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
-            client.newCall(req).awaitAddonResponse().let { res ->
+            transport.newCall(req).awaitAddonResponse().let { res ->
                 Log.i("EarHavenAddonHttp", "operation=search elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                if (isRefusedRedirect(res.code)) {
+                    Log.w(TAG, "Refusing addon search redirect (https required)")
+                    return@withContext Result.failure(AddonHttpsRequiredException())
+                }
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Search failed (HTTP ${res.code})"))
                 }
@@ -203,7 +224,7 @@ class AddonClient(
         try {
             val reqBuilder = Request.Builder().url(url).get()
             signRequest(url, "GET", reqBuilder)
-            client.newCall(reqBuilder.build()).awaitAddonResponse().let { res ->
+            transport.newCall(reqBuilder.build()).awaitAddonResponse().let { res ->
                 Log.i("EarHavenAddonHttp", "operation=prewarm elapsedMs=${res.elapsedMs} status=${res.code}")
                 res.code == 202
             }
@@ -240,8 +261,12 @@ class AddonClient(
             }
             signRequest(url, "GET", reqBuilder)
             val req = reqBuilder.build()
-            client.newCall(req).awaitAddonResponse().let { res ->
+            transport.newCall(req).awaitAddonResponse().let { res ->
                 Log.i("EarHavenAddonHttp", "operation=stream elapsedMs=${res.elapsedMs} cache=${res.cacheState ?: "UNKNOWN"} timings=${res.timingMs}")
+                if (isRefusedRedirect(res.code)) {
+                    Log.w(TAG, "Refusing addon stream redirect (https required)")
+                    return@withContext Result.failure(AddonHttpsRequiredException())
+                }
                 if (!res.isSuccessful) {
                     return@withContext Result.failure(Exception("Stream failed (HTTP ${res.code})"))
                 }

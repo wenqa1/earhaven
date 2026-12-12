@@ -1,6 +1,7 @@
 package com.lastwave.app.data.download
 
 import com.google.common.truth.Truth.assertThat
+import com.lastwave.app.data.addon.LoopbackHttpServer
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -109,6 +110,62 @@ class DashHttpGuardTest {
         } finally {
             client.dispatcher.executorService.shutdown()
             client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun refusesHttpsToHttpRedirectForDashManifestAndSegments() {
+        val cleartextHits = AtomicInteger(0)
+        LoopbackHttpServer { socket ->
+            cleartextHits.incrementAndGet()
+            LoopbackHttpServer.writeHeaders(socket, 2)
+            socket.getOutputStream().write("{}".toByteArray(Charsets.US_ASCII))
+            socket.getOutputStream().flush()
+        }.use { cleartext ->
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .header("Location", "${cleartext.url}/leak")
+                    .body("redirect".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }.build()
+            try {
+                every { manager.downloadClient } returns client
+                every { manager.updateProgress(any()) } just runs
+
+                // The https manifest fetch is not downgraded to the http redirect target.
+                assertThat(manager.parseTidalDashManifest("https://cdn.example.test/manifest.mpd")).isNull()
+                assertThat(cleartextHits.get()).isEqualTo(0)
+
+                val target = temp.newFile("dash-redirect.tmp")
+                val failure = assertThrows(DownloadProtocolException::class.java) {
+                    runBlocking {
+                        manager.downloadDashSegmentsToTempFile(
+                            downloadKey = "track",
+                            notificationId = 1,
+                            title = "Title",
+                            artist = "Artist",
+                            formatBadge = "FLAC",
+                            initUrl = "https://cdn.example.test/init.mp4",
+                            mediaTemplate = "https://cdn.example.test/seg-\$Number\$.m4s",
+                            segmentCount = 2,
+                            headers = emptyMap(),
+                            target = target,
+                        )
+                    }
+                }
+
+                assertThat(failure.message).contains("HTTPS")
+                assertThat(failure.message).doesNotContain("cdn.example.test")
+                assertThat(cleartextHits.get()).isEqualTo(0)
+                assertThat(target.length()).isEqualTo(0)
+            } finally {
+                client.dispatcher.executorService.shutdown()
+                client.connectionPool.evictAll()
+            }
         }
     }
 

@@ -421,6 +421,10 @@ internal suspend fun TrackDownloadManager.downloadSingleStreamAttempt(
         })
     }
 
+/** 3xx surfaced by OkHttp only when it refused a cross-scheme (https→http) redirect. */
+private fun isRefusedRedirect(code: Int): Boolean =
+    code == 301 || code == 302 || code == 303 || code == 307 || code == 308
+
 internal data class ParsedDashManifest(
         val initUrl: String,
         val mediaTemplate: String,
@@ -459,8 +463,20 @@ internal fun TrackDownloadManager.parseTidalDashManifest(baseUrl: String): Parse
             trimmed.startsWith("https://") -> {
                 if (trimmed.contains(".mpd", ignoreCase = true) || trimmed.contains("dash", ignoreCase = true)) {
                     val req = Request.Builder().url(trimmed).get().build()
-                    downloadClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    // A redirecting manifest host must not downgrade the fetch to cleartext.
+                    val dashTransport = downloadClient.newBuilder().followSslRedirects(false).build()
+                    dashTransport.newCall(req).execute().use { resp ->
+                        when {
+                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            isRefusedRedirect(resp.code) -> {
+                                android.util.Log.w(
+                                    "TrackDownloadManager",
+                                    "Refusing DASH manifest redirect (HTTPS required)",
+                                )
+                                ""
+                            }
+                            else -> ""
+                        }
                     }
                 } else ""
             }
@@ -591,6 +607,8 @@ internal suspend fun TrackDownloadManager.downloadDashSegmentsToTempFile(
             )
             throw DownloadProtocolException("DASH segment URL must use HTTPS")
         }
+        // A redirecting CDN must not downgrade init/media fetches to cleartext.
+        val dashTransport = downloadClient.newBuilder().followSslRedirects(false).build()
         val totalParts = segmentCount + 1
         var completedParts = 0
         var totalBytesWritten = 0L
@@ -609,7 +627,14 @@ internal suspend fun TrackDownloadManager.downloadDashSegmentsToTempFile(
                 }
                 .build()
 
-            downloadClient.newCall(initReq).execute().use { resp ->
+            dashTransport.newCall(initReq).execute().use { resp ->
+                if (isRefusedRedirect(resp.code)) {
+                    android.util.Log.w(
+                        "TrackDownloadManager",
+                        "Refusing DASH init segment redirect (HTTPS required)",
+                    )
+                    throw DownloadProtocolException("DASH init segment URL must use HTTPS")
+                }
                 if (!resp.isSuccessful) throw IOException("Failed to download DASH init chunk: HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("Empty DASH init body")
                 val copied = body.byteStream().copyTo(targetStream, DOWNLOAD_BUFFER_SIZE)
@@ -652,7 +677,14 @@ internal suspend fun TrackDownloadManager.downloadDashSegmentsToTempFile(
                     .build()
 
                 var stopThis = false
-                downloadClient.newCall(segReq).execute().use { resp ->
+                dashTransport.newCall(segReq).execute().use { resp ->
+                    if (isRefusedRedirect(resp.code)) {
+                        android.util.Log.w(
+                            "TrackDownloadManager",
+                            "Refusing DASH segment redirect (HTTPS required)",
+                        )
+                        throw DownloadProtocolException("DASH media segment URL must use HTTPS")
+                    }
                     if (resp.code == 404 && segIndex > startNumber) {
                         stopThis = true
                         stoppedEarly = true

@@ -11,6 +11,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * #110: only the FnOS music module may use cleartext. An addon the user enters
@@ -71,6 +72,50 @@ class AddonTransportGuardTest {
         assertThat(manifest.displayName).isEqualTo("Fixture Addon")
         assertThat(requests).hasSize(1)
         assertThat(requests.single().url.scheme).isEqualTo("https")
+    }
+
+    @Test
+    fun httpsRedirectToCleartextIsRefused() = runBlocking {
+        val cleartextHits = AtomicInteger(0)
+        LoopbackHttpServer { socket ->
+            cleartextHits.incrementAndGet()
+            LoopbackHttpServer.writeHeaders(socket, 2)
+            socket.getOutputStream().write("{}".toByteArray(Charsets.US_ASCII))
+            socket.getOutputStream().flush()
+        }.use { cleartext ->
+            val redirecting = OkHttpClient.Builder().addInterceptor { chain ->
+                requests += chain.request()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .header("Location", "${cleartext.url}/leak")
+                    .body("redirect".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }.build()
+            try {
+                val addon = AddonClient("https://addon.example.test/a/fixture-token", redirecting)
+
+                for (failure in listOf(
+                    addon.manifest().exceptionOrNull(),
+                    addon.search("query", "lossless").exceptionOrNull(),
+                    addon.stream("track-id", "lossless").exceptionOrNull(),
+                )) {
+                    val error = checkNotNull(failure)
+                    assertThat(error).isInstanceOf(AddonHttpsRequiredException::class.java)
+                    assertThat(error.message).contains("https")
+                    assertThat(error.message).doesNotContain("addon.example.test")
+                }
+                // Only the initial https calls were made; the http hop was never dialed.
+                assertThat(requests).hasSize(3)
+                assertThat(requests.all { it.url.scheme == "https" }).isTrue()
+                assertThat(cleartextHits.get()).isEqualTo(0)
+            } finally {
+                redirecting.dispatcher.executorService.shutdown()
+                redirecting.connectionPool.evictAll()
+            }
+        }
     }
 
     @Test
