@@ -109,6 +109,20 @@ class SleepFadeTest {
     }
 
     @Test
+    fun `switching to stop-after-track restores the volume and never fades`() {
+        val fade = SleepFadeController()
+        fade.onTick(3_000L)
+        assertThat(fade.gain).isWithin(TOLERANCE).of(0.3f)
+
+        assertThat(fade.onTimerChanged(countdown, SleepTimer.StopAfterTrack)).isTrue()
+        assertThat(fade.gain).isEqualTo(1f)
+
+        // Stop-after-track pauses at the item boundary; it has no fade window.
+        assertThat(fade.onTimerChanged(SleepTimer.StopAfterTrack, null)).isFalse()
+        assertThat(fade.gain).isEqualTo(1f)
+    }
+
+    @Test
     fun `audio focus ducking and the sleep fade multiply instead of overriding each other`() {
         assertThat(localPlaybackGain(0.8f, focusDucked = false, sleepFadeGain = 1f))
             .isWithin(TOLERANCE).of(0.8f)
