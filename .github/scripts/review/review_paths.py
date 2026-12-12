@@ -59,8 +59,25 @@ def affects_core(path: str) -> bool:
     return any(segment in {"playback", "database", "db", "persistence", "player", "persistencecore"} for segment in path.lower().split("/"))
 
 
+LINT_BASELINE_PATH = ".github/scripts/review/lint_baseline.txt"
+
+
 def is_documentation(path: str) -> bool:
     return PurePosixPath(path).suffix.lower() in {".md", ".rst", ".adoc"}
+
+
+def is_lint_baseline_only(paths: list[str]) -> bool:
+    """True when the changed paths are the lint baseline plus only documentation.
+
+    This is a strict subset test: the lint baseline must actually be among the
+    changed paths, and every changed path must be either the baseline or a
+    documentation file. A change set that also touches any other file (for
+    example an iOS source file) is never baseline-only, so a mixed change set
+    still runs the platform builds it actually affects.
+    """
+    return LINT_BASELINE_PATH in paths and all(
+        path == LINT_BASELINE_PATH or is_documentation(path) for path in paths
+    )
 
 
 def is_translation(path: str) -> bool:
@@ -97,6 +114,11 @@ def platform_requested(platform: str, paths: list[str], exists: bool, *, full: b
     platform_paths = [path for path in paths if path.startswith(prefix)]
     if platform_paths and not exists:
         raise ValueError(f"{platform} project entry point is missing after platform changes")
+    # A change set that only touches the lint baseline (and documentation) does
+    # not need any platform build: the lint gate lives in the Android job, but
+    # that job is the one thing that must still run to validate the baseline.
+    if not full and is_lint_baseline_only(paths):
+        return platform == "android" and exists
     return exists and (
         full
         or any(not is_documentation(path) for path in platform_paths)
