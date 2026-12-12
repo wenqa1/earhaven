@@ -1,0 +1,2 @@
+android.view.View | 关闭工作表 | [0,0][900,600]
+android.view.View | 拖动手柄 | [426,633][474,639]

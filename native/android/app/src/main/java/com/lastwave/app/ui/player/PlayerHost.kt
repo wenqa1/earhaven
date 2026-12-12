@@ -457,6 +457,22 @@ fun PlayerHost(
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Timer changes close their panel immediately, so the confirming phrase has to
+    // travel through an announcement: there is no focused node left to read.
+    // LocalResources keeps the strings configuration-aware.
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(Unit) {
+        viewModel.player.sleepTimerEvents.collect { event ->
+            currentView.announceForAccessibility(
+                event.announcementText(
+                    stopAfterTrack = viewModel.player.state.value.sleepTimerStopAfterTrack,
+                ) { resId, formatArgs ->
+                    if (formatArgs.isEmpty()) resources.getString(resId)
+                    else resources.getString(resId, *formatArgs.toTypedArray())
+                },
+            )
+        }
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val expandPlayer = remember(focusManager, keyboardController) {
@@ -720,6 +736,7 @@ fun PlayerHost(
                 sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
                 sleepTimerDurationMs = playbackState.sleepTimerDurationMs,
                 sleepTimerAtQueueEnd = playbackState.sleepTimerAtQueueEnd,
+                sleepTimerStopAfterTrack = playbackState.sleepTimerStopAfterTrack,
                 onCycleTimer = { viewModel.player.cycleSleepTimer() },
                 onOpenTimer = openSleepTimer,
                 onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },

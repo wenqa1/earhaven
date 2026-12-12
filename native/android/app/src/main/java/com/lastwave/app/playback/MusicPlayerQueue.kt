@@ -623,7 +623,7 @@ internal fun MusicPlayer.resolveAndPlayQueueItem(index: Int) {
                             it.copy(
                                 isPlaying = false,
                                 isBuffering = false,
-                                error = error.message ?: "Unable to resolve audio",
+                                error = playbackFailureMessage(error),
                             )
                         }
                         scheduleUnavailableMediaSkip(index, expectedMediaId, generation, error, allowAutoSkip = true, exhausted = true)

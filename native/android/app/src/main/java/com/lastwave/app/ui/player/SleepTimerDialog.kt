@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -65,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +88,7 @@ import com.lastwave.app.R
 import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.SLEEP_TIMER_PRESET_MINUTES
+import com.lastwave.app.playback.SleepTimerMode
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.expressivePressScale
 import com.lastwave.app.ui.theme.LocalIsDarkTheme
@@ -132,12 +135,14 @@ internal fun BoxScope.SleepTimerPanel(
     ) {
         val state by player.stateWithoutProgress.collectAsStateWithLifecycle()
         val countdown = state.sleepTimerRemainingMs
-        val atQueueEnd = state.sleepTimerAtQueueEnd
-        val timerActive = atQueueEnd || countdown != null
+        val timerMode = state.sleepTimerMode
+        val timerActive = timerMode != null
         val title = stringResource(if (showCustom) R.string.earhaven_custom_timer else R.string.menu_sleep_timer)
         val status = when {
             showCustom -> null
-            atQueueEnd -> stringResource(R.string.earhaven_timer_queue_active)
+            timerMode == SleepTimerMode.STOP_AFTER_TRACK ->
+                stringResource(R.string.earhaven_timer_stop_after_track_active)
+            timerMode == SleepTimerMode.QUEUE_END -> stringResource(R.string.earhaven_timer_queue_active)
             countdown != null -> stringResource(R.string.earhaven_timer_remaining, formatSleepTimerRemaining(countdown))
             else -> stringResource(R.string.earhaven_timer_inactive)
         }
@@ -195,6 +200,9 @@ internal fun BoxScope.SleepTimerPanel(
                                     state = state,
                                     onQueueEnd = {
                                         if (player.setSleepTimerAtQueueEnd()) closePanel()
+                                    },
+                                    onStopAfterTrack = {
+                                        if (player.setSleepTimerAtStopAfterTrack()) closePanel()
                                     },
                                     onCustom = { showCustom = true },
                                     onSetMinutes = setMinutes,
@@ -312,45 +320,37 @@ private fun CustomTimerDuration(
 private fun TimerOptions(
     state: MusicPlayerState,
     onQueueEnd: () -> Unit,
+    onStopAfterTrack: () -> Unit,
     onCustom: () -> Unit,
     onSetMinutes: (Int) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val foreground = LocalContentColor.current
-    val selected = state.sleepTimerAtQueueEnd
     val enabled = state.canSetSleepTimerAtQueueEnd && state.queue.isNotEmpty()
-    val queueColor = if (selected) colors.onPrimaryContainer else foreground
-    val queueInteraction = remember { MutableInteractionSource() }
+    val unavailableDetail = stringResource(R.string.earhaven_timer_queue_unavailable)
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .expressivePressScale(queueInteraction)
-                .clip(RoundedCornerShape(20.dp))
-                .background(if (selected) colors.primaryContainer else foreground.copy(alpha = 0.07f))
-                .selectable(
-                    selected = selected,
-                    enabled = enabled,
-                    role = Role.RadioButton,
-                    interactionSource = queueInteraction,
-                    indication = null,
-                    onClick = hapticClick(action = onQueueEnd),
-                )
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.QueueMusic, null, tint = queueColor, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.earhaven_timer_queue_end), style = MaterialTheme.typography.bodyMedium, color = queueColor)
-                Text(
-                    stringResource(if (enabled) R.string.earhaven_timer_queue_detail else R.string.earhaven_timer_queue_unavailable),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = queueColor.copy(alpha = 0.86f),
-                )
-            }
-            if (selected) Icon(Icons.Filled.Check, null, tint = queueColor, modifier = Modifier.size(18.dp))
-        }
+        TimerModeOption(
+            icon = Icons.Filled.MusicNote,
+            title = stringResource(R.string.earhaven_timer_stop_after_track),
+            detail = if (enabled) {
+                stringResource(R.string.earhaven_timer_stop_after_track_detail)
+            } else {
+                unavailableDetail
+            },
+            selected = state.sleepTimerMode == SleepTimerMode.STOP_AFTER_TRACK,
+            enabled = enabled,
+            onClick = onStopAfterTrack,
+        )
+        TimerModeOption(
+            icon = Icons.AutoMirrored.Outlined.QueueMusic,
+            title = stringResource(R.string.earhaven_timer_queue_end),
+            detail = if (enabled) {
+                stringResource(R.string.earhaven_timer_queue_detail)
+            } else {
+                unavailableDetail
+            },
+            selected = state.sleepTimerMode == SleepTimerMode.QUEUE_END,
+            enabled = enabled,
+            onClick = onQueueEnd,
+        )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (maxWidth < 276.dp || LocalDensity.current.fontScale >= 1.25f) 2 else 3
             val choices = remember(columns) { (SLEEP_TIMER_PRESET_MINUTES + null).chunked(columns) }
@@ -373,6 +373,50 @@ private fun TimerOptions(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TimerModeOption(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = LocalContentColor.current
+    val contentColor = if (selected) colors.onPrimaryContainer else foreground
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .expressivePressScale(interaction)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) colors.primaryContainer else foreground.copy(alpha = 0.07f))
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                interactionSource = interaction,
+                indication = null,
+                onClick = hapticClick(action = onClick),
+            )
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = contentColor, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = contentColor)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor.copy(alpha = 0.86f),
+            )
+        }
+        if (selected) Icon(Icons.Filled.Check, null, tint = contentColor, modifier = Modifier.size(18.dp))
     }
 }
 

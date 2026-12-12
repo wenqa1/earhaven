@@ -1,0 +1,12 @@
+--------- beginning of main
+12-12 04:03:45.393 I/MusicPlayer( 8954): Sleep fade t-9s gain=0.988 casting=false
+12-12 04:03:46.283 I/MusicPlayer( 8954): Sleep fade t-8s gain=0.899 casting=false
+12-12 04:03:47.281 I/MusicPlayer( 8954): Sleep fade t-7s gain=0.800 casting=false
+12-12 04:03:48.283 I/MusicPlayer( 8954): Sleep fade t-6s gain=0.699 casting=false
+12-12 04:03:49.319 I/MusicPlayer( 8954): Sleep fade t-5s gain=0.596 casting=false
+12-12 04:03:50.313 I/MusicPlayer( 8954): Sleep fade t-4s gain=0.496 casting=false
+12-12 04:03:51.308 I/MusicPlayer( 8954): Sleep fade t-3s gain=0.397 casting=false
+12-12 04:03:52.311 I/MusicPlayer( 8954): Sleep fade t-2s gain=0.297 casting=false
+12-12 04:03:53.308 I/MusicPlayer( 8954): Sleep fade t-1s gain=0.197 casting=false
+12-12 04:03:54.306 I/MusicPlayer( 8954): Sleep fade t-0s gain=0.097 casting=false
+12-12 04:03:55.305 I/MusicPlayer( 8954): Sleep fade complete (gain=0) -> pause, casting=false

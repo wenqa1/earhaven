@@ -997,6 +997,12 @@
     <string name="player_show_lyrics_cd">Show lyrics</string>
     <string name="player_delete_cd">Delete</string>
     <string name="player_menu_cd">Menu</string>
+    <string name="playback_no_connection">No internet connection. Tap play to retry.</string>
+    <string name="playback_interrupted">Playback interrupted. Tap play to retry.</string>
+    <string name="playback_load_failed">Couldn’t load this track. Tap play to retry.</string>
+    <string name="playback_track_unavailable">This track can’t be played right now.</string>
+    <string name="playback_offline_unavailable">This track isn’t available offline.</string>
+    <string name="local_audio_playback_failed">Couldn’t play this file. Check that it’s still available and its format is supported.</string>
 
     <!-- Downloads screen -->
     <string name="dl_cancel_all">Cancel All (%1$d)</string>
@@ -1354,6 +1360,15 @@
     <string name="art_albums">Albums</string>
     <string name="art_fans_like">Fans Also Like</string>
     <string name="art_load_fail">Failed to load artist details</string>
+    <string name="art_loading">Loading %1$s…</string>
+    <string name="art_songs_count">Songs (%1$d)</string>
+    <string name="art_sort_cd">Sort songs</string>
+    <string name="art_singles_eps">Singles &amp; EPs</string>
+    <string name="art_expand_fullscreen_cd">Expand Fullscreen</string>
+    <string name="art_show_photo_cd">Show Photo</string>
+    <string name="art_show_motion_video_cd">Show Motion Video</string>
+    <string name="art_motion_badge">Artist Motion</string>
+    <string name="art_back_cd">Back</string>
     <string name="art_type_album">Album</string>
     <string name="art_type_single">Single</string>
     <string name="art_type_ep">EP</string>

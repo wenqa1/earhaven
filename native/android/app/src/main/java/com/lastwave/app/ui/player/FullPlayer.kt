@@ -252,6 +252,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
@@ -1207,6 +1209,7 @@ internal fun FullPlayer(
                                     nowPlaying -> {
                                         val timerStateLabel = stringResource(
                                             when {
+                                                state.sleepTimerStopAfterTrack -> R.string.earhaven_timer_stop_after_track_active
                                                 state.sleepTimerAtQueueEnd -> R.string.earhaven_timer_queue_active
                                                 state.sleepTimerRemainingMs != null -> R.string.earhaven_timer_countdown_active
                                                 else -> R.string.earhaven_timer_inactive
@@ -1216,7 +1219,8 @@ internal fun FullPlayer(
                                             icon = Icons.Filled.Bedtime,
                                             label = stringResource(R.string.menu_sleep_timer),
                                             onClick = hapticClick(action = openSleepTimer),
-                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerRemainingMs != null,
+                                            active = state.sleepTimerAtQueueEnd || state.sleepTimerStopAfterTrack ||
+                                                state.sleepTimerRemainingMs != null,
                                             modifier = Modifier.width(48.dp).semantics { stateDescription = timerStateLabel },
                                         )
                                     }
@@ -1851,7 +1855,8 @@ internal fun FullPlayer(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .playingMarquee(state.isPlaying && windowActive && configuration.fontScale < 1.3f),
+                                                    .playingMarquee(state.isPlaying && windowActive && configuration.fontScale < 1.3f)
+                                                    .semantics { liveRegion = LiveRegionMode.Polite },
                                             )
                                             Spacer(Modifier.height(4.dp))
                                             val splitArtists = remember(track.artist) {
