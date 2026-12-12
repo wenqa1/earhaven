@@ -14,7 +14,7 @@
 
 | 项目 | 值 |
 |---|---|
-| 分支 | `wenqa1/fix-85-tablet-focus`（自 `8bdb03d` 切出，已同步 main `0c3cb0b`） |
+| 分支 | `wenqa1/fix-85-tablet-focus`（自 `8bdb03d` 切出；证据构建于 `0c3cb0b`；PR 分支随后合并 main `60ed409`） |
 | 构建 | `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug -PtargetAbis=x86_64 --no-daemon --max-workers=2`，debug，`com.pcxx.earhaven.lastwave`；构建提交 `0c3cb0b` |
 | APK | `app-debug.apk`，SHA-256 `065e10b1b8378956fc0c10e680fa72a49733b3bc2513ce92cb91238aff69ef5c`；初测包 `8bdb03d` 的 SHA-256 为 `4cc386f0aa82c431e04515270a5130cd24d2349a735658d0c2ee74ace9ccea83` |
 | 模拟器 | MuMu 模拟器实例 2，Android 15（API 35），`zh-Hans-CN`，物理 900×1600 |
@@ -136,5 +136,6 @@ adb -s $D shell uiautomator dump /sdcard/d.xml          # 再做界面读取/截
 ## 限制与后续
 
 - 本机没有 Android 36 模拟器，复验使用 MuMu Android 15；Android 36 与真机需在有对应环境时补验。
+- 证据构建于 `0c3cb0b`；之后 main 的 UI 变更（#119 直链下载视频入口、Md3 配色等）未纳入本次走查；首页、统计与主壳的焦点相关代码未变。
 - 统计页覆盖了当前实例的带数据列表；如需覆盖更长列表，可在有更多播放记录的实例上重复上述清单。
 - 建议 QA 自动化在冷启动和 `wm size` / 旋转变化后先等待 `mCurrentFocus`，并对 `uiautomator` 的 `null root node` 做重试；这能消除本次记录中唯一的「焦点超时」来源。
