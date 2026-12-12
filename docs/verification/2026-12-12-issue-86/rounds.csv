@@ -1,0 +1,9 @@
+round,type,host_load_pct,install_ms,am_start_total_ms,shell_wall_ms,app_cold_start_ms,launch_state,app_process_starts_seen,anr_or_crash
+1,overwrite-install,49,2086,2495,2958,1944,COLD,1,no
+2,overwrite-install,62,1659,3066,3503,2599,COLD,1,no
+3,overwrite-install,60,1715,2185,2610,1800,COLD,1,no
+4,overwrite-install,66,1731,2660,3067,2180,COLD,1,no
+5,overwrite-install,55,1582,2031,2452,1672,COLD,1,no
+6,cold-start,40,,2260,2683,1886,COLD,1,no
+7,cold-start,58,,2120,2603,1766,COLD,1,no
+8,cold-start,66,,2554,2994,2162,COLD,1,no

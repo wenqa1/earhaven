@@ -52,6 +52,8 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
     private val artworkCacheRefreshAt = AtomicLong(0L)
 
     override fun attachBaseContext(base: Context) {
+        // First statement: every later stage measures from true process start.
+        StartupTrail.begin(base)
         runCatching { AppLocaleManager.migrateLegacyPreference(base) }
             .onFailure { android.util.Log.w("AppLocaleManager", "Could not migrate app language", it) }
         super.attachBaseContext(base)
@@ -61,8 +63,9 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
         // This replaces CrashGuard: it records the same uncaught exceptions plus
         // ANRs, native crashes and low-memory kills, keeping the last 10 as
         // separate readable files instead of one truncating log.
-        com.lastwave.app.diagnostics.Diagnostics.install(this)
-        StartupTrail.begin(this)
+        StartupTrail.timed("app.init.diagnostics") {
+            com.lastwave.app.diagnostics.Diagnostics.install(this)
+        }
         StartupTrail.mark("app.attach")
     }
 
@@ -74,7 +77,13 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
         runCatching { appLocaleManager.get().start() }
         runCatching { com.lastwave.app.playback.PlaybackDiagnostics.install(this) }
         runCatching { com.lastwave.app.data.music.potoken.BotGuardTokenGenerator.initialize(this) }
-        runCatching { com.lastwave.app.data.canvas.CanvasCache.init(this) }
+        // Opens the media cache's SQLite index; kept inside a timing span
+        // because it is disk work on the main thread during launch.
+        runCatching {
+            StartupTrail.timed("app.init.canvasCache") {
+                com.lastwave.app.data.canvas.CanvasCache.init(this)
+            }
+        }
         // On-demand lyric translation/romanization keeps its bounded result
         // cache under the app cache directory so Android may reclaim it.
         runCatching { com.lastwave.app.data.lyrics.LyricsTranslation.cacheDir = cacheDir }
@@ -91,10 +100,14 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
         applicationScope.launch(Dispatchers.IO) {
             // NewPipe is optional fallback infrastructure. A broken extractor
             // install must not escape an application-scope coroutine.
-            runCatching { streamExtractor.get().preWarm() }
+            runCatching {
+                StartupTrail.timedSuspend("prewarm.extractor") { streamExtractor.get().preWarm() }
+            }
             // Warm the InnerTube web config (visitor data) so the first
             // playback's direct-URL fast path can attach it immediately.
-            runCatching { innerTubeMusicApi.get().preWarmPlayback() }
+            runCatching {
+                StartupTrail.timedSuspend("prewarm.innerTube") { innerTubeMusicApi.get().preWarmPlayback() }
+            }
         }
         applicationScope.launch(Dispatchers.IO) {
             delay(OPTIONAL_STARTUP_DELAY_MS)
@@ -190,7 +203,7 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
     }
 
     @OptIn(ExperimentalCoilApi::class)
-    override fun newImageLoader(): ImageLoader {
+    override fun newImageLoader(): ImageLoader = StartupTrail.timed("artwork.imageLoader") {
         val lowRamDevice = runCatching {
             (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
         }.getOrDefault(false)
@@ -262,7 +275,7 @@ class EarHavenApplication : Application(), ImageLoaderFactory {
             .build()
         cacheTrackingImageLoader = imageLoader
         applicationScope.launch(Dispatchers.IO) { refreshArtworkCacheUsage() }
-        return imageLoader
+        imageLoader
     }
 
     @OptIn(ExperimentalCoilApi::class)

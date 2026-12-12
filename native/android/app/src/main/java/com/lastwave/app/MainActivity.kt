@@ -233,7 +233,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                         runCatching {
                             window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
                         }
-                        StartupTrail.mark("activity.firstFrame")
+                        StartupTrail.finish("activity.firstFrame")
                         return true
                     }
                 },

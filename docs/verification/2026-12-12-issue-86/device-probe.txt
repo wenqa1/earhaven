@@ -1,0 +1,37 @@
+# measured device (final rounds, HEAD build)
+35
+15
+V2344A
+vivo
+1407
+x86_64
+Physical size: 900x1600
+Physical density: 240
+
+# adb devices
+List of devices attached
+127.0.0.1:16385        offline transport_id:6
+127.0.0.1:16448        device product:PD2344 model:V2344A device:PD2344 transport_id:5
+127.0.0.1:16608        device product:V2344A model:V2344A device:V2344A transport_id:7
+emulator-5554          offline transport_id:1
+emulator-5558          device product:PD2344 model:V2344A device:PD2344 transport_id:2
+emulator-5568          device product:V2344A model:V2344A device:V2344A transport_id:4
+
+
+# emulator -list-avds (SDK emulator)
+earhaven-api34
+
+# AVD earhaven-api34 config
+abi.type=x86_64
+image.sysdir.1=system-images\android-34\google_apis\x86_64\
+tag.id=google_apis
+tag.ids=google_apis
+
+# installed SDK platforms
+android-37.0
+
+# installed system images
+/e/ai/tools/android-sdk/system-images
+/e/ai/tools/android-sdk/system-images/android-34
+/e/ai/tools/android-sdk/system-images/android-34/google_apis
+/e/ai/tools/android-sdk/system-images/android-34/google_apis/x86_64
