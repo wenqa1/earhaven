@@ -753,6 +753,7 @@
     <string name="playback_no_connection">没有网络连接，点按播放重试。</string>
     <string name="playback_interrupted">播放已中断，点按播放重试。</string>
     <string name="playback_load_failed">无法加载此歌曲，点按播放重试。</string>
+    <string name="playback_dash_https_required">此音源需要安全连接（https://），不允许使用明文 http 播放。</string>
     <string name="playback_track_unavailable">此歌曲暂时无法播放。</string>
     <string name="playback_offline_unavailable">此歌曲在离线状态下无法播放。</string>
     <string name="local_audio_playback_failed">无法播放此文件，请检查文件是否仍可访问，以及设备是否支持该格式。</string>
