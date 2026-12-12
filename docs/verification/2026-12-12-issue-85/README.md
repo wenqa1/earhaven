@@ -4,9 +4,9 @@
 
 ## 结论
 
-- **未能复现应用侧的首页焦点超时。** 46 次冷启动（另有 6 次焦点探针；其中 30 次有原始输出；720 dp 与 1029 dp、系统 2.0 倍字号、简体中文）中，应用窗口全部在 2.0–8.0 秒内获得输入焦点，`mCurrentFocus` 均落到 `MainShellActivity`；没有应用 ANR、崩溃或窗口失焦记录，启动首帧 0.8–2.2 秒。
-- **复现了同类的「界面读取 / 焦点」失败，根因在 UI 自动化工具链。** 冷启动后立即执行 `uiautomator dump` 时，1/17 次返回 `ERROR: null root node returned by UiTestAutomationBridge`；切换分辨率到 1544×1920 后同一轮测试 11/12 次失败；`uiautomator` 进程在退出时发生 SIGSEGV（`crash buffer` 中 7 次 `Cmdline: uiautomator`）。这不是应用窗口没有焦点，而是自动化在窗口就绪/分辨率变化期间读不到根节点。
-- **代码侧排除 Compose 焦点、输入法和动画。** 当前首页（`FeedScreen`）没有 `FocusRequester`、文本输入框或输入法调用；应用内仅搜索页、建歌单和设置搜索会主动请求焦点并弹出输入法。首页的无限动画（正在播放脉冲、加载骨架）不参与窗口焦点。启动时序方面，`StartupTrail` 记录的 `app.attach → activity.firstFrame` 为 0.8–2.2 秒，与焦点到达时间一致，没有发现阻塞主线程的初始化。
+- **未能复现应用侧的首页焦点超时。** 除安装首轮 2 次异常（未计入，见下）外，52 次启动/探针（46 次冷启动 + 6 次焦点探针；46 次冷启动中 30 次有原始输出；720 dp 与 1029 dp、系统 2.0 倍字号、简体中文）中，应用窗口获得输入焦点的时间为 1.95–3.65 秒（`dumpsys` 轮询窗口 8.0 秒），`mCurrentFocus` 均落到 `MainShellActivity`；没有应用 ANR、崩溃或窗口失焦记录，`StartupTrail` 首帧 1.14–1.36 秒（20 次）。
+- **复现了同类的「界面读取 / 焦点」失败，根因在 UI 自动化工具链。** 冷启动后立即执行 `uiautomator dump`：720 dp 0/12 次失败；切换分辨率到 1544×1920 后 11/12 次失败；横屏 1920×1544 下 1/6 次失败；`uiautomator` 进程在退出时发生 SIGSEGV（`crash buffer` 中 7 次 `Cmdline: uiautomator`）。这不是应用窗口没有焦点，而是自动化在窗口就绪/分辨率变化期间读不到根节点。
+- **代码侧排除 Compose 焦点、输入法和动画。** 当前首页（`FeedScreen`）没有 `FocusRequester`、文本输入框或输入法调用；应用内仅搜索页、建歌单和设置搜索会主动请求焦点并弹出输入法。首页的无限动画（正在播放脉冲、加载骨架）不参与窗口焦点。启动时序方面，`StartupTrail` 记录的 `app.attach → activity.firstFrame` 为 1.14–1.36 秒（20 次），与焦点到达时间一致，没有发现阻塞主线程的初始化。
 - **原始「首页」实现已变更。** 2026-12-05 的首页/统计分别是 `FeedScreen` 与 `HomeScreen`；2026-12-08 的 `59fdd4b` 起统计 tab 改用 `ListeningStatsScreen`，`HomeScreen` 已无调用点。旧记录无法按原屏幕逐像素复现，本记录按当前 main 的首页、统计、下载页面复验。
 - 本次**没有应用代码改动**。问题不在应用侧，不引入与 Issue 无关的界面修改。
 
@@ -51,9 +51,11 @@
 - [focus-anomaly-probe.txt](evidence/focus-anomaly-probe.txt)
 - 启动分段：[startup-trail-720dp.txt](evidence/startup-trail-720dp.txt)、[startup-trail-1029dp.txt](evidence/startup-trail-1029dp.txt)
 
+表格中初测两行共 16 次为探索阶段，未保留原始输出；其余 30 次均有对应文件（高负载 6 次、两版最终包各 12 次）。
+
 冷启动轮次中按 `ANR in|not responding|NO_INPUT_CHANNEL|Unknown focus|Dropping event because no targets|Timeout waiting for focus` 过滤 logcat，均无命中（上述文件没有 `log[N]` 行）。
 
-唯一一次异常：安装后的首轮探索中，宿主同时运行 3 个模拟器和多个 Gradle 构建，第 1 次冷启动在轮询窗口内未出现应用焦点，第 2 次约 52 秒才出现；该轮原始输出未落盘。此后 30 次有原始输出的冷启动（高负载 6 次、两版最终包各 12 次）均未再出现，与 Issue 中「复现一次、之后多轮未再复现」的描述一致。
+安装首轮异常（共 2 次）：宿主同时运行 3 个模拟器和多个 Gradle 构建，第 1 次冷启动在 8.0 秒轮询窗口内未出现应用焦点，第 2 次约 52 秒才出现；该轮原始输出未落盘，这 2 次也未计入前述 46 次。此后 30 次有原始输出的冷启动（高负载 6 次、两版最终包各 12 次）均未再出现，与 Issue 中「复现一次、之后多轮未再复现」的描述一致。
 
 ### 2. UI 自动化读取失败（可复现的「焦点超时」来源）
 
@@ -61,7 +63,7 @@
 
 | 场景 | 次数 | `null root node` 失败 |
 |---|---|---|
-| 720 dp，启动后立即读取 | 17 | 1（约 6%） |
+| 720 dp，启动后立即读取 | 12 | 0 |
 | 1544×1920 切换后立即读取（分辨率/旋转变化期间） | 12 | 11 |
 | 横屏 1920×1544 下重复读取 | 6 | 1 |
 
@@ -88,7 +90,7 @@ signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)
 - `FeedScreen`（首页）与 `ListeningStatsScreen`（统计）没有 `FocusRequester`、`BasicTextField`/`OutlinedTextField` 或 `LocalSoftwareKeyboardController`；首页仅有无限脉冲和加载骨架动画。
 - 应用内请求焦点/输入法的位置只有：搜索页 `LaunchedEffect { focusRequester.requestFocus(); keyboardController?.show() }`、建歌单弹窗、设置搜索。它们都不在首页启动路径上。
 - 本地下载页的表单会请求输入法；实测 URL 输入框获得焦点后 `mInputShown=true`，`mCurrentFocus` 仍为 `MainShellActivity`，没有焦点丢失。
-- `StartupTrail` 冷启动分段：`app.attach → app.onCreate.end → activity.content.set → activity.firstFrame`，首帧 0.8–2.2 s。
+- `StartupTrail` 冷启动分段：`app.attach → app.onCreate.end → activity.content.set → activity.firstFrame`，首帧 1.14–1.36 秒（20 次）。
 
 ## 平板 2 倍字号走查
 
@@ -97,14 +99,14 @@ signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)
 | 页面 | 720 dp | 1029 dp | 结果 |
 |---|---|---|---|
 | 首页（推荐） | [截图](evidence/home-720dp-2x.png) · [树](evidence/home-720dp-a11y.xml) | [截图](evidence/home-1029dp-2x.png) · [树](evidence/home-1029dp-a11y.xml) | 顶部胶囊、问候语、快速访问、曲风、推荐卡片正常；长标题省略号；上下滚动正常 |
-| 统计 | [截图](evidence/stats-720dp-2x.png) · [树](evidence/stats-720dp-a11y.xml) | [截图](evidence/stats-1029dp-2x.png) · [树](evidence/stats-1029dp-a11y.xml) | 标题、汇总卡、歌曲/艺人/最近记录完整，无截断；长标题换行正常；本机已有播放记录（47:06、2 首、2 位艺人） |
+| 统计 | [截图](evidence/stats-720dp-2x.png) · [树](evidence/stats-720dp-a11y.xml) | [截图](evidence/stats-1029dp-2x.png) · [树](evidence/stats-1029dp-a11y.xml) | 标题、汇总卡、歌曲/艺人/最近记录排版正常，长标题换行；列表可滚动，底部最后一项完整可见；本机已有播放记录（47:43、3 首、2 位艺人），树与截图同一会话采集 |
 | 下载 | [截图](evidence/downloads-720dp-2x.png) · [树](evidence/downloads-720dp-a11y.xml) | [截图](evidence/downloads-1029dp-2x.png) · [树](evidence/downloads-1029dp-a11y.xml) | 标题、汇总行（0 首 / 0 位艺人 / 0 MB）、直链入口完整 |
 | 直链下载 | [截图](evidence/direct-downloads-720dp-2x.png) | [截图](evidence/direct-downloads-1029dp-2x.png) | 说明文字换行正常，两个输入框与按钮完整 |
 | 直链下载 + 输入法 | [截图](evidence/direct-downloads-ime-720dp-2x.png) | [截图](evidence/direct-downloads-ime-1029dp-2x.png) | URL 输入框获焦，`mInputShown=true`、`mImeWindowVis=3`、存在 `InputMethod` 窗口；窗口焦点保持在应用。该 MuMu 实例的搜狗输入法未在截图中绘制出软键盘，故以焦点与 `mInputShown` 为判据 |
 
 720 dp 冷启动 → 首页滚动 → 统计页的录屏保存在本机 `docs/verification/2026-12-12-issue-85/evidence/coldstart-walkthrough-720dp.mp4`（约 2.1 MB，21.9 s）。仓库 `.gitignore` 忽略 `*.mp4`，录屏未随 PR 入库；关键状态已由上方截图与无障碍树覆盖。
 
-说明：本次使用的 MuMu 克隆实例当前已有本机播放记录（47:06、2 首、2 位艺人），统计页覆盖了带数据列表；更长列表沿用 `ListeningStatsComponents` 的既有实现，未在本次改动范围内。真机（红米 K60、小米平板 8 Pro）仍待验。
+说明：本次使用的 MuMu 克隆实例当前已有本机播放记录（47:43、3 首、2 位艺人），统计页覆盖了带数据列表；更长列表沿用 `ListeningStatsComponents` 的既有实现，未在本次改动范围内。真机（红米 K60、小米平板 8 Pro）仍待验。
 
 ## 回归检查清单（可重复）
 
@@ -131,7 +133,9 @@ adb -s $D shell uiautomator dump /sdcard/d.xml          # 再做界面读取/截
 - `:app:assembleDebug`：通过，APK SHA-256 见上。
 - `:app:testDebugUnitTest`：1,581 项，0 失败、0 错误、0 跳过。
 - `:app:lintDebug`：通过；报告保留 281 条既有错误级诊断（`RestrictedApi` 等），本次未改源码，无新增诊断。
+- 测试与 lint 为本地执行；该纯文档 PR 在 CI 中跳过 Android 作业（`Android Kotlin / Compose` 显示 skipping），其余检查通过。
 - 工作树除本目录外无改动；不涉及权限、数据库、播放或网络行为。
+- 证据中的 `127.0.0.1:16448` 为本地 ADB 端口，`10.0.2.2` 为模拟器宿主别名，均不含凭据。
 
 ## 限制与后续
 
