@@ -445,6 +445,10 @@ class MusicPlayer @Inject constructor(
     private var tailPinnedKey: String? = null
     private var tailPinnedSinceMs = 0L
     @Volatile private var sleepTimer: SleepTimer? = null
+    /** Countdown fade multiplier; always 1 outside the last seconds of a timer. */
+    internal val sleepFade = SleepFadeController()
+    /** Last whole second logged by [logSleepFadeStep], to keep the trace to one line per second. */
+    private var lastSleepFadeLogSecond = -1L
     private val canContinueQueueAutomatically: Boolean get() = !sleepTimer.pausesPlaybackAtEnd
     /**
      * A timer change was held back because a crossfade / overlap swap / AutoMix
@@ -589,9 +593,17 @@ class MusicPlayer @Inject constructor(
     var appVolume: Float = 1f
         private set
     internal val localPlaybackVolume: Float
-        get() = if (audioFocusDucked) appVolume * AudioFocusPolicy.DUCK_VOLUME else appVolume
+        get() = localPlaybackGain(appVolume, audioFocusDucked, sleepFade.gain)
     /** Last volume of the cast receiver; only meaningful while casting. */
     internal var castVolume: Float = 1f
+    /** Receiver level the sleep fade started from; null while no cast fade runs. */
+    internal var castSleepFadeBaseVolume: Float? = null
+    /** Last faded receiver level sent, so the Cast SDK's echo is not read as a user change. */
+    internal var castSleepFadeSentVolume: Float? = null
+    /** Until this elapsedRealtime, ignore Cast volume reports while a fade settles. */
+    internal var castSleepFadeEchoGuardUntilMs: Long = 0L
+    /** True from the fade's final pause until the Cast receiver confirms PAUSED. */
+    internal var castSleepFadeAwaitingPause = false
     private var appVolumePersistJob: Job? = null
     private class StreamSwapVolumeRamp(val deck: ExoPlayer)
     private var streamSwapVolumeRamp: StreamSwapVolumeRamp? = null
@@ -2455,10 +2467,27 @@ class MusicPlayer @Inject constructor(
                     (sleepTimer as? SleepTimer.Countdown)?.let { timer ->
                         val remaining = timer.remainingMs(SystemClock.elapsedRealtime())
                         if (remaining == 0L) {
+                            // Reach silence while the transport still runs, then
+                            // pause. updateSleepTimer restores the pre-fade level
+                            // only after the player is already paused, so the
+                            // restore cannot be heard.
+                            android.util.Log.i(
+                                "MusicPlayer",
+                                "Sleep fade complete (gain=0) -> pause, casting=$isCasting",
+                            )
+                            if (sleepFade.onTick(0L)) applySleepFadeVolume()
+                            // Cast pauses asynchronously: keep the receiver
+                            // silent until it confirms, so the volume restore
+                            // cannot be heard over a still-running stream.
+                            if (isCasting) castSleepFadeAwaitingPause = true
+                            pauseOnMain(focusInitiated = false)
                             updateSleepTimer(null)
                             sleepTimerEventBus.emit(SleepTimerEvent.Expired)
-                            pauseOnMain(focusInitiated = false)
                         } else {
+                            if (sleepFade.onTick(remaining)) {
+                                logSleepFadeStep(remaining)
+                                applySleepFadeVolume()
+                            }
                             _state.update { it.copy(sleepTimerRemainingMs = remaining) }
                         }
                     }
@@ -2754,6 +2783,10 @@ class MusicPlayer @Inject constructor(
                             val nearTransition = transitionActive && dur > 0L && dur - pos < 90_000L
                             val screenOn = powerManager?.isInteractive == true
                             cadenceMs = when {
+                                // A background cadence of 1 s would turn the fade
+                                // into ten audible steps; keep the fade smooth
+                                // wherever the timer runs (screen off included).
+                                sleepFade.isFading && _state.value.isPlaying -> SleepFade.TICK_MS
                                 !_state.value.isPlaying -> 500L
                                 nearTransition -> 60L
                                 screenOn && com.lastwave.app.util.AppVisibility.isVisible ->
@@ -3753,6 +3786,33 @@ class MusicPlayer @Inject constructor(
         }
     }
 
+    /**
+     * Throttled trace of the fade for logcat-based device verification: one
+     * line per whole remaining second, plus the exact gain it drove. The ticks
+     * themselves run at [SleepFade.TICK_MS], so this only records landmarks.
+     */
+    @MainThread
+    private fun logSleepFadeStep(remainingMs: Long) {
+        val second = remainingMs / 1_000L
+        if (second == lastSleepFadeLogSecond) return
+        lastSleepFadeLogSecond = second
+        android.util.Log.i(
+            "MusicPlayer",
+            "Sleep fade t-${second}s gain=%.3f casting=$isCasting".format(sleepFade.gain),
+        )
+    }
+
+    /**
+     * Pushes a new sleep-fade step everywhere the countdown may be playing:
+     * the local sinks (ExoPlayer volume, native engine, AutoMix and, through
+     * the sink, exclusive USB) and the Cast receiver when casting.
+     */
+    @MainThread
+    private fun applySleepFadeVolume() {
+        applyLocalPlaybackVolume()
+        if (isCasting) applyCastSleepFadeVolume()
+    }
+
     private fun finishStreamSwapVolumeRamp(ramp: StreamSwapVolumeRamp) {
         if (streamSwapVolumeRamp !== ramp) return
         streamSwapVolumeRamp = null
@@ -3774,7 +3834,17 @@ class MusicPlayer @Inject constructor(
         val clamped = volume.coerceIn(0f, 1f)
         castVolume = clamped
         _state.update { if (it.isCasting) it.copy(appVolume = clamped) else it }
-        receiver.setVolume(clamped)
+        // While a sleep fade owns the receiver level, the user's new base
+        // volume itself is still faded; sending the raw value here would make
+        // the last seconds jump louder again.
+        if (sleepFade.isFading) {
+            castSleepFadeBaseVolume = clamped
+            val faded = (clamped * sleepFade.gain).coerceIn(0f, 1f)
+            castSleepFadeSentVolume = faded
+            receiver.setVolume(faded)
+        } else {
+            receiver.setVolume(clamped)
+        }
     }
 
     internal fun adjustReceiverVolume(delta: Float) = onMain {
@@ -4424,8 +4494,12 @@ class MusicPlayer @Inject constructor(
     @MainThread
     @OptIn(UnstableApi::class)
     private fun updateSleepTimer(timer: SleepTimer?) {
-        val repeatPinnedBefore = sleepTimer.pausesPlaybackAtEnd
+        val previous = sleepTimer
+        val repeatPinnedBefore = previous.pausesPlaybackAtEnd
         sleepTimer = timer
+        // Any timer change (cancel, replace, switch mode) ends a running fade
+        // and restores the pre-fade level immediately.
+        if (sleepFade.onTimerChanged(previous, timer)) applySleepFadeVolume()
         if (!timer.pausesPlaybackAtEnd) queueTimerRetryOrder = emptyList()
         if (playerDelegate.isInitialized()) {
             // Queue-end and stop-after-track both need repeat off while armed;

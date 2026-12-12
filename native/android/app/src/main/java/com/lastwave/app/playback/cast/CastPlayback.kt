@@ -66,7 +66,7 @@ internal class CastPlayback(
             owner.castError("Chromecast connection interrupted")
         }
         override fun onSessionStarting(session: CastSession) = Unit
-        override fun onSessionEnding(session: CastSession) = Unit
+        override fun onSessionEnding(session: CastSession) = restoreSleepFadeVolume(session)
         override fun onSessionResuming(session: CastSession, id: String) = Unit
     }
 
@@ -109,6 +109,10 @@ internal class CastPlayback(
 
     fun load(snapshot: MusicPlayerState, autoplay: Boolean = true) {
         val track = snapshot.current ?: return
+        // A direct load (next/previous, queue pick) can replace the track that
+        // a completed fade paused. It bypasses play(), so clear the waiting
+        // state here too or the new stream starts at the faded level.
+        owner.onCastPlaybackStarting()
         loadJob?.cancel()
         contentId = null
         loading = true
@@ -161,6 +165,7 @@ internal class CastPlayback(
 
     fun play() {
         requestedPlaying = true
+        owner.onCastPlaybackStarting()
         if (!loading) {
             if (contentId != null && client?.hasMediaSession() == true) client?.play()
             else load(owner.state.value.copy(positionMs = 0))
@@ -191,7 +196,23 @@ internal class CastPlayback(
         }.onFailure { android.util.Log.w("CastPlayback", "Could not set Cast volume", it) }
     }
 
-    fun disconnect() = castContext.sessionManager.endCurrentSession(true)
+    fun disconnect() {
+        restoreSleepFadeVolume(session)
+        castContext.sessionManager.endCurrentSession(true)
+    }
+
+    /**
+     * A sleep fade that is still running owns an attenuated receiver level.
+     * Put the user's level back before the session disappears, otherwise the
+     * receiver keeps the faded volume as the baseline for the next connection.
+     */
+    private fun restoreSleepFadeVolume(target: CastSession?) {
+        val targetSession = target ?: return
+        if (session !== targetSession) return
+        val base = owner.castSleepFadeBaseVolume ?: return
+        runCatching { targetSession.setVolume(base.toDouble().coerceIn(0.0, 1.0)) }
+        owner.resetCastSleepFade()
+    }
 
     private fun updateState() {
         val remote = client ?: return
@@ -200,6 +221,9 @@ internal class CastPlayback(
         owner.updateCastState(remote.isPlaying, remote.isBuffering,
             remote.approximateStreamPosition, remote.streamDuration,
             remote.mediaStatus?.playbackRate?.toFloat() ?: 1f)
+        if (remote.playerState == MediaStatus.PLAYER_STATE_PAUSED) {
+            owner.onCastPlaybackPaused()
+        }
         if (remote.playerState == MediaStatus.PLAYER_STATE_IDLE) {
             when (remote.idleReason) {
                 MediaStatus.IDLE_REASON_FINISHED -> {
@@ -216,6 +240,9 @@ internal class CastPlayback(
 
     private fun detach(endedSession: CastSession) {
         if (session !== endedSession) return
+        // onSessionEnding normally restored already; keep this as a fallback
+        // for resume failures, which end the session without that callback.
+        restoreSleepFadeVolume(endedSession)
         loadJob?.cancel()
         client?.unregisterCallback(callback)
         client?.removeProgressListener(progress)
