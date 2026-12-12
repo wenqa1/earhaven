@@ -35,6 +35,34 @@ class SleepTimerTest {
     }
 
     @Test
+    fun `shuffled last item wins over the physical last index`() {
+        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = true))).isFalse()
+        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 1, shuffle = true))).isTrue()
+        assertThat(queueEnd.shouldPauseAtQueueEnd(endedPlayer(index = 2, shuffle = false))).isTrue()
+    }
+
+    @Test
+    fun `an exhausted retry skips failed successors without replaying earlier songs`() {
+        val actualShuffleOrder = listOf(2, 0, 3, 1)
+        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 0) { it != 3 }).isEqualTo(1)
+        assertThat(queueEndSuccessor(actualShuffleOrder, failedIndex = 1) { true }).isNull()
+        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { true }).isEqualTo(3)
+        assertThat(queueEndSuccessor(0..3, failedIndex = 2) { it < 2 }).isNull()
+    }
+
+    @Test
+    fun `only an active queue timer can consume an end callback`() {
+        val atEnd = endedPlayer(index = 2)
+        assertThat(countdown.shouldPauseAtQueueEnd(atEnd)).isFalse()
+        assertThat(null.shouldPauseAtQueueEnd(atEnd)).isFalse()
+        every { atEnd.playWhenReady } returns false
+        assertThat(queueEnd.shouldPauseAtQueueEnd(atEnd)).isFalse()
+        every { atEnd.playWhenReady } returns true
+        every { atEnd.playbackState } returns Player.STATE_READY
+        assertThat(queueEnd.shouldPauseAtQueueEnd(atEnd)).isFalse()
+    }
+
+    @Test
     fun `single-track repeat stops after one pass then restores the loop`() {
         // While armed, the engine loops nowhere; finishing the track pauses.
         assertThat(stopAfterTrack.effectiveRepeatMode(Player.REPEAT_MODE_ONE)).isEqualTo(Player.REPEAT_MODE_OFF)
