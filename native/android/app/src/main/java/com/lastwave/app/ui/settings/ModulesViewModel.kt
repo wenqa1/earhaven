@@ -1,8 +1,10 @@
 package com.lastwave.app.ui.settings
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.R
 import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.plugin.InstalledProviderModule
 import com.lastwave.app.data.plugin.ModuleInstallResult
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.lastwave.app.data.lossless.LosslessMusicApi
 import com.lastwave.app.data.lossless.NativeSecrets
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
 /**
@@ -31,6 +34,7 @@ class ModulesViewModel @Inject constructor(
     private val settingsPreferences: SettingsPreferences,
     private val nativeSecrets: NativeSecrets,
     private val losslessMusicApi: LosslessMusicApi,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val refreshTick = MutableStateFlow(0)
@@ -87,6 +91,11 @@ class ModulesViewModel @Inject constructor(
         val trimmed = com.lastwave.app.data.addon.AddonClient.normalizeBase(rawUrl)
         if (trimmed.isBlank()) {
             _notice.value = "Addon URL cannot be empty"
+            return
+        }
+        // Only the NAS music module may use cleartext HTTP; addons must be https.
+        if (com.lastwave.app.data.addon.AddonClient.requiresHttps(trimmed)) {
+            _notice.value = context.getString(R.string.mod_addon_https_required)
             return
         }
         viewModelScope.launch {
@@ -161,6 +170,13 @@ class ModulesViewModel @Inject constructor(
     fun testAddon(id: String) {
         val addon = httpAddons.value.firstOrNull { it.id == id } ?: return
         if (addon.url.isBlank()) return
+        if (com.lastwave.app.data.addon.AddonClient.requiresHttps(addon.url)) {
+            val reason = context.getString(R.string.mod_addon_https_required)
+            _addonHealthMap.value = _addonHealthMap.value + (id to com.lastwave.app.data.addon.AddonHealth.Rejected(reason))
+            _addonHealth.value = com.lastwave.app.data.addon.AddonHealth.Rejected(reason)
+            _notice.value = "${addon.name}: $reason"
+            return
+        }
         viewModelScope.launch {
             _busy.value = true
             try {
@@ -185,6 +201,12 @@ class ModulesViewModel @Inject constructor(
         } else {
             val current = addonUrl.value
             if (current.isNullOrBlank()) return
+            if (com.lastwave.app.data.addon.AddonClient.requiresHttps(current)) {
+                val reason = context.getString(R.string.mod_addon_https_required)
+                _addonHealth.value = com.lastwave.app.data.addon.AddonHealth.Rejected(reason)
+                _notice.value = reason
+                return
+            }
             viewModelScope.launch {
                 _busy.value = true
                 try {

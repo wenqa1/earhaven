@@ -240,10 +240,14 @@ class LastWaveJamViewModel @Inject constructor(
         }
     }
 
-    fun setCustomServerUrl(url: String) {
+    /** @return false when a cleartext `ws://` / `http://` address was refused. */
+    fun setCustomServerUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (JamRepository.isCleartextServerUrl(trimmed)) return false
         viewModelScope.launch {
-            settingsPreferences.setJamServerUrl(url)
+            settingsPreferences.setJamServerUrl(trimmed)
         }
+        return true
     }
 
     fun resetServerUrl() {

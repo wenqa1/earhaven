@@ -1,7 +1,11 @@
 package com.lastwave.app.data.jam
 
+import android.content.Context
 import android.util.Log
+import com.lastwave.app.R
 import com.lastwave.app.data.local.SettingsPreferences
+import com.lastwave.app.util.AppLocaleManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -82,10 +86,21 @@ sealed interface RemotePlaybackEvent {
 class JamRepository @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val settingsPreferences: SettingsPreferences,
+    @ApplicationContext private val context: Context,
 ) {
     companion object {
         private const val TAG = "EarHavenJam"
         const val DEFAULT_JAM_SERVER_WS = ""
+
+        /**
+         * Jam rooms must travel over TLS. `ws://` (and `http://`, which OkHttp
+         * upgrades to a cleartext WebSocket) are refused before any request.
+         */
+        fun isCleartextServerUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            return trimmed.startsWith("ws://", ignoreCase = true) ||
+                trimmed.startsWith("http://", ignoreCase = true)
+        }
     }
 
     private val json = Json {
@@ -126,6 +141,10 @@ class JamRepository @Inject constructor(
      */
     suspend fun fetchRoomCounts(): Map<String, Int> = withContext(Dispatchers.IO) {
         if (serverUrl.isBlank()) return@withContext emptyMap()
+        if (isCleartextServerUrl(serverUrl)) {
+            Log.w(TAG, "Refusing cleartext Jam room counts (wss required)")
+            return@withContext emptyMap()
+        }
         try {
             val httpUrl = serverUrl
                 .replaceFirst("wss://", "https://")
@@ -168,6 +187,11 @@ class JamRepository @Inject constructor(
      */
     fun inviteLink(code: String): String {
         if (serverUrl.isBlank()) return ""
+        // Never share a cleartext invite page for a server we refuse to use.
+        if (isCleartextServerUrl(serverUrl)) {
+            Log.w(TAG, "Refusing cleartext Jam invite link (wss required)")
+            return ""
+        }
         val base = serverUrl
             .replaceFirst("wss://", "https://")
             .replaceFirst("ws://", "http://")
@@ -317,6 +341,14 @@ class JamRepository @Inject constructor(
 
     private fun connectAndExecute(targetCode: String? = null, action: () -> Unit) {
         disconnect()
+        if (isCleartextServerUrl(serverUrl)) {
+            Log.w(TAG, "Refusing cleartext Jam server connection (wss required)")
+            pendingAction = null
+            _sessionState.value = JamSessionState.Error(
+                AppLocaleManager.wrap(context).getString(R.string.jam_secure_server_required)
+            )
+            return
+        }
         val request = runCatching { Request.Builder().url(serverUrl).build() }.getOrNull()
         if (request == null) {
             _sessionState.value = JamSessionState.Error("Configure a room server first")

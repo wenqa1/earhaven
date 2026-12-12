@@ -437,6 +437,15 @@ internal data class ParsedDashManifest(
 
 internal fun TrackDownloadManager.parseTidalDashManifest(baseUrl: String): ParsedDashManifest? = runCatching {
         val trimmed = baseUrl.trim()
+        // The app-level network config allows cleartext only for the FnOS module;
+        // DASH manifests and their segments stay on TLS (see #110).
+        if (trimmed.startsWith("http://", ignoreCase = true)) {
+            android.util.Log.w(
+                "TrackDownloadManager",
+                "Refusing DASH manifest over cleartext HTTP (HTTPS required)",
+            )
+            return@runCatching null
+        }
         val xmlStr = when {
             trimmed.startsWith("data:application/dash+xml") -> {
                 if (trimmed.contains("base64,")) {
@@ -447,7 +456,7 @@ internal fun TrackDownloadManager.parseTidalDashManifest(baseUrl: String): Parse
                 }
             }
             trimmed.startsWith("<?xml") || trimmed.startsWith("<MPD") -> trimmed
-            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> {
+            trimmed.startsWith("https://") -> {
                 if (trimmed.contains(".mpd", ignoreCase = true) || trimmed.contains("dash", ignoreCase = true)) {
                     val req = Request.Builder().url(trimmed).get().build()
                     downloadClient.newCall(req).execute().use { resp ->
@@ -473,7 +482,7 @@ internal fun TrackDownloadManager.parseTidalDashManifest(baseUrl: String): Parse
 
         val baseMatch = Regex("""<BaseURL[^>]*>([^<]+)</BaseURL>""", RegexOption.IGNORE_CASE).find(xmlStr)
         val baseUrlPrefix = baseMatch?.groupValues?.get(1)?.trim()?.replace("&amp;", "&")
-            ?: if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            ?: if (trimmed.startsWith("https://", ignoreCase = true)) {
                 trimmed.substringBeforeLast('/') + "/"
             } else null
         if (!baseUrlPrefix.isNullOrBlank()) {
@@ -492,10 +501,18 @@ internal fun TrackDownloadManager.parseTidalDashManifest(baseUrl: String): Parse
                 }
             }
         }
-        if (!initUrl.startsWith("http://", ignoreCase = true) && !initUrl.startsWith("https://", ignoreCase = true)) {
+        if (!initUrl.startsWith("https://", ignoreCase = true)) {
+            android.util.Log.w(
+                "TrackDownloadManager",
+                "Refusing DASH init segment without HTTPS (cleartext not allowed)",
+            )
             return@runCatching null
         }
-        if (!mediaTemplate.startsWith("http://", ignoreCase = true) && !mediaTemplate.startsWith("https://", ignoreCase = true)) {
+        if (!mediaTemplate.startsWith("https://", ignoreCase = true)) {
+            android.util.Log.w(
+                "TrackDownloadManager",
+                "Refusing DASH media segment without HTTPS (cleartext not allowed)",
+            )
             return@runCatching null
         }
 
@@ -563,6 +580,17 @@ internal suspend fun TrackDownloadManager.downloadDashSegmentsToTempFile(
         headers: Map<String, String>,
         target: File,
     ): DashFetchResult = withContext(Dispatchers.IO) {
+        // Defense in depth: parsing already refuses cleartext manifests, and a
+        // manifest must never make this path issue a plain-HTTP request.
+        if (initUrl.startsWith("http://", ignoreCase = true) ||
+            mediaTemplate.startsWith("http://", ignoreCase = true)
+        ) {
+            android.util.Log.w(
+                "TrackDownloadManager",
+                "Refusing cleartext DASH segment download (HTTPS required)",
+            )
+            throw DownloadProtocolException("DASH segment URL must use HTTPS")
+        }
         val totalParts = segmentCount + 1
         var completedParts = 0
         var totalBytesWritten = 0L
@@ -605,6 +633,13 @@ internal suspend fun TrackDownloadManager.downloadDashSegmentsToTempFile(
                 val segUrl = mediaTemplate.replace(Regex("""\${'$'}Number(?:%0(\d+)d)?\${'$'}""")) { m ->
                     val pad = m.groupValues.getOrNull(1)?.toIntOrNull()
                     if (pad != null) segIndex.toString().padStart(pad, '0') else segIndex.toString()
+                }
+                if (segUrl.startsWith("http://", ignoreCase = true)) {
+                    android.util.Log.w(
+                        "TrackDownloadManager",
+                        "Refusing cleartext DASH segment (HTTPS required)",
+                    )
+                    throw DownloadProtocolException("DASH segment URL must use HTTPS")
                 }
                 val segReq = Request.Builder()
                     .url(segUrl)

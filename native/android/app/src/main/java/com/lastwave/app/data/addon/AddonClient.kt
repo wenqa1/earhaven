@@ -15,13 +15,19 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+/** A user-supplied addon base URL asked for cleartext HTTP, which addons never use. */
+class AddonHttpsRequiredException : IllegalArgumentException("Addon URL must use https")
+
 /**
- * Client for speaking to an Addon server over HTTP.
+ * Client for speaking to an Addon server over HTTPS.
  *
  * Implements the standard Addon HTTP protocol:
  *  - /manifest.json
  *  - /search?q=...&quality=...&atmos=...
  *  - /stream/{id}?quality=...&atmos=...
+ *
+ * Only the FnOS music module may use plain HTTP (see #109); every addon request
+ * is rejected before it leaves the app when the base URL is `http://`.
  */
 class AddonClient(
     rawBaseUrl: String,
@@ -33,6 +39,12 @@ class AddonClient(
     private val nativeSecrets: NativeSecrets? = null,
 ) {
     val baseUrl: String = normalizeBase(rawBaseUrl)
+
+    /** Cleartext addon traffic is refused; only the FnOS module keeps http. */
+    private val usesCleartextBase: Boolean = baseUrl.startsWith("http://", ignoreCase = true)
+
+    private fun cleartextFailure(): AddonHttpsRequiredException? =
+        if (usesCleartextBase) AddonHttpsRequiredException() else null
 
     private val json = Json {
         isLenient = true
@@ -72,6 +84,7 @@ class AddonClient(
 
     suspend fun manifest(): Result<AddonManifest> = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) return@withContext Result.failure(IllegalArgumentException("Empty addon URL"))
+        cleartextFailure()?.let { return@withContext Result.failure(it) }
         val url = if (baseUrl.endsWith("/manifest.json")) baseUrl else "$baseUrl/manifest.json"
         try {
             val reqBuilder = Request.Builder().url(url).get()
@@ -104,6 +117,7 @@ class AddonClient(
         warmTarget: String? = null,
     ): Result<List<AddonTrack>> = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) return@withContext Result.failure(IllegalArgumentException("Empty addon URL"))
+        cleartextFailure()?.let { return@withContext Result.failure(it) }
         val q = query.trim()
         if (q.isBlank()) return@withContext Result.success(emptyList())
 
@@ -180,6 +194,10 @@ class AddonClient(
      */
     suspend fun prewarm(trackId: String, quality: String, atmos: Boolean): Boolean = withContext(Dispatchers.IO) {
         val cleanId = trackId.trim()
+        if (usesCleartextBase) {
+            Log.w(TAG, "Refusing cleartext addon prewarm (https required)")
+            return@withContext false
+        }
         if (baseUrl.isBlank() || cleanId.isBlank()) return@withContext false
         val url = "$baseUrl/prewarm/$cleanId?quality=$quality&atmos=${if (atmos) "auto" else "none"}"
         try {
@@ -203,6 +221,7 @@ class AddonClient(
         isDownload: Boolean = false,
     ): Result<AddonStream> = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) return@withContext Result.failure(IllegalArgumentException("Empty addon URL"))
+        cleartextFailure()?.let { return@withContext Result.failure(it) }
         val cleanId = trackId.trim()
         if (cleanId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Empty track id"))
 
@@ -259,6 +278,10 @@ class AddonClient(
 
     suspend fun health(): AddonHealth = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) return@withContext AddonHealth.Rejected("Addon URL cannot be empty")
+        if (usesCleartextBase) {
+            Log.w(TAG, "Refusing cleartext addon health check (https required)")
+            return@withContext AddonHealth.Rejected(HTTPS_REQUIRED_REASON)
+        }
         manifest().fold(
             onSuccess = { m ->
                 val info = listOfNotNull(
@@ -279,6 +302,11 @@ class AddonClient(
 
     companion object {
         private const val TAG = "AddonClient"
+        internal const val HTTPS_REQUIRED_REASON = "HTTPS required"
+
+        /** True when [rawBaseUrl] resolves to cleartext HTTP, which addons must not use. */
+        fun requiresHttps(rawBaseUrl: String): Boolean =
+            normalizeBase(rawBaseUrl).startsWith("http://", ignoreCase = true)
 
         fun normalizeBase(raw: String): String {
             if (raw.isBlank()) return ""

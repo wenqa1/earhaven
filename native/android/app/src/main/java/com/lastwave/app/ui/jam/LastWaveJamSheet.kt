@@ -119,6 +119,7 @@ fun LastWaveJamSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val secureServerMessage = androidx.compose.ui.res.stringResource(R.string.jam_secure_server_required)
 
     val isDark = com.lastwave.app.ui.theme.LocalIsDarkTheme.current
     val LimeAccent = if (isDark) Color(0xFFC9FB00) else Color(0xFF2E6B12)
@@ -488,8 +489,15 @@ fun LastWaveJamSheet(
                             Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = {
-                                    viewModel.setCustomServerUrl(customServerUrlInput)
-                                    Toast.makeText(context, "Server URL saved", Toast.LENGTH_SHORT).show()
+                                    if (viewModel.setCustomServerUrl(customServerUrlInput)) {
+                                        Toast.makeText(context, "Server URL saved", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            secureServerMessage,
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(

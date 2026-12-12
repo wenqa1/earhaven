@@ -1,7 +1,6 @@
 package com.lastwave.app.data.lossless
 
 import com.lastwave.app.data.addon.HybridMediaServer
-import com.lastwave.app.data.addon.LoopbackHttpServer
 import com.lastwave.app.data.local.HttpAddonConfig
 import com.lastwave.app.data.local.MiscSettings
 import com.lastwave.app.data.local.SettingsPreferences
@@ -14,7 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -27,21 +30,25 @@ class SearchWarmCancellationTest {
         val started = CompletableDeferred<Unit>()
         val requests = AtomicInteger()
         val firstResponse = CountDownLatch(1)
-        val server = LoopbackHttpServer { socket ->
+        // Addon traffic must be https (#110), so the fake endpoint is an
+        // interceptor on the https URL instead of a cleartext loopback server.
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
             if (requests.incrementAndGet() == 1) {
                 started.complete(Unit)
                 check(firstResponse.await(10, TimeUnit.SECONDS))
             }
-            val body = "{\"tracks\":[]}".toByteArray()
-            LoopbackHttpServer.writeHeaders(socket, body.size)
-            socket.getOutputStream().write(body)
-            socket.getOutputStream().flush()
-        }
-        val http = OkHttpClient()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("{\"tracks\":[]}".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
         try {
             val settings = mockk<SettingsPreferences>()
             every { settings.settings } returns MutableStateFlow(MiscSettings(httpAddons = listOf(
-                HttpAddonConfig(url = "${server.url}/a/test-token", enabled = true),
+                HttpAddonConfig(url = "https://addon.example.test/a/test-token", enabled = true),
             )))
             val native = mockk<NativeSecrets>()
             every { native.signAddonRequest(any(), any()) } returns null
@@ -58,7 +65,6 @@ class SearchWarmCancellationTest {
             assertFalse(api.isCoolingDown)
         } finally {
             firstResponse.countDown()
-            server.close()
             http.dispatcher.executorService.shutdown()
             http.connectionPool.evictAll()
         }

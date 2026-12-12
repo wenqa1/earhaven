@@ -100,7 +100,7 @@ fun ModulesScreen(
             text = {
                 Column {
                     Text(
-                        "Enter the URL of your personal Addon service (e.g. http://10.0.2.2:8787/a/<token>/ or custom host):",
+                        "Enter the HTTPS URL of your personal Addon service (e.g. https://10.0.2.2:8787/a/<token>/ or custom host):",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
