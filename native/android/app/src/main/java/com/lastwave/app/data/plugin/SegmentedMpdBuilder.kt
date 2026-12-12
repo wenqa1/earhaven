@@ -25,6 +25,9 @@ object SegmentedMpdBuilder {
         val s = descriptor.stream
         val baseUrl = baseUrlOverride?.takeIf { it.isNotBlank() } ?: s.baseUrl
         require(baseUrl.isNotBlank()) { "Segmented descriptor missing baseUrl" }
+        // #110: a cleartext CDN base would make every init/media chunk a plain
+        // HTTP request once DashMediaSource resolves this <BaseURL>.
+        SegmentedDashHttpsGuard.requireHttpsUrl(baseUrl)
         require(s.segments.isNotEmpty()) { "Segmented descriptor has no segments" }
 
         val mime = s.mimeType.ifBlank { "audio/mp4" }

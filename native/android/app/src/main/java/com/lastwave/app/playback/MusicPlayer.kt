@@ -79,6 +79,8 @@ import androidx.media3.extractor.ts.AdtsExtractor
 import com.lastwave.app.R
 import com.lastwave.app.data.download.Fmp4IndexBuilder
 import com.lastwave.app.data.videoimport.LocalVideoUriPermissions
+import com.lastwave.app.data.plugin.DashHttpsRequiredException
+import com.lastwave.app.data.plugin.SegmentedDashHttpsGuard
 import com.lastwave.app.data.plugin.SegmentedMpdBuilder
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -1717,7 +1719,11 @@ class MusicPlayer @Inject constructor(
         val defaultFactory = DefaultMediaSourceFactory(appContext, extractorsFactory)
             .setDataSourceFactory(dataSourceFactory)
             .setDrmSessionManagerProvider(drmProvider)
-        val dashFactory = DashMediaSource.Factory(dataSourceFactory)
+        val dashFactory = DashMediaSource.Factory(
+            // #110: no cleartext manifest/init/media fetch, even for an MPD file
+            // generated before the guard existed.
+            SegmentedDashHttpsGuard.httpsOnlyDataSourceFactory(dataSourceFactory),
+        )
             .setManifestParser(com.lastwave.app.data.plugin.AlacDashManifestParser())
             .setDrmSessionManagerProvider(drmProvider)
 
@@ -6187,6 +6193,8 @@ class MusicPlayer @Inject constructor(
      *  text is for logs only: it names internal ids and resolver stages. */
     internal fun playbackFailureMessage(error: Throwable): String {
         val messageRes = when {
+            SegmentedDashHttpsGuard.isHttpsRequiredFailure(error) ->
+                R.string.playback_dash_https_required
             isNetworkException(error) -> R.string.playback_offline_unavailable
             isExplicitlyUnplayableFailure(error) || isUnsupportedMediaFailure(error) ->
                 R.string.playback_track_unavailable
@@ -6344,8 +6352,15 @@ class MusicPlayer @Inject constructor(
         }
         var descriptor = finalDesc
         val s = descriptor.stream
+        // A cleartext base is refused by the #110 guard; fall through to
+        // streaming instead of surfacing a player crash.
+        val offlineMpdUri = try {
+            segBridge.mpdUriForBase(descriptor, targetUrl)
+        } catch (_: DashHttpsRequiredException) {
+            return null
+        }
         return ResolvedStream(
-            url = segBridge.mpdUriForBase(descriptor, targetUrl).toString(),
+            url = offlineMpdUri.toString(),
             mimeType = MimeTypes.APPLICATION_MPD,
             bitrateKbps = s.bandwidth.takeIf { it > 0 }?.div(1000),
             audioCodec = segBridge.audioBadge(descriptor),
@@ -7157,6 +7172,9 @@ class MusicPlayer @Inject constructor(
                 }
             }
             val xml = SegmentedMpdBuilder.sanitizeMpdXml(rawXml)
+            // #110: an addon-supplied MPD must not smuggle cleartext segment
+            // URLs into the local manifest the player is about to load.
+            SegmentedDashHttpsGuard.requireHttpsManifest(xml)
             // Content-addressed manifest: a re-resolve (expiry refresh, error
             // retry) must never overwrite the file a playing item is still
             // opening/reading. A torn or swapped manifest corrupts the DASH

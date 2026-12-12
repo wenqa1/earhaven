@@ -11,6 +11,7 @@ class NetworkGuardStringResourcesTest {
     private val keys = mapOf(
         "mod_addon_https_required" to "https://",
         "jam_secure_server_required" to "wss://",
+        "playback_dash_https_required" to "https://",
     )
 
     @Test

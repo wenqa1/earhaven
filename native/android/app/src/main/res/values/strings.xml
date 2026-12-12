@@ -1010,6 +1010,7 @@
     <string name="playback_no_connection">No internet connection. Tap play to retry.</string>
     <string name="playback_interrupted">Playback interrupted. Tap play to retry.</string>
     <string name="playback_load_failed">Couldn’t load this track. Tap play to retry.</string>
+    <string name="playback_dash_https_required">This stream needs a secure connection (https://). Plain http playback is not allowed.</string>
     <string name="playback_track_unavailable">This track can’t be played right now.</string>
     <string name="playback_offline_unavailable">This track isn’t available offline.</string>
     <string name="local_audio_playback_failed">Couldn’t play this file. Check that it’s still available and its format is supported.</string>
