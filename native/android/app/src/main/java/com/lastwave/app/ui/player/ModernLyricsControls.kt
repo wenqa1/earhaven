@@ -107,6 +107,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import com.lastwave.app.R
 import com.lastwave.app.ui.theme.LocalLiquidGlass
@@ -700,6 +702,16 @@ internal fun ModernLyricsControls(
                     )
                 }
 
+                // The lyrics page's transport button names its state like the
+                // main player button (#82 P1-1, P2-1): buffering shows only a
+                // spinner, so the name must come from the button itself.
+                val playPauseCd = playPauseContentDescription(
+                    isBuffering = state.isBuffering,
+                    isPlaying = state.isPlaying,
+                    bufferingLabel = stringResource(R.string.player_buffering_cd),
+                    playLabel = stringResource(R.string.pd_play),
+                    pauseLabel = stringResource(R.string.earhaven_player_pause),
+                )
                 val playInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = hapticClick(if (state.isPlaying) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn, player::togglePlayPause),
@@ -708,7 +720,8 @@ internal fun ModernLyricsControls(
                         .size(56.dp)
                         .clip(CircleShape)
                         .liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.FloatingControls, interactionSource = playInteraction)
-                        .background(liquidGlassContainerColor(Color.White.copy(alpha = 0.18f))),
+                        .background(liquidGlassContainerColor(Color.White.copy(alpha = 0.18f)))
+                        .semantics { contentDescription = playPauseCd },
                 ) {
                     if (state.isBuffering) {
                         ExpressiveInlineLoadingIndicator(
@@ -717,7 +730,9 @@ internal fun ModernLyricsControls(
                             strokeWidth = 2.5.dp,
                         )
                     } else {
-                        AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(28.dp))
+                        // The button carries the state label above; muting the
+                        // icon avoids a duplicate "Pause, Pause" read.
+                        AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(28.dp), contentDescription = null)
                     }
                 }
 
