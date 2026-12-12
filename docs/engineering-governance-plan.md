@@ -226,6 +226,7 @@ lint {
   - **补齐 GPL-3.0 §5(d)（分发物须随附许可证副本与法律声明）**：当前只有 `SettingsScreen.kt:2249` 一个 "Source Code" 链接（指向仓库 URL），**缺完整法律声明**——既没有"本程序按 GPL-3.0 分发、不附带任何担保"的声明，也没有指向应用内可读的许可证全文。需在设置页"关于"区块加入：程序名/版本、版权声明（含上游 LastWave Authors）、GPL-3.0 分发声明与无担保声明、指向源码获取处（现有链接即可）、许可证全文入口（把 `LICENSE` 内置为可滚动页面或资源）。
   - **不做的事**：不走"彻底重做文件头 / 改版权人"。评审已判定不合规——GPL 是**许可**不是**版权转让**，改 `Copyright` 行为自己的名字是虚假归属；上游有 55 位贡献者、wenqa1 在上游 0 提交，没有任何权利把版权人改成 EarHaven 相关方。
   - `presence/*.kt` 被 B3（T3.1）整体删除后只剩 26 个文件需要处理；若 B6 在 B3 之后执行，以 `git grep -l "Copyright (C) 2026 LastWave Authors"` 的实际结果为准。
+  - **完成状态（PR #__PR_NUMBER__）**：以 B3 后的实际文件集为准，共 **27 个**文件（26 个原有文件 + 新增的 `playback/SleepFade.kt`）。27 个文件均保留 `Copyright (C) 2026 LastWave Authors` 原文，逐文件加入 `Modifications: <实际修改> 2026-12`，并把 `This file is part of LastWave` 改为 `Originally part of LastWave, modified for EarHaven`。设置页「关于」新增版权、GPL-3.0-only 分发与无担保声明，以及 `assets/licenses/GPL-3.0.txt` 的滚动全文入口；README 致谢与上游署名未改动。
 - **T6.6 README 与文档的致谢段**：`README.md:66` 的"感谢 LastWave Native 项目及其贡献者"**保留**。GPL-3.0 的归属要求需要它。
 - **T6.7 iOS 侧对齐**：iOS 已是 `com.pcxx.earhaven.ios`，与 Android 新的 `com.pcxx.earhaven` 不冲突，无需改动。
 
@@ -319,7 +320,7 @@ lint {
 | T6.2 | 类名 / 常量 / 字符串键去 LastWave 化 | B6 | 重构 | L |
 | T6.3 | 日志 tag 与偏好文件名去 LastWave 化（含旧值兼容读） | B6 | 重构 | M |
 | T6.4 | 清理用户可见文案中的 LastWave 残留 | B6 | 修复 | S |
-| T6.5 | GPL 合规：保留上游版权行 + 修改声明 + §5(a)/§5(d) 补齐 | B6 | 合规 | M |
+| T6.5 | GPL 合规：保留上游版权行 + 修改声明 + §5(a)/§5(d) 补齐（PR #__PR_NUMBER__ 已完成） | B6 | 合规 | M |
 | T6.6 | 保留 README 致谢（不改） | B6 | 合规 | XS |
 | T6.7 | 核对 iOS 包名无需改动 | B6 | 核对 | XS |
 | T7.1 | `MusicPlayer.kt` 分 5 批拆分 | B7 | 重构 | XL |

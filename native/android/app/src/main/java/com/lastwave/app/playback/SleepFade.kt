@@ -3,7 +3,9 @@
  *
  * SPDX-License-Identifier: GPL-3.0-only
  *
- * This file is part of LastWave.
+ * Originally part of LastWave, modified for EarHaven.
+ *
+ * Modifications: added sleep-timer fade-out before pause 2026-12
  *
  * LastWave is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
