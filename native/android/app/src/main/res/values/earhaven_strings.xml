@@ -309,4 +309,13 @@
     <string name="player_seek_cd">Playback position</string>
     <string name="player_seek_state">%1$s / %2$s</string>
     <string name="player_duration_unknown">Unknown duration</string>
+    <!-- GPL-3.0 §5(d): distribution notice, copyright and in-app license text. -->
+    <string name="earhaven_about_license_section">License &amp; copyright</string>
+    <string name="earhaven_about_based_on">EarHaven is a modified version of LastWave.</string>
+    <string name="earhaven_about_copyright">Copyright (C) 2026 LastWave Authors</string>
+    <string name="earhaven_about_license_notice">This program is free software distributed under the GNU General Public License, version 3 only (GPL-3.0-only).</string>
+    <string name="earhaven_about_warranty_notice">This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.</string>
+    <string name="earhaven_about_license_title">GNU General Public License v3.0</string>
+    <string name="earhaven_about_license_sub">Read the full license text</string>
+    <string name="earhaven_about_license_load_error">Could not load the license text.</string>
 </resources>

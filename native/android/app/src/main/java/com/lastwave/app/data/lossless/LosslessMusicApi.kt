@@ -724,9 +724,13 @@ class LosslessMusicApi @Inject constructor(
     }
 
     suspend fun getAllEnabledCredentials(): List<BackendCredentials> =
-        settingsPreferences.settings.first().enabledHttpAddons.map {
-            BackendCredentials(baseUrl = AddonClient.normalizeBase(it.url), apiKey = "addon", isAddon = true)
-        }
+        settingsPreferences.settings.first().enabledHttpAddons
+            // Cleartext addon entries saved before the network guard are inert,
+            // not silently downgraded to https (see #110).
+            .filterNot { AddonClient.requiresHttps(it.url) }
+            .map {
+                BackendCredentials(baseUrl = AddonClient.normalizeBase(it.url), apiKey = "addon", isAddon = true)
+            }
 
     suspend fun getCredentials(): BackendCredentials? = withContext(Dispatchers.IO) {
         getAllEnabledCredentials().firstOrNull()

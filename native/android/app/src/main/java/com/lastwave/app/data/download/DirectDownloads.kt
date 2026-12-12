@@ -13,6 +13,7 @@ import android.os.Environment
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.lastwave.app.R
+import com.lastwave.app.data.videoimport.selectVideoAudioTrack
 import com.lastwave.app.util.AppLocaleManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -46,6 +47,7 @@ internal data class DirectDownloadMedia(
     val mime: String,
     val extension: String,
     val canImportVideo: Boolean = false,
+    val canConvertToMp3: Boolean = false,
 )
 
 internal data class DirectDownloadTask(
@@ -103,10 +105,32 @@ class DirectDownloadInspector @Inject constructor(@ApplicationContext private va
                 extractor.selectTrack(track)
                 hasSamples
             }
-            return DirectDownloadMedia(kind, mime, directDownloadExtension(mime, kind), canImportVideo)
+            val canConvertToMp3 = video >= 0 && hasConvertibleAudio(uri)
+            return DirectDownloadMedia(
+                kind = kind,
+                mime = mime,
+                extension = directDownloadExtension(mime, kind),
+                canImportVideo = canImportVideo,
+                canConvertToMp3 = canConvertToMp3,
+            )
         } finally {
             extractor.release()
             retriever.release()
+        }
+    }
+
+    private fun hasConvertibleAudio(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            selectVideoAudioTrack(extractor)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } finally {
+            extractor.release()
         }
     }
 

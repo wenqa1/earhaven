@@ -734,6 +734,7 @@
     <string name="settings_jam_title">EarHaven Jam</string>
     <string name="earhaven_room_invite">Join my listening room in EarHaven. Room code: %1$s</string>
     <string name="settings_jam_sub">Listen together in real-time \u2022 Host or join with code</string>
+    <string name="jam_secure_server_required">Jam needs a secure WebSocket (wss://). Ask the host for a wss:// server address.</string>
 
     <!-- Playlists screen -->
     <string name="pl_sort_newest">Newest first</string>
@@ -1047,6 +1048,7 @@
 
     <!-- Provider modules screen -->
     <string name="mod_addon_url">Addon URL</string>
+    <string name="mod_addon_https_required">Addon URL must start with https://. Plain http:// is not allowed.</string>
     <string name="mod_test_cd">Test connection</string>
     <string name="mod_edit_cd">Edit Addon URL</string>
     <string name="mod_remove_cd">Remove Addon</string>

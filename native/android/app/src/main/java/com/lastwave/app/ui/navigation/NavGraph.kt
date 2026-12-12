@@ -458,6 +458,9 @@ fun EarHavenNavHost(
         composable(Screen.WebDav.route) { backStackEntry ->
             com.lastwave.app.ui.webdav.WebDavScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
+                onConvertVideo = { reference ->
+                    navController.navigate(Screen.VideoAudioImport.createRoute(reference)) { launchSingleTop = true }
+                },
                 onImportVideo = { reference ->
                     navController.navigate(Screen.LocalVideoImport.remoteRoute(reference)) { launchSingleTop = true }
                 },
@@ -584,6 +587,9 @@ fun EarHavenNavHost(
         composable(Screen.DirectDownloads.route) { backStackEntry ->
             com.lastwave.app.ui.settings.DirectDownloadsScreen(
                 onBack = { navController.safePopBackStack(backStackEntry) },
+                onConvertVideo = { uri ->
+                    navController.navigate(Screen.VideoAudioImport.createRoute(uri.toString())) { launchSingleTop = true }
+                },
                 onImportVideo = { id ->
                     navController.navigate(Screen.LocalVideoImport.downloadRoute(id)) { launchSingleTop = true }
                 },

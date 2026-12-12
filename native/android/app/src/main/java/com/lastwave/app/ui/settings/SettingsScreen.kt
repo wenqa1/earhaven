@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Vibration
 import com.lastwave.app.data.local.CELLULAR_QUALITY_AUTO
 import com.lastwave.app.data.local.HiResStart
@@ -478,6 +479,7 @@ fun SettingsScreen(
     var showRecommendationSourceDialog by remember { mutableStateOf(false) }
     var showCookieLoginDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showLicenseSheet by remember { mutableStateOf(false) }
     var activeToggleDetail by remember { mutableStateOf<ToggleDetailInfo?>(null) }
     val currentLanguage = remember(misc.appLanguageTag) { AppLanguage.fromTag(misc.appLanguageTag) }
 
@@ -2184,6 +2186,27 @@ fun SettingsScreen(
                             )
                         }
 
+                        // GPL-3.0 §5(d): copyright, distribution and warranty
+                        // notice plus an in-app copy of the full license text.
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SectionLabel(stringResource(R.string.earhaven_about_license_section))
+                                LicenseNoticeCard()
+                                SettingsGroup(rowCount = 1) { _, position ->
+                                    SettingsActionCard(
+                                        icon = Icons.Filled.Description,
+                                        iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        title = stringResource(R.string.earhaven_about_license_title),
+                                        subtitle = stringResource(R.string.earhaven_about_license_sub),
+                                        onClick = { showLicenseSheet = true },
+                                        position = position,
+                                        isHighlighted = highlightedSettingId == "about.license",
+                                    )
+                                }
+                            }
+                        }
+
                         if (AppLanguage.SELECTABLE.size > 1) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2454,6 +2477,11 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { viewModel.confirmRestore(onBack) }) { Text(if (isPlaylistMirror) stringResource(R.string.earhaven_backup_import_playlist) else stringResource(R.string.common_restore)) } },
             dismissButton = { TextButton(onClick = viewModel::dismissRestoreConfirm) { Text(stringResource(R.string.common_cancel)) } },
         )
+    }
+
+    // -- GNU GPL-3.0 full text (Settings -> License) --
+    if (showLicenseSheet) {
+        LicenseTextSheet(onDismiss = { showLicenseSheet = false })
     }
 
     // -- App language picker (Settings -> Language) styled like reference screenshot --
