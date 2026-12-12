@@ -308,4 +308,13 @@
     <string name="player_seek_cd">播放进度</string>
     <string name="player_seek_state">%1$s / %2$s</string>
     <string name="player_duration_unknown">时长未知</string>
+    <!-- GPL-3.0 §5(d)：分发声明、版权声明与应用内许可证全文。 -->
+    <string name="earhaven_about_license_section">许可与版权</string>
+    <string name="earhaven_about_based_on">静听是 LastWave 的修改版本。</string>
+    <string name="earhaven_about_copyright">Copyright (C) 2026 LastWave Authors</string>
+    <string name="earhaven_about_license_notice">本程序为自由软件，按 GNU 通用公共许可证第 3 版（GPL-3.0-only）分发。</string>
+    <string name="earhaven_about_warranty_notice">本程序按“有用”的目的分发，但不附带任何担保，包括适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。</string>
+    <string name="earhaven_about_license_title">GNU 通用公共许可证第 3 版</string>
+    <string name="earhaven_about_license_sub">阅读完整许可证全文</string>
+    <string name="earhaven_about_license_load_error">无法加载许可证全文。</string>
 </resources>

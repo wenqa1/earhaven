@@ -11,6 +11,7 @@ import com.lastwave.app.data.download.DirectDownloadTask
 import com.lastwave.app.data.download.DirectMediaKind
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.localmusic.LocalMusicLibrary
+import com.lastwave.app.data.videoimport.VideoAudioConversion
 import com.lastwave.app.playback.MusicPlayer
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -28,6 +29,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.viewModelScope
 import org.junit.After
 import org.junit.Before
@@ -45,6 +47,7 @@ class DirectDownloadsViewModelTest {
     private val repository = mockk<DirectDownloadRepository>()
     private val library = mockk<LocalMusicLibrary>()
     private val player = mockk<MusicPlayer>(relaxed = true)
+    private val conversion = mockk<VideoAudioConversion>(relaxed = true)
     private val source = Uri.parse("content://downloads/11")
     private val task = DirectDownloadTask("task", "Song", "example.test", DirectDownloadStatus.COMPLETE,
         media = DirectDownloadMedia(DirectMediaKind.AUDIO, "audio/mpeg", "mp3"), importKey = "task-attempt-11")
@@ -58,7 +61,7 @@ class DirectDownloadsViewModelTest {
         coEvery { repository.tasks() } answers { tasks.value }
         coEvery { repository.completed(task.id) } returns (task to source)
         coEvery { repository.markImported(task.id, task.importKey) } returns Unit
-        viewModel = DirectDownloadsViewModel(RuntimeEnvironment.getApplication(), repository, library, player)
+        viewModel = DirectDownloadsViewModel(RuntimeEnvironment.getApplication(), repository, library, player, conversion)
         viewModel.observe()
     }
 
@@ -135,6 +138,51 @@ class DirectDownloadsViewModelTest {
         assertThat(viewModel.state.value.message).isNull()
         assertThat(viewModel.state.value.error).isEqualTo(R.string.direct_download_action_failed)
         assertThat(viewModel.state.value.busyId).isNull()
+    }
+
+    @Test
+    fun videoConversionOpensTheConversionEntryWithoutImporting() = runTest(dispatcher) {
+        val video = task.copy(media = DirectDownloadMedia(
+            DirectMediaKind.VIDEO, "video/mp4", "mp4", canImportVideo = true, canConvertToMp3 = true,
+        ))
+        coEvery { repository.completed(task.id) } returns (video to source)
+        coEvery { conversion.hasUnfinishedTask() } returns false
+        val event = async { viewModel.events.first() }
+
+        viewModel.convert(task.id)
+
+        assertThat(event.await()).isEqualTo(DirectDownloadEvent.Convert(source))
+        coVerify(exactly = 0) { repository.markImported(any(), any()) }
+        assertThat(viewModel.state.value.busyId).isNull()
+        assertThat(viewModel.state.value.error).isNull()
+    }
+
+    @Test
+    fun videoConversionIsBlockedWhileAnotherConversionIsUnfinished() = runTest(dispatcher) {
+        val video = task.copy(media = DirectDownloadMedia(
+            DirectMediaKind.VIDEO, "video/mp4", "mp4", canImportVideo = true, canConvertToMp3 = true,
+        ))
+        coEvery { repository.completed(task.id) } returns (video to source)
+        coEvery { conversion.hasUnfinishedTask() } returns true
+
+        viewModel.convert(task.id)
+
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_finish_current)
+        assertThat(withTimeoutOrNull(1) { viewModel.events.first() }).isNull()
+    }
+
+    @Test
+    fun videoWithoutAConvertibleAudioTrackCannotOpenTheConversionEntry() = runTest(dispatcher) {
+        val unsupported = task.copy(media = DirectDownloadMedia(
+            DirectMediaKind.VIDEO, "video/mp4", "mp4", canImportVideo = true,
+        ))
+        tasks.value = listOf(unsupported)
+        coEvery { repository.completed(task.id) } returns (unsupported to source)
+
+        viewModel.convert(task.id)
+
+        assertThat(viewModel.state.value.error).isEqualTo(R.string.video_audio_unsupported)
+        coVerify(exactly = 0) { conversion.hasUnfinishedTask() }
     }
 
     @Test

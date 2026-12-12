@@ -65,6 +65,35 @@ class WebDavViewModelTest {
     }
 
     @Test
+    fun videoEntriesExposeTheReferenceUsedByTheConversionEntry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = mockk<WebDavRepository>()
+        val root = "https://example.test/dav/".toHttpUrl()
+        val video = WebDavEntry(checkNotNull(root.resolve("video.mp4")), "Video", WebDavEntryKind.VIDEO)
+        val playableVideo = WebDavEntry(
+            checkNotNull(root.resolve("live.webm")), "Live", WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK,
+        )
+        val song = WebDavEntry(checkNotNull(root.resolve("song.mp3")), "Song", WebDavEntryKind.AUDIO)
+        val folderEntry = WebDavEntry(checkNotNull(root.resolve("sub/")), "Sub", WebDavEntryKind.FOLDER)
+        val playlist = WebDavPlaylist("test-connection", "My media")
+        val folder = WebDavFolder(playlist, root, listOf(video, playableVideo, song, folderEntry))
+        coEvery { repository.savedConnection() } returns WebDavConnectionInfo(root.toString(), "", playlist)
+        coEvery { repository.browse(null) } returns folder
+        val viewModel = WebDavViewModel(repository, mockk<MusicPlayer>())
+        try {
+            runCurrent()
+
+            assertThat(viewModel.videoReference(video)).isEqualTo("earhaven-webdav://test-connection/dav/video.mp4")
+            assertThat(viewModel.videoReference(playableVideo)).isEqualTo("earhaven-webdav://test-connection/dav/live.webm")
+            assertThat(viewModel.videoReference(song)).isNull()
+            assertThat(viewModel.videoReference(folderEntry)).isNull()
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun returningFromARefreshingFolderCancelsTheRequestAndShowsItsParent() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = mockk<WebDavRepository>()
