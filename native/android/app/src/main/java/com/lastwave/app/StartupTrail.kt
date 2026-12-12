@@ -121,15 +121,21 @@ object StartupTrail {
         }
     }
 
-    /** Closes the launch: records [stage] (first drawn frame by default) and
-     *  ends the `startup:coldStart` async slice with the total cold-start time. */
+    /** Closes the launch: records [stage] (first drawn frame by default) and,
+     *  once per [begin], ends the `startup:coldStart` async slice and records
+     *  the total cold-start time.
+     *
+     *  An activity recreated in the same process (for example after a locale
+     *  change calls `recreate()`) reaches its first pre-draw again. Only the
+     *  first frame after [begin] completes the cold start, so a recreation
+     *  adds no second `coldStart.complete` whose duration would include all
+     *  elapsed process uptime. */
     fun finish(stage: String = "activity.firstFrame") {
         mark(stage)
         val cookie = coldStartCookie
-        if (cookie >= 0) {
-            coldStartCookie = -1
-            runCatching { Trace.endAsyncSection(COLD_START_TRACE, cookie) }
-        }
+        if (cookie < 0) return
+        coldStartCookie = -1
+        runCatching { Trace.endAsyncSection(COLD_START_TRACE, cookie) }
         val total = totalSinceProcessStart(SystemClock.elapsedRealtime())
         android.util.Log.i(TAG, "stage=coldStart.complete totalMs=$total")
         appendTrail("coldStart.complete", "t=${total}ms")
