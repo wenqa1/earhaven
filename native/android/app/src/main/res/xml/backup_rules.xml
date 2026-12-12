@@ -9,6 +9,8 @@
     <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
     <exclude domain="sharedpref" path="earhaven_playback_session.xml" />
     <exclude domain="sharedpref" path="lastwave_playback_session.xml" />
+    <!-- Encrypted FnOS Music queue: private source, no-backup directory. -->
+    <exclude domain="root" path="no_backup/fn_music_queue" />
     <!-- Holds the Last.fm session and the ListenBrainz / Libre.fm credentials. -->
     <exclude domain="file" path="datastore/lastwave_prefs.preferences_pb" />
 </full-backup-content>
