@@ -44,24 +44,32 @@ final class EarHavenLaunchTests: XCTestCase {
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "EARHAVEN_UI_TEST_TONE_ID")
         app.launch()
-        waitForLabel(title, on: app.staticTexts["player.title"])
-        waitForLabel("已暂停", on: status)
-        waitForLabel(pausedPosition, on: position)
+        waitForRestoredPlayer(in: app, title: title, status: status, position: position, expectedPosition: pausedPosition)
 
         XCTAssertTrue(slider.isEnabled)
-        slider.adjust(toNormalizedSliderPosition: 0.80)
-        waitUntil(position, predicate: NSPredicate(format: "exists == YES AND label IN %@", ["0:15", "0:16", "0:17"]), timeout: 45)
+        let finalSeekFraction: CGFloat = 0.80
+        slider.adjust(toNormalizedSliderPosition: finalSeekFraction)
+        // 播放进度按媒体时间推进，慢速模拟器可能比媒体时长慢数倍。等待上限按“剩余播放时长 ×
+        // 允许的减速倍数 + 余量”计算，并以 45 秒作为兜底上限，不再使用固定值。
+        let remainingPlayback = Self.simulatorToneDuration * (1 - Double(finalSeekFraction))
+        let endTimeout = playbackWaitTimeout(remaining: remainingPlayback)
+        waitUntil(position, predicate: NSPredicate(format: "exists == YES AND label IN %@", ["0:15", "0:16", "0:17"]), timeout: endTimeout)
         toggle.tap()
-        // 模拟器较慢时音频推进与收尾写入会明显延迟，等待上限按同一比例放宽到 45 秒，断言条件不变。
-        waitForLabel("播放结束", on: status, timeout: 45)
-        waitForLabel("0:00", on: position, timeout: 45)
-        waitForLabel("0:00", on: persistedPosition, timeout: 45)
+        // 结束状态、播放位置与断点写入在同一轮询窗口内等待，避免三次串行等待叠加超时。
+        let finished = waitForAll([
+            (status, NSPredicate(format: "exists == YES AND label == %@", "播放结束")),
+            (position, NSPredicate(format: "exists == YES AND label == %@", "0:00")),
+            (persistedPosition, NSPredicate(format: "exists == YES AND label == %@", "0:00")),
+        ], timeout: endTimeout)
+        XCTAssertTrue(finished, "播放未在按播放时长计算的 \(endTimeout) 秒内结束")
+        // 严格断言保持不变：必须出现“播放结束”，位置与断点都必须归零。
+        XCTAssertEqual(status.label, "播放结束")
+        XCTAssertEqual(position.label, "0:00")
+        XCTAssertEqual(persistedPosition.label, "0:00")
 
         app.terminate()
         app.launch()
-        waitForLabel(title, on: app.staticTexts["player.title"])
-        waitForLabel("已暂停", on: status)
-        waitForLabel("0:00", on: position)
+        waitForRestoredPlayer(in: app, title: title, status: status, position: position, expectedPosition: "0:00")
     }
 
     func testSleepTimerRestoresCountdownAndStopsAtTrackEnd() {
@@ -198,6 +206,45 @@ final class EarHavenLaunchTests: XCTestCase {
             format: "exists == YES AND label IN %@", ["正在播放", "播放结束"]
         ))
         XCTAssertTrue(app.buttons[mp3].exists)
+    }
+
+    // 模拟器测试音由 LocalPlaybackLibrary.makeSimulatorFixture 生成，固定为 20 秒。
+    // 这里只用于把等待上限与真实播放时长关联，断言仍读取界面上的实际标签。
+    private static let simulatorToneDuration: TimeInterval = 20
+    // CI 抢占模拟器时，播放可能比媒体时长慢数倍；8 倍减速加 10 秒余量覆盖已观测到的约 5.5 倍。
+    private static let playbackSlowdownAllowance: Double = 8
+    private static let playbackWaitMargin: TimeInterval = 10
+    // 保留 45 秒作为兜底上限：真正卡死时仍会失败，不会无限等待。
+    private static let backstopTimeout: TimeInterval = 45
+
+    private func playbackWaitTimeout(remaining: TimeInterval) -> TimeInterval {
+        min(remaining * Self.playbackSlowdownAllowance + Self.playbackWaitMargin, Self.backstopTimeout)
+    }
+
+    /// 同时轮询多个界面条件，共用一个截止时间，避免串行等待把最坏耗时叠加。
+    @discardableResult
+    private func waitForAll(_ conditions: [(XCUIElement, NSPredicate)], timeout: TimeInterval) -> Bool {
+        let expectations = conditions.map { XCTNSPredicateExpectation(predicate: $0.1, object: $0.0) }
+        return XCTWaiter.wait(for: expectations, timeout: timeout) == .completed
+    }
+
+    /// 冷启动恢复比旧的 10 秒预算慢得多（CI 日志中出现过超过 10 秒才恢复的情况），
+    /// 因此把恢复条件合并轮询，仍以 45 秒为兜底上限，并在完成后保留严格断言。
+    private func waitForRestoredPlayer(
+        in app: XCUIApplication, title: String, status: XCUIElement,
+        position: XCUIElement, expectedPosition: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let titleElement = app.staticTexts["player.title"]
+        let restored = waitForAll([
+            (titleElement, NSPredicate(format: "exists == YES AND label == %@", title)),
+            (status, NSPredicate(format: "exists == YES AND label == %@", "已暂停")),
+            (position, NSPredicate(format: "exists == YES AND label == %@", expectedPosition)),
+        ], timeout: Self.backstopTimeout)
+        XCTAssertTrue(restored, "恢复后的播放器未在 \(Self.backstopTimeout) 秒内出现", file: file, line: line)
+        XCTAssertEqual(titleElement.label, title, file: file, line: line)
+        XCTAssertEqual(status.label, "已暂停", file: file, line: line)
+        XCTAssertEqual(position.label, expectedPosition, file: file, line: line)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
