@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Vibration
 import com.lastwave.app.data.local.musicHapticsConfig
+import com.lastwave.app.materialcolor.CorePalette
 import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
 import com.lastwave.app.playback.haptics.MusicHapticsIntensity
@@ -375,7 +376,7 @@ internal fun accentShades(hex: String): List<Color> {
     val argb = runCatching {
         android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")
     }.getOrDefault(0xFFE03030.toInt())
-    val core = com.google.android.material.color.utilities.CorePalette.of(argb)
+    val core = CorePalette.of(argb)
     return listOf(
         Color(core.a1.tone(24)), // dark container tone
         Color(core.a1.tone(45)), // medium tone
