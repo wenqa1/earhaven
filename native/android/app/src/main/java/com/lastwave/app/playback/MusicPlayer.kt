@@ -2451,7 +2451,11 @@ class MusicPlayer @Inject constructor(
         autoMixCoord.analysisInput = ::autoMixAnalysisInput
         autoMixCoord.deckSink = { deck -> playerToSink[deck]?.autoMixTaps }
         setupSpatializerListener()
-        runCatching { restorePlaybackSession() }.getOrElse { error ->
+        runCatching {
+            // Runs inside first composition (PlayerViewModel construction), so
+            // its cost lands directly in time-to-first-frame.
+            com.lastwave.app.StartupTrail.timed("session.restore") { restorePlaybackSession() }
+        }.getOrElse { error ->
             // A corrupt session or OEM media-stack failure must not become a
             // permanent launch-crash loop. Discard only the resumable session.
             android.util.Log.e("MusicPlayer", "Playback restore disabled", error)

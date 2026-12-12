@@ -145,15 +145,17 @@ class PlaylistRepository @Inject constructor(
     private val publicMirrorWriteMutex = Mutex()
     private val publicMirrorExportMutex = Mutex()
     private val startupSync = exportScope.async {
-        publicMirrorWriteMutex.withLock {
-            runCatching { publicMirror.restoreIfDatabaseEmpty() }
+        com.lastwave.app.StartupTrail.timedSuspend("library.mirrorRestore") {
+            publicMirrorWriteMutex.withLock {
+                runCatching { publicMirror.restoreIfDatabaseEmpty() }
+            }
+                .onSuccess { restored ->
+                    if (restored > 0) _changes.tryEmit(Unit)
+                }
+                .onFailure { error ->
+                    Log.e(TAG, "Playlist JSON startup sync failed; continuing with Room", error)
+                }
         }
-            .onSuccess { restored ->
-                if (restored > 0) _changes.tryEmit(Unit)
-            }
-            .onFailure { error ->
-                Log.e(TAG, "Playlist JSON startup sync failed; continuing with Room", error)
-            }
     }
     @Volatile private var startupSyncTimedOut = false
 
