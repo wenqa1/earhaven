@@ -255,8 +255,11 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
         if (hotSwapActive) return false
         // Podcast episodes are long-form speech: a crossfade would cut the
         // tail of an episode into the next one.
+        // Stop-after-track owns the item boundary: a crossfade (or an AutoMix
+        // blend) would start the next song before the timer can pause on the
+        // current one's tail.
         val crossfadeBlocked = !crossfadeEnabled || bitPerfectEnabled ||
-            autoMixCoordinator.get().isEnabled ||
+            autoMixCoordinator.get().isEnabled || pausesAtMediaItemEndForSleepTimer ||
             _state.value.current?.mediaType != MediaType.SONG
         if (crossfadeBlocked) {
             // finish a fade that was already running, otherwise isCrossfading
@@ -429,6 +432,7 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
 
     /** Swaps the standby in as the active player and starts the blend. */
     @MainThread
+    @OptIn(UnstableApi::class)
 internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         val outgoing = player
         val shuffleOrder = mutableListOf<Int>()
@@ -445,6 +449,7 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         }
         standby.shuffleModeEnabled = outgoing.shuffleModeEnabled
         standby.repeatMode = outgoing.repeatMode
+        standby.pauseAtEndOfMediaItems = outgoing.pauseAtEndOfMediaItems
         standby.playbackParameters = outgoing.playbackParameters
         overlapDurationMs = overlapMs
         outgoing.volume = localPlaybackVolume

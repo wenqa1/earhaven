@@ -69,6 +69,7 @@ internal fun DraggableSleepTimerOverlay(
     sleepTimerRemainingMs: Long?,
     sleepTimerDurationMs: Long?,
     sleepTimerAtQueueEnd: Boolean,
+    sleepTimerStopAfterTrack: Boolean,
     onCycleTimer: () -> Unit,
     onOpenTimer: () -> Unit,
     onCloseTimer: () -> Unit,
@@ -77,7 +78,8 @@ internal fun DraggableSleepTimerOverlay(
     var horizontalPosition by rememberSaveable { mutableStateOf(1f) }
     var verticalPosition by rememberSaveable { mutableStateOf(0.5f) }
     val closeTimer by rememberUpdatedState(onCloseTimer)
-    val showBadge = visible && (sleepTimerAtQueueEnd || sleepTimerRemainingMs != null)
+    val hasNonCountdownMode = sleepTimerAtQueueEnd || sleepTimerStopAfterTrack
+    val showBadge = visible && (hasNonCountdownMode || sleepTimerRemainingMs != null)
     AnimatedVisibility(
         visible = showBadge,
         enter = fadeIn(tween(250)) + scaleIn(tween(250)),
@@ -89,15 +91,18 @@ internal fun DraggableSleepTimerOverlay(
             val haptic = LocalHapticFeedback.current
 
             val remainingMs = sleepTimerRemainingMs ?: 0L
-            val badgeText = if (sleepTimerAtQueueEnd) stringResource(R.string.earhaven_timer_queue_badge)
-            else formatSleepTimerRemaining(remainingMs)
+            val badgeText = when {
+                sleepTimerStopAfterTrack -> stringResource(R.string.earhaven_timer_stop_after_track_badge)
+                sleepTimerAtQueueEnd -> stringResource(R.string.earhaven_timer_queue_badge)
+                else -> formatSleepTimerRemaining(remainingMs)
+            }
             val hasHours = remainingMs >= 3_600_000L
             val textStyle = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
             )
             val textMeasurer = rememberTextMeasurer()
-            val sample = if (sleepTimerAtQueueEnd) badgeText else if (hasHours) "8:88:88" else "88:88"
+            val sample = if (hasNonCountdownMode) badgeText else if (hasHours) "8:88:88" else "88:88"
             val labelSize = remember(textMeasurer, sample, textStyle) {
                 textMeasurer.measure(sample, style = textStyle, softWrap = false, maxLines = 1).size
             }
@@ -146,9 +151,12 @@ internal fun DraggableSleepTimerOverlay(
             val timerLabel = stringResource(R.string.menu_sleep_timer)
             val openLabel = stringResource(R.string.earhaven_timer_open)
             val cancelLabel = stringResource(R.string.earhaven_timer_cancel)
-            val actionLabel = if (sleepTimerAtQueueEnd) openLabel else stringResource(R.string.earhaven_timer_change)
-            val modeLabel = if (sleepTimerAtQueueEnd) stringResource(R.string.earhaven_timer_queue_active)
-            else stringResource(R.string.earhaven_timer_remaining, badgeText)
+            val actionLabel = if (hasNonCountdownMode) openLabel else stringResource(R.string.earhaven_timer_change)
+            val modeLabel = when {
+                sleepTimerStopAfterTrack -> stringResource(R.string.earhaven_timer_stop_after_track_active)
+                sleepTimerAtQueueEnd -> stringResource(R.string.earhaven_timer_queue_active)
+                else -> stringResource(R.string.earhaven_timer_remaining, badgeText)
+            }
             val badgeShape = RoundedCornerShape(100)
             val press = remember { MutableInteractionSource() }
 
@@ -177,11 +185,11 @@ internal fun DraggableSleepTimerOverlay(
                         indication = null,
                         role = Role.Button,
                         onClickLabel = actionLabel,
-                        onLongClickLabel = openLabel.takeUnless { sleepTimerAtQueueEnd },
-                        onLongClick = onOpenTimer.takeUnless { sleepTimerAtQueueEnd },
+                        onLongClickLabel = openLabel.takeUnless { hasNonCountdownMode },
+                        onLongClick = onOpenTimer.takeUnless { hasNonCountdownMode },
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                            if (sleepTimerAtQueueEnd) onOpenTimer() else onCycleTimer()
+                            if (hasNonCountdownMode) onOpenTimer() else onCycleTimer()
                         },
                     )
                     .pointerInput(minMarginX, minMarginY, travelX, travelY, badgeWidthPx, badgeHeightPx, closeCenterX, closeCenterY, closeHitRadiusPx, haptic) {
@@ -230,7 +238,7 @@ internal fun DraggableSleepTimerOverlay(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!sleepTimerAtQueueEnd) {
+                        if (!hasNonCountdownMode) {
                             CircularProgressIndicator(
                                 progress = { animatedProgress },
                                 modifier = Modifier
