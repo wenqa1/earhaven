@@ -17,7 +17,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
 import javax.net.ssl.SSLHandshakeException
+import javax.xml.parsers.DocumentBuilderFactory
 
 class FnMusicClientTest {
     private val origin = fnMusicOrigin("https://nas.example.test:5667/music")
@@ -27,19 +30,68 @@ class FnMusicClientTest {
     )
 
     @Test
-    fun requiresExplicitHttpsAndAFixedMusicEndpoint() {
+    fun acceptsHttpAndHttpsAddressesAndDefaultsBareHostsToHttp() {
         assertThat(origin.toString()).isEqualTo("https://nas.example.test:5667/")
+        val origins = mapOf(
+            "https://nas.example.test:5667/music" to "https://nas.example.test:5667/",
+            "HTTPS://nas.example.test:5667/music/api/v1/" to "https://nas.example.test:5667/",
+            "http://nas.example.test:5667" to "http://nas.example.test:5667/",
+            "http://nas.example.test:5667/music" to "http://nas.example.test:5667/",
+            "nas.example.test" to "http://nas.example.test/",
+            "nas.example.test:5667" to "http://nas.example.test:5667/",
+            "192.168.1.10:5666/music" to "http://192.168.1.10:5666/",
+            "[fd00::1]:5666" to "http://[fd00::1]:5666/",
+            "  http://nas.example.test  " to "http://nas.example.test/",
+        )
+        for ((address, expected) in origins) {
+            assertThat(fnMusicOrigin(address).toString()).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun keepsExplicitHttpsAndRejectsMalformedOrNonMusicAddresses() {
+        assertThat(fnMusicOrigin("https://nas.example.test:5667").scheme).isEqualTo("https")
         for (invalid in listOf(
-            "nas.example.test",
-            "http://nas.example.test",
+            "",
+            "   ",
             "https://name@nas.example.test",
+            "http://name@nas.example.test:5667",
             "https://nas.example.test/music?token=fixture",
+            "nas.example.test?token=fixture",
             "https://nas.example.test/music#fragment",
+            "http://nas.example.test/music#fragment",
             "https://nas.example.test/other",
+            "http://nas.example.test/other",
+            "nas.example.test/other",
+            "ftp://nas.example.test",
+            "https://nas.example.test\\music",
+            "https://nas.example.test/\u0000",
+            "https://" + "a".repeat(2048),
         )) {
             assertThat(assertThrows(FnMusicException::class.java) { fnMusicOrigin(invalid) }.problem)
                 .isEqualTo(FnMusicProblem.ADDRESS)
         }
+    }
+
+    @Test
+    fun hintsAtCleartextOnlyForPlainHttpAddresses() {
+        assertThat(fnMusicUsesCleartext("http://nas.example.test:5667")).isTrue()
+        assertThat(fnMusicUsesCleartext("nas.example.test:5667")).isTrue()
+        assertThat(fnMusicUsesCleartext("192.168.1.10")).isTrue()
+        assertThat(fnMusicUsesCleartext("https://nas.example.test:5667")).isFalse()
+        assertThat(fnMusicUsesCleartext("HTTPS://nas.example.test")).isFalse()
+        assertThat(fnMusicUsesCleartext("")).isFalse()
+        assertThat(fnMusicUsesCleartext("http://name@nas.example.test")).isFalse()
+    }
+
+    @Test
+    fun allowsCleartextForRuntimeEnteredNasHosts() {
+        val document = DocumentBuilderFactory.newInstance()
+            .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            .newDocumentBuilder()
+            .parse(repositoryFile("native/android/app/src/main/res/xml/network_security_config.xml"))
+        val baseConfig = document.getElementsByTagName("base-config").item(0) as Element
+        assertThat(baseConfig.getAttribute("cleartextTrafficPermitted")).isEqualTo("true")
     }
 
     @Test
@@ -175,6 +227,16 @@ class FnMusicClientTest {
 
     private fun client(intercept: (Interceptor.Chain) -> Response): FnMusicClient =
         FnMusicClient(OkHttpClient.Builder().addInterceptor(intercept).build())
+
+    private fun repositoryFile(path: String): File {
+        var directory: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (directory != null) {
+            val candidate = File(directory, path)
+            if (candidate.isFile) return candidate
+            directory = directory.parentFile
+        }
+        throw AssertionError("Cannot find $path from ${System.getProperty("user.dir")}")
+    }
 
     private fun response(
         request: Request,
