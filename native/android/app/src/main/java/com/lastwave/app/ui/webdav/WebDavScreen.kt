@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -65,7 +66,12 @@ import com.lastwave.app.ui.common.safeHorizontalContentPadding
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 
 @Composable
-internal fun WebDavScreen(onBack: () -> Unit, onImportVideo: (String) -> Unit, viewModel: WebDavViewModel = hiltViewModel()) {
+internal fun WebDavScreen(
+    onBack: () -> Unit,
+    onConvertVideo: (String) -> Unit,
+    onImportVideo: (String) -> Unit,
+    viewModel: WebDavViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmRemoval by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
@@ -194,6 +200,7 @@ internal fun WebDavScreen(onBack: () -> Unit, onImportVideo: (String) -> Unit, v
                     }
                     items(entries, key = { it.url.toString() }, contentType = { it.kind }) { entry ->
                         val canPlayAudio = entry.kind == WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK
+                        var showVideoActions by remember(entry.url) { mutableStateOf(false) }
                         ListItem(
                             headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (entry.canConvertVideo) {
@@ -207,7 +214,49 @@ internal fun WebDavScreen(onBack: () -> Unit, onImportVideo: (String) -> Unit, v
                                     WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK -> Icons.Filled.AudioFile
                                 }, null)
                             },
-                            trailingContent = if (canPlayAudio) {
+                            trailingContent = if (entry.canConvertVideo) {
+                                {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (canPlayAudio) {
+                                            IconButton(onClick = { viewModel.open(entry) }, enabled = !state.busy) {
+                                                Icon(Icons.Filled.PlayArrow, stringResource(R.string.webdav_play_file, entry.name))
+                                            }
+                                        }
+                                        Box {
+                                            IconButton(
+                                                onClick = { showVideoActions = true },
+                                                enabled = !state.busy,
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.MoreVert,
+                                                    stringResource(R.string.webdav_video_actions, entry.name),
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = showVideoActions,
+                                                onDismissRequest = { showVideoActions = false },
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.webdav_video_convert)) },
+                                                    enabled = !state.busy,
+                                                    onClick = {
+                                                        showVideoActions = false
+                                                        viewModel.videoReference(entry)?.let(onConvertVideo)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.webdav_video_import)) },
+                                                    enabled = !state.busy,
+                                                    onClick = {
+                                                        showVideoActions = false
+                                                        viewModel.videoReference(entry)?.let(onImportVideo)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (canPlayAudio) {
                                 {
                                     IconButton(onClick = { viewModel.open(entry) }, enabled = !state.busy) {
                                         Icon(Icons.Filled.PlayArrow, stringResource(R.string.webdav_play_file, entry.name))

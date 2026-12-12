@@ -387,23 +387,32 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-            val player = runCatching { musicPlayer.get() }.getOrNull()
-            if (player != null && player.state.value.isCasting) {
-                when (event.keyCode) {
-                    android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
-                        player.adjustReceiverVolume(0.05f)
-                        return true
-                    }
-                    android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        player.adjustReceiverVolume(-0.05f)
-                        return true
-                    }
-                }
-            }
-        }
-        return super.dispatchKeyEvent(event)
+    /**
+     * While casting, the hardware volume keys adjust the receiver volume instead of
+     * the local stream. Only the key-down event is consumed, exactly as the previous
+     * `dispatchKeyEvent` override did; key-up keeps its normal fall-through.
+     *
+     * Overriding [onKeyDown]/[onKeyUp] rather than `dispatchKeyEvent` avoids calling
+     * the `@RestrictTo`-annotated androidx.core `ComponentActivity.dispatchKeyEvent`.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (handleCastingVolumeKey(keyCode)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /** Adjusts receiver volume for volume keys while casting; true when consumed. */
+    private fun handleCastingVolumeKey(keyCode: Int): Boolean {
+        val isVolumeUp = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+        val isVolumeDown = keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+        if (!isVolumeUp && !isVolumeDown) return false
+        val player = runCatching { musicPlayer.get() }.getOrNull()
+        if (player == null || !player.state.value.isCasting) return false
+        player.adjustReceiverVolume(if (isVolumeUp) 0.05f else -0.05f)
+        return true
     }
 
     private companion object {
