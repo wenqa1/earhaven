@@ -1,0 +1,288 @@
+package com.earhaven.rebuild.audio
+
+import android.content.BroadcastReceiver
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.HandlerThread
+import java.io.Closeable
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+private const val PROGRESS_INTERVAL_MS = 400L
+
+data class AudioState(
+    val title: String? = null,
+    val isPlaying: Boolean = false,
+    val durationMs: Long = 0,
+    val positionMs: Long = 0,
+    val error: Boolean = false,
+)
+
+/** Foreground playback of picker-selected content. The owner pauses on stop and closes on disposal. */
+class AudioController(context: Context) : Closeable {
+    private val app = context.applicationContext
+    private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private val thread = HandlerThread("EarHavenAudio").apply { start() }
+    private val worker = Handler(thread.looper)
+    private val closed = AtomicBoolean(false)
+    private val source = AtomicReference<CancellationSignal?>()
+    private val output = MutableStateFlow(AudioState())
+    val state: StateFlow<AudioState> = output.asStateFlow()
+
+    // MediaPlayer, its listeners, provider I/O and all mutable session data live on one looper.
+    private var session: Session? = null
+    private val unplugged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
+        }
+    }
+
+    fun open(uri: Uri, label: String) {
+        if (closed.get()) return
+        val signal = CancellationSignal()
+        source.getAndSet(signal)?.cancel()
+        worker.post {
+            if (closed.get() || signal.isCanceled) return@post
+            release()
+            output.value = AudioState(title = label)
+            try {
+                require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
+                val next = Session(label, signal)
+                session = next
+                next.prepare(uri)
+            } catch (_: Exception) {
+                if (!signal.isCanceled) fail()
+            }
+        }
+    }
+
+    fun togglePlayback() = command {
+        val previousPosition = plan.positionMs
+        plan.toggle()
+        if (plan.positionMs != previousPosition) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+        applyPlayback()
+    }
+
+    /** Unlike toggle, a lifecycle pause always suppresses a pending autoplay. */
+    fun pause() = command {
+        plan.pause()
+        applyPlayback()
+    }
+
+    fun seekTo(positionMs: Long) = command {
+        plan.seek(positionMs)
+        if (plan.ready && plan.durationMs > 0) {
+            player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+            publish()
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        source.getAndSet(null)?.cancel()
+        worker.post {
+            release()
+            output.value = AudioState()
+            thread.quitSafely()
+        }
+    }
+
+    private fun command(action: Session.() -> Unit) {
+        if (!closed.get()) worker.post { session?.handle(action) }
+    }
+
+    private fun release() {
+        val previous = session ?: return
+        session = null
+        previous.abandonFocus()
+        previous.player.release()
+    }
+
+    private fun fail() {
+        release()
+        // Never put provider URIs, file paths or decoder diagnostics into the UI.
+        output.value = AudioState(title = output.value.title, error = true)
+    }
+
+    private inner class Session(val label: String, val signal: CancellationSignal) {
+        val plan = PlaybackPlan()
+        val player = MediaPlayer()
+        private var focus: AudioFocusRequest? = null
+        private val progress = object : Runnable {
+            override fun run() {
+                val tick = this
+                handle {
+                    if (plan.isPlaying) {
+                        updatePosition()
+                        worker.postDelayed(tick, PROGRESS_INTERVAL_MS)
+                    }
+                }
+            }
+        }
+
+        fun handle(action: Session.() -> Unit) {
+            // A released player can still have callbacks queued when a different file opens.
+            if (session !== this || closed.get() || signal.isCanceled) return
+            try {
+                action()
+            } catch (_: Exception) {
+                fail()
+            }
+        }
+
+        fun prepare(uri: Uri) {
+            player.setAudioAttributes(attributes)
+            player.setOnErrorListener { _, _, _ ->
+                handle { fail() }
+                true
+            }
+            player.setOnPreparedListener {
+                handle {
+                    plan.prepared(player.duration.toLong())
+                    if (plan.positionMs > 0) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+                    applyPlayback()
+                }
+            }
+            player.setOnSeekCompleteListener { handle { updatePosition() } }
+            player.setOnCompletionListener {
+                handle {
+                    abandonFocus()
+                    plan.complete()
+                    publish()
+                }
+            }
+
+            // Use a descriptor only: never fall back to treating the URI as a path or URL.
+            checkNotNull(app.contentResolver.openAssetFileDescriptor(uri, "r", signal)).use { file ->
+                signal.throwIfCanceled()
+                if (file.declaredLength < 0) {
+                    player.setDataSource(file.fileDescriptor)
+                } else {
+                    player.setDataSource(file.fileDescriptor, file.startOffset, file.declaredLength)
+                }
+            }
+            if (!signal.isCanceled) player.prepareAsync()
+        }
+
+        fun applyPlayback() {
+            if (!plan.ready) return
+            if (plan.isPlaying) {
+                if (takeFocus()) {
+                    player.start()
+                    worker.postDelayed(progress, PROGRESS_INTERVAL_MS)
+                } else {
+                    plan.pause()
+                }
+            } else if (focus != null) {
+                player.pause()
+                abandonFocus()
+            }
+            publish()
+        }
+
+        private fun takeFocus(): Boolean {
+            lateinit var request: AudioFocusRequest
+            request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener({ change ->
+                    // Explicit resume only: never restart behind a call or after leaving the app.
+                    if (change < 0 && focus === request) handle {
+                        plan.pause()
+                        applyPlayback()
+                    }
+                }, worker)
+                .build()
+            if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+            focus = request
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(unplugged, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                app.registerReceiver(unplugged, filter)
+            }
+            return true
+        }
+
+        fun abandonFocus() {
+            worker.removeCallbacks(progress)
+            val request = focus ?: return
+            focus = null
+            try {
+                app.unregisterReceiver(unplugged)
+            } catch (_: IllegalArgumentException) {
+                // Registration may itself have failed immediately after obtaining focus.
+            }
+            try {
+                audio.abandonAudioFocusRequest(request)
+            } catch (_: RuntimeException) {
+                // An unavailable audio service must not prevent releasing the decoder.
+            }
+        }
+
+        private fun updatePosition() {
+            plan.progress(player.currentPosition.toLong())
+            publish()
+        }
+
+        fun publish() {
+            output.value = AudioState(label, plan.isPlaying, plan.durationMs, plan.positionMs)
+        }
+    }
+}
+
+/** Control intent stays separate from decoder readiness so pause/seek survive asynchronous open. */
+internal class PlaybackPlan {
+    private var requested = true
+    var ready = false
+        private set
+    var durationMs = 0L
+        private set
+    var positionMs = 0L
+        private set
+    val isPlaying get() = ready && requested
+
+    fun prepared(duration: Long) {
+        ready = true
+        durationMs = duration.coerceAtLeast(0)
+        positionMs = positionMs.coerceIn(0, durationMs)
+    }
+
+    fun pause() { requested = false }
+
+    fun toggle() {
+        requested = !requested
+        if (isPlaying && durationMs > 0 && positionMs == durationMs) positionMs = 0
+    }
+
+    fun seek(position: Long) {
+        if (!ready) positionMs = position.coerceAtLeast(0)
+        else if (durationMs > 0) positionMs = position.coerceIn(0, durationMs)
+    }
+
+    fun progress(position: Long) {
+        positionMs = position.coerceIn(0, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+    }
+
+    fun complete() {
+        pause()
+        positionMs = durationMs
+    }
+}

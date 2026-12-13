@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-glass="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>静听 · EarHaven</title>
+<style>
+:root{color-scheme:light;--accent:#54765F;--base:#fafbf6;--text:#141c1b;--paper:color-mix(in srgb,var(--base) 90%,var(--accent));--ink:color-mix(in srgb,var(--text) 80%,var(--accent));--muted:color-mix(in srgb,var(--ink) 73%,var(--base));--tone:color-mix(in srgb,var(--accent) 82%,#03151b);--hair:color-mix(in srgb,var(--ink) 13%,transparent);--edge:#ffffffb8;--panel:#ffffff80;--shade:#15262314;--nav:color-mix(in srgb,var(--base) 84%,transparent);--radius:30px}
+:root[data-theme=dark]{color-scheme:dark;--base:#0c1116;--text:#fcfaf6;--tone:color-mix(in srgb,var(--accent) 50%,white);--edge:#ffffff20;--panel:#1e252c88;--nav:color-mix(in srgb,var(--paper) 85%,transparent);--shade:#04081045}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;display:inline-flex;justify-content:center;align-items:center;gap:8px;min-height:44px;padding:0;transition:background .2s,transform .2s}
+button:not(:disabled):hover{background-color:var(--hair)}button:not(:disabled):active{transform:scale(.96)}:focus-visible{outline:3px solid var(--tone);outline-offset:4px}
+[hidden]{display:none!important}svg{display:block;flex-shrink:0}h1,h2,p{margin:0}small{font-size:.8rem;color:var(--muted)}.ico{width:22px;height:22px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.ambient{position:fixed;z-index:-1;inset:0;overflow:hidden;pointer-events:none;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 20%,var(--base)),var(--base) 57%,color-mix(in srgb,var(--accent) 26%,var(--base)))}
+.ambient:before,.ambient:after{content:"";position:absolute;border-radius:50%;background:radial-gradient(closest-side,var(--accent),transparent);opacity:.28;left:-33vw;top:13vh;width:106vw;height:100vh}
+.ambient:after{left:65vw;top:-32vh;width:60vw;height:85vh;opacity:.19}
+.shell{margin:auto;width:min(1180px,91%);padding:clamp(20px,4.5vh,52px) 0 24px}
+.glass{border:1px solid var(--edge);border-radius:var(--radius);background:var(--base);box-shadow:0 14px 50px -14px var(--shade)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){[data-glass=on] .glass{background:var(--panel);-webkit-backdrop-filter:blur(28px) saturate(134%);backdrop-filter:blur(28px) saturate(134%)}[data-glass=on] nav.glass{background:var(--nav)}}
+header,.line,.stack,.tools,.controls,nav,.choices,.brand{display:flex;align-items:center}
+header,.line{justify-content:space-between;gap:12px}.line>*{min-width:0}.tools,.choices{gap:8px}
+header{display:grid;grid-template-columns:1fr auto 1fr;margin-bottom:clamp(26px,5.8vh,78px)}.tools{justify-self:end}
+.brand{gap:11px;letter-spacing:.025em;font-size:1.28rem;font-weight:720}.brand svg{color:var(--tone);width:41px;height:41px}.brand small{margin-left:2px;letter-spacing:.02em;font-size:.85rem;font-weight:500}
+nav{padding:5px;gap:3px;border-radius:99px!important}nav button,.chip,.tool{border-radius:99px;padding:0 21px;font-size:.92rem;font-weight:560;white-space:nowrap}nav button .ico{width:19px;height:19px}
+button.active,.primary,.mainPlay{background:var(--tone);color:var(--base)}button.active:hover,.mainPlay:hover:not(:disabled),.primary:hover:not(:disabled){background:var(--tone);filter:brightness(1.08)}
+.tool{padding:0 12px;min-width:44px;border:1px solid var(--hair)}.round{width:46px;flex-shrink:0;border-radius:50%}
+.listen{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);align-items:center;gap:clamp(36px,5.4vw,82px)}
+.album{position:relative;min-width:0;isolation:isolate}.cover{aspect-ratio:1;position:relative;overflow:hidden;border-radius:12px;flex-shrink:0;display:block;background:var(--paper)}
+.cover>svg{width:100%;height:100%}.cover:after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px #040d1b10;border-radius:inherit}
+.album>.cover{border-radius:var(--radius);box-shadow:0 25px 55px -20px #17292950,0 4px 7px #1528180c}
+.album>.cover:after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='gr'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.71' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23gr)' opacity='.32'/%3E%3C/svg%3E");mix-blend-mode:soft-light}
+.player{min-width:0;padding:clamp(24px,3vw,40px)}
+.tag{display:inline-flex;align-items:center;gap:8px;color:var(--tone);font-weight:650;font-size:.8rem;letter-spacing:.075em}.tag .ico{width:19px;height:19px}
+.copy{min-width:0;flex:1}.track{margin:14px 0 19px;align-items:center}.track h1{font-size:clamp(1.9rem,3.3vw,3.05rem);font-weight:650;line-height:1.26;letter-spacing:-.025em;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.track p{margin-top:7px;color:var(--muted);font-size:1rem}
+.like .ico{width:25px;height:25px}.liked .ico{fill:currentColor;stroke:currentColor}.liked{color:var(--tone)}
+input[type=range]{display:block;appearance:none;width:100%;background:none;margin:0;height:30px;cursor:pointer;--pos:0%;--rail:linear-gradient(to right,var(--tone) var(--pos),var(--hair) var(--pos))}
+input[type=range]::-webkit-slider-runnable-track{background:var(--rail);height:5px;border-radius:9px}
+input[type=range]::-moz-range-track{background:var(--rail);height:5px;border-radius:9px}
+input[type=range]::-webkit-slider-thumb{appearance:none;border:0;background:var(--tone);width:14px;height:14px;box-shadow:0 2px 6px var(--shade);border-radius:100%;margin-top:-4.5px}
+input[type=range]::-moz-range-thumb{background:var(--tone);border:0;border-radius:50%;width:14px;height:14px}
+.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.77rem;font-weight:550}.controls{justify-content:space-between;margin:8px 0 25px;gap:3px}.controls button{width:46px;height:46px;border-radius:50%}.controls .mainPlay{width:70px;height:70px;box-shadow:0 8px 24px -5px var(--shade)}
+.controls .mainPlay .ico{width:30px;height:30px}.filled .ico{fill:currentColor;stroke-width:1.2}.on{color:var(--tone);background:var(--hair)}
+.queue{border-top:1px solid var(--hair);padding-top:14px}.queue h2,.sub{font-weight:650;font-size:1rem}.link{color:var(--tone);gap:4px;font-size:.86rem;border-radius:12px;padding:0 6px}.link .ico{width:16px}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}.song{min-width:0;padding:7px 5px;border-radius:16px;text-align:left;justify-content:flex-start;gap:13px;max-width:100%;width:100%}.song .cover{width:47px}.song strong,.song small{display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.song strong{font-size:.94rem;font-weight:600}.song small{margin-top:1px;font-size:.78rem}.song .ico{width:18px;color:var(--muted)}
+footer{margin:clamp(26px,4vh,54px) auto 0;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:.77rem;text-align:center;color:var(--muted)}footer .ico{width:16px;height:16px}
+.heading{margin-bottom:24px}.heading h1{font-size:clamp(1.75rem,3.4vw,2.65rem);letter-spacing:-.03em}.heading p,.hint{color:var(--muted);font-size:.88rem;line-height:1.65}.heading .chip{min-height:48px}
+.library,.settings{max-width:960px;margin:auto}.choices{flex-wrap:wrap}.chip{padding:0 18px;border:1px solid var(--hair)}.chip.active{border-color:transparent}
+.library .glass,.settings .glass{padding:clamp(18px,3vw,36px)}.library .list{margin-top:18px;gap:3px}.library .song .cover{width:58px}.library .song{padding:11px 10px}.library .song strong{font-size:1.03rem}.library .song small{font-size:.85rem}.library .song[aria-current=true]{background:var(--hair)}.empty{padding:54px 10px;text-align:center;color:var(--muted)}
+#mini{margin:22px auto 0;max-width:960px;padding:10px 16px;display:flex;gap:10px;align-items:center}#mini[hidden]{display:none}#mini .song{flex:1;min-width:0}#mini .song .cover{width:43px}#mini .mainPlay{flex-shrink:0}
+.palettes{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}.palette{display:flex;flex-direction:column;align-items:stretch;border-radius:20px;text-align:left;padding:8px;border:1px solid var(--hair);position:relative}.palette.selected{outline:2px solid var(--tone);outline-offset:2px}.palette .cover{aspect-ratio:1.55}.palette .cover>svg{height:auto;position:absolute;top:50%;transform:translateY(-50%)}
+.palette .mark{position:absolute;top:14px;right:14px;padding:4px;color:var(--base);background:var(--tone);border-radius:50%}.palette .mark .ico{width:16px;height:16px}
+.palette strong{display:flex;align-items:center;gap:8px;margin:4px 4px 7px;font-size:.93rem;font-weight:620}.dot{width:16px;height:16px;border-radius:50%;display:inline-block;flex-shrink:0}
+.setting{border-top:1px solid var(--hair);padding-top:21px;margin-top:23px;flex-wrap:wrap}.setting .chip{padding:0 16px;font-size:.88rem}.setting .ico{width:18px}
+.switch{border-radius:30px;min-width:52px;min-height:44px}.lever{width:50px;height:30px;border-radius:22px;background:var(--hair);position:relative}.lever:after{position:absolute;content:"";top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:var(--base);transition:transform .18s}.switch[aria-checked=true] .lever{background:var(--tone)}.switch[aria-checked=true] .lever:after{transform:translateX(20px)}
+#message{position:fixed;max-width:90%;bottom:22px;left:50%;transform:translateX(-50%);z-index:4;box-shadow:0 4px 25px var(--shade);background:var(--ink);color:var(--base);padding:12px 20px;border-radius:18px}
+@media(max-width:1000px){.brand small{display:none}.listen{gap:25px}.player{padding:22px}nav button{padding:0 16px}.shell{width:92%}.album{align-self:center}.controls .mainPlay{width:61px;height:61px}}
+@media(max-width:760px){
+html{scroll-padding-bottom:108px}.palette strong{overflow-wrap:anywhere}
+:root{--radius:24px}.shell{width:min(92%,540px);padding:calc(14px + env(safe-area-inset-top)) 0 calc(112px + env(safe-area-inset-bottom))}header{margin:0 0 18px;display:flex}.brand{font-size:min(1.18rem,6vw);gap:8px}.brand small{display:none}.brand svg{width:36px;height:36px}
+nav{position:fixed;z-index:3;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(92%,430px);justify-content:space-around;box-shadow:0 4px 24px #0001!important}nav button{min-height:48px;font-size:min(.86rem,4.6vw);padding:0 5px;flex:auto;gap:5px}
+.listen{display:flex;flex-direction:column;gap:16px}.album{width:100%;max-width:clamp(210px,42svh,402px)}.player{width:100%;padding:19px 21px}.track{margin:10px 0 13px}.track h1{font-size:clamp(1.55rem,7vw,2.25rem)}.track p{font-size:.9rem;margin-top:4px}.tag{font-size:.75rem}.controls{margin:9px 0 19px}.controls .mainPlay{width:60px;height:60px}.controls button{width:44px;height:44px}.queue{padding-top:7px}.queue .line{margin-bottom:4px}footer{margin-top:18px}.heading{flex-wrap:wrap;gap:14px}.heading .chip{padding:0 15px}
+.palettes{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.palette{padding:6px}.palette strong{font-size:.85rem}.setting .chip{padding:0 13px;font-size:.84rem}.heading p{margin-top:5px}.library .song{padding:8px 4px;gap:10px}.library .song .cover{width:44px}.library .chip{padding:0 14px;font-size:.85rem}.library .glass{padding:16px}.choices{gap:6px}#message{bottom:calc(88px + env(safe-area-inset-bottom))}.setting{margin-top:13px;padding-top:13px}
+}
+@media(max-width:380px){.player{padding:16px}.controls .mainPlay{width:54px;height:54px}.controls .ico{width:20px;height:20px}nav button .ico{display:none}.library .chip{padding:0 10px}.palette strong{font-size:.8rem}.palette .dot{width:12px;height:12px}.chips{gap:4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="ambient"></div>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="art"></defs></svg>
+<div class="shell">
+<header><div class="brand"><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" aria-hidden="true"><path d="M5 19v6m7-13v20m7-25v30m7-25v20m7-16v12m6-9v6"/></svg><span id="name"></span></div><nav class="glass" id="nav"></nav><div class="tools" id="tools"></div></header>
+<main id="view"></main>
+<div id="mini" class="glass" hidden></div>
+<footer id="note"></footer></div>
+<div id="message" role="status" hidden></div>
+<input type="file" id="files" accept="audio/*,.mp3,.wav,.aac,.flac,.ogg,.m4a" multiple hidden>
+<audio id="audio" preload="metadata"></audio>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const audio=$('audio');
+const names={
+ listen:'M3 14v-3a9 9 0 0 1 18 0v3M4 12h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 1-2ZM20 12h-2a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-5a2 2 0 0 0-1-2Z',
+ library:'M4 4v16M9 4v16m5-15 4-1 3 15-4 1z',
+ settings:'M3 6h10m5 0h3M3 12h3m5 0h10M3 18h10m5 0h3M18 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M11 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+ moon:'M20.7 14.4A9.5 9.5 0 0 1 9.6 3.3a9 9 0 1 0 11.1 11.1Z',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+ heart:'M20.1 5.9a5.6 5.6 0 0 0-8.1 0 5.6 5.6 0 0 0-8.1 7.8L12 21l8.1-7.3a5.6 5.6 0 0 0 0-7.8Z',
+ play:'M7 4Q7 2.7 8.2 3.5L20 11.2Q21 12 20 12.8L8.2 20.5Q7 21.3 7 20Z',pause:'M6 4h4v16H6zM14 4h4v16h-4Z',
+ next:'M5 5l11 7-11 7zM18 5h1v14h-1Z',prev:'M19 5 8 12l11 7zM6 5H5v14h1Z',
+ repeat:'M4 11V9a4 4 0 0 1 4-4h12m-3-3 3 3-3 3m3 5v2a4 4 0 0 1-4 4H4m3 3-3-3 3-3',
+ shuffle:'M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 4-3h3m-3-3 3 3-3 3',
+ wave:'M3 11v2m4-7v12m5-15v18m5-13v8m4-6v4',arrow:'m9 6 6 6-6 6',check:'m5 12 5 5 9-10',add:'M12 5v14M5 12h14',device:'M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 21h6m-3-4v4',
+};
+const icon=n=>'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+names[n]+'"/></svg>';
+const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// Original printed landscapes. Seeded cuts and stipples stay still while playback changes.
+function artwork(){
+ let seed=905;
+ const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+ const path=(d,c)=>'<path d="'+d+'" fill="'+c+'"/>';
+ const disk=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+ const sky=(i,a,b)=>'<linearGradient id="sky'+i+'" x2="0%" y2="100%"><stop stop-color="'+a+'"/><stop offset="1" stop-color="'+b+'"/></linearGradient><rect width="500" height="500" fill="url(#sky'+i+')"/>';
+ const scatter=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+ const ridge=(values,c)=>{let d='M0 500';for(let x=0;x<=500;x+=2){let t=x*(values.length-1)/500,i=Math.floor(t);d+='L'+x+' '+Math.round(values[i]+((values[i+1]??values[i])-values[i])*(t-i)+rand()*3)}return path(d+'V500Z',c)};
+ const pine=(x,y,h,c)=>'<use href="#fir" transform="translate('+x+' '+y+') scale('+(h/100)+')" fill="'+c+'"/>';
+ const lights=(x,y,w,h,c,n)=>scatter(n,()=>path('M'+(x+rand()*w).toFixed()+' '+(y+rand()*h).toFixed()+'h'+(rand()*18+2).toFixed()+'l-3 1h-11Z',c));
+ const birds=(x,y)=>'<g fill="none" stroke="#273e43" stroke-width="1.8" stroke-linecap="round" transform="translate('+x+' '+y+')"><path d="M0 0q6 0 10 5 4-8 12-9M32 12q4-1 8 3 3-5 9-6M58-10q4-1 7 2 2-4 7-5"/></g>';
+ const symbol=(i,art)=>'<symbol id="art'+i+'" viewBox="0 0 500 500">'+art+'</symbol>';
+ $('art').innerHTML='<path id="fir" d="M-2 0v-15l-17 3 8-10-6 2 11-17-9 3 8-14-5 1 9-15-6 1 6-14-3 1 6-28 6 28-3 1 6 14-6-3 10 16-6-1 8 15-8-3 11 15-7-1 9 10-17-3V0Z"/>'
+ +symbol(0,sky(0,'#84aba6','#f3dcae')+disk(332,143,71,'#fff1c8')+birds(99,113)
+ +ridge([202,177,194,227,200,219,189,173,146],'#8ca99a')+ridge([191,208,237,251,237,255,208,199,180],'#5d8a82')
+ +ridge([214,238,248,268,284,267,254,236,220],'#376b68')
+ +path('M0 279H500V500H0Z','#acc4af')+path('M0 289L230 304 31 317 282 357 0 350ZM500 291 340 312 500 303Z','#7da69b')
+ +lights(0,290,500,150,'#daead0',94)+lights(270,286,89,134,'#ffe9b6',85)
+ +path('M0 274Q74 280 163 312L0 319ZM500 251Q404 260 311 292H500Z','#214e4c')
+ +scatter(37,()=>{let x=rand()*150;return pine(x,276+x*.235,rand()*28+5+(150-x)*.24,'#214e4c')})
+ +scatter(38,()=>{let x=345+rand()*155;return pine(x,290-(x-345)*.175,6+rand()*30+(x-345)*.28,'#214e4c')})
+ +path('M229 365q20 4 53-2l-10 8h-31Z','#1b383c')+path('M255 362v-17l-8 17Z','#af4e31')+disk(254,343,2.7,'#283c33')
+ +ridge([367,387,441,470,488,458,445,407,371],'#194039')
+ +scatter(25,()=>{let x=rand()*125;return pine(x,392+x*.64,randomHeight(x),'#163d37')})
+ +scatter(25,()=>{let x=383+rand()*117;return pine(x,460-(x-383)*.62,18+(x-380)*rand()*.87,'#163d37')})
+ +path('M0 414Q78 423 177 467T500 404V500H0Z','#102e2b'))
+ +symbol(1,sky(1,'#122a51','#daaaa4')+disk(172,155,67,'#fbeac6')+scatter(75,()=>disk(rand()*500,rand()*153,rand()*1.3,'#fff6d5'))
+ +path('M0 237Q175 220 500 232V500H0Z','#7594a6')+lights(81,239,151,140,'#ffe2ae',93)
+ +path('M298 285h86l-17 10h-54Zm45 1V157h3v129Z','#122d4c')+path('M340 167Q300 219 302 275L340 269ZM351 194V275L383 279Z','#fff0d1')
+ +[0,1,2,3,4].map((i)=>{let y=298+i*39;return path('M0 '+y+'q100 '+(i%2?74:-63)+' 248 6t252 0V500H0Z',['#5783a0','#376a88','#234d70','#193750','#0f263b'][i])}).join('')+lights(0,368,470,118,'#88afbf',31))
+ +symbol(2,sky(2,'#bb6238','#f7c780')+disk(280,136,74,'#ffe3a1')+ridge([295,278,257,279,254,245,282],'#c67642')+ridge([344,314,287,326,354,299,276],'#834530')
+ +path('M0 0H500V500H387V200A137 137 0 0 0 113 200V500H0Z','#e4a566')
+ +path('M387 500V195A136 136 0 0 0 237 64Q344 56 353 192V500ZM0 500V0H500Z','#914529')
+ +path('M0 430 500 215V500H0Z','#5a2e28')+scatter(11,i=>path('M'+(i*44)+' '+(432-i*19)+'h50v8h-50Z','#efb06c'))+birds(193,195))
+ +symbol(3,sky(3,'#4d447f','#f3b8a8')+disk(342,117,58,'#fef2d2')+disk(365,94,57,'#68578a')
+ +scatter(54,()=>disk(rand()*500,rand()*182,rand()*.95,'#fff6d5'))
+ +path('M0 230q90-80 226 20T500 173V500H0Z','#b797c2')+path('M0 279q120-81 260 3t240-24V500H0Z','#836eaa')
+ +path('M0 265q204 207 500-16V500H0Z','#564682')+path('M0 397Q147 424 500 319V500H0Z','#332a56')
+ +scatter(100,()=>{let x=rand()*500,h=rand()*106;return path('M'+x+' 500l9-'+h+' 1 1-6 '+h+'Z','#9281ba')+disk(x+10,500-h,rand()*4+1,'#d2acd8')}));
+ function randomHeight(x){return (130-x)*(.35+rand()*.8)+14}
+}
+artwork();
+const cover=i=>'<span class="cover" aria-hidden="true"><svg viewBox="0 0 500 500"><use href="#art'+i+'"/></svg></span>';
+const palettes=[['松雾','Pine Mist','#54765F'],['深海','Deep Tide','#356D8C'],['琥珀','Amber Room','#A56B3D'],['暮紫','Dusk Iris','#795F9D']];
+const songs=[['松风入夜','Pines at Dusk','林序','Lin Xu',196],['潮汐之间','Between Tides','南岸','South Bank',164.81],['午后的回廊','Sunlit Arcade','白栖','Bai Qi',220],['月亮来信','Lunar Letters','昼眠','Daydream',174.61]].map((s,i)=>({name:s.slice(0,2),artist:s.slice(2,4),key:s[4],art:i,duration:32}));
+let en=false,dark=false,glass=true,palette=0,tab='listen',current=0,filter='all',repeat=false,shuffle=false,toastTimer;
+const fav=new Set(), t=(zh,english)=>en?english:zh;
+const title=s=>escapeHTML(s.name[+en]),artist=s=>s.local?t('本地音频','Local audio'):escapeHTML(s.artist[+en]);
+const time=n=>isFinite(n)&&n>=0?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'—:—';
+const currentSong=()=>songs[current];
+const item=(id,name,label,cls='',attr='')=>'<button id="'+id+'" class="'+cls+'" aria-label="'+label+'" title="'+label+'" '+attr+'>'+icon(name)+'</button>';
+function notice(text){clearTimeout(toastTimer);$('message').hidden=false;$('message').textContent=text;toastTimer=setTimeout(()=>$('message').hidden=true,4400)}
+// Offline, original 32-second studies. A decaying bell over soft sustained chords.
+function renderSample(s){
+ const rate=16000,n=rate*s.duration,buffer=new ArrayBuffer(44+n*2),v=new DataView(buffer);
+ function str(i,a){for(let j=0;j<a.length;j++)v.setUint8(i+j,a.charCodeAt(j))}
+ const u32=(i,x)=>v.setUint32(i,x,true),u16=(i,x)=>v.setUint16(i,x,true);
+ str(0,'RIFF');u32(4,36+2*n);str(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);str(36,'data');u32(40,n*2);
+ const scale=[[0,4,7,11,12,16,19,23],[0,3,7,10,12,15,19,22],[0,4,7,9,12,16,19,21],[0,3,7,10,12,14,19,22]][s.art];
+ const order=[[3,2,1,0,2,1,0,2],[0,2,3,2,0,1,2,0],[2,1,0,2,3,0,2,1],[1,0,2,1,3,1,2,0]][s.art];
+ const hz=i=>Math.PI*2*s.key*2**(scale[i]/12);
+ for(let beat=0;beat<32;beat++){
+   const a=hz(order[beat%8]+(beat%4===0?4:2)),b=hz([0,1,2,1][Math.floor(beat/4)%4])*.5;
+   for(let j=0;j<rate;j++){
+    const k=beat*rate+j,x=j/rate,z=(beat%4)+x,phase=a*x;
+    const bell=(Math.sin(phase)+.16*Math.sin(phase*2.006))*Math.min(1,45*x)*Math.exp(-4*x)*(1-x*x);
+    const bed=(Math.sin(b*z)+.46*Math.sin(b*1.5*z)+.25*Math.sin(b*2.004*z))*Math.sin(Math.PI*z/4);
+    const echo=k>9600?v.getInt16(44+2*(k-9600),true)*.28:0;
+    v.setInt16(44+2*k,(8000*bell+4600*bed+echo)*Math.min(1,(n-k)/7200),true);
+   }
+ }
+ return new Blob([buffer],{type:'audio/wav'});
+}
+function loadAudio(){
+ const s=currentSong();
+ if(!s.url)s.url=URL.createObjectURL(s.file||renderSample(s));
+ if(audio.src!==s.url){audio.src=s.url;audio.load()}
+}
+function failed(){notice(t('此浏览器无法播放该音频，请换一个文件或格式。','This browser cannot play that audio. Try another file or format.'))}
+function play(){loadAudio();audio.play().catch(e=>{if(e.name!=='AbortError')failed()})}
+function toggle(){if(audio.paused)play();else audio.pause()}
+function select(i,start=true){audio.pause();current=i;loadAudio();if(start)play();render()}
+function skip(step){
+ const n=songs.length;
+ select((current+(shuffle&&step>0?1+Math.floor(Math.random()*(n-1)):step)+n)%n);
+}
+function updateTimer(){
+ const s=currentSong(),max=Number.isFinite(audio.duration)?audio.duration:s.duration;
+ if(!max||max<0)return;
+ if($('seek')){$('seek').disabled=false;$('seek').max=max;$('seek').value=audio.currentTime;$('seek').style.setProperty('--pos',100*audio.currentTime/max+'%');$('elapsed').textContent=time(audio.currentTime);$('total').textContent=time(max)}
+}
+function updatePlay(){
+ if(!$('play'))return;
+ const label=audio.paused?t('播放','Play'):t('暂停','Pause');
+ $('play').innerHTML=icon(audio.paused?'play':'pause');$('play').setAttribute('aria-label',label);$('play').title=label;
+}
+audio.onplay=audio.onpause=updatePlay;
+audio.ontimeupdate=updateTimer;
+audio.onloadedmetadata=()=>{if(isFinite(audio.duration)){currentSong().duration=audio.duration;updateTimer()}};
+audio.onended=()=>{if(repeat){audio.currentTime=0;play()}else skip(1)};
+audio.onerror=failed;
+$('files').onchange=()=>{
+ const files=Array.from($('files').files);$('files').value='';if(!files.length)return;
+ const start=songs.length;
+ for(const f of files){const name=f.name.replace(/\.[^.]+$/,'')||f.name;songs.push({local:true,name:[name,name],file:f,art:songs.length%4})}
+ filter='local';select(start);notice(t('仅在当前页面中播放，未上传文件。','Files stay in this tab and are not uploaded.'));
+};
+function row(s,i,mini=false){
+ return '<button class="song" '+(mini?'data-tab="listen"':'data-song="'+i+'"')+' aria-current="'+(i===current)+'">'+cover(s.art)+'<span class="copy"><strong>'+title(s)+'</strong><small>'+artist(s)+(s.local?'':' · '+t('示例','Sample'))+'</small></span>'+(mini?'':(fav.has(i)?icon('heart'):'')+'<span class="time">'+time(s.duration)+'</span>')+'</button>';
+}
+function listening(){
+ const s=currentSong(),f=fav.has(current);
+ return '<section class="listen"><div class="album">'+cover(s.art)+'</div><div class="player glass"><div class="tag">'+icon('wave')+(s.local?t('本地音频','LOCAL AUDIO'):t('示例音轨 · 离线合成','SAMPLE · OFFLINE SYNTH'))+'</div>'+
+ '<div class="line track"><div class="copy"><h1>'+title(s)+'</h1><p>'+artist(s)+'</p></div>'+item('like','heart',t('喜欢','Favorite'),'round like '+(f?'liked':''),'aria-pressed="'+f+'"')+'</div>'+
+ '<input id="seek" aria-label="'+t('播放进度','Seek')+'" type="range" min="0" max="'+(s.duration||1)+'" step=".05" value="0" '+(!s.duration?'disabled':'')+'><div class="line time"><span id="elapsed">0:00</span><span id="total">'+time(s.duration)+'</span></div>'+
+ '<div class="controls">'+item('shuffle','shuffle',t('随机播放','Shuffle'),shuffle?'on':'','aria-pressed="'+shuffle+'"')+item('prev','prev',t('上一首','Previous track'),'filled')+item('play','play',t('播放','Play'),'mainPlay filled')+item('next','next',t('下一首','Next track'),'filled')+item('repeat','repeat',t('单曲循环','Repeat one'),repeat?'on':'','aria-pressed="'+repeat+'"')+'</div>'+
+ '<div class="queue"><div class="line"><h2>'+t(shuffle||repeat?'更多音轨':'接下来',shuffle||repeat?'More tracks':'Up next')+'</h2><button class="link" data-tab="library">'+t('资料库','Library')+icon('arrow')+'</button></div>'+
+ '<div class="list">'+[1,2,3].map(n=>{let i=(current+n)%songs.length;return row(songs[i],i)}).join('')+'</div></div></div></section>';
+}
+function library(){
+ const rows=songs.map((s,i)=>filter==='all'||filter==='liked'&&fav.has(i)||filter==='local'&&s.local?row(s,i):'').join('');
+ return '<section class="library"><div class="heading line"><div><h1>'+t('资料库','Library')+'</h1><p>'+t('本地文件仅在当前页面中可用，不会上传。','Local files stay in this tab. No uploads.')+'</p></div><button id="import" class="primary chip">'+icon('add')+t('打开音频','Open audio')+'</button></div><div class="glass"><div class="choices">'+
+ ['all','liked','local'].map((f,i)=>'<button class="chip '+(filter===f?'active':'')+'" data-filter="'+f+'" aria-pressed="'+(filter===f)+'">'+t(['全部','我喜欢','本地音频'][i],['All','Favorites','Local'][i])+'</button>').join('')+
+ '</div><div class="list">'+(rows||'<p class="empty">'+(filter==='local'?t('打开电脑或手机上的音频，即可在这里播放。','Open an audio file from your device to listen here.'):t('在聆听页点爱心，把喜欢的音轨放在这里。','Tap the heart on Listen to save a favorite here.'))+'</p>')+'</div></div></section>';
+}
+function settings(){
+ const chip=(id,active,text)=>'<button id="'+id+'" class="chip '+(active?'active':'')+'" aria-pressed="'+active+'">'+text+'</button>';
+ return '<section class="settings"><div class="heading"><h1>'+t('设置','Settings')+'</h1><p>'+t('预览中的调整即时生效，仅保留到页面关闭。','Preview changes apply instantly for this tab only.')+'</p></div><div class="glass"><h2 class="sub">'+t('主题配色','Color palette')+'</h2><div class="palettes">'+
+ palettes.map((p,i)=>'<button data-palette="'+i+'" class="palette '+(palette===i?'selected':'')+'" aria-pressed="'+(palette===i)+'">'+cover(i)+(palette===i?'<span class="mark">'+icon('check')+'</span>':'')+'<strong><span class="dot" style="background:'+p[2]+'"></span>'+p[+en]+'</strong></button>').join('')+
+ '</div><div class="line setting"><h2 class="sub">'+t('外观','Appearance')+'</h2><div class="choices">'+chip('light',!dark,icon('sun')+t('浅色','Light'))+chip('dark',dark,icon('moon')+t('深色','Dark'))+'</div></div>'+
+ '<div class="line setting"><div class="copy"><h2 class="sub" id="glass-label">'+t('磨砂玻璃','Frosted glass')+'</h2><p class="hint">'+t('关闭后使用实色背景。','Turn off for solid panels.')+'</p></div><button id="glass" class="switch" role="switch" aria-checked="'+glass+'" aria-labelledby="glass-label"><span class="lever"></span></button></div>'+
+ '<div class="line setting"><h2 class="sub">'+t('界面语言','Language')+'</h2><div class="choices">'+chip('zh',!en,'简体中文')+chip('en',en,'English')+'</div></div></div></section>';
+}
+function render(){
+ const root=document.documentElement;root.lang=en?'en':'zh-CN';root.dataset.glass=glass?'on':'off';root.dataset.theme=dark?'dark':'light';root.style.setProperty('--accent',palettes[palette][2]);
+ document.title=t('静听 · 网页预览','EarHaven · Web preview');
+ $('name').innerHTML=t('静听 <small>EarHaven</small>','EarHaven');
+ $('nav').innerHTML=['listen','library','settings'].map((a,i)=>'<button data-tab="'+a+'" class="'+(a===tab?'active':'')+'" aria-current="'+(a===tab?'page':'false')+'">'+icon(a)+t(['聆听','资料库','设置'][i],['Listen','Library','Settings'][i])+'</button>').join('');
+ $('tools').innerHTML='<button id="lang" class="tool" aria-label="'+t('Switch to English','切换为中文')+'">'+t('EN','中文')+'</button>'+item('theme',dark?'sun':'moon',dark?t('切换浅色','Use light mode'):t('切换深色','Use dark mode'),'tool');
+ $('view').innerHTML=tab==='listen'?listening():tab==='library'?library():settings();
+ $('mini').hidden=tab==='listen';$('mini').innerHTML=tab==='listen'?'':row(currentSong(),current,true)+item('play','play',t('播放','Play'),'round mainPlay filled')+item('next','next',t('下一首','Next track'),'round filled');
+ $('note').innerHTML=icon('device')+t('网页交互预览 · 非原生应用 · 示例曲名与艺名均为虚构','Interactive web preview · Not a native app · Fictional sample titles and artists');
+ updatePlay();updateTimer();
+}
+document.addEventListener('click',event=>{
+ const b=event.target.closest('button');if(!b)return;
+ const d=b.dataset, id=b.id;
+ if(d.tab){tab=d.tab;render();window.scrollTo(0,0);return}
+ if(d.song!==undefined){select(+d.song);tab='listen';render();window.scrollTo(0,0);return}
+ if(d.palette!==undefined)palette=+d.palette;
+ else if(d.filter)filter=d.filter;
+ else switch(id){
+   case 'play':toggle();return;
+   case 'prev':skip(-1);return;
+   case 'next':skip(1);return;
+   case 'like':fav.has(current)?fav.delete(current):fav.add(current);break;
+   case 'shuffle':shuffle=!shuffle;if(shuffle)repeat=false;break;
+   case 'repeat':repeat=!repeat;if(repeat)shuffle=false;break;
+   case 'import':$('files').click();return;
+   case 'glass':glass=!glass;break;
+   case 'dark':dark=true;break;
+   case 'light':dark=false;break;
+   case 'theme':dark=!dark;break;
+   case 'zh':en=false;break;
+   case 'en':en=true;break;
+   case 'lang':en=!en;break;
+   default:return;
+ }
+ const key=id?'#'+id:d.palette!==undefined?'[data-palette="'+d.palette+'"]':'[data-filter="'+d.filter+'"]';
+ render();if(event.detail===0)document.querySelector(key)?.focus({preventScroll:true});
+});
+document.addEventListener('input',event=>{if(event.target.id==='seek'){audio.currentTime=+event.target.value;updateTimer()}});
+loadAudio();render();
+</script>
+</body>
+</html>
