@@ -18,7 +18,8 @@ struct EarHavenApp: App {
                 .tint(palette.accent(in: scheme))
                 .task { await playback.openLibrary() }
                 .onChange(of: phase) { value in
-                    if value == .background { playback.pause() }
+                    // Do not resume or advance on return from an interruption.
+                    if value != .active { playback.pause() }
                 }
         }
     }

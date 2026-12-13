@@ -19,11 +19,14 @@ struct ListeningRoom: View {
     }
 
     @EnvironmentObject private var playback: Playback
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.palette") private var palette: Palette = .pine
     @StateObject private var favorites = FavoriteStore(defaults: ListeningRoom.favoriteDefaults)
     @State private var favoritesOnly = false
     @State private var returnPage: Page = .listen
     #if DEBUG
-    @State private var page: Page = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing") ? .playing : .listen
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var page: Page = ListeningRoom.previewPlayer ? .playing : .listen
     #else
     @State private var page: Page = .listen
     #endif
@@ -38,6 +41,8 @@ struct ListeningRoom: View {
 
     #if DEBUG
     @State private var openedFavoritePreview = false
+    private static let previewQueue = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
+    private static let previewPlayer = previewQueue || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing")
     private static let previewSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites")
     private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
     #endif
@@ -83,14 +88,16 @@ struct ListeningRoom: View {
                     screen(.playing) { emptyPlayer }
                         .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
                 }
+                // Read the window's actual appearance, including simulator or system changes.
+                .tint(palette.accent(in: scheme))
             }
         }
         .onChange(of: page) { selected in
             if selected != .playing { returnPage = selected }
         }
         #if DEBUG
-        .task(id: playback.loading) {
-            guard !playback.loading else { return }
+        .task(id: !playback.loading && scenePhase == .active) {
+            guard !playback.loading, scenePhase == .active else { return }
             if Self.previewSeed || Self.previewReopen {
                 guard !openedFavoritePreview else { return }
                 openedFavoritePreview = true
@@ -99,9 +106,9 @@ struct ListeningRoom: View {
                 }
                 favoritesOnly = true
                 page = .library
-            } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing"),
-                      playback.current == nil, let sample = playback.tracks.first {
-                playback.play(sample)
+            } else if Self.previewPlayer, playback.current == nil,
+                      !Self.previewQueue || playback.tracks.count >= 2, let sample = playback.tracks.first {
+                playback.play(sample, in: playback.tracks)
                 playback.pause()
             }
         }
@@ -146,12 +153,13 @@ struct ListeningRoom: View {
             LazyVStack(alignment: .leading, spacing: 20) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("brand").font(.caption.bold()).foregroundStyle(.tint)
+                        Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
                         Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     }
                     Spacer()
                     Button { showingAppearance = true } label: {
                         Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                            .foregroundStyle(.primary)
                             .background(.background, in: Circle())
                     }
                     .accessibilityLabel("settings.title")
@@ -175,7 +183,8 @@ struct ListeningRoom: View {
         if playback.tracks.isEmpty {
             empty
         } else {
-            if let track = playback.current ?? playback.tracks.first {
+            let visible = Array(playback.tracks.prefix(3))
+            if let track = playback.current ?? visible.first {
                 VStack(spacing: 16) {
                     PlayerCover(track: track).id(track).frame(maxWidth: 178)
                     Text(verbatim: track.deletingPathExtension().lastPathComponent)
@@ -186,12 +195,13 @@ struct ListeningRoom: View {
                         }
                         .buttonStyle(.borderedProminent)
                     } else {
-                        Button { start(track) } label: {
+                        Button { start(track, in: visible) } label: {
                             Label("action.play", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
                     }
                 }
+                .tint(palette.accent(in: .light))
                 .surface()
             }
             HStack {
@@ -199,8 +209,8 @@ struct ListeningRoom: View {
                 Spacer()
                 Button("action.showAll") { showAll() }
             }
-            ForEach(playback.tracks.prefix(3), id: \.self) { track in
-                trackRow(track, inLibrary: false)
+            ForEach(visible, id: \.self) { track in
+                trackRow(track, source: visible, inLibrary: false)
             }
         }
     }
@@ -223,7 +233,7 @@ struct ListeningRoom: View {
             .onChange(of: favoritesOnly) { _ in query = "" }
             HStack {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                TextField("library.search", text: $query)
+                TextField("library.search", text: $query, prompt: Text("library.search").foregroundColor(.secondary))
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -245,7 +255,9 @@ struct ListeningRoom: View {
             } else if results.isEmpty {
                 Text("library.noResults").foregroundColor(.secondary).surface()
             }
-            ForEach(results, id: \.self) { track in trackRow(track, inLibrary: true) }
+            ForEach(results, id: \.self) { track in
+                trackRow(track, source: results, inLibrary: true)
+            }
         }
     }
 
@@ -263,6 +275,7 @@ struct ListeningRoom: View {
             } else {
                 Button("tab.library") { page = .library }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.accent(in: .light))
                     .controlSize(.large)
             }
         }
@@ -293,21 +306,22 @@ struct ListeningRoom: View {
             Label("action.import", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .tint(palette.accent(in: .light))
         .controlSize(.large)
         .disabled(playback.importing)
     }
 
-    private func start(_ track: URL) {
-        playback.play(track)
+    private func start(_ track: URL, in source: [URL]) {
+        playback.play(track, in: source)
         page = .playing
     }
 
-    private func trackRow(_ track: URL, inLibrary: Bool) -> some View {
+    private func trackRow(_ track: URL, source: [URL], inLibrary: Bool) -> some View {
         let isCurrent = track == playback.current
         let isFavoriteRow = inLibrary && favoritesOnly
         let symbol = !isFavoriteRow && favorites.contains(track) ? "heart.fill" : "music.note"
         return HStack(spacing: 12) {
-            Button { start(track) } label: {
+            Button { start(track, in: source) } label: {
                 HStack(spacing: 14) {
                     Image(systemName: isCurrent ? "waveform" : symbol)
                         .foregroundStyle(.tint)
@@ -673,6 +687,17 @@ private struct Transport: View {
                 skip(1)
             }
             .padding(.top, 18)
+            if let next = playback.upNext {
+                HStack(spacing: 8) {
+                    Text("player.upNext").foregroundStyle(.secondary).layoutPriority(1)
+                    Text(verbatim: next.deletingPathExtension().lastPathComponent)
+                        .foregroundStyle(.primary).truncationMode(.middle)
+                }
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .padding(.top, 12)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 
@@ -686,14 +711,15 @@ private struct Transport: View {
     }
 
     private func skip(_ direction: Int) -> some View {
-        Button { playback.step(direction) } label: {
+        let enabled = playback.canStep(direction)
+        return Button { playback.step(direction) } label: {
             Image(systemName: direction < 0 ? "backward.end.fill" : "forward.end.fill")
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 56, height: 56)
                 .modifier(PlayerFinish())
         }
-        .disabled(playback.tracks.count < 2)
-        .opacity(playback.tracks.count < 2 ? 0.54 : 1)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.72)
         .accessibilityLabel(direction < 0 ? Text("action.previous") : Text("action.next"))
     }
 }

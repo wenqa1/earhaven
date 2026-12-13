@@ -58,6 +58,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/Favorites.swift \
             rebuild/ci/FavoriteStoreSanity.swift -o "$RUNNER_TEMP/earhaven-favorites-check"
           "$RUNNER_TEMP/earhaven-favorites-check"
+      - name: Check playback queue with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/PlaybackQueue.swift \
+            rebuild/ci/PlaybackQueueSanity.swift -o "$RUNNER_TEMP/eh-queue-check"
+          "$RUNNER_TEMP/eh-queue-check"
       - name: Build new app for the iOS Simulator SDK
         working-directory: rebuild/ios
         run: |
@@ -98,17 +103,18 @@ jobs:
           library="$data/Library/Application Support/Audio"
           mkdir -p "$library"
           fixture="$(mktemp -d "$RUNNER_TEMP/earhaven-track.XXXXXX")"
-          python3 - "$fixture/tone.wav" <<'PY'
+          python3 - "$fixture/tone.wav" "$fixture/next.wav" <<'PY'
           import array, math, sys, wave
           rate = 44100
-          frames = array.array("h", (int(420 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(32 * rate)))
-          if sys.byteorder != "little":
-              frames.byteswap()
-          with wave.open(sys.argv[1], "wb") as wav:
-              wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-              wav.writeframes(frames.tobytes())
+          for path, hz, seconds in [(sys.argv[1], 220, 32), (sys.argv[2], 330, 19)]:
+              frames = array.array("h", (int(420 * math.sin(2 * math.pi * hz * i / rate)) for i in range(seconds * rate)))
+              if sys.byteorder != "little":
+                  frames.byteswap()
+              with wave.open(path, "wb") as wav:
+                  wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+                  wav.writeframes(frames.tobytes())
           PY
-          # No media downloads or additional packages. Only the final track enters the simulator.
+          # No media downloads or additional packages. Start with one track for the existing captures.
           if /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/tone.wav" "$fixture/tone.m4a" &&
              python3 -B rebuild/ci/cover_track.py "$fixture/tone.m4a" "$fixture/covered.m4a" &&
              /usr/bin/afconvert -f WAVE -d LEI16 "$fixture/covered.m4a" "$fixture/decoded.wav" &&
@@ -141,6 +147,12 @@ jobs:
           xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-favorites-reopen -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 4
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-favorites.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Add the second, distinct track only after the favorites cold-start capture.
+          cp "$fixture/next.wav" "$library/雨后晚风.wav"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-queue -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 5
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-queue.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

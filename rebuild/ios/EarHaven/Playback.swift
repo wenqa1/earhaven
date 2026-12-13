@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import UIKit
 
 @MainActor
 final class Playback: ObservableObject {
@@ -13,17 +14,33 @@ final class Playback: ObservableObject {
     @Published private(set) var importing = false
     @Published var problem: AudioProblem?
 
+    @Published private var queue = PlaybackQueue()
+    @Published private var removing = Set<URL>()
+
+    var upNext: URL? { neighbor(1) }
+
     private let library = AudioLibrary()
     private let player = AVPlayer()
     private var timeToken: Any?
     private var stateToken: AnyCancellable?
     private var itemTokens = Set<AnyCancellable>()
+    private var endToken: AnyCancellable?
+    private var interruptionToken: AnyCancellable?
+    private var pendingSeek: UUID?
+    private var requestedPlayback = false
+    private var replayFromStart = false
 
     init() {
         stateToken = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 self?.playing = state != .paused
+            }
+        interruptionToken = NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                if let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                   type == AVAudioSession.InterruptionType.began.rawValue { self?.pause() }
             }
         timeToken = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
@@ -43,8 +60,12 @@ final class Playback: ObservableObject {
     }
 
     private func reload() async {
-        do { tracks = try await library.tracks() }
-        catch { problem = .library }
+        do {
+            let loaded = try await library.tracks()
+            tracks = loaded
+            queue.retain(loaded)
+            if let current, !loaded.contains(current) { clearSelection() }
+        } catch { problem = .library }
     }
 
     func add(_ url: URL) async -> Bool {
@@ -64,18 +85,39 @@ final class Playback: ObservableObject {
     }
 
     func remove(_ url: URL) async {
-        guard tracks.contains(url) else { return }
+        guard tracks.contains(url), removing.insert(url).inserted else { return }
+        defer { removing.remove(url) }
         if current == url { clearSelection() }
         do {
             try await library.removeCopy(url)
-            await reload()
+            tracks.removeAll { $0 == url }
+            queue.retain(tracks)
         } catch { problem = .library }
     }
 
     func play(_ url: URL) {
-        guard tracks.contains(url) else { return }
-        if current != url {
+        play(url, in: tracks)
+    }
+
+    func play(_ url: URL, in source: [URL]) {
+        guard foreground, !removing.contains(url) else { return }
+        let snapshot = PlaybackQueue(source: source, library: tracks)
+        guard snapshot.contains(url) else { return }
+        queue = snapshot
+        start(url)
+    }
+
+    private var foreground: Bool { UIApplication.shared.applicationState == .active }
+
+    private func start(_ url: URL) {
+        guard foreground, tracks.contains(url), !removing.contains(url) else { return }
+        let alreadyEnded = pendingSeek == nil && duration > 0 && player.currentTime().seconds >= duration
+        if current != url || replayFromStart || alreadyEnded {
+            endToken = nil
+            pendingSeek = nil
+            replayFromStart = false
             itemTokens.removeAll()
+            player.pause()
             let item = AVPlayerItem(asset: AudioLibrary.localAsset(url))
             current = url
             elapsed = 0
@@ -87,6 +129,8 @@ final class Playback: ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
+            requestedPlayback = true
+            observeNaturalEnd()
             player.play()
         } catch {
             fail()
@@ -94,29 +138,76 @@ final class Playback: ObservableObject {
     }
 
     func pause() {
+        requestedPlayback = false
+        endToken = nil
         player.pause()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func toggle() {
         guard let current else { return }
-        if playing { pause() } else { play(current) }
+        if playing || requestedPlayback { pause() } else { start(current) }
+    }
+
+    private func neighbor(_ direction: Int) -> URL? {
+        queue.neighbor(of: current, by: direction, excluding: removing)
+    }
+
+    func canStep(_ direction: Int) -> Bool {
+        neighbor(direction) != nil
     }
 
     func step(_ direction: Int) {
-        guard tracks.count > 1, let current, let index = tracks.firstIndex(of: current) else { return }
-        let next = (index + direction + tracks.count) % tracks.count
-        play(tracks[next])
+        guard let next = neighbor(direction) else { return }
+        start(next)
     }
 
     func seek(to seconds: Double) {
-        guard seconds.isFinite, duration > 0 else { return }
+        guard seconds.isFinite, duration > 0, let item = player.currentItem else { return }
+        // Seeking to EOF can emit the same notification as actual playback.
+        // Disarm before seeking; only the newest completed seek can rearm it.
+        endToken = nil
+        let ticket = UUID()
+        pendingSeek = ticket
         elapsed = min(max(0, seconds), duration)
-        player.seek(to: CMTime(seconds: elapsed, preferredTimescale: 600))
+        replayFromStart = elapsed >= duration
+        let target = replayFromStart ? item.duration : CMTime(seconds: elapsed, preferredTimescale: 60_000)
+        if replayFromStart { pause() }
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
+            Task { @MainActor in
+                guard let self, let item, self.player.currentItem === item, self.pendingSeek == ticket else { return }
+                self.pendingSeek = nil
+                self.refreshClock()
+                if !finished || self.replayFromStart || self.elapsed >= self.duration {
+                    self.replayFromStart = self.replayFromStart || self.elapsed >= self.duration
+                    self.pause()
+                } else {
+                    self.observeNaturalEnd()
+                }
+            }
+        }
+    }
+
+    private func observeNaturalEnd() {
+        guard requestedPlayback, pendingSeek == nil, foreground,
+              let item = player.currentItem else { return }
+        endToken = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] _ in
+                guard let self, let item, self.player.currentItem === item,
+                      item.status == .readyToPlay, item.error == nil,
+                      self.requestedPlayback, self.pendingSeek == nil, self.foreground else { return }
+                if let next = self.upNext {
+                    self.start(next)
+                } else {
+                    self.pause()
+                    self.seek(to: 0)
+                }
+            }
     }
 
     private func refreshClock() {
-        guard let item = player.currentItem else { return }
+        guard pendingSeek == nil, let item = player.currentItem else { return }
         let length = item.duration.seconds
         let position = item.currentTime().seconds
         if length.isFinite && length > 0 { duration = length }
@@ -132,14 +223,6 @@ final class Playback: ObservableObject {
                 if status == .readyToPlay { self.refreshClock() }
             }.store(in: &itemTokens)
 
-        NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak item] _ in
-                guard let self, let item, self.player.currentItem === item else { return }
-                self.pause()
-                self.seek(to: 0)
-            }.store(in: &itemTokens)
-
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] _ in
@@ -150,6 +233,9 @@ final class Playback: ObservableObject {
 
     private func clearSelection() {
         itemTokens.removeAll()
+        pendingSeek = nil
+        replayFromStart = false
+        queue = PlaybackQueue()
         pause()
         player.replaceCurrentItem(with: nil)
         current = nil

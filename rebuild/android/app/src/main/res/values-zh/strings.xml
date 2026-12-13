@@ -69,4 +69,5 @@
     <string name="empty_favorites">还没有收藏的音频</string>
     <string name="favorites_hint">点歌名旁的爱心，就能在这里找到它。取消收藏不会从资料库移除歌曲。</string>
     <string name="favorite_session">这首音频仅本次可用，收藏也只保留到本次结束。</string>
+    <string name="queue_next_title">下一首 · %1$s</string>
 </resources>

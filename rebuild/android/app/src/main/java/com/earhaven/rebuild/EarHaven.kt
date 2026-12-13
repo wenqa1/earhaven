@@ -72,13 +72,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
         }
     }
     BackHandler(enabled = section != Section.Listen) { section = Section.Listen }
-    fun start(track: Track) {
-        model.play(track)
-        section = Section.Listen
-    }
-    val toggle = {
-        if (state.error && selected != null) model.play(selected) else model.audio.togglePlayback()
-    }
+    val toggle = model::toggle
 
     ListeningTheme(model.palette, model.style, model.glass) {
         // Behind the transparent scaffold, including the status and navigation bars.
@@ -234,7 +228,10 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                         items(feed, key = { it.uri.toString() }) { track ->
                             TrackRow(
                                 track, track == selected, state.isPlaying,
-                                play = { if (track == selected) toggle() else start(track) },
+                                play = {
+                                    model.start(track, feed)
+                                    if (track != selected) section = Section.Listen
+                                },
                                 favorite = model.isFavorite(track),
                                 onFavorite = { model.toggleFavorite(track) },
                                 remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,

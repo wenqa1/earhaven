@@ -54,7 +54,8 @@ class AudioController(context: Context) : Closeable {
         }
     }
 
-    fun open(uri: Uri, label: String) {
+    /** Called on the audio worker after publishing a natural end, once per uninterrupted finish. */
+    fun open(uri: Uri, label: String, onCompleted: (() -> Unit)? = null) {
         if (closed.get()) return
         val signal = CancellationSignal()
         source.getAndSet(signal)?.cancel()
@@ -64,7 +65,7 @@ class AudioController(context: Context) : Closeable {
             output.value = AudioState(title = label)
             try {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
-                val next = Session(label, signal)
+                val next = Session(label, signal, onCompleted)
                 session = next
                 next.prepare(uri)
             } catch (_: Exception) {
@@ -88,7 +89,11 @@ class AudioController(context: Context) : Closeable {
 
     fun seekTo(positionMs: Long) = command {
         plan.seek(positionMs)
-        if (plan.ready && plan.durationMs > 0) {
+        if (plan.atEnd) {
+            // Do not send a seek-to-EOF to MediaPlayer: it can emit the same completion
+            // event as a natural finish. Park here until the user seeks back or replays.
+            applyPlayback()
+        } else if (plan.ready && plan.durationMs > 0) {
             player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
             publish()
         }
@@ -121,7 +126,11 @@ class AudioController(context: Context) : Closeable {
         output.value = AudioState(title = output.value.title, error = true)
     }
 
-    private inner class Session(val label: String, val signal: CancellationSignal) {
+    private inner class Session(
+        val label: String,
+        val signal: CancellationSignal,
+        private val onCompleted: (() -> Unit)?,
+    ) {
         val plan = PlaybackPlan()
         val player = MediaPlayer()
         private var focus: AudioFocusRequest? = null
@@ -156,16 +165,24 @@ class AudioController(context: Context) : Closeable {
             player.setOnPreparedListener {
                 handle {
                     plan.prepared(player.duration.toLong())
-                    if (plan.positionMs > 0) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+                    if (!plan.atEnd && plan.positionMs > 0) {
+                        player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+                    }
                     applyPlayback()
                 }
             }
             player.setOnSeekCompleteListener { handle { updatePosition() } }
             player.setOnCompletionListener {
-                handle {
-                    abandonFocus()
-                    plan.complete()
-                    publish()
+                // Give already-queued pause, seek and error events priority. A decoder can
+                // also deliver an old EOF after a seek restarted this same player.
+                val revision = plan.revision
+                worker.post {
+                    handle {
+                        if (!plan.isPlaying || player.isPlaying || !plan.complete(revision)) return@handle
+                        abandonFocus()
+                        publish()
+                        if (!closed.get() && !signal.isCanceled) onCompleted?.invoke()
+                    }
                 }
             }
 
@@ -251,6 +268,10 @@ class AudioController(context: Context) : Closeable {
 /** Control intent stays separate from decoder readiness so pause/seek survive asynchronous open. */
 internal class PlaybackPlan {
     private var requested = true
+    var revision = 0L
+        private set
+    var atEnd = false
+        private set
     var ready = false
         private set
     var durationMs = 0L
@@ -262,27 +283,44 @@ internal class PlaybackPlan {
     fun prepared(duration: Long) {
         ready = true
         durationMs = duration.coerceAtLeast(0)
-        positionMs = positionMs.coerceIn(0, durationMs)
+        if (durationMs > 0) seek(positionMs) else positionMs = 0
     }
 
-    fun pause() { requested = false }
+    fun pause() {
+        revision++
+        requested = false
+    }
 
     fun toggle() {
+        revision++
         requested = !requested
-        if (isPlaying && durationMs > 0 && positionMs == durationMs) positionMs = 0
+        if (isPlaying && atEnd) {
+            atEnd = false
+            positionMs = 0
+        }
     }
 
     fun seek(position: Long) {
-        if (!ready) positionMs = position.coerceAtLeast(0)
-        else if (durationMs > 0) positionMs = position.coerceIn(0, durationMs)
+        if (!ready) {
+            positionMs = position.coerceAtLeast(0)
+        } else if (durationMs > 0) {
+            revision++
+            positionMs = position.coerceIn(0, durationMs)
+            atEnd = positionMs == durationMs
+            if (atEnd) requested = false
+        }
     }
 
     fun progress(position: Long) {
-        positionMs = position.coerceIn(0, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        // Late position/seek-complete events must not move a parked playhead.
+        if (!atEnd) positionMs = position.coerceIn(0, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
     }
 
-    fun complete() {
+    fun complete(expectedRevision: Long = revision): Boolean {
+        if (!isPlaying || revision != expectedRevision) return false
         pause()
+        atEnd = true
         positionMs = durationMs
+        return true
     }
 }

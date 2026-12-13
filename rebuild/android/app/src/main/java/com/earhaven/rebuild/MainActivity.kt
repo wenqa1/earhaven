@@ -62,15 +62,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        player.inForeground = true
+        player.enterForeground()
     }
 
     override fun onStop() {
         // A rotation or a background transition can interrupt an in-progress drag.
         player.saveGlass()
         if (!isChangingConfigurations) {
-            player.inForeground = false
-            player.audio.pause()
+            player.leaveForeground()
         }
         super.onStop()
     }
@@ -120,9 +119,17 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
     private var favoriteIds by mutableStateOf(emptySet<String>())
     val audio = AudioController(app)
     val tracks = mutableStateListOf<Track>()
-    var inForeground = false
-    var selected by mutableStateOf<Track?>(null)
-        private set
+    private var inForeground = false
+    private var queue by mutableStateOf<PlaybackQueue<Uri>?>(null)
+    private var generation = 0L
+    private var advanceEnabled = false
+    @Volatile private var interaction = 0L
+    val selected: Track? get() = trackFor(queue?.current)
+    val previous: Track? get() = trackFor(queue?.previous)
+    val next: Track? get() = trackFor(queue?.next)
+
+    private fun trackFor(uri: Uri?) = tracks.firstOrNull { it.uri == uri }
+
     var notice by mutableStateOf<Int?>(null)
     var palette by mutableStateOf(Palette.entries.firstOrNull {
         it.name == preferences.getString("palette", null)
@@ -241,6 +248,9 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             notice = R.string.limit
             return
         }
+        // Don't let a slow document provider override a more recent playback choice.
+        val importEvent = ++interaction
+        val importGeneration = generation
         viewModelScope.launch {
             val track = withContext(Dispatchers.IO) {
                 val retained = runCatching {
@@ -255,21 +265,83 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             tracks.removeAll { it.uri == uri }
             tracks.add(0, track)
             saveLibrary()
-            if (inForeground) play(track)
+            // A picker import isn't a request to play the rest of the library.
+            if (inForeground && importEvent == interaction && importGeneration == generation) {
+                start(track, listOf(track), toggleCurrent = false)
+            }
         }
     }
 
-    fun play(track: Track) {
-        selected = track
-        audio.open(track.uri, track.title)
+    fun enterForeground() {
+        inForeground = true
+    }
+
+    fun leaveForeground() {
+        inForeground = false
+        interaction++
+        advanceEnabled = false
+        audio.pause()
+    }
+
+    /** Capture the visible order once. Search, favorites and navigation can then change freely. */
+    fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true) {
+        if (!inForeground) return
+        val sameTrack = selected?.uri == track.uri
+        val available = tracks.mapTo(mutableSetOf()) { it.uri }
+        queue = PlaybackQueue.from(visible.map { it.uri }.filter { it in available }, track.uri) ?: return
+        if (sameTrack && toggleCurrent) toggle() else openCurrent()
+    }
+
+    fun step(direction: Int) {
+        if (!inForeground) return
+        queue = queue?.step(direction) ?: return
+        openCurrent()
+    }
+
+    fun toggle() {
+        if (!inForeground || selected == null) return
+        interaction++
+        val state = audio.state.value
+        if (state.error) {
+            openCurrent() // Retry the same item, keeping the previously captured source.
+        } else {
+            advanceEnabled = !state.isPlaying
+            audio.togglePlayback()
+        }
+    }
+
+    fun seek(positionMs: Long) {
+        interaction++
+        audio.seekTo(positionMs)
+    }
+
+    private fun openCurrent() {
+        val track = selected ?: return
+        val request = ++generation
+        advanceEnabled = true
+        audio.open(track.uri, track.title) {
+            // The audio worker posts only natural completions. Recheck the session and
+            // user intent on main: a skip, pause, seek or backgrounding may have won.
+            val event = interaction
+            viewModelScope.launch {
+                if (request == generation && event == interaction && advanceEnabled &&
+                    inForeground && selected?.uri == track.uri && !audio.state.value.error
+                ) {
+                    advanceEnabled = false
+                    step(1)
+                }
+            }
+        }
     }
 
     fun remove(track: Track) {
-        if (selected == track) {
+        if (selected?.uri == track.uri) {
+            generation++
+            advanceEnabled = false
             audio.pause()
-            selected = null
         }
-        tracks.remove(track)
+        queue = queue?.without(track.uri)
+        tracks.removeAll { it.uri == track.uri }
         favoriteIds = favoriteIds - track.uri.toString()
         saveLibrary()
         if (track.retained) {

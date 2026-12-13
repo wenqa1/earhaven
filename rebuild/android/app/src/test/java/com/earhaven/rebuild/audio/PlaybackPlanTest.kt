@@ -70,4 +70,64 @@ class PlaybackPlanTest {
         assertEquals(250L, plan.positionMs)
         assertTrue(plan.isPlaying)
     }
+
+    @Test fun naturalEndNotifiesOncePerPlayEvenIfTheClockAlreadyReachedTheEnd() {
+        val plan = PlaybackPlan()
+        assertFalse(plan.complete())
+        plan.prepared(800)
+        val first = plan.revision
+        plan.progress(800)
+        assertTrue(plan.complete(first))
+        assertFalse(plan.complete(first))
+        assertFalse(plan.complete())
+        plan.toggle()
+        assertFalse(plan.complete(first))
+        assertTrue(plan.isPlaying)
+        assertTrue(plan.complete())
+    }
+
+    @Test fun intentionalEndSeeksParkWithoutAdvancingAndReplayFromZero() {
+        for (initiallyPaused in listOf(false, true)) {
+            val plan = PlaybackPlan()
+            plan.prepared(1000)
+            if (initiallyPaused) plan.pause()
+            plan.seek(1000)
+            assertFalse(plan.isPlaying)
+            assertFalse(plan.complete())
+            plan.progress(123) // Stale seek-complete callback.
+            assertEquals(1000L, plan.positionMs)
+            plan.toggle()
+            assertTrue(plan.isPlaying)
+            assertEquals(0L, plan.positionMs)
+            assertTrue(plan.complete())
+        }
+    }
+
+    @Test fun pendingSeekBeyondDurationSuppressesAutoplayOncePrepared() {
+        val plan = PlaybackPlan()
+        plan.seek(Long.MAX_VALUE)
+        plan.prepared(100)
+        assertFalse(plan.isPlaying)
+        assertFalse(plan.complete())
+        plan.seek(25)
+        plan.toggle()
+        assertEquals(25L, plan.positionMs)
+        assertTrue(plan.complete())
+    }
+
+    @Test fun pauseAndSeekInvalidateQueuedCompletionEvenAfterResume() {
+        val plan = PlaybackPlan()
+        plan.prepared(400)
+        val beforePause = plan.revision
+        plan.pause()
+        assertFalse(plan.complete())
+        plan.toggle()
+        assertFalse(plan.complete(beforePause))
+        val beforeSeek = plan.revision
+        plan.seek(180)
+        assertFalse(plan.complete(beforeSeek))
+        assertTrue(plan.isPlaying)
+        assertEquals(180L, plan.positionMs)
+        assertTrue(plan.complete())
+    }
 }

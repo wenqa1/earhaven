@@ -69,4 +69,5 @@
     <string name="empty_favorites">No favorites yet</string>
     <string name="favorites_hint">Tap the heart beside a track to find it here. Removing a favorite keeps the track in your library.</string>
     <string name="favorite_session">This favorite is available for this session only.</string>
+    <string name="queue_next_title">Up next: %1$s</string>
 </resources>

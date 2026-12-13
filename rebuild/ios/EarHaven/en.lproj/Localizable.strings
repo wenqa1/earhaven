@@ -29,6 +29,7 @@
 "library.removeHint" = "Only the copy in EarHaven will be deleted. The original file will stay where it is.";
 "library.importing" = "Checking audio…";
 "library.loading" = "Opening library…";
+"player.upNext" = "Up next";
 "player.progress" = "Playback position";
 "player.empty" = "Pick a track from your library";
 "settings.title" = "Appearance & language";

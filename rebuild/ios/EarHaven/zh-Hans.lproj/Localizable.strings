@@ -29,6 +29,7 @@
 "library.removeHint" = "只移除静听里的副本，不会删除原文件。";
 "library.importing" = "正在检查音频…";
 "library.loading" = "正在打开音乐库…";
+"player.upNext" = "下一首";
 "player.progress" = "播放进度";
 "player.empty" = "从音乐库选一首歌";
 "settings.title" = "外观与语言";

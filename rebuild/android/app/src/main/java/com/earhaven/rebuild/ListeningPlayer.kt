@@ -202,10 +202,19 @@ internal fun NowPlaying(
                             color = Color.White, style = MaterialTheme.typography.bodyMedium,
                         )
                     } else {
-                        SeekBar(track, state, model.audio::seekTo)
+                        SeekBar(track, state, model::seek)
                     }
                     Spacer(Modifier.height(20.dp))
-                    Transport(model, track, state, toggle, glass, rim)
+                    Transport(model, state, toggle, glass, rim)
+                    model.next?.let { upcoming ->
+                        Text(
+                            stringResource(R.string.queue_next_title, upcoming.title),
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            textAlign = TextAlign.Center, color = Color.White.copy(alpha = .82f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -282,10 +291,9 @@ private fun TrackHeading(track: Track) {
 
 @Composable
 private fun Transport(
-    model: ListeningModel, track: Track, state: AudioState, toggle: () -> Unit,
+    model: ListeningModel, state: AudioState, toggle: () -> Unit,
     glass: Color, rim: BorderStroke,
 ) {
-    val index = model.tracks.indexOf(track)
     val (symbol, action) = when {
         state.error -> Icons.Default.Refresh to R.string.retry
         state.isPlaying -> Icons.Default.Pause to R.string.pause
@@ -298,8 +306,8 @@ private fun Transport(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIcon(Icons.Default.SkipPrevious, R.string.previous, glass, rim, index > 0) {
-                model.tracks.getOrNull(index - 1)?.let(model::play)
+            GlassIcon(Icons.Default.SkipPrevious, R.string.previous, glass, rim, model.previous != null) {
+                model.step(-1)
             }
             Button(
                 onClick = toggle, modifier = Modifier.weight(1f).heightIn(min = 54.dp),
@@ -312,8 +320,8 @@ private fun Transport(
                     Text(stringResource(action), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            GlassIcon(Icons.Default.SkipNext, R.string.next, glass, rim, index >= 0 && index < model.tracks.lastIndex) {
-                model.tracks.getOrNull(index + 1)?.let(model::play)
+            GlassIcon(Icons.Default.SkipNext, R.string.next, glass, rim, model.next != null) {
+                model.step(1)
             }
         }
     }
