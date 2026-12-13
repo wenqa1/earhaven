@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -17,7 +18,11 @@ struct ListeningRoom: View {
     @EnvironmentObject private var playback: Playback
     @State private var page: Page = .listen
     @State private var choosingFile = false
+    #if DEBUG
+    @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
+    #else
     @State private var showingAppearance = false
+    #endif
     @State private var removal: URL?
     @State private var query = ""
 
@@ -98,7 +103,7 @@ struct ListeningRoom: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(MistBackground())
+        .background(ThemeBackdrop())
     }
 
     @ViewBuilder private var listen: some View {

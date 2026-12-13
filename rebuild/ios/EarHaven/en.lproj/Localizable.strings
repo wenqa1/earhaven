@@ -36,6 +36,15 @@
 "palette.tide" = "Deep Tide";
 "palette.amber" = "Amber Room";
 "palette.iris" = "Dusk Iris";
+"settings.style" = "Style";
+"style.mist" = "Mist";
+"style.recordRoom" = "Record Room";
+"style.minimal" = "Minimal";
+"settings.frost" = "Frost strength";
+"settings.edge" = "Edge highlight";
+"settings.reset" = "Reset glass settings";
+"palette.graphite" = "Graphite";
+"palette.coral" = "Coral";
 "error.title" = "Something went wrong";
 "error.import" = "Couldn’t copy this file. Check its availability and free space, then try again.";
 "error.duplicate" = "A file with this name is already in your library. Rename the new file first.";

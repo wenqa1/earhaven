@@ -31,6 +31,16 @@
     <string name="temporary">仅本次可用</string>
     <string name="up_next">资料库中的音乐</string>
     <string name="all_tracks">查看全部</string>
+    <string name="theme_style">主题风格</string>
+    <string name="style_mist">轻雾</string>
+    <string name="style_record_room">唱片室</string>
+    <string name="style_minimal">极简</string>
+    <string name="palette_graphite">石墨</string>
+    <string name="palette_coral">珊瑚</string>
+    <string name="glass_frost">磨砂浓度</string>
+    <string name="glass_highlight">边缘高光</string>
+    <string name="glass_percent">%1$d%%</string>
+    <string name="glass_reset">重置玻璃效果</string>
     <string name="palette">配色</string>
     <string name="pine_mist">松雾</string>
     <string name="deep_tide">深海</string>

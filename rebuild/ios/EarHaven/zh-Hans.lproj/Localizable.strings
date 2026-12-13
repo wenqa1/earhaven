@@ -36,6 +36,15 @@
 "palette.tide" = "深海";
 "palette.amber" = "琥珀";
 "palette.iris" = "暮紫";
+"settings.style" = "主题风格";
+"style.mist" = "轻雾";
+"style.recordRoom" = "唱片室";
+"style.minimal" = "极简";
+"settings.frost" = "磨砂浓度";
+"settings.edge" = "边缘高光";
+"settings.reset" = "恢复默认玻璃设置";
+"palette.graphite" = "石墨";
+"palette.coral" = "珊瑚";
 "error.title" = "操作未完成";
 "error.import" = "复制失败，请检查文件是否可用、设备空间是否足够后重试。";
 "error.duplicate" = "音乐库里已有同名文件，请将新文件改名后再导入。";

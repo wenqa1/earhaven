@@ -31,6 +31,16 @@
     <string name="temporary">Session only</string>
     <string name="up_next">In your library</string>
     <string name="all_tracks">View all</string>
+    <string name="theme_style">Theme style</string>
+    <string name="style_mist">Mist</string>
+    <string name="style_record_room">Record Room</string>
+    <string name="style_minimal">Minimal</string>
+    <string name="palette_graphite">Graphite</string>
+    <string name="palette_coral">Coral</string>
+    <string name="glass_frost">Frost strength</string>
+    <string name="glass_highlight">Edge highlight</string>
+    <string name="glass_percent">%1$d%%</string>
+    <string name="glass_reset">Reset glass effects</string>
     <string name="palette">Color palette</string>
     <string name="pine_mist">Pine Mist</string>
     <string name="deep_tide">Deep Tide</string>

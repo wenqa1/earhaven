@@ -2,6 +2,7 @@ package com.earhaven.rebuild
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,18 +22,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earhaven.rebuild.audio.AudioState
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private enum class Section(val title: Int, val icon: ImageVector) {
     Listen(R.string.listen, Icons.Default.Headphones),
@@ -64,7 +72,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
         if (state.error && selected != null) model.play(selected) else model.audio.togglePlayback()
     }
 
-    ListeningTheme(model.palette, model.glass) {
+    ListeningTheme(model.palette, model.style, model.glass) {
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
@@ -350,32 +358,100 @@ internal fun timeLabel(ms: Long): String {
 
 @Composable
 private fun Preferences(model: ListeningModel) {
+    val compactLabels = LocalConfiguration.current.locales[0].language == "zh"
+    DisposableEffect(model) {
+        onDispose { model.saveGlass() }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.palette), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SettingTitle(stringResource(R.string.theme_style))
         Panel(Modifier.fillMaxWidth()) {
-            Column(Modifier.selectableGroup().padding(8.dp)) {
-                Palette.entries.forEach { option ->
-                    Choice(stringResource(option.label), option == model.palette, { model.choose(option) }) {
-                        Box(Modifier.size(30.dp).clip(CircleShape).background(option.seed))
+            ChoiceGrid(ThemeStyle.entries, if (compactLabels) 84.dp else 96.dp, maxColumns = 3) { option ->
+                val active = option == model.style
+                val name = stringResource(when (option) {
+                    ThemeStyle.Mist -> R.string.style_mist
+                    ThemeStyle.RecordRoom -> R.string.style_record_room
+                    ThemeStyle.Minimal -> R.string.style_minimal
+                })
+                Column(
+                    Modifier.fillMaxWidth().option(active) { model.choose(option) }.padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(Modifier.size(60.dp)) {
+                        StylePreview(option, model.palette, Modifier.fillMaxSize())
+                        if (active) {
+                            Icon(
+                                Icons.Default.Check, null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                    .size(22.dp).padding(3.dp),
+                            )
+                        }
                     }
+                    Text(name, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }
+
+        SettingTitle(stringResource(R.string.palette))
         Panel(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().toggleable(model.glass, role = Role.Switch, onValueChange = model::setTranslucent)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.glass), fontWeight = FontWeight.Medium)
-                    Hint(stringResource(R.string.glass_hint))
+            ChoiceGrid(Palette.entries, if (compactLabels) 86.dp else 146.dp, maxColumns = 3) { option ->
+                val active = option == model.palette
+                Row(
+                    Modifier.fillMaxWidth().option(active) { model.choose(option) }
+                        .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(26.dp).background(option.seed, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (active) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = Color.White)
+                    }
+                    Text(
+                        stringResource(option.label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
                 }
-                Switch(checked = model.glass, onCheckedChange = null)
             }
         }
-        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                val tuning = model.glass
+                Row(
+                    Modifier.fillMaxWidth().toggleable(tuning.enabled, role = Role.Switch, onValueChange = model::setTranslucent)
+                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.glass), fontWeight = FontWeight.SemiBold)
+                        Hint(stringResource(R.string.glass_hint))
+                    }
+                    Switch(checked = tuning.enabled, onCheckedChange = null)
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f),
+                )
+                EffectControl(stringResource(R.string.glass_frost), tuning.frost, tuning.enabled,
+                    model::previewFrost, model::saveGlass)
+                EffectControl(stringResource(R.string.glass_highlight), tuning.highlight, tuning.enabled,
+                    model::previewHighlight, model::saveGlass)
+                TextButton(onClick = model::resetGlass, modifier = Modifier.align(Alignment.End)) {
+                    Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.glass_reset))
+                }
+            }
+        }
+
+        SettingTitle(stringResource(R.string.language))
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.selectableGroup().padding(8.dp)) {
                 Language.entries.forEach { option ->
@@ -388,7 +464,75 @@ private fun Preferences(model: ListeningModel) {
 }
 
 @Composable
-private fun Choice(title: String, active: Boolean, choose: () -> Unit, leading: @Composable () -> Unit = {}) {
+private fun SettingTitle(title: String) {
+    Text(
+        title, modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+    )
+}
+
+@Composable
+private fun <T> ChoiceGrid(
+    choices: List<T>,
+    minCellWidth: Dp,
+    maxColumns: Int,
+    item: @Composable (T) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(8.dp)) {
+        val gap = 6.dp
+        val width = minCellWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = ((maxWidth + gap) / (width + gap)).toInt().coerceIn(1, maxColumns)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            choices.chunked(columns).forEach { line ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    line.forEach { entry ->
+                        Box(Modifier.weight(1f)) { item(entry) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.option(active: Boolean, select: () -> Unit): Modifier {
+    val shape = MaterialTheme.shapes.large
+    val color = MaterialTheme.colorScheme.primary
+    return clip(shape)
+        .background(color.copy(alpha = if (active) .14f else .035f))
+        .border(1.dp, if (active) color else Color.Transparent, shape)
+        .selectable(active, role = Role.RadioButton, onClick = select)
+}
+
+@Composable
+private fun EffectControl(
+    title: String,
+    value: Float,
+    enabled: Boolean,
+    preview: (Float) -> Unit,
+    save: () -> Unit,
+) {
+    val percent = stringResource(R.string.glass_percent, (value * 100).roundToInt())
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(percent, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    }
+    Slider(
+        value = value,
+        onValueChange = preview,
+        onValueChangeFinished = save,
+        enabled = enabled,
+        valueRange = 0f..1f,
+        steps = EFFECT_INTERVALS - 1,
+        modifier = Modifier.semantics {
+            contentDescription = title
+            stateDescription = percent
+        },
+    )
+}
+
+@Composable
+private fun Choice(title: String, active: Boolean, choose: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
             .selectable(active, role = Role.RadioButton, onClick = choose)
@@ -396,7 +540,6 @@ private fun Choice(title: String, active: Boolean, choose: () -> Unit, leading: 
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        leading()
         Text(title, Modifier.weight(1f), fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
         RadioButton(selected = active, onClick = null)
     }

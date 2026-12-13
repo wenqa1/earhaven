@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.earhaven.rebuild.audio.AudioController
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +66,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // A rotation or a background transition can interrupt an in-progress drag.
+        player.saveGlass()
         if (!isChangingConfigurations) {
             player.inForeground = false
             player.audio.pause()
@@ -100,6 +103,13 @@ private fun AppLanguage(language: Language, content: @Composable () -> Unit) {
 
 internal data class Track(val uri: Uri, val title: String, val retained: Boolean)
 
+internal const val EFFECT_INTERVALS = 20
+
+private fun effectLevel(value: Float, fallback: Float): Float {
+    if (!value.isFinite()) return fallback
+    return (value.coerceIn(0f, 1f) * EFFECT_INTERVALS).roundToInt() / EFFECT_INTERVALS.toFloat()
+}
+
 private const val MAX_FILES = 96
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 
@@ -120,8 +130,26 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         it.name == preferences.getString("language", null)
     } ?: Language.System)
         private set
-    var glass by mutableStateOf(preferences.getBoolean("glass", true))
+    var style by mutableStateOf(ThemeStyle.entries.firstOrNull {
+        it.name == preferences.getString("style", null)
+    } ?: ThemeStyle.Mist)
         private set
+    var glass by mutableStateOf(loadGlass())
+        private set
+    private var savedGlass = glass
+
+    private fun loadGlass(): GlassTuning {
+        val defaults = GlassTuning()
+        fun level(key: String, fallback: Float): Float {
+            val stored = runCatching { preferences.getFloat(key, fallback) }.getOrDefault(fallback)
+            return effectLevel(stored, fallback)
+        }
+        return GlassTuning(
+            enabled = preferences.getBoolean("glass", defaults.enabled),
+            frost = level("frost", defaults.frost),
+            highlight = level("highlight", defaults.highlight),
+        )
+    }
 
     init {
         val saved = runCatching { JSONArray(preferences.getString("tracks", "[]").orEmpty()) }
@@ -146,9 +174,38 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         preferences.edit().putString("language", value.name).apply()
     }
 
-    fun setTranslucent(value: Boolean) {
-        glass = value
-        preferences.edit().putBoolean("glass", value).apply()
+    fun choose(value: ThemeStyle) {
+        style = value
+        preferences.edit().putString("style", value.name).apply()
+    }
+
+    fun setTranslucent(enabled: Boolean) {
+        glass = glass.copy(enabled = enabled)
+        saveGlass()
+    }
+
+    fun previewFrost(value: Float) {
+        glass = glass.copy(frost = effectLevel(value, glass.frost))
+    }
+
+    fun previewHighlight(value: Float) {
+        glass = glass.copy(highlight = effectLevel(value, glass.highlight))
+    }
+
+    fun resetGlass() {
+        glass = GlassTuning()
+        saveGlass()
+    }
+
+    // Render changes immediately; persist one coherent snapshot per completed gesture.
+    fun saveGlass() {
+        if (glass == savedGlass) return
+        preferences.edit()
+            .putBoolean("glass", glass.enabled)
+            .putFloat("frost", glass.frost)
+            .putFloat("highlight", glass.highlight)
+            .apply()
+        savedGlass = glass
     }
 
     fun add(uri: Uri, fallback: String) {
@@ -204,6 +261,7 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        saveGlass()
         audio.close()
         super.onCleared()
     }

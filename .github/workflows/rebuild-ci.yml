@@ -61,3 +61,49 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/EarHavenRebuildDerivedData" \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Capture the new app on a clean iPhone simulator
+        id: capture
+        timeout-minutes: 9
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/rebuild-simulators.json"
+          device="$(python3 - "$RUNNER_TEMP/rebuild-simulators.json" <<'PY'
+          import json, sys
+          groups = json.load(open(sys.argv[1], encoding="utf-8"))["devices"]
+          ios = [name for name in groups if name.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
+          for name in sorted(ios, key=lambda s: tuple(map(int, s.rsplit("iOS-", 1)[1].split("-"))), reverse=True):
+              if phones := [d for d in groups[name] if d.get("isAvailable") and d.get("state") == "Shutdown" and d["name"].startswith("iPhone")]:
+                  print(next((d for d in phones if "Pro Max" in d["name"]), phones[-1])["udid"])
+                  break
+          else:
+              raise SystemExit("No iPhone simulator found.")
+          PY
+          )"
+          test -n "$device"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          app="$(find "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$app"
+          xcrun simctl install "$device" "$app"
+          mkdir -p "$RUNNER_TEMP/rebuild-screenshots"
+          xcrun simctl ui "$device" appearance light
+          xcrun simctl launch "$device" com.earhaven.rebuild -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 5
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-listen.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          xcrun simctl ui "$device" appearance dark
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-settings -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 4
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-appearance.png"
+      - name: Save simulator images (no app binary)
+        if: steps.capture.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-rebuild-ios-screenshots
+          path: ${{ runner.temp }}/rebuild-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 1

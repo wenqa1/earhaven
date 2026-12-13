@@ -54,4 +54,6 @@ xcodebuild -project EarHaven.xcodeproj -scheme EarHaven \
 
 ## 交付边界
 
+发布前按[发布验收清单](docs/release-gates.md)核对候选包、真机结果、升级与回退方案。
+
 当前工程版本为 `0.1.0`，只说明源码配置，并不代表已有签名 APK、IPA、商店审核或正式发布。未经实际验证的功能不能写进发行说明。
