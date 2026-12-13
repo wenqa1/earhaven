@@ -317,4 +317,7 @@
     <string name="earhaven_about_license_title">GNU 通用公共许可证第 3 版</string>
     <string name="earhaven_about_license_sub">阅读完整许可证全文</string>
     <string name="earhaven_about_license_load_error">无法加载许可证全文。</string>
+    <string name="earhaven_library_section_device">设备上的音频</string>
+    <string name="earhaven_library_section_network">网络来源</string>
+    <string name="earhaven_library_playlist_saved">歌单已保存</string>
 </resources>

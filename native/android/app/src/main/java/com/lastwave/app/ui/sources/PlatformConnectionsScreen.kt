@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
@@ -67,19 +66,6 @@ import com.lastwave.app.ui.theme.headerLiquidGlass
 import com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported
 import com.lastwave.app.ui.theme.liquidGlassSource
 import com.lastwave.app.ui.theme.rememberLayerBackdrop
-
-@Composable
-internal fun PlatformConnectionsEntry(onClick: () -> Unit) {
-    PlatformConnectionRow(
-        PlatformConnection(
-            R.string.platform_connections_title,
-            R.string.platform_connections_summary,
-            Icons.Filled.CloudSync,
-            onClick,
-        ),
-        GroupPosition.SINGLE,
-    )
-}
 
 @Composable
 internal fun PlatformConnectionsScreen(

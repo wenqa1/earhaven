@@ -318,4 +318,7 @@
     <string name="earhaven_about_license_title">GNU General Public License v3.0</string>
     <string name="earhaven_about_license_sub">Read the full license text</string>
     <string name="earhaven_about_license_load_error">Could not load the license text.</string>
+    <string name="earhaven_library_section_device">On this device</string>
+    <string name="earhaven_library_section_network">Connected sources</string>
+    <string name="earhaven_library_playlist_saved">Playlist saved</string>
 </resources>
