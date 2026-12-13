@@ -16,6 +16,13 @@
 "library.empty" = "从第一首歌开始";
 "library.hint" = "从「文件」选择音频。静听会保存一份副本，离线也能听。";
 "library.search" = "搜索文件名";
+"library.filter" = "音乐库筛选";
+"library.all" = "全部";
+"library.favorites" = "收藏";
+"favorites.add" = "加入收藏";
+"favorites.remove" = "取消收藏";
+"favorites.empty" = "还没有收藏的歌曲";
+"favorites.hint" = "在播放页轻点歌名旁的爱心，就能在这里找到这首歌。";
 "library.noResults" = "没找到匹配的歌曲";
 "library.title" = "本机音乐";
 "library.removing" = "移除这首歌？";

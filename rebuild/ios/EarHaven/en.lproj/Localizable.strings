@@ -16,6 +16,13 @@
 "library.empty" = "Make room for music";
 "library.hint" = "Choose an audio file in Files. A copy stays in this app, ready to play offline.";
 "library.search" = "Search filenames";
+"library.filter" = "Library filter";
+"library.all" = "All";
+"library.favorites" = "Favorites";
+"favorites.add" = "Add to Favorites";
+"favorites.remove" = "Remove from Favorites";
+"favorites.empty" = "No favorites yet";
+"favorites.hint" = "Tap the heart next to a title in Now Playing to save it here.";
 "library.noResults" = "No matching tracks";
 "library.title" = "On this device";
 "library.removing" = "Remove this track?";

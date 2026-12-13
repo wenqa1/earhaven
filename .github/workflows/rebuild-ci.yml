@@ -53,6 +53,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check local favorites persistence with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/Favorites.swift \
+            rebuild/ci/FavoriteStoreSanity.swift -o "$RUNNER_TEMP/earhaven-favorites-check"
+          "$RUNNER_TEMP/earhaven-favorites-check"
       - name: Build new app for the iOS Simulator SDK
         working-directory: rebuild/ios
         run: |
@@ -128,6 +133,14 @@ jobs:
           xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-settings -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 4
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-appearance.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Seed once in the debug suite, then inspect a cold relaunch without adding any favorites.
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-favorites -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 4
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-favorites-reopen -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 4
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-favorites.png"
       - name: Save simulator images (no app binary)
         if: steps.capture.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

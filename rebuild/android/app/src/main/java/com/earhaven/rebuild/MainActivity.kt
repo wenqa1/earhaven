@@ -116,6 +116,8 @@ private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 internal class ListeningModel(app: Application) : AndroidViewModel(app) {
     private val resolver = app.contentResolver
     private val preferences = app.getSharedPreferences("listening", 0)
+    private val favoriteStore = FavoriteStore(app)
+    private var favoriteIds by mutableStateOf(emptySet<String>())
     val audio = AudioController(app)
     val tracks = mutableStateListOf<Track>()
     var inForeground = false
@@ -162,6 +164,28 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
                 tracks.add(Track(uri, title, retained = true))
             }
         }
+        val savedFavorites = favoriteStore.read()
+        favoriteIds = savedFavorites.intersect(tracks.map { it.uri.toString() })
+        if (favoriteIds != savedFavorites) favoriteStore.write(favoriteIds)
+    }
+
+    fun isFavorite(track: Track): Boolean = track.uri.toString() in favoriteIds
+
+    fun toggleFavorite(track: Track) {
+        if (track !in tracks) return
+        favoriteIds = favoriteStore.toggle(favoriteIds, track.uri.toString())
+        if (track.retained) {
+            saveFavorites()
+        } else if (isFavorite(track)) {
+            notice = R.string.favorite_session
+        }
+    }
+
+    // Session-only documents can be liked in memory, but their temporary grants
+    // must never be carried into a future library.
+    private fun saveFavorites() {
+        val retained = tracks.filter { it.retained }.map { it.uri.toString() }
+        favoriteStore.write(favoriteIds.intersect(retained))
     }
 
     fun choose(value: Palette) {
@@ -246,6 +270,7 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             selected = null
         }
         tracks.remove(track)
+        favoriteIds = favoriteIds - track.uri.toString()
         saveLibrary()
         if (track.retained) {
             runCatching { resolver.releasePersistableUriPermission(track.uri, READ) }
@@ -258,6 +283,7 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             rows.put(JSONObject().put("uri", it.uri.toString()).put("title", it.title))
         }
         preferences.edit().putString("tracks", rows.toString()).apply()
+        saveFavorites()
     }
 
     override fun onCleared() {

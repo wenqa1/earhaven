@@ -94,6 +94,7 @@ struct GlassOptions: DynamicProperty {
 }
 
 struct AppearanceSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
@@ -141,9 +142,11 @@ struct AppearanceSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("action.done") { dismiss() }
+                        .foregroundStyle(Color.primary)
                 }
             }
         }
+        .tint(palette.accent(in: scheme))
     }
 
     private var choices: some View {
@@ -207,6 +210,7 @@ struct AppearanceSheet: View {
             }
             .disabled(!glass.active)
             Button("settings.reset") { glass.reset() }
+                .foregroundStyle(Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .surface()

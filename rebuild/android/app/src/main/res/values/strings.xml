@@ -62,4 +62,11 @@
     <string name="library_search_hint">Try another word or clear the search.</string>
     <string name="player_options">Player options</string>
     <string name="player_minimize">Minimize to library</string>
+    <string name="library_all">All</string>
+    <string name="favorites">Favorites</string>
+    <string name="favorite_add">Add %1$s to Favorites</string>
+    <string name="favorite_remove">Remove %1$s from Favorites</string>
+    <string name="empty_favorites">No favorites yet</string>
+    <string name="favorites_hint">Tap the heart beside a track to find it here. Removing a favorite keeps the track in your library.</string>
+    <string name="favorite_session">This favorite is available for this session only.</string>
 </resources>

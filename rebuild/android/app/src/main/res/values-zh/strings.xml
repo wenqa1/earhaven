@@ -62,4 +62,11 @@
     <string name="library_search_hint">试试其他关键词，或清除搜索。</string>
     <string name="player_options">播放器选项</string>
     <string name="player_minimize">收起播放器，返回资料库</string>
+    <string name="library_all">全部</string>
+    <string name="favorites">收藏</string>
+    <string name="favorite_add">收藏《%1$s》</string>
+    <string name="favorite_remove">取消收藏《%1$s》</string>
+    <string name="empty_favorites">还没有收藏的音频</string>
+    <string name="favorites_hint">点歌名旁的爱心，就能在这里找到它。取消收藏不会从资料库移除歌曲。</string>
+    <string name="favorite_session">这首音频仅本次可用，收藏也只保留到本次结束。</string>
 </resources>

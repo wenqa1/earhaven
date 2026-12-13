@@ -4,6 +4,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
 struct ListeningRoom: View {
     private enum Page {
         case listen, library, playing
@@ -18,6 +19,8 @@ struct ListeningRoom: View {
     }
 
     @EnvironmentObject private var playback: Playback
+    @StateObject private var favorites = FavoriteStore(defaults: ListeningRoom.favoriteDefaults)
+    @State private var favoritesOnly = false
     @State private var returnPage: Page = .listen
     #if DEBUG
     @State private var page: Page = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing") ? .playing : .listen
@@ -33,10 +36,29 @@ struct ListeningRoom: View {
     @State private var removal: URL?
     @State private var query = ""
 
-    private var results: [URL] {
-        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !search.isEmpty else { return playback.tracks }
-        return playback.tracks.filter { $0.lastPathComponent.localizedCaseInsensitiveContains(search) }
+    #if DEBUG
+    @State private var openedFavoritePreview = false
+    private static let previewSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites")
+    private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
+    #endif
+
+    private static var favoriteDefaults: UserDefaults {
+        #if DEBUG
+        if previewSeed || previewReopen {
+            // Both simulator launches share a separate store; never seed real favorites.
+            guard let suite = UserDefaults(suiteName: "com.earhaven.rebuild.favoritePreview") else {
+                preconditionFailure("Unable to open the preview favorites suite")
+            }
+            return suite
+        }
+        #endif
+        return .standard
+    }
+
+    private func showAll() {
+        favoritesOnly = false
+        query = ""
+        page = .library
     }
 
     var body: some View {
@@ -45,6 +67,8 @@ struct ListeningRoom: View {
                 // Keep a single route to the controls; don't stack a tab bar under them.
                 ImmersivePlayer(
                     track: current,
+                    isFavorite: favorites.contains(current),
+                    toggleFavorite: { favorites.toggle(current) },
                     backTitle: returnPage.title,
                     close: { page = returnPage },
                     settings: { showingAppearance = true }
@@ -66,8 +90,17 @@ struct ListeningRoom: View {
         }
         #if DEBUG
         .task(id: playback.loading) {
-            if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing"),
-               !playback.loading, playback.current == nil, let sample = playback.tracks.first {
+            guard !playback.loading else { return }
+            if Self.previewSeed || Self.previewReopen {
+                guard !openedFavoritePreview else { return }
+                openedFavoritePreview = true
+                if !Self.previewReopen, let sample = playback.tracks.first, !favorites.contains(sample) {
+                    favorites.toggle(sample)
+                }
+                favoritesOnly = true
+                page = .library
+            } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing"),
+                      playback.current == nil, let sample = playback.tracks.first {
                 playback.play(sample)
                 playback.pause()
             }
@@ -77,10 +110,7 @@ struct ListeningRoom: View {
             switch result {
             case .success(let url):
                 Task {
-                    if await playback.add(url) {
-                        query = ""
-                        page = .library
-                    }
+                    if await playback.add(url) { showAll() }
                 }
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { playback.problem = .access }
@@ -100,7 +130,10 @@ struct ListeningRoom: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { url in
             Button("action.remove", role: .destructive) {
-                Task { await playback.remove(url) }
+                Task {
+                    await playback.remove(url)
+                    if !playback.tracks.contains(url) { favorites.remove(url) }
+                }
             }
             Button("action.cancel", role: .cancel) { }
         } message: { url in
@@ -164,10 +197,10 @@ struct ListeningRoom: View {
             HStack {
                 Text("library.title").font(.headline)
                 Spacer()
-                Button("action.showAll") { page = .library }
+                Button("action.showAll") { showAll() }
             }
             ForEach(playback.tracks.prefix(3), id: \.self) { track in
-                trackRow(track, removable: false)
+                trackRow(track, inLibrary: false)
             }
         }
     }
@@ -176,7 +209,18 @@ struct ListeningRoom: View {
         if playback.tracks.isEmpty {
             empty
         } else {
+            let tracks = favoritesOnly ? playback.tracks.filter { favorites.contains($0) } : playback.tracks
+            let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let results = search.isEmpty ? tracks : tracks.filter {
+                $0.lastPathComponent.localizedCaseInsensitiveContains(search)
+            }
             importButton
+            Picker("library.filter", selection: $favoritesOnly) {
+                Text("library.all").tag(false)
+                Text("library.favorites").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: favoritesOnly) { _ in query = "" }
             HStack {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                 TextField("library.search", text: $query)
@@ -187,10 +231,21 @@ struct ListeningRoom: View {
                 }
             }
             .surface()
-            if results.isEmpty {
+            if favoritesOnly && tracks.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "heart").font(.title2).foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                    Text("favorites.empty").font(.headline)
+                    Text("favorites.hint").foregroundColor(.secondary)
+                    Button("action.showAll") { showAll() }.buttonStyle(.bordered)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .surface()
+            } else if results.isEmpty {
                 Text("library.noResults").foregroundColor(.secondary).surface()
             }
-            ForEach(results, id: \.self) { track in trackRow(track, removable: true) }
+            ForEach(results, id: \.self) { track in trackRow(track, inLibrary: true) }
         }
     }
 
@@ -247,12 +302,14 @@ struct ListeningRoom: View {
         page = .playing
     }
 
-    private func trackRow(_ track: URL, removable: Bool) -> some View {
+    private func trackRow(_ track: URL, inLibrary: Bool) -> some View {
         let isCurrent = track == playback.current
+        let isFavoriteRow = inLibrary && favoritesOnly
+        let symbol = !isFavoriteRow && favorites.contains(track) ? "heart.fill" : "music.note"
         return HStack(spacing: 12) {
             Button { start(track) } label: {
                 HStack(spacing: 14) {
-                    Image(systemName: isCurrent ? "waveform" : "music.note")
+                    Image(systemName: isCurrent ? "waveform" : symbol)
                         .foregroundStyle(.tint)
                         .frame(width: 36, height: 36)
                         .background(Color.secondary.opacity(0.1), in: Circle())
@@ -270,7 +327,13 @@ struct ListeningRoom: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("action.play")
-            if removable {
+            if isFavoriteRow {
+                Button { favorites.remove(track) } label: {
+                    Image(systemName: "heart.fill").font(.title3).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("favorites.remove")
+                .accessibilityValue(Text(verbatim: track.lastPathComponent))
+            } else if inLibrary {
                 Button(role: .destructive) { removal = track } label: {
                     Image(systemName: "trash").frame(width: 44, height: 44)
                 }
@@ -397,6 +460,8 @@ private struct CoverBackdrop: View {
 
 private struct ImmersivePlayer: View {
     let track: URL
+    let isFavorite: Bool
+    let toggleFavorite: () -> Void
     let backTitle: LocalizedStringKey
     let close: () -> Void
     let settings: () -> Void
@@ -488,10 +553,21 @@ private struct ImmersivePlayer: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(verbatim: info.title ?? track.deletingPathExtension().lastPathComponent)
-                .font(.title.bold())
-                .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .center, spacing: 12) {
+                Text(verbatim: info.title ?? track.deletingPathExtension().lastPathComponent)
+                    .font(.title.bold())
+                    .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button(action: toggleFavorite) {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 46, height: 46)
+                        .modifier(PlayerFinish())
+                }
+                .accessibilityLabel(isFavorite ? Text("favorites.remove") : Text("favorites.add"))
+                .accessibilityAddTraits(isFavorite ? .isSelected : [])
+            }
             if let artist = info.artist {
                 Text(verbatim: artist)
                     .font(.body.weight(.medium))

@@ -184,7 +184,18 @@ internal fun NowPlaying(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
-                    TrackHeading(track)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) { TrackHeading(track) }
+                        FavoriteButton(
+                            track, model.isFavorite(track), onToggle = { model.toggleFavorite(track) },
+                            modifier = Modifier.background(glass, CircleShape).border(rim, CircleShape),
+                            tint = Color.White,
+                        )
+                    }
                     if (state.error) {
                         Text(
                             stringResource(R.string.error_read), Modifier.padding(vertical = 16.dp),

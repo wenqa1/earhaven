@@ -55,6 +55,7 @@ private enum class Section(val title: Int, val icon: ImageVector) {
 @Composable
 internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Listen) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var removal by remember { mutableStateOf<Track?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val search = remember(query) { LibrarySearch(query) }
@@ -144,10 +145,12 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             }
             Box(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
                 val tracks = model.tracks
+                val favorites = section == Section.Library && favoritesOnly
+                val scope = if (favorites) tracks.filter(model::isFavorite) else tracks
                 val feed = when {
                     section == Section.Listen -> tracks.take(3)
-                    search.isEmpty -> tracks
-                    else -> tracks.filter { search.matches(it.title) }
+                    search.isEmpty -> scope
+                    else -> scope.filter { search.matches(it.title) }
                 }
                 val scroll = if (section == Section.Library) listState else key(section, selected?.uri) {
                     rememberLazyListState()
@@ -182,13 +185,26 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                 EmptyPlayer(model.palette, pick)
                             }
                         }
-                        if (section == Section.Library && tracks.isEmpty()) {
-                            item("empty") { EmptyLibrary(pick) }
-                        }
-                        if (section == Section.Library && tracks.isNotEmpty()) {
-                            item("search") { LibrarySearchBar(query, onChange = { query = it }) }
-                            if (!search.isEmpty && feed.isEmpty()) {
-                                item("no-matches") { NoSearchMatches { query = "" } }
+                        if (section == Section.Library) {
+                            item("library-filter") {
+                                LibraryFilter(favoritesOnly) {
+                                    if (favoritesOnly != it) {
+                                        favoritesOnly = it
+                                        query = ""
+                                    }
+                                }
+                            }
+                            when {
+                                favorites && scope.isEmpty() -> item("empty-favorites") {
+                                    EmptyFavorites { favoritesOnly = false; query = "" }
+                                }
+                                tracks.isEmpty() -> item("empty") { EmptyLibrary(pick) }
+                                else -> {
+                                    item("search") { LibrarySearchBar(query, onChange = { query = it }) }
+                                    if (!search.isEmpty && feed.isEmpty()) {
+                                        item("no-matches") { NoSearchMatches { query = "" } }
+                                    }
+                                }
                             }
                         }
                         if (feed.isNotEmpty()) {
@@ -204,7 +220,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                                     )
                                     if (section == Section.Listen) {
-                                        TextButton(onClick = { section = Section.Library }) {
+                                        TextButton(onClick = {
+                                            favoritesOnly = false
+                                            query = ""
+                                            section = Section.Library
+                                        }) {
                                             Text(stringResource(R.string.all_tracks))
                                         }
                                     }
@@ -215,10 +235,12 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                             TrackRow(
                                 track, track == selected, state.isPlaying,
                                 play = { if (track == selected) toggle() else start(track) },
-                                remove = if (section == Section.Library) ({ removal = track }) else null,
+                                favorite = model.isFavorite(track),
+                                onFavorite = { model.toggleFavorite(track) },
+                                remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,
                             )
                         }
-                        if (section == Section.Library && tracks.isNotEmpty()) {
+                        if (section == Section.Library && !favorites && tracks.isNotEmpty()) {
                             item("info") { Hint(stringResource(R.string.local_hint)) }
                         }
                     }
@@ -253,6 +275,47 @@ private fun NavigationSurface(immersive: Boolean, content: @Composable () -> Uni
 @Composable
 private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun LibraryFilter(favoritesOnly: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectableGroup().background(
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f), MaterialTheme.shapes.extraLarge,
+        ).padding(4.dp),
+    ) {
+        for (favorites in listOf(false, true)) {
+            val active = favorites == favoritesOnly
+            val colors = MaterialTheme.colorScheme
+            Row(
+                modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
+                    .background(if (active) colors.primary else Color.Transparent)
+                    .selectable(active, role = Role.Tab, onClick = { onChange(favorites) })
+                    .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    stringResource(if (favorites) R.string.favorites else R.string.library_all),
+                    color = if (active) colors.onPrimary else colors.onSurface,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyFavorites(showAll: () -> Unit) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Default.FavoriteBorder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+            Text(stringResource(R.string.empty_favorites), style = MaterialTheme.typography.titleLarge)
+            Hint(stringResource(R.string.favorites_hint))
+            TextButton(onClick = showAll) { Text(stringResource(R.string.all_tracks)) }
+        }
+    }
 }
 
 @Composable
@@ -306,7 +369,28 @@ private fun EmptyLibrary(pick: () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(track: Track, selected: Boolean, playing: Boolean, play: () -> Unit, remove: (() -> Unit)?) {
+internal fun FavoriteButton(
+    track: Track, favorite: Boolean, onToggle: () -> Unit,
+    modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    IconToggleButton(
+        checked = favorite,
+        onCheckedChange = { onToggle() },
+        modifier = modifier.size(48.dp),
+    ) {
+        Icon(
+            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add, track.title),
+            tint = tint,
+        )
+    }
+}
+
+@Composable
+private fun TrackRow(
+    track: Track, selected: Boolean, playing: Boolean, play: () -> Unit,
+    favorite: Boolean, onFavorite: () -> Unit, remove: (() -> Unit)?,
+) {
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -327,6 +411,7 @@ private fun TrackRow(track: Track, selected: Boolean, playing: Boolean, play: ()
                     Hint(stringResource(if (track.retained) R.string.local_audio else R.string.temporary))
                 }
             }
+            FavoriteButton(track, favorite, onFavorite)
             if (remove != null) {
                 IconButton(onClick = remove) {
                     Icon(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove))
