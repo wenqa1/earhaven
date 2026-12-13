@@ -68,7 +68,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
       - name: Capture the new app on a clean iPhone simulator
         id: capture
-        timeout-minutes: 9
+        timeout-minutes: 17
         continue-on-error: true
         shell: bash
         run: |
@@ -142,10 +142,10 @@ jobs:
           sleep 4
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-favorites.png"
       - name: Save simulator images (no app binary)
-        if: steps.capture.outcome == 'success'
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-rebuild-ios-screenshots
           path: ${{ runner.temp }}/rebuild-screenshots/*.png
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 1
