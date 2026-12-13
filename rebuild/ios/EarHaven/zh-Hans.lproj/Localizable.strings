@@ -30,6 +30,14 @@
 "library.importing" = "正在检查音频…";
 "library.loading" = "正在打开音乐库…";
 "player.upNext" = "下一首";
+"queue.title" = "播放队列";
+"queue.current" = "当前曲目";
+"queue.upcoming" = "接下来播放";
+"queue.empty" = "没有待播歌曲了，这首播完就会停止。";
+"queue.scope" = "移出队列不会删除音乐库里的歌曲，也不会取消收藏。";
+"queue.moveUp" = "上移";
+"queue.moveDown" = "下移";
+"queue.remove" = "移出播放队列";
 "player.progress" = "播放进度";
 "player.empty" = "从音乐库选一首歌";
 "settings.title" = "外观与语言";

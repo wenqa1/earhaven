@@ -31,15 +31,18 @@ def make(folder):
     (folder / "not-audio.wav").write_bytes(b"EarHaven QA: not an audio file.\n")
 
 
+QUEUE_TRACKS = (
+    ("01-Tide-A.wav", 330, 3),
+    ("02-Dawn-B.wav", 440, 5),
+    ("03-Tide-C.wav", 550, 7),
+    ("04-Tide-D.wav", 660, 9),
+)
+
+
 def make_queue(folder):
     """Distinct pitches and names make filtered, skipped and repeated tracks observable."""
     folder.mkdir(parents=True, exist_ok=False)
-    for filename, hz, seconds in (
-        ("01-Tide-A.wav", 330, 3),
-        ("02-Dawn-B.wav", 440, 5),
-        ("03-Tide-C.wav", 550, 7),
-        ("04-Tide-D.wav", 660, 9),
-    ):
+    for filename, hz, seconds in QUEUE_TRACKS:
         tone(folder / filename, hz, seconds)
 
 

@@ -70,4 +70,12 @@
     <string name="favorites_hint">点歌名旁的爱心，就能在这里找到它。取消收藏不会从资料库移除歌曲。</string>
     <string name="favorite_session">这首音频仅本次可用，收藏也只保留到本次结束。</string>
     <string name="queue_next_title">下一首 · %1$s</string>
+    <string name="queue_title">待播队列</string>
+    <string name="queue_close">关闭待播队列</string>
+    <string name="queue_current">当前曲目</string>
+    <string name="queue_empty">没有待播曲目</string>
+    <string name="queue_hint">只调整本次播放顺序，不会移除资料库中的歌曲或取消收藏。</string>
+    <string name="queue_move_up">上移《%1$s》</string>
+    <string name="queue_move_down">下移《%1$s》</string>
+    <string name="queue_remove">将《%1$s》移出待播队列</string>
 </resources>

@@ -1,6 +1,6 @@
 # 静听重构版 · 发布前验收
 
-**起点：暂不发布（NO-GO）。** 在 `2e164a3`，两端版本为 `0.1.0 (1)`，目标是本地文件、前台播放。仓库的 `native-android.yml` 和 `native-ios.yml` 构建的是历史 `native/` 工程。该提交的重构版未见 iOS AppIcon 资源目录，Android 工程也未声明正式签名配置。不能用旧工程的绿灯、网页截图或调试包证明新版可以上架。
+**当前决定：暂不发布（NO-GO）。** 两端仍为重构开发版，仓库的 `native-android.yml` 和 `native-ios.yml` 构建的是历史 `native/` 工程。新工程已有图标、主题与可编辑的前台待播流程，但仍缺真机验收、候选签名与升级证据。不能用旧工程绿灯、模拟器截图或调试包证明新版可以上架。
 
 当前分支的 [rebuild-ci.yml](../../.github/workflows/rebuild-ci.yml) 独立检查重构目录。它不签发行包，也不部署；如有模拟器截图，仍需在真机复验。
 
@@ -9,7 +9,7 @@
 ## 1. 锁定要测的版本
 
 - 在干净检出中按[工程说明](../README.md)构建。核对自动检查确实进入 `rebuild/`，记录提交号、工具链和结果。任务跳过、仅检查旧工程或缺少报告均待补。
-- 在 `rebuild/` 运行 `python3 -B qa/check.py` 和 `python3 -B qa/test_check.py`。另查 Android 的 Debug 构建、单元测试、Lint 报告和 iOS 的 Xcode 模拟器构建、启动结果。静态检查不算实机测试。
+- 在 `rebuild/` 运行 `python3 -B qa/check.py` 和 `python3 -B -m unittest discover -s qa`。另查 Android 的 Debug 构建、单元测试、Lint 报告和 iOS 的 Xcode 模拟器构建、启动结果。静态检查不算实机测试。
 - 按[验收说明](../qa/README.md)准备合成音频，逐设备执行 01–09，再补以下场景。截图只证明画面，不证明有声、授权有效或签名正确。
 
 ## 2. 本地播放与文件安全

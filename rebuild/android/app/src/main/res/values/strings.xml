@@ -70,4 +70,12 @@
     <string name="favorites_hint">Tap the heart beside a track to find it here. Removing a favorite keeps the track in your library.</string>
     <string name="favorite_session">This favorite is available for this session only.</string>
     <string name="queue_next_title">Up next: %1$s</string>
+    <string name="queue_title">Queue</string>
+    <string name="queue_close">Close queue</string>
+    <string name="queue_current">Current track</string>
+    <string name="queue_empty">No upcoming tracks</string>
+    <string name="queue_hint">Changing this queue leaves your library and favorites untouched.</string>
+    <string name="queue_move_up">Move %1$s up</string>
+    <string name="queue_move_down">Move %1$s down</string>
+    <string name="queue_remove">Remove %1$s from the queue</string>
 </resources>

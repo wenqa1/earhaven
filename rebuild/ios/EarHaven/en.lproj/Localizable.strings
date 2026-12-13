@@ -30,6 +30,14 @@
 "library.importing" = "Checking audio…";
 "library.loading" = "Opening library…";
 "player.upNext" = "Up next";
+"queue.title" = "Playback queue";
+"queue.current" = "Current track";
+"queue.upcoming" = "Coming up";
+"queue.empty" = "No more tracks. Playback will stop after this one.";
+"queue.scope" = "Removing a track here keeps it in your library and leaves Favorites unchanged.";
+"queue.moveUp" = "Move up";
+"queue.moveDown" = "Move down";
+"queue.remove" = "Remove from queue";
 "player.progress" = "Playback position";
 "player.empty" = "Pick a track from your library";
 "settings.title" = "Appearance & language";

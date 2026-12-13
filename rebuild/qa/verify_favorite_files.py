@@ -1,7 +1,9 @@
-"""Compare only the two synthetic WAVs used by the favorites acceptance test."""
+"""Compare synthetic WAVs before and after a favorites or queue edit."""
 import argparse
 import hashlib
 from pathlib import Path
+
+from make_fixtures import QUEUE_TRACKS
 
 SAMPLES = (("A", "雾 & Tide.wav", 4), ("B", "晴昼.wav", 9))
 
@@ -19,11 +21,12 @@ def digest(folder, name, seconds):
     return hashlib.sha256(data).digest()
 
 
-def compare(before, after, ios_copies=False):
+def compare(before, after, ios_copies=False, *, queue=False):
     errors = []
-    for label, name, seconds in SAMPLES:
-        original = before / label
-        observed = after if ios_copies else after / label
+    samples = [(name, name, seconds) for name, _, seconds in QUEUE_TRACKS] if queue else SAMPLES
+    for label, name, seconds in samples:
+        original = before if queue else before / label
+        observed = after if queue or ios_copies else after / label
         try:
             expected = digest(original, name, seconds)
             actual = digest(observed, name, seconds)
@@ -40,12 +43,14 @@ def compare(before, after, ios_copies=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="untouched output of make_fixtures.py")
-    parser.add_argument("after", type=Path, help="test samples copied back after unfavoriting")
-    parser.add_argument("--ios-copies", action="store_true", help="after holds the two flat iOS copies")
+    parser.add_argument("after", type=Path, help="test samples copied back after editing")
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument("--ios-copies", action="store_true", help="two flat iOS favorites copies")
+    layout.add_argument("--queue", action="store_true", help="four flat queue WAVs in both directories")
     args = parser.parse_args()
-    problems = compare(args.before, args.after, args.ios_copies)
+    problems = compare(args.before, args.after, args.ios_copies, queue=args.queue)
     for problem in problems:
         print("FAIL:", problem)
     if problems:
         raise SystemExit(1)
-    print("Both sample files match. This does not test app behavior or permissions.")
+    print("All sample files match. This does not test app behavior or permissions.")

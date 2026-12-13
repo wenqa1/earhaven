@@ -206,15 +206,7 @@ internal fun NowPlaying(
                     }
                     Spacer(Modifier.height(20.dp))
                     Transport(model, state, toggle, glass, rim)
-                    model.next?.let { upcoming ->
-                        Text(
-                            stringResource(R.string.queue_next_title, upcoming.title),
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                            textAlign = TextAlign.Center, color = Color.White.copy(alpha = .82f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    QueueEntry(model, track)
                 }
             }
         }

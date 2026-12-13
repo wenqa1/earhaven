@@ -103,10 +103,10 @@ jobs:
           library="$data/Library/Application Support/Audio"
           mkdir -p "$library"
           fixture="$(mktemp -d "$RUNNER_TEMP/earhaven-track.XXXXXX")"
-          python3 - "$fixture/tone.wav" "$fixture/next.wav" <<'PY'
+          python3 - "$fixture/tone.wav" "$fixture/next.wav" "$fixture/third.wav" <<'PY'
           import array, math, sys, wave
           rate = 44100
-          for path, hz, seconds in [(sys.argv[1], 220, 32), (sys.argv[2], 330, 19)]:
+          for path, hz, seconds in [(sys.argv[1], 220, 32), (sys.argv[2], 330, 19), (sys.argv[3], 440, 13)]:
               frames = array.array("h", (int(420 * math.sin(2 * math.pi * hz * i / rate)) for i in range(seconds * rate)))
               if sys.byteorder != "little":
                   frames.byteswap()
@@ -153,6 +153,12 @@ jobs:
           xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-queue -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 5
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-queue.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Show two upcoming tracks without changing the earlier two-track capture.
+          cp "$fixture/third.wav" "$library/月色回响.wav"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-queue-editor -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-queue-editor.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -53,4 +53,59 @@ class PlaybackQueueTest {
         assertNull(PlaybackQueue.from(emptyList(), "missing"))
         assertNull(PlaybackQueue.from(listOf("other"), "missing"))
     }
+
+    @Test fun movingBothWaysOnlyEditsTheTailOfANewSnapshot() {
+        val queue = checkNotNull(PlaybackQueue.from(listOf("a", "b", "c", "d", "e"), "b"))
+        val moved = queue.moveUpcoming("e", -1).moveUpcoming("c", 1)
+        assertEquals(listOf("e", "c", "d"), moved.upcoming)
+        assertEquals("a", moved.previous)
+        assertEquals("b", moved.current)
+        assertEquals("e", moved.next)
+        assertEquals(listOf("c", "d", "e"), queue.upcoming)
+        assertEquals("e", moved.step(1)?.current)
+        assertEquals("c", moved.step(1)?.next)
+    }
+
+    @Test fun boundariesUnknownRowsAndInvalidDirectionsAreNoOps() {
+        val queue = checkNotNull(PlaybackQueue.from(listOf("a", "b", "c", "d"), "b"))
+        for (id in listOf("missing", "a", "b")) {
+            assertSame(queue, queue.removeUpcoming(id))
+            assertSame(queue, queue.moveUpcoming(id, 1))
+            assertSame(queue, queue.moveUpcoming(id, -1))
+        }
+        assertSame(queue, queue.moveUpcoming("c", -1))
+        assertSame(queue, queue.moveUpcoming("d", 1))
+        for (direction in listOf(0, -2, 2, Int.MIN_VALUE, Int.MAX_VALUE)) {
+            assertSame(queue, queue.moveUpcoming("c", direction))
+        }
+    }
+
+    @Test fun removingNextSkipsJustThatIdAndRemovingTheLastStopsWithoutWrapping() {
+        val first = "content://p1/same.mp3"
+        val second = "content://p2/same.mp3"
+        val library = listOf("a", "b", first, second)
+        val queue = checkNotNull(PlaybackQueue.from(library, "b"))
+        val edited = queue.removeUpcoming(first)
+        assertEquals(second, edited.step(1)?.current)
+        assertSame(edited, edited.removeUpcoming(first))
+        val drained = edited.removeUpcoming(second)
+        assertEquals(emptyList<String>(), drained.upcoming)
+        assertEquals("b", drained.current)
+        assertEquals("a", drained.previous)
+        assertNull(drained.step(1))
+        assertEquals(first, queue.next)
+        assertEquals(listOf("a", "b", first, second), library)
+    }
+
+    @Test fun aStaleActionCannotAlterTheNowPlayingTrackAfterAnAdvance() {
+        val queue = checkNotNull(PlaybackQueue.from(listOf("a", "b", "c", "d"), "a"))
+        val advanced = checkNotNull(queue.step(1))
+        assertSame(advanced, advanced.removeUpcoming("b"))
+        assertSame(advanced, advanced.moveUpcoming("b", 1))
+        assertSame(advanced, advanced.moveUpcoming("c", -1))
+        val reordered = advanced.moveUpcoming("d", -1)
+        assertEquals("d", reordered.step(1)?.current)
+        assertEquals("a", reordered.step(-1)?.current)
+        assertEquals("b", reordered.step(-1)?.next)
+    }
 }

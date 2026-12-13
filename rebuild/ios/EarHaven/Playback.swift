@@ -18,6 +18,15 @@ final class Playback: ObservableObject {
     @Published private var removing = Set<URL>()
 
     var upNext: URL? { neighbor(1) }
+    var upcoming: [URL] { queue.upcoming(after: current, excluding: removing) }
+
+    func moveUpcoming(_ track: URL, direction: Int) {
+        queue.moveUpcoming(track, after: current, direction: direction, excluding: removing)
+    }
+
+    func removeUpcoming(_ track: URL) {
+        queue.removeUpcoming(track, after: current, excluding: removing)
+    }
 
     private let library = AudioLibrary()
     private let player = AVPlayer()

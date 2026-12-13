@@ -31,6 +31,7 @@ struct ListeningRoom: View {
     @State private var page: Page = .listen
     #endif
     @State private var choosingFile = false
+    @State private var showingQueue = false
     #if DEBUG
     @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
     #else
@@ -41,7 +42,8 @@ struct ListeningRoom: View {
 
     #if DEBUG
     @State private var openedFavoritePreview = false
-    private static let previewQueue = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
+    private static let previewEditor = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue-editor")
+    private static let previewQueue = previewEditor || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
     private static let previewPlayer = previewQueue || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing")
     private static let previewSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites")
     private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
@@ -67,7 +69,8 @@ struct ListeningRoom: View {
     }
 
     var body: some View {
-        Group {
+        // Present sheets from a stable parent, even when auto-advance replaces the player.
+        ZStack {
             if page == .playing, let current = playback.current {
                 // Keep a single route to the controls; don't stack a tab bar under them.
                 ImmersivePlayer(
@@ -76,7 +79,8 @@ struct ListeningRoom: View {
                     toggleFavorite: { favorites.toggle(current) },
                     backTitle: returnPage.title,
                     close: { page = returnPage },
-                    settings: { showingAppearance = true }
+                    settings: { showingAppearance = true },
+                    openQueue: { showingQueue = true }
                 )
                 .id(current)
             } else {
@@ -110,6 +114,7 @@ struct ListeningRoom: View {
                       !Self.previewQueue || playback.tracks.count >= 2, let sample = playback.tracks.first {
                 playback.play(sample, in: playback.tracks)
                 playback.pause()
+                if Self.previewEditor, playback.upcoming.count >= 2 { showingQueue = true }
             }
         }
         #endif
@@ -124,6 +129,14 @@ struct ListeningRoom: View {
             }
         }
         .sheet(isPresented: $showingAppearance) { AppearanceSheet() }
+        .sheet(isPresented: $showingQueue) {
+            QueueEditor()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: playback.current) { track in
+            if track == nil { showingQueue = false }
+        }
         .alert("error.title", isPresented: Binding(
             get: { playback.problem != nil },
             set: { if !$0 { playback.problem = nil } }
@@ -479,6 +492,7 @@ private struct ImmersivePlayer: View {
     let backTitle: LocalizedStringKey
     let close: () -> Void
     let settings: () -> Void
+    let openQueue: () -> Void
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -496,12 +510,12 @@ private struct ImmersivePlayer: View {
                     if wide {
                         HStack(alignment: .bottom, spacing: 32) {
                             identity
-                            Transport().frame(width: min(420, bounds.size.width * 0.48))
+                            Transport(openQueue: openQueue).frame(width: min(420, bounds.size.width * 0.48))
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 20) {
                             identity
-                            Transport()
+                            Transport(openQueue: openQueue)
                         }
                     }
                 }
@@ -631,6 +645,8 @@ private struct PlayerFinish: ViewModifier {
 }
 
 private struct Transport: View {
+    let openQueue: () -> Void
+
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
@@ -687,18 +703,29 @@ private struct Transport: View {
                 skip(1)
             }
             .padding(.top, 18)
-            if let next = playback.upNext {
-                HStack(spacing: 8) {
-                    Text("player.upNext").foregroundStyle(.secondary).layoutPriority(1)
-                    Text(verbatim: next.deletingPathExtension().lastPathComponent)
-                        .foregroundStyle(.primary).truncationMode(.middle)
-                }
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .padding(.top, 12)
-                .accessibilityElement(children: .combine)
-            }
+            queueButton
         }
+    }
+
+    private var queueButton: some View {
+        let next = playback.upNext?.deletingPathExtension().lastPathComponent
+        return Button(action: openQueue) {
+            HStack(spacing: 8) {
+                Image(systemName: "list.bullet").accessibilityHidden(true)
+                if let next {
+                    Text("player.upNext").foregroundStyle(.secondary).layoutPriority(1)
+                    Text(verbatim: next).truncationMode(.middle)
+                } else {
+                    Text("queue.title")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("queue.title")
+        .accessibilityValue(next.map { Text("player.upNext") + Text(verbatim: " " + $0) } ?? Text(verbatim: ""))
     }
 
     private var playTitle: Text {
@@ -721,6 +748,123 @@ private struct Transport: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.72)
         .accessibilityLabel(direction < 0 ? Text("action.previous") : Text("action.next"))
+    }
+}
+
+/// Editing is scoped to the live queue tail. The current item is intentionally read-only.
+private struct QueueEditor: View {
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pending = playback.upcoming
+        NavigationStack {
+            GeometryReader { bounds in
+                let stackControls = bounds.size.width < 375 || typeSize >= .xxLarge
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if let current = playback.current {
+                            currentRow(current)
+                        }
+                        Text("queue.upcoming")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.top, 8)
+                        if pending.isEmpty {
+                            Text("queue.empty").foregroundStyle(.secondary)
+                        } else {
+                            ForEach(pending, id: \.self) { track in
+                                VStack(spacing: 12) {
+                                    row(track, first: track == pending.first, last: track == pending.last,
+                                        stackControls: stackControls)
+                                    Divider()
+                                }
+                            }
+                            Text("queue.scope").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(ThemeBackdrop())
+            }
+            .navigationTitle("queue.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("action.done") { dismiss() }.foregroundStyle(Color.primary)
+                }
+            }
+        }
+    }
+
+    private func currentRow(_ track: URL) -> some View {
+        HStack(spacing: 14) {
+            if !typeSize.isAccessibilitySize {
+                PlayerCover(track: track).id(track).frame(width: 52, height: 52)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("queue.current").font(.subheadline).foregroundStyle(.secondary)
+                Text(verbatim: track.deletingPathExtension().lastPathComponent)
+                    .font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .surface()
+    }
+
+    private func row(_ track: URL, first: Bool, last: Bool, stackControls: Bool) -> some View {
+        let layout = stackControls
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: track.deletingPathExtension().lastPathComponent)
+                    .font(.body.weight(.medium))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .truncationMode(.middle)
+                Text(verbatim: track.pathExtension.uppercased())
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 6) {
+                control("arrow.up", "queue.moveUp", track: track, disabled: first) {
+                    playback.moveUpcoming(track, direction: -1)
+                }
+                control("arrow.down", "queue.moveDown", track: track, disabled: last) {
+                    playback.moveUpcoming(track, direction: 1)
+                }
+                control("minus.circle", "queue.remove", track: track) {
+                    playback.removeUpcoming(track)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func control(_ icon: String, _ label: LocalizedStringKey, track: URL,
+                         disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { action() }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.primary)
+                .frame(width: 44, height: 44)
+                .background(Color.secondary.opacity(0.12), in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(verbatim: track.lastPathComponent))
     }
 }
 

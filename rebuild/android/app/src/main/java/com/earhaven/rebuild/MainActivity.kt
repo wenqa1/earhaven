@@ -127,6 +127,7 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
     val selected: Track? get() = trackFor(queue?.current)
     val previous: Track? get() = trackFor(queue?.previous)
     val next: Track? get() = trackFor(queue?.next)
+    val upcoming: List<Track> get() = queue?.upcoming?.mapNotNull(::trackFor).orEmpty()
 
     private fun trackFor(uri: Uri?) = tracks.firstOrNull { it.uri == uri }
 
@@ -290,6 +291,16 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         val available = tracks.mapTo(mutableSetOf()) { it.uri }
         queue = PlaybackQueue.from(visible.map { it.uri }.filter { it in available }, track.uri) ?: return
         if (sameTrack && toggleCurrent) toggle() else openCurrent()
+    }
+
+    // Editing the tail must not restart audio or invalidate the current completion callback.
+    // Both manual skips and natural completion consult the latest queue via step().
+    fun moveUpcoming(track: Track, direction: Int) {
+        if (inForeground) queue = queue?.moveUpcoming(track.uri, direction)
+    }
+
+    fun removeUpcoming(track: Track) {
+        if (inForeground) queue = queue?.removeUpcoming(track.uri)
     }
 
     fun step(direction: Int) {

@@ -8,6 +8,21 @@ internal class PlaybackQueue<T : Any> private constructor(
     val current: T get() = order[index]
     val previous: T? get() = order.getOrNull(index - 1)
     val next: T? get() = order.getOrNull(index + 1)
+    val upcoming: List<T> get() = order.drop(index + 1)
+
+    // Resolve by stable ID against this snapshot, not a row index captured before a skip.
+    fun moveUpcoming(id: T, direction: Int): PlaybackQueue<T> {
+        if (direction != -1 && direction != 1) return this
+        val from = order.indexOf(id)
+        val to = from + direction
+        if (from <= index || to <= index || to >= order.size) return this
+        val edited = order.toMutableList()
+        edited.add(to, edited.removeAt(from))
+        return PlaybackQueue(edited, index)
+    }
+
+    fun removeUpcoming(id: T): PlaybackQueue<T> =
+        if (order.indexOf(id) <= index) this else PlaybackQueue(order - id, index)
 
     fun step(direction: Int): PlaybackQueue<T>? {
         if (direction != -1 && direction != 1) return null
