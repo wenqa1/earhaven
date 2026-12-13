@@ -60,4 +60,6 @@
     <string name="library_clear_search">Clear search</string>
     <string name="library_no_matches">No matching audio</string>
     <string name="library_search_hint">Try another word or clear the search.</string>
+    <string name="player_options">Player options</string>
+    <string name="player_minimize">Minimize to library</string>
 </resources>

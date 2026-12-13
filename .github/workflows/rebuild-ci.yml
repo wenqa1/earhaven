@@ -90,10 +90,12 @@ jobs:
           test -n "$app"
           xcrun simctl install "$device" "$app"
           data="$(xcrun simctl get_app_container "$device" com.earhaven.rebuild data)"
-          mkdir -p "$data/Library/Application Support/Audio"
-          python3 - "$data/Library/Application Support/Audio/晚风练习 · 测试音轨.wav" <<'PY'
+          library="$data/Library/Application Support/Audio"
+          mkdir -p "$library"
+          fixture="$(mktemp -d "$RUNNER_TEMP/earhaven-track.XXXXXX")"
+          python3 - "$fixture/tone.wav" <<'PY'
           import array, math, sys, wave
-          rate = 16000
+          rate = 44100
           frames = array.array("h", (int(420 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(32 * rate)))
           if sys.byteorder != "little":
               frames.byteswap()
@@ -101,6 +103,17 @@ jobs:
               wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
               wav.writeframes(frames.tobytes())
           PY
+          # No media downloads or additional packages. Only the final track enters the simulator.
+          if /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/tone.wav" "$fixture/tone.m4a" &&
+             python3 -B rebuild/ci/cover_track.py "$fixture/tone.m4a" "$fixture/covered.m4a" &&
+             /usr/bin/afconvert -f WAVE -d LEI16 "$fixture/covered.m4a" "$fixture/decoded.wav" &&
+             test "$(wc -c < "$fixture/decoded.wav")" -gt 2000000; then
+            cp "$fixture/covered.m4a" "$library/窗边细雨.m4a"
+            echo "Using decoded M4A fixture with embedded cover."
+          else
+            echo "::warning::Cover fixture unavailable; screenshots use the original no-artwork WAV path."
+            cp "$fixture/tone.wav" "$library/晚风练习 · 测试音轨.wav"
+          fi
           mkdir -p "$RUNNER_TEMP/rebuild-screenshots"
           xcrun simctl ui "$device" appearance light
           xcrun simctl launch "$device" com.earhaven.rebuild -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN

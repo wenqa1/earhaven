@@ -60,4 +60,6 @@
     <string name="library_clear_search">清除搜索</string>
     <string name="library_no_matches">未找到匹配的音频</string>
     <string name="library_search_hint">试试其他关键词，或清除搜索。</string>
+    <string name="player_options">播放器选项</string>
+    <string name="player_minimize">收起播放器，返回资料库</string>
 </resources>

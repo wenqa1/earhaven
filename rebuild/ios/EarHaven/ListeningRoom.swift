@@ -1,4 +1,6 @@
+import AVFoundation
 import Foundation
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,7 +18,7 @@ struct ListeningRoom: View {
     }
 
     @EnvironmentObject private var playback: Playback
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var returnPage: Page = .listen
     #if DEBUG
     @State private var page: Page = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing") ? .playing : .listen
     #else
@@ -38,13 +40,29 @@ struct ListeningRoom: View {
     }
 
     var body: some View {
-        TabView(selection: $page) {
-            screen(.listen) { listen }
-                .tabItem { Label("tab.listen", systemImage: "headphones") }.tag(Page.listen)
-            screen(.library) { library }
-                .tabItem { Label("tab.library", systemImage: "music.note.list") }.tag(Page.library)
-            screen(.playing) { nowPlaying }
-                .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
+        Group {
+            if page == .playing, let current = playback.current {
+                // Keep a single route to the controls; don't stack a tab bar under them.
+                ImmersivePlayer(
+                    track: current,
+                    backTitle: returnPage.title,
+                    close: { page = returnPage },
+                    settings: { showingAppearance = true }
+                )
+                .id(current)
+            } else {
+                TabView(selection: $page) {
+                    screen(.listen) { listen }
+                        .tabItem { Label("tab.listen", systemImage: "headphones") }.tag(Page.listen)
+                    screen(.library) { library }
+                        .tabItem { Label("tab.library", systemImage: "music.note.list") }.tag(Page.library)
+                    screen(.playing) { emptyPlayer }
+                        .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
+                }
+            }
+        }
+        .onChange(of: page) { selected in
+            if selected != .playing { returnPage = selected }
         }
         #if DEBUG
         .task(id: playback.loading) {
@@ -126,7 +144,7 @@ struct ListeningRoom: View {
         } else {
             if let track = playback.current ?? playback.tracks.first {
                 VStack(spacing: 16) {
-                    PlayerCover().frame(maxWidth: 178)
+                    PlayerCover(track: track).id(track).frame(maxWidth: 178)
                     Text(verbatim: track.deletingPathExtension().lastPathComponent)
                         .font(.title2.weight(.semibold)).multilineTextAlignment(.center).lineLimit(3)
                     if playback.current != nil {
@@ -176,73 +194,26 @@ struct ListeningRoom: View {
         }
     }
 
-    @ViewBuilder private var nowPlaying: some View {
-        if let current = playback.current {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    verticalPlayer(current)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .center, spacing: 24) {
-                            trackIdentity(current).frame(width: 228)
-                            Transport().id(current).surface().frame(minWidth: 290)
-                        }
-                        verticalPlayer(current)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-        } else {
-            VStack(spacing: 16) {
-                Image(systemName: "headphones")
-                    .font(.title2.weight(.medium))
-                    .foregroundStyle(.tint)
-                    .frame(width: 76, height: 76)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
-                    .accessibilityHidden(true)
-                Text("player.empty").font(.headline)
-                if playback.tracks.isEmpty {
-                    importButton
-                } else {
-                    Button("tab.library") { page = .library }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                }
-            }
-            .frame(maxWidth: 340)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func verticalPlayer(_ current: URL) -> some View {
-        VStack(spacing: 24) {
-            trackIdentity(current)
-            Transport().id(current).surface()
-        }
-        .frame(maxWidth: 420)
-    }
-
-    private func trackIdentity(_ current: URL) -> some View {
-        VStack(spacing: 17) {
-            PlayerCover().frame(maxWidth: 218)
-            VStack(spacing: 7) {
-                Text(verbatim: current.deletingPathExtension().lastPathComponent)
-                    .font(.title2.weight(.semibold))
-                    .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                HStack(spacing: 6) {
-                    Image(systemName: playback.playing ? "waveform" : "pause")
-                        .accessibilityHidden(true)
-                    Text(playback.playing ? LocalizedStringKey("player.active") : LocalizedStringKey("player.paused"))
-                }
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .accessibilityElement(children: .combine)
+    private var emptyPlayer: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "headphones")
+                .font(.title2.weight(.medium))
+                .foregroundStyle(.tint)
+                .frame(width: 76, height: 76)
+                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
+                .accessibilityHidden(true)
+            Text("player.empty").font(.headline)
+            if playback.tracks.isEmpty {
+                importButton
+            } else {
+                Button("tab.library") { page = .library }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
             }
         }
+        .frame(maxWidth: 340)
+        .multilineTextAlignment(.center)
+        .padding(.vertical, 22)
         .frame(maxWidth: .infinity)
     }
 
@@ -311,57 +282,267 @@ struct ListeningRoom: View {
     }
 }
 
-/// A small, original cover for local files without supplied artwork.
-/// It is independent of the record-room graphics used as a settings preview.
+/// Artwork is optional. A broken tag must never interrupt the audio player.
+private struct TrackInfo {
+    var title: String?
+    var artist: String?
+    var artwork: CGImage?
+
+    // Kept outside SwiftUI's main-actor view code. ImageIO decodes only a
+    // display-sized thumbnail, not a full-resolution album scan.
+    static func read(_ url: URL, maxPixels: Int) async -> TrackInfo {
+        let asset = AudioLibrary.localAsset(url)
+        guard let tags = try? await asset.load(.commonMetadata) else { return TrackInfo() }
+
+        func value(_ id: AVMetadataIdentifier) async -> String? {
+            guard !Task.isCancelled,
+                  let tag = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: id).first,
+                  let raw = try? await tag.load(.stringValue) else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : String(trimmed.prefix(512))
+        }
+
+        var info = TrackInfo()
+        info.title = await value(.commonIdentifierTitle)
+        info.artist = await value(.commonIdentifierArtist)
+        let pictures = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .commonIdentifierArtwork)
+        for tag in pictures.prefix(3) {
+            guard !Task.isCancelled else { return info }
+            guard let data = try? await tag.load(.dataValue), !Task.isCancelled,
+                  data.count <= 16 * 1024 * 1024,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels
+            ]
+            info.artwork = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            if info.artwork != nil { break }
+        }
+        return info
+    }
+}
+
+/// The small Listen preview and full player share the same art direction.
 private struct PlayerCover: View {
-    @AppStorage("appearance.palette") private var palette: Palette = .pine
-    @Environment(\.colorScheme) private var scheme
+    let track: URL
+    @State private var artwork: CGImage?
 
     var body: some View {
-        let ink = palette.accent(in: .light)
-        let paper = scheme == .dark ? Color(red: 0.12, green: 0.15, blue: 0.14) : Color(red: 0.91, green: 0.93, blue: 0.88)
         let tile = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack {
-            tile.fill(
-                LinearGradient(colors: [paper, ink], startPoint: .topLeading, endPoint: .bottomTrailing)
-            )
-            GeometryReader { geometry in
-                let w = geometry.size.width
-                let h = geometry.size.height
-                Circle()
-                    .fill(Color(red: 0.96, green: 0.87, blue: 0.68).opacity(0.92))
-                    .frame(width: w * 0.22, height: w * 0.22)
-                    .position(x: w * 0.71, y: h * 0.31)
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: h * 0.78))
-                    path.addQuadCurve(to: CGPoint(x: w, y: h * 0.52), control: CGPoint(x: w * 0.46, y: h * 0.32))
-                    path.addLine(to: CGPoint(x: w, y: h))
-                    path.addLine(to: CGPoint(x: 0, y: h))
-                    path.closeSubpath()
-                }
-                .fill(ink.opacity(0.82))
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: h * 0.64))
-                    path.addCurve(to: CGPoint(x: w, y: h * 0.80),
-                                  control1: CGPoint(x: w * 0.38, y: h * 0.55),
-                                  control2: CGPoint(x: w * 0.63, y: h * 0.88))
-                    path.addLine(to: CGPoint(x: w, y: h))
-                    path.addLine(to: CGPoint(x: 0, y: h))
-                    path.closeSubpath()
-                }
-                .fill(Color.black.opacity(0.19))
+        CoverBackdrop(artwork: artwork)
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(tile)
+            .overlay(tile.strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+            .task(id: track) {
+                artwork = nil
+                let info = await TrackInfo.read(track, maxPixels: 540)
+                if !Task.isCancelled { artwork = info.artwork }
+            }
+    }
+}
+
+private struct CoverBackdrop: View {
+    let artwork: CGImage?
+    @AppStorage("appearance.palette") private var palette: Palette = .pine
+
+    var body: some View {
+        GeometryReader { bounds in
+            let width = bounds.size.width
+            let height = bounds.size.height
+            if let artwork {
+                Image(decorative: artwork, scale: 1, orientation: .up)
+                    .resizable().scaledToFill()
+                    .frame(width: width, height: height)
+                    .clipped()
+                    .background(Color.black)
+            } else {
+                dusk(width: width, height: height)
             }
         }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(tile)
-        .overlay(tile.strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
         .accessibilityHidden(true)
+    }
+
+    private func dusk(width: CGFloat, height: CGFloat) -> some View {
+        let moon = min(width, height) * 0.28
+        return ZStack {
+            LinearGradient(colors: [
+                Color(red: 0.26, green: 0.33, blue: 0.52),
+                Color(red: 0.51, green: 0.61, blue: 0.79),
+                Color(red: 0.08, green: 0.11, blue: 0.22)
+            ], startPoint: .top, endPoint: .bottom)
+            palette.accent(in: .dark).opacity(0.12)
+            Circle()
+                .fill(Color(red: 0.96, green: 0.92, blue: 1))
+                .frame(width: moon, height: moon)
+                .position(x: width * 0.70, y: max(moon * 0.62, height * 0.205))
+            ForEach(0..<5, id: \.self) { ridge in
+                let level = height * (0.34 + CGFloat(ridge) * 0.047)
+                let tilt = height * (ridge.isMultiple(of: 2) ? 0.05 : -0.04)
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: level))
+                    path.addCurve(to: CGPoint(x: width, y: level - tilt),
+                                  control1: CGPoint(x: width * 0.36, y: level + tilt * 0.42),
+                                  control2: CGPoint(x: width * 0.55, y: level - tilt * 1.6))
+                    path.addLine(to: CGPoint(x: width, y: height))
+                    path.addLine(to: CGPoint(x: 0, y: height))
+                    path.closeSubpath()
+                }
+                .fill(Color(red: 0.035, green: 0.055, blue: 0.16).opacity(0.28 + Double(ridge) * 0.075))
+            }
+        }
+    }
+}
+
+private struct ImmersivePlayer: View {
+    let track: URL
+    let backTitle: LocalizedStringKey
+    let close: () -> Void
+    let settings: () -> Void
+
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var info = TrackInfo()
+
+    var body: some View {
+        GeometryReader { bounds in
+            let wide = bounds.size.width >= 720 && bounds.size.width > bounds.size.height
+                && !typeSize.isAccessibilitySize
+            let compact = bounds.size.height < 560 || typeSize.isAccessibilitySize
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    Spacer(minLength: compact ? 18 : 84)
+                    if wide {
+                        HStack(alignment: .bottom, spacing: 32) {
+                            identity
+                            Transport().frame(width: min(420, bounds.size.width * 0.48))
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 20) {
+                            identity
+                            Transport()
+                        }
+                    }
+                }
+                .padding(.horizontal, bounds.size.width < 380 ? 18 : 24)
+                .padding(.top, 10)
+                .padding(.bottom, compact ? 14 : 36)
+                .frame(maxWidth: wide ? 980 : 660, minHeight: bounds.size.height)
+                .frame(maxWidth: .infinity)
+            }
+            .background {
+                CoverBackdrop(artwork: info.artwork)
+                    .overlay {
+                        LinearGradient(stops: [
+                            .init(color: .black.opacity(0.60), location: 0),
+                            .init(color: .black.opacity(compact ? 0.56 : 0.05), location: 0.22),
+                            .init(color: .black.opacity(compact ? 0.65 : 0.14), location: 0.38),
+                            .init(color: .black.opacity(0.74), location: 0.62),
+                            .init(color: .black.opacity(0.95), location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                    .ignoresSafeArea()
+            }
+        }
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .buttonStyle(.plain)
+        .accessibilityAction(.escape) { close() }
+        .task(id: track) {
+            info = TrackInfo()
+            let loaded = await TrackInfo.read(track, maxPixels: 1600)
+            guard !Task.isCancelled, playback.current == track else { return }
+            info = loaded
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                Image(systemName: "chevron.down")
+                    .frame(width: 46, height: 46)
+                    .modifier(PlayerFinish())
+            }
+            .accessibilityLabel(Text(backTitle))
+            Spacer(minLength: 0)
+            VStack(spacing: 2) {
+                Text(playback.playing ? LocalizedStringKey("player.active") : LocalizedStringKey("player.paused"))
+                    .font(.subheadline.bold())
+                Text("brand").font(.caption).foregroundColor(.white.opacity(0.82))
+            }
+            .multilineTextAlignment(.center)
+            .shadow(color: .black, radius: 4)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button(action: settings) {
+                Image(systemName: "slider.horizontal.3")
+                    .frame(width: 46, height: 46)
+                    .modifier(PlayerFinish())
+            }
+            .accessibilityLabel("settings.title")
+        }
+        .font(.system(size: 18, weight: .semibold))
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(verbatim: info.title ?? track.deletingPathExtension().lastPathComponent)
+                .font(.title.bold())
+                .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
+                .accessibilityAddTraits(.isHeader)
+            if let artist = info.artist {
+                Text(verbatim: artist)
+                    .font(.body.weight(.medium))
+                    .foregroundColor(.white.opacity(0.84))
+                    .lineLimit(2)
+            }
+            if !track.pathExtension.isEmpty {
+                Label {
+                    Text(verbatim: track.pathExtension.uppercased())
+                } icon: {
+                    Image(systemName: "waveform")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.white.opacity(0.80))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .shadow(color: .black.opacity(0.75), radius: 4, y: 2)
+    }
+}
+
+private struct PlayerFinish: ViewModifier {
+    @AppStorage("appearance.style") private var style: ThemeStyle = .mist
+    @AppStorage("appearance.palette") private var palette: Palette = .pine
+    private var glass = GlassOptions()
+    let prominent: Bool
+
+    init(prominent: Bool = false) {
+        self.prominent = prominent
+    }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: style.radius * 1.25, style: .continuous)
+        return content
+            .background {
+                if glass.active {
+                    if glass.frost > 0 { shape.fill(glass.material) }
+                    shape.fill(Color.black.opacity(0.44 + 0.18 * glass.frost))
+                    if prominent { shape.fill(palette.accent(in: .light).opacity(0.34)) }
+                    shape.strokeBorder(Color.white.opacity(glass.edge * 0.72), lineWidth: 1)
+                } else {
+                    shape.fill(prominent ? palette.accent(in: .light) : Color(white: 0.14))
+                }
+            }
+            .contentShape(shape)
     }
 }
 
 private struct Transport: View {
     @EnvironmentObject private var playback: Playback
-    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
 
     private func time(_ seconds: Double) -> String {
@@ -372,7 +553,7 @@ private struct Transport: View {
     var body: some View {
         let limit = max(playback.duration, 0.01)
         let position = min(draft ?? playback.elapsed, limit)
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             Slider(value: Binding(
                 get: { position },
                 set: { value in
@@ -387,37 +568,57 @@ private struct Transport: View {
                     draft = nil
                 }
             })
+            .tint(palette.accent(in: .dark))
             .disabled(playback.duration <= 0)
             .accessibilityLabel("player.progress")
             .accessibilityValue(Text(verbatim: time(position)))
             HStack {
                 Text(verbatim: time(position))
-                Spacer()
-                Text(verbatim: time(playback.duration))
+                Spacer(minLength: 8)
+                Text(verbatim: "−" + time(playback.duration - position))
             }
-            .font(.caption.monospacedDigit()).foregroundColor(.secondary)
-            HStack(spacing: 22) {
-                Button { playback.step(-1) } label: {
-                    Image(systemName: "backward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(playback.tracks.count < 2)
-                .accessibilityLabel("action.previous")
+            .font(.subheadline.monospacedDigit()).foregroundColor(.white.opacity(0.88))
+            .lineLimit(1).minimumScaleFactor(0.72)
+            HStack(spacing: 14) {
+                skip(-1)
                 Button { playback.toggle() } label: {
-                    Image(systemName: playback.playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundColor(scheme == .dark ? .black : .white)
-                        .frame(width: 60, height: 60)
-                        .background(.tint, in: Circle())
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            playIcon
+                            playTitle.font(.headline)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        playIcon
+                    }
+                    .frame(minWidth: 48, maxWidth: .infinity, minHeight: 56)
+                    .modifier(PlayerFinish(prominent: true))
                 }
-                .accessibilityLabel(playback.playing ? Text("action.pause") : Text("action.play"))
-                Button { playback.step(1) } label: {
-                    Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(playback.tracks.count < 2)
-                .accessibilityLabel("action.next")
+                .accessibilityLabel(playTitle)
+                skip(1)
             }
-            .font(.title2)
+            .padding(.top, 18)
         }
+    }
+
+    private var playTitle: Text {
+        playback.playing ? Text("action.pause") : Text("action.play")
+    }
+
+    private var playIcon: some View {
+        Image(systemName: playback.playing ? "pause.fill" : "play.fill")
+            .font(.system(size: 20, weight: .semibold))
+    }
+
+    private func skip(_ direction: Int) -> some View {
+        Button { playback.step(direction) } label: {
+            Image(systemName: direction < 0 ? "backward.end.fill" : "forward.end.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 56, height: 56)
+                .modifier(PlayerFinish())
+        }
+        .disabled(playback.tracks.count < 2)
+        .opacity(playback.tracks.count < 2 ? 0.54 : 1)
+        .accessibilityLabel(direction < 0 ? Text("action.previous") : Text("action.next"))
     }
 }
 

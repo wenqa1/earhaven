@@ -60,6 +60,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val search = remember(query) { LibrarySearch(query) }
     val state by model.audio.state.collectAsStateWithLifecycle()
     val selected = model.selected
+    val playingPage = selected?.takeIf { section == Section.Listen }
     val snack = remember { SnackbarHostState() }
     val notice = model.notice?.let { stringResource(it) }
     val listState = rememberLazyListState()
@@ -79,6 +80,8 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     }
 
     ListeningTheme(model.palette, model.style, model.glass) {
+        // Behind the transparent scaffold, including the status and navigation bars.
+        if (playingPage != null) PlayerBackdrop(playingPage, model.palette)
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
@@ -90,7 +93,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                     ).padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Panel(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                    NavigationSurface(immersive = playingPage != null) {
                         Column {
                             if (selected != null && section != Section.Listen) {
                                 Row(
@@ -108,8 +111,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                             Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
                                 Section.entries.forEach { tab ->
                                     val active = section == tab
-                                    val color = if (active) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    val color = when {
+                                        playingPage != null -> Color.White.copy(alpha = if (active) 1f else .78f)
+                                        active -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                     Column(
                                         modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
                                             .background(if (active) color.copy(alpha = .12f) else Color.Transparent)
@@ -128,6 +134,14 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                 }
             },
         ) { bars ->
+            if (playingPage != null) {
+                NowPlaying(
+                    model = model, track = playingPage, state = state, toggle = toggle, pick = pick,
+                    library = { section = Section.Library }, settings = { section = Section.Settings },
+                    modifier = Modifier.fillMaxSize().padding(bars),
+                )
+                return@Scaffold
+            }
             Box(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
                 val tracks = model.tracks
                 val feed = when {
@@ -153,7 +167,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                 Text(stringResource(section.title), modifier = Modifier.semantics { heading() },
                                     style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                             }
-                            if (section == Section.Library || (section == Section.Listen && selected != null)) {
+                            if (section == Section.Library) {
                                 FilledTonalIconButton(onClick = pick, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Default.Add, stringResource(R.string.add_more))
                                 }
@@ -165,7 +179,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                     } else {
                         if (section == Section.Listen) {
                             item("player") {
-                                NowPlaying(model, state, toggle, pick)
+                                EmptyPlayer(model.palette, pick)
                             }
                         }
                         if (section == Section.Library && tracks.isEmpty()) {
@@ -228,6 +242,12 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun NavigationSurface(immersive: Boolean, content: @Composable () -> Unit) {
+    val width = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+    if (immersive) Box(width) { content() } else Panel(width, content)
 }
 
 @Composable

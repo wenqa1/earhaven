@@ -67,7 +67,7 @@ enum ThemeStyle: String, CaseIterable {
 
 /// Only the three glass controls belong to the reset action. System accessibility
 /// overrides presentation without rewriting the user's preferences.
-private struct GlassOptions: DynamicProperty {
+struct GlassOptions: DynamicProperty {
     @AppStorage("appearance.glass") var enabled = true
     @AppStorage("appearance.frost") var frost = 0.60
     @AppStorage("appearance.edge") var edge = 0.45
