@@ -700,16 +700,8 @@ fun FeedScreen(
                 val isInfiniteRadioVisible = showSynthetic && (combinedQuickPicks.isNotEmpty() || showInitialPlaceholders)
                 val isQuickTilesVisible = showSynthetic && isSectionVisible(HomeSection.QUICK_TILES) &&
                     (quickTiles.isNotEmpty() || showInitialPlaceholders)
-                val hasSectionsBelowQuickTiles = allContainerKeys.isNotEmpty()
-                val quickTilesShape = RoundedCornerShape(
-                    topStart = if (isInfiniteRadioVisible) 0.dp else 28.dp,
-                    topEnd = if (isInfiniteRadioVisible) 0.dp else 28.dp,
-                    bottomStart = if (hasSectionsBelowQuickTiles) 0.dp else 28.dp,
-                    bottomEnd = if (hasSectionsBelowQuickTiles) 0.dp else 28.dp,
-                )
 
                 val spotlightIndex = allContainerKeys.indexOf("spotlight_hero")
-                val hasPermanentContainerAbove = isQuickTilesVisible || isInfiniteRadioVisible
                 val getContainerShape: (String) -> RoundedCornerShape = { key ->
                     val index = allContainerKeys.indexOf(key)
                     if (index == -1) {
@@ -720,7 +712,7 @@ fun FeedScreen(
                         val isBeforeSpotlight = spotlightIndex != -1 && index == spotlightIndex - 1
                         val isAfterSpotlight = spotlightIndex != -1 && index == spotlightIndex + 1
 
-                        val topRadius = if ((isFirst && !hasPermanentContainerAbove) || isAfterSpotlight) 28.dp else 0.dp
+                        val topRadius = if (isFirst || isAfterSpotlight) 28.dp else 0.dp
                         val bottomRadius = if (isLast || isBeforeSpotlight) 28.dp else 0.dp
 
                         RoundedCornerShape(
@@ -854,29 +846,24 @@ fun FeedScreen(
 
                         if (isInfiniteRadioVisible) {
                             feedSectionItem(key = "infinite_radio", contentType = "infinite_radio") {
-                                if (combinedQuickPicks.isEmpty()) {
-                                    InfiniteRadioLoadingSkeleton()
-                                } else {
-                                    InfiniteRadioHero(
-                                        quickPicks = currentQuickPicks,
-                                        onPlay = viewModel::playInfiniteRadio,
-                                    )
-                                }
+                                InfiniteRadioHero(
+                                    quickPicks = currentQuickPicks,
+                                    loading = combinedQuickPicks.isEmpty(),
+                                    onPlay = viewModel::playInfiniteRadio,
+                                )
                             }
                         }
 
                         if (isQuickTilesVisible) {
                             feedSectionItem(key = "quick_tiles", contentType = "quick_tiles") {
-                                HomeContainerSection(
-                                    shape = quickTilesShape,
-                                ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
                                     val quickAccessTitle = stringResource(R.string.feed_quick_access)
                                     FeedSectionHeader(
                                         title = quickAccessTitle,
                                         onLongClick = { sectionMenuTarget = "quick_tiles" to quickAccessTitle },
                                     )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    if (quickTiles.isEmpty()) QuickTilesLoadingSkeleton() else QuickTilesGrid(
+                                    Spacer(Modifier.height(8.dp))
+                                    QuickTilesGrid(
                                         tiles = quickTiles,
                                         onTileClick = { tile ->
                                             when {

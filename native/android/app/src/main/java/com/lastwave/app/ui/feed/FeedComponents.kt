@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -329,6 +332,7 @@ internal fun FeedFooter(lastUpdatedMillis: Long) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FeedEmptyState(
     message: String,
@@ -361,8 +365,10 @@ internal fun FeedEmptyState(
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Find your next favorite",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+            text = stringResource(R.string.feed_discover),
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -375,9 +381,14 @@ internal fun FeedEmptyState(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
                 onClick = onOpenSearch,
+                modifier = Modifier.heightIn(min = 48.dp),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -393,7 +404,7 @@ internal fun FeedEmptyState(
                 onClick = onRetry,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-                modifier = Modifier,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -407,7 +418,7 @@ internal fun FeedEmptyState(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "Try again",
+                        stringResource(R.string.feed_retry),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,

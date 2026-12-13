@@ -14,11 +14,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,10 +72,8 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -104,8 +104,6 @@ import com.lastwave.app.ui.navigation.resolveFeedTapAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -122,9 +120,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import com.lastwave.app.R
 import androidx.compose.ui.semantics.semantics
@@ -143,8 +141,6 @@ import com.lastwave.app.ui.feed.cards.rememberWideCardWidth
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.lastwave.app.ui.theme.headerLiquidGlass
-import com.lastwave.app.ui.theme.liquidGlassSource
 import com.lastwave.app.data.feed.FeedAlbum
 import com.lastwave.app.data.feed.FeedArtist
 import com.lastwave.app.data.feed.FeedQuickTile
@@ -199,134 +195,6 @@ internal fun relativeTime(context: android.content.Context, uts: String?): Strin
         diff < 86400 * 7 -> context.getString(R.string.feed_ago_day, (diff / 86400).toInt())
         diff < 86400 * 30 -> context.getString(R.string.feed_ago_week, (diff / (86400 * 7)).toInt())
         else -> context.getString(R.string.feed_ago_month, (diff / (86400 * 30)).toInt())
-    }
-}
-
-@Composable
-internal fun InfiniteRadioLoadingSkeleton() {
-    Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 3.dp),
-    ) {
-        val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(Modifier.size(52.dp).background(placeholderColor, RoundedCornerShape(14.dp)))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth(0.55f).height(16.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
-                Box(Modifier.fillMaxWidth(0.8f).height(10.dp).background(placeholderColor, RoundedCornerShape(4.dp)))
-            }
-            Box(Modifier.size(48.dp).background(placeholderColor, CircleShape))
-        }
-    }
-}
-
-@Composable
-internal fun QuickTilesLoadingSkeleton() {
-    val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        userScrollEnabled = false,
-    ) {
-        items(4) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-                modifier = Modifier.width(136.dp),
-            ) {
-                Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(placeholderColor))
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(" ", Modifier.width(80.dp).background(placeholderColor), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold))
-                        Text(" ", Modifier.width(56.dp).background(placeholderColor), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun InfiniteRadioHero(
-    quickPicks: List<YouTubeMusicTrack>,
-    onPlay: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val cover = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-    val artworkBackdrop = rememberArtworkGlassBackdrop()
-    val hasGlassLabel = cover != null || artworkBackdrop != null
-    val labelColor = if (hasGlassLabel) Color.White else colors.onSurface
-    val summaryColor = if (hasGlassLabel) Color.White.copy(alpha = 0.88f) else colors.onSurfaceVariant
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(colors.surfaceContainerHigh),
-    ) {
-        if (hasGlassLabel) {
-            Box(
-                Modifier.matchParentSize()
-                    .liquidGlassSource(artworkBackdrop)
-                    .background(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.surfaceContainerHigh))),
-            ) {
-                if (cover != null) AsyncImage(
-                    model = cover,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(14.dp).alpha(0.55f),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = if (cover == null) 10.dp else 24.dp)
-                .then(if (hasGlassLabel) Modifier.feedArtworkGlass(artworkBackdrop, RoundedCornerShape(18.dp)) else Modifier)
-                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    stringResource(R.string.home_section_infinite_radio_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = labelColor,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    stringResource(R.string.earhaven_home_radio_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = summaryColor,
-                )
-            }
-            FilledIconButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    onPlay()
-                },
-                enabled = quickPicks.isNotEmpty(),
-                modifier = Modifier.size(48.dp),
-                colors = if (!hasGlassLabel) {
-                    IconButtonDefaults.filledIconButtonColors()
-                } else {
-                    IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.16f),
-                        contentColor = Color.White,
-                    )
-                },
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.earhaven_home_radio_play))
-            }
-        }
     }
 }
 
@@ -478,37 +346,45 @@ private fun FeedHomeChip(label: String, isSelected: Boolean, onClick: () -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QuickTilesGrid(
     tiles: List<FeedQuickTile>,
     onTileClick: (FeedQuickTile) -> Unit,
 ) {
-    androidx.compose.foundation.lazy.LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(
-            items = tiles,
-            key = { "tile_${it.title}_${it.collection}" },
-            contentType = { "quick_tile" },
-        ) { tile ->
-            QuickTileCard(
-                tile = tile,
-                onClick = { onTileClick(tile) },
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        val gap = 8.dp
+        // Reserve the thumbnail and insets, then let larger labels reduce the column count.
+        val minWidth = 64.dp + 76.dp * LocalDensity.current.fontScale
+        val columns = ((maxWidth + gap) / (minWidth + gap)).toInt().coerceIn(1, 3)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = columns,
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            if (tiles.isEmpty()) {
+                repeat(4) {
+                    Box(
+                        Modifier.weight(1f).height(64.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)),
+                    )
+                }
+            } else {
+                tiles.forEach { tile ->
+                    QuickTileCard(tile, Modifier.weight(1f), onClick = { onTileClick(tile) })
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun QuickTileCard(
+private fun QuickTileCard(
     tile: FeedQuickTile,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    val artworkBackdrop = rememberArtworkGlassBackdrop()
     val colors = MaterialTheme.colorScheme
     val onlineLiked = tile.collection == "yt_liked" || tile.playlistId == "yt_liked"
     val liked = tile.isLiked || onlineLiked
@@ -541,32 +417,37 @@ internal fun QuickTileCard(
         else -> colors.surfaceContainerHighest
     }
     val cover = tile.artworkUrl?.takeIf(String::isNotBlank)
-    val labelShape = RoundedCornerShape(15.dp)
-    val labelChrome = when {
-        cover != null -> Modifier.feedArtworkGlass(artworkBackdrop, labelShape)
-        artworkBackdrop != null -> Modifier.headerLiquidGlass(artworkBackdrop, labelShape)
-        else -> Modifier.background(colors.surfaceContainerHigh, labelShape)
-    }
-    Surface(onClick = onClick, shape = shape, color = colors.surfaceContainerHigh, modifier = modifier.width(154.dp)) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 112.dp)) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceContainerHigh,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Box(
-                Modifier.matchParentSize()
-                    .liquidGlassSource(artworkBackdrop)
-                    .background(Brush.linearGradient(listOf(tint, colors.surfaceContainer))),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(fallbackIcon, null, Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp), tint = colors.onSurfaceVariant)
+                Icon(fallbackIcon, null, Modifier.size(22.dp), tint = colors.onSurface)
                 if (cover != null) {
-                    AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize())
+                    AsyncImage(
+                        model = cover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
             Text(
                 title,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(7.dp)
-                    .then(labelChrome).padding(horizontal = 10.dp, vertical = 9.dp),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (cover == null) colors.onSurface else Color.White,
+                color = colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
