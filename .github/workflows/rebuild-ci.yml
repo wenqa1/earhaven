@@ -1,0 +1,63 @@
+name: EarHaven rebuild verification
+
+on:
+  push:
+    branches: [6.3achonggou]
+    paths:
+      - 'rebuild/**'
+      - '.github/workflows/rebuild-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earhaven-rebuild-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Rebuild Android compile, unit tests and Lint
+    if: github.ref == 'refs/heads/6.3achonggou'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+      - name: Run project and locale checks
+        working-directory: rebuild
+        run: |
+          python3 -B qa/check.py
+          python3 -B -m unittest discover -s qa
+      - name: Build a disposable debug package and run checks
+        working-directory: rebuild/android
+        run: >-
+          bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain
+          :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
+  ios:
+    name: Rebuild iOS unsigned simulator build
+    if: github.ref == 'refs/heads/6.3achonggou'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build new app for the iOS Simulator SDK
+        working-directory: rebuild/ios
+        run: |
+          xcodebuild -version
+          xcodebuild -project EarHaven.xcodeproj -scheme EarHaven \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenRebuildDerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
