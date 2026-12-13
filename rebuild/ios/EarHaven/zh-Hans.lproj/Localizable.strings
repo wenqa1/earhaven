@@ -51,3 +51,5 @@
 "error.format" = "无法播放此文件，请选择 MP3、M4A 或 WAV 等本地音频。";
 "error.library" = "无法访问本机音乐库，请重新打开应用后重试。";
 "error.playback" = "播放失败，请检查音频文件或换一首歌。";
+"player.active" = "正在播放";
+"player.paused" = "已暂停";

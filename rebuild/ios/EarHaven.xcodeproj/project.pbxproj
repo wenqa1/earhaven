@@ -34,6 +34,7 @@
                 812345670000000000000026,
                 812345670000000000000027,
                 812345670000000000000028,
+                812345670000000000000029,
             );
             path = EarHaven;
             sourceTree = "<group>";
@@ -91,6 +92,7 @@
                 812345670000000000000046,
                 812345670000000000000047,
                 812345670000000000000048,
+                812345670000000000000049,
             );
             runOnlyForDeploymentPostprocessing = 0;
         };
@@ -138,6 +140,7 @@
         812345670000000000000014 = {
             isa = XCBuildConfiguration;
             buildSettings = {
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 GENERATE_INFOPLIST_FILE = YES;
@@ -160,6 +163,7 @@
         812345670000000000000015 = {
             isa = XCBuildConfiguration;
             buildSettings = {
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 GENERATE_INFOPLIST_FILE = YES;
@@ -179,6 +183,8 @@
             };
             name = Release;
         };
+        812345670000000000000029 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        812345670000000000000049 = { isa = PBXBuildFile; fileRef = 812345670000000000000029; };
         812345670000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
         812345670000000000000022 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLibrary.swift; sourceTree = "<group>"; };
         812345670000000000000023 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playback.swift; sourceTree = "<group>"; };

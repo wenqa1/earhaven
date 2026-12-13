@@ -56,4 +56,8 @@
     <string name="count">%1$d tracks</string>
     <string name="one_track">1 track</string>
     <string name="limit">Library full. Remove a track to add another.</string>
+    <string name="library_search">Search local audio</string>
+    <string name="library_clear_search">Clear search</string>
+    <string name="library_no_matches">No matching audio</string>
+    <string name="library_search_hint">Try another word or clear the search.</string>
 </resources>

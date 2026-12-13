@@ -85,10 +85,22 @@ jobs:
           trap 'xcrun simctl shutdown "$device" || true' EXIT
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 || true
           app="$(find "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator" -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -n "$app"
           xcrun simctl install "$device" "$app"
+          data="$(xcrun simctl get_app_container "$device" com.earhaven.rebuild data)"
+          mkdir -p "$data/Library/Application Support/Audio"
+          python3 - "$data/Library/Application Support/Audio/晚风练习 · 测试音轨.wav" <<'PY'
+          import array, math, sys, wave
+          rate = 16000
+          frames = array.array("h", (int(420 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(32 * rate)))
+          if sys.byteorder != "little":
+              frames.byteswap()
+          with wave.open(sys.argv[1], "wb") as wav:
+              wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+              wav.writeframes(frames.tobytes())
+          PY
           mkdir -p "$RUNNER_TEMP/rebuild-screenshots"
           xcrun simctl ui "$device" appearance light
           xcrun simctl launch "$device" com.earhaven.rebuild -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
@@ -96,6 +108,10 @@ jobs:
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-listen.png"
           xcrun simctl terminate "$device" com.earhaven.rebuild
           xcrun simctl ui "$device" appearance dark
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-playing -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-playing.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
           xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-settings -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 4
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-appearance.png"

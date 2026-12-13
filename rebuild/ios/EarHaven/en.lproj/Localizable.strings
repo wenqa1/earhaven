@@ -51,3 +51,5 @@
 "error.format" = "Can’t play this file. Choose a local audio file such as MP3, M4A or WAV.";
 "error.library" = "Couldn’t access the local library. Reopen the app and try again.";
 "error.playback" = "Can’t play this track. Check the audio file or try a different track.";
+"player.active" = "Now playing";
+"player.paused" = "Paused";

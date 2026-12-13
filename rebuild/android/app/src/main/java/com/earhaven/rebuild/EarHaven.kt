@@ -12,6 +12,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -52,6 +56,8 @@ private enum class Section(val title: Int, val icon: ImageVector) {
 internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Listen) }
     var removal by remember { mutableStateOf<Track?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val search = remember(query) { LibrarySearch(query) }
     val state by model.audio.state.collectAsStateWithLifecycle()
     val selected = model.selected
     val snack = remember { SnackbarHostState() }
@@ -124,7 +130,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
         ) { bars ->
             Box(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
                 val tracks = model.tracks
-                val feed = if (section == Section.Listen) tracks.take(3) else tracks
+                val feed = when {
+                    section == Section.Listen -> tracks.take(3)
+                    search.isEmpty -> tracks
+                    else -> tracks.filter { search.matches(it.title) }
+                }
                 val scroll = if (section == Section.Library) listState else key(section, selected?.uri) {
                     rememberLazyListState()
                 }
@@ -143,7 +153,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                 Text(stringResource(section.title), modifier = Modifier.semantics { heading() },
                                     style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                             }
-                            if (section != Section.Settings) {
+                            if (section == Section.Library || (section == Section.Listen && selected != null)) {
                                 FilledTonalIconButton(onClick = pick, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Default.Add, stringResource(R.string.add_more))
                                 }
@@ -161,14 +171,20 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                         if (section == Section.Library && tracks.isEmpty()) {
                             item("empty") { EmptyLibrary(pick) }
                         }
-                        if (tracks.isNotEmpty()) {
+                        if (section == Section.Library && tracks.isNotEmpty()) {
+                            item("search") { LibrarySearchBar(query, onChange = { query = it }) }
+                            if (!search.isEmpty && feed.isEmpty()) {
+                                item("no-matches") { NoSearchMatches { query = "" } }
+                            }
+                        }
+                        if (feed.isNotEmpty()) {
                             item("summary") {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = when {
                                             section == Section.Listen -> stringResource(R.string.up_next)
-                                            tracks.size == 1 -> stringResource(R.string.one_track)
-                                            else -> stringResource(R.string.count, tracks.size)
+                                            feed.size == 1 -> stringResource(R.string.one_track)
+                                            else -> stringResource(R.string.count, feed.size)
                                         },
                                         modifier = Modifier.weight(1f).semantics { heading() },
                                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
@@ -220,6 +236,44 @@ private fun Hint(text: String) {
 }
 
 @Composable
+private fun LibrarySearchBar(query: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.library_search)) },
+        singleLine = true,
+        shape = MaterialTheme.shapes.large,
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.library_clear_search))
+                }
+            }
+        } else null,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+    )
+}
+
+@Composable
+private fun NoSearchMatches(onClear: () -> Unit) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.library_no_matches),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Hint(stringResource(R.string.library_search_hint))
+            TextButton(onClick = onClear) { Text(stringResource(R.string.library_clear_search)) }
+        }
+    }
+}
+
+@Composable
 private fun EmptyLibrary(pick: () -> Unit) {
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -268,82 +322,6 @@ private fun PlaybackIcon(state: AudioState) {
         state.error -> Icon(Icons.Default.Refresh, stringResource(R.string.retry))
         state.isPlaying -> Icon(Icons.Default.Pause, stringResource(R.string.pause))
         else -> Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
-    }
-}
-
-@Composable
-private fun NowPlaying(model: ListeningModel, state: AudioState, toggle: () -> Unit, pick: () -> Unit) {
-    val track = model.selected
-    Panel(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Landscape(model.palette, Modifier.widthIn(max = 258.dp).fillMaxWidth().aspectRatio(1f))
-            Text(
-                track?.title ?: stringResource(R.string.empty_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            if (track == null) {
-                Hint(stringResource(R.string.open_hint))
-                Button(onClick = pick, modifier = Modifier.heightIn(min = 50.dp)) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.add_file))
-                }
-            } else {
-                if (state.error) {
-                    Text(stringResource(R.string.error_read), color = MaterialTheme.colorScheme.error)
-                } else {
-                    Hint(stringResource(when {
-                        state.isPlaying -> R.string.current
-                        state.durationMs == 0L -> R.string.loading
-                        state.positionMs == 0L -> R.string.ready
-                        else -> R.string.paused
-                    }))
-                    SeekBar(track, state, model.audio::seekTo)
-                }
-                val index = model.tracks.indexOf(track)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    IconButton(enabled = index > 0, onClick = {
-                        model.tracks.getOrNull(index - 1)?.let(model::play)
-                    }) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.previous)) }
-                    FilledIconButton(onClick = toggle, modifier = Modifier.size(64.dp)) { PlaybackIcon(state) }
-                    IconButton(enabled = index >= 0 && index < model.tracks.lastIndex, onClick = {
-                        model.tracks.getOrNull(index + 1)?.let(model::play)
-                    }) { Icon(Icons.Default.SkipNext, stringResource(R.string.next)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
-    val duration = state.durationMs
-    var drag by remember(track.uri, duration) { mutableStateOf<Float?>(null) }
-    val value = drag ?: if (duration > 0) state.positionMs.toFloat() / duration else 0f
-    val description = stringResource(R.string.seek)
-    Column {
-        Slider(
-            value = value.coerceIn(0f, 1f),
-            enabled = duration > 0,
-            onValueChange = { drag = it },
-            onValueChangeFinished = {
-                drag?.let { seek((it * duration).toLong()) }
-                drag = null
-            },
-            modifier = Modifier.semantics { contentDescription = description },
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Hint(timeLabel((value * duration).toLong()))
-            Hint(timeLabel(duration))
-        }
     }
 }
 
