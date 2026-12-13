@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">EarHaven</string>
+    <string name="playback_channel">Audio playback</string>
+    <string name="playback_stop">Stop playback</string>
     <string name="listen">Listen</string>
     <string name="library">Library</string>
     <string name="settings">Settings</string>
@@ -52,7 +54,7 @@
     <string name="system_language">System default</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
-    <string name="playback_hint">Playback pauses when you leave the app.</string>
+    <string name="playback_hint">Playback continues with the screen locked when the system allows background playback. Otherwise, leaving the app pauses it.</string>
     <string name="count">%1$d tracks</string>
     <string name="one_track">1 track</string>
     <string name="limit">Library full. Remove a track to add another.</string>

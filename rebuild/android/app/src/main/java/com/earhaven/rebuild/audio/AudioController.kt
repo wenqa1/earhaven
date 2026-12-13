@@ -29,9 +29,10 @@ data class AudioState(
     val durationMs: Long = 0,
     val positionMs: Long = 0,
     val error: Boolean = false,
+    val preparing: Boolean = false,
 )
 
-/** Foreground playback of picker-selected content. The owner pauses on stop and closes on disposal. */
+/** Process-local playback of picker-selected content. The owner gates background use. */
 class AudioController(context: Context) : Closeable {
     private val app = context.applicationContext
     private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -59,10 +60,12 @@ class AudioController(context: Context) : Closeable {
         if (closed.get()) return
         val signal = CancellationSignal()
         source.getAndSet(signal)?.cancel()
+        // Publish before a service can observe an old error/paused state during a retry.
+        output.value = AudioState(title = label, preparing = true)
         worker.post {
             if (closed.get() || signal.isCanceled) return@post
             release()
-            output.value = AudioState(title = label)
+            output.value = AudioState(title = label, preparing = true)
             try {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
                 val next = Session(label, signal, onCompleted)
@@ -74,9 +77,9 @@ class AudioController(context: Context) : Closeable {
         }
     }
 
-    fun togglePlayback() = command {
+    fun play() = command {
         val previousPosition = plan.positionMs
-        plan.toggle()
+        if (!plan.play()) return@command
         if (plan.positionMs != previousPosition) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
         applyPlayback()
     }
@@ -96,6 +99,17 @@ class AudioController(context: Context) : Closeable {
         } else if (plan.ready && plan.durationMs > 0) {
             player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
             publish()
+        }
+    }
+
+    /** Release a removed source, but leave the process engine available for the next selection. */
+    fun stop() {
+        if (closed.get()) return
+        source.getAndSet(null)?.cancel()
+        output.value = AudioState()
+        worker.post {
+            release()
+            if (source.get() == null) output.value = AudioState()
         }
     }
 
@@ -289,6 +303,13 @@ internal class PlaybackPlan {
     fun pause() {
         revision++
         requested = false
+    }
+
+    /** Repeated media-button PLAY events must not pause or restart a running session. */
+    fun play(): Boolean {
+        if (requested) return false
+        toggle()
+        return true
     }
 
     fun toggle() {

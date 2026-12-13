@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">静听</string>
+    <string name="playback_channel">音频播放</string>
+    <string name="playback_stop">停止播放</string>
     <string name="listen">聆听</string>
     <string name="library">资料库</string>
     <string name="settings">设置</string>
@@ -52,7 +54,7 @@
     <string name="system_language">跟随系统</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
-    <string name="playback_hint">切到后台时会暂停播放。</string>
+    <string name="playback_hint">系统允许后台播放时，锁屏后仍可继续聆听。若系统未允许，离开应用时会暂停。</string>
     <string name="count">%1$d 首</string>
     <string name="one_track">1 首</string>
     <string name="limit">资料库已满，请先移除一首歌。</string>

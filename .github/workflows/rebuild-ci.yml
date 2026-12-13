@@ -43,6 +43,8 @@ jobs:
         run: >-
           bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain
           :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Verify the playback service packaged in the debug APK
+        run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
   ios:
     name: Rebuild iOS unsigned simulator build
@@ -64,6 +66,7 @@ jobs:
             rebuild/ci/PlaybackQueueSanity.swift -o "$RUNNER_TEMP/eh-queue-check"
           "$RUNNER_TEMP/eh-queue-check"
       - name: Build new app for the iOS Simulator SDK
+        id: ios_build
         working-directory: rebuild/ios
         run: |
           xcodebuild -version
@@ -71,7 +74,12 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/EarHavenRebuildDerivedData" \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Verify the background mode packaged in the simulator app
+        run: >-
+          python3 -B rebuild/ci/check_background.py ios
+          "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app/Info.plist"
       - name: Capture the new app on a clean iPhone simulator
+        if: ${{ !cancelled() && steps.ios_build.outcome == 'success' }}
         id: capture
         timeout-minutes: 17
         continue-on-error: true

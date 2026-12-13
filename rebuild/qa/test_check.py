@@ -1,5 +1,6 @@
 """Regression tests for the QA tooling, not for Android or iOS runtimes."""
 from pathlib import Path
+import plistlib
 import tempfile
 import unittest
 import wave
@@ -50,7 +51,12 @@ class LocaleTests(unittest.TestCase):
 
 class ProjectTests(unittest.TestCase):
     manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-      <application><activity><intent-filter>
+      <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+      <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+      <application>
+      <service android:name=".BackgroundPlaybackService" android:exported="false"
+               android:foregroundServiceType="mediaPlayback"/>
+      <activity><intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter></activity></application>
@@ -76,7 +82,14 @@ class ProjectTests(unittest.TestCase):
         for language, value in (("values", "Title"), ("values-zh", "标题")):
             self.write(ANDROID / f"res/{language}/strings.xml",
                        f'<resources><string name="title">{value}</string></resources>')
-        self.write(PROJECT / "project.pbxproj", "PBXNativeTarget Localizable.strings InfoPlist.strings path = EarHavenApp.swift;")
+        settings = "".join(
+            'buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.earhaven.rebuild; '
+            'INFOPLIST_FILE = "EarHaven/Info.plist"; }; name = ' + name + ';\n'
+            for name in ("Debug", "Release")
+        )
+        self.write(PROJECT / "project.pbxproj",
+                   "PBXNativeTarget Localizable.strings InfoPlist.strings path = EarHavenApp.swift; " + settings)
+        self.write(IOS / "Info.plist", plistlib.dumps({"UIBackgroundModes": ["audio"]}).decode())
         self.write(PROJECT / "xcshareddata/xcschemes/EarHaven.xcscheme", '<Scheme><BuildAction><BuildableReference BuildableName="EarHaven.app"/></BuildAction></Scheme>')
         self.write(IOS / "EarHavenApp.swift", "@main struct EarHavenApp {}")
         self.write(IOS / "PrivacyInfo.xcprivacy", "<plist/>")
@@ -107,6 +120,61 @@ class ProjectTests(unittest.TestCase):
         audit = Audit(self.root)
         self.assertEqual(audit.run(), 1)
         self.assertEqual(len(audit.failed), 3)
+
+    def test_android_foreground_permissions_are_exact(self):
+        self.seed()
+        for permission in ("android.permission.READ_MEDIA_AUDIO", "android.permission.RECORD_AUDIO",
+                           "android.permission.FOREGROUND_SERVICE_CAMERA", "android.permission.WAKE_LOCK",
+                           "android.permission.POST_NOTIFICATIONS", "other.FOREGROUND_SERVICE"):
+            for tag in ("uses-permission", "uses-permission-sdk-23"):
+                with self.subTest(permission=permission, tag=tag):
+                    extra = f'<{tag} android:name="{permission}"/>'
+                    self.write(ANDROID / "AndroidManifest.xml",
+                               self.manifest.replace("<application>", extra + "<application>"))
+                    audit = Audit(self.root)
+                    self.assertEqual(audit.run(), 1)
+                    self.assertIn(f"Android: unexpected permission: {permission}", audit.failed)
+
+    def test_missing_or_invalid_service_declaration_fails(self):
+        self.seed()
+        for old, new in (
+            ('android:exported="false"', 'android:exported="true"'),
+            ('android:exported="false"', ''),
+            ('<service ', '<service android:enabled="false" '),
+            ('android:foregroundServiceType="mediaPlayback"', ''),
+            ('mediaPlayback', 'mediaPlayback|location'),
+            ('mediaPlayback"/>', 'mediaPlayback"><intent-filter/></service>'),
+            ('<service ', '<other '),
+            ('<activity>', '<service android:name=".Other"/><activity>'),
+            ('<activity>', '<activity><intent-filter><action android:name="android.intent.action.VIEW"/></intent-filter>'),
+            ('<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>', ''),
+            ('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>', ''),
+            ('MEDIA_PLAYBACK"/>', 'MEDIA_PLAYBACK" android:maxSdkVersion="32"/>'),
+        ):
+            with self.subTest(old=old, new=new):
+                self.write(ANDROID / "AndroidManifest.xml", self.manifest.replace(old, new))
+                self.assertEqual(Audit(self.root).run(), 1)
+
+    def test_background_audio_is_an_array_with_no_other_modes(self):
+        self.seed()
+        path = IOS / "Info.plist"
+        for value in ([], ["audio", "location"], ["audio", "audio"], "audio", ["fetch"]):
+            with self.subTest(value=value):
+                self.write(path, plistlib.dumps({"UIBackgroundModes": value}).decode())
+                self.assertEqual(Audit(self.root).run(), 1)
+        self.write(path, "<plist><dict>")
+        self.assertEqual(Audit(self.root).run(), 1)
+
+    def test_both_app_configurations_need_the_audio_plist(self):
+        self.seed()
+        path = PROJECT / "project.pbxproj"
+        project = (self.root / path).read_text(encoding="utf-8")
+        self.write(path, project.replace("EarHaven/Info.plist", "Other.plist", 1))
+        audit = Audit(self.root)
+        self.assertEqual(audit.run(), 1)
+        self.assertEqual(audit.failed, ["iOS: Debug target must use EarHaven/Info.plist"])
+        self.write(path, project.replace("name = Release;", "name = Debug;"))
+        self.assertEqual(Audit(self.root).run(), 1)
 
     def test_missing_swiftui_literal_key(self):
         self.seed()

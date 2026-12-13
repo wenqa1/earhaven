@@ -3,9 +3,11 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+import plistlib
 import re
 import sys
 import xml.etree.ElementTree as ET
+from xml.parsers.expat import ExpatError
 
 ROOT = Path(__file__).resolve().parent.parent
 ANDROID = Path("android/app/src/main")
@@ -23,6 +25,65 @@ ARG = re.compile(
     r'%%|%(?:(\d+)\$)?[-+#0,(]*\d*(?:\.\d+)?((?:ll|l|hh|h|z|t|j)?[@diuoxXfeEgGcCsSbB])'
 )
 MERGE_MARKER = re.compile(r'^(?:<{7} |={7}$|>{7} )', re.M)
+
+
+def media_manifest_issues(manifest):
+    """The app source may only request the two media foreground permissions."""
+    required = {
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    }
+    declared = set()
+    for node in manifest:
+        if not node.tag.startswith("uses-permission"):
+            continue
+        name = node.get(ANDROID_NS + "name", "")
+        if name not in required:
+            yield f"Android: unexpected permission: {name}"
+        elif node.tag == "uses-permission" and ANDROID_NS + "maxSdkVersion" not in node.attrib:
+            declared.add(name)
+    for name in sorted(required - declared):
+        yield f"Android: missing unrestricted declaration: {name}"
+    services = manifest.findall("application/service")
+    if len(services) != 1:
+        yield "Android: expected only the private playback service"
+    else:
+        service = services[0]
+        if (not service.get(ANDROID_NS + "name")
+                or service.get(ANDROID_NS + "enabled", "true") != "true"
+                or service.get(ANDROID_NS + "exported") != "false"
+                or service.get(ANDROID_NS + "foregroundServiceType") != "mediaPlayback"
+                or service.find("intent-filter") is not None):
+            yield "Android: mediaPlayback service must be private and explicit-only"
+    for action in manifest.findall("application/*/intent-filter/action"):
+        if action.get(ANDROID_NS + "name") in {
+            "android.intent.action.VIEW", "android.intent.action.SEND",
+            "android.intent.action.SEND_MULTIPLE", "android.intent.action.BOOT_COMPLETED",
+        }:
+            yield "Android: unexpected external media or boot action"
+
+
+def audio_plist(text):
+    try:
+        info = plistlib.loads(text.encode("utf-8"))
+    except (plistlib.InvalidFileException, ExpatError) as err:
+        raise ValueError("invalid Info.plist") from err
+    if not isinstance(info, dict) or info.get("UIBackgroundModes") != ["audio"]:
+        raise ValueError("expected only audio in UIBackgroundModes")
+
+
+def audio_plist_links(project):
+    # Only this project's flat app buildSettings, not arbitrary filename mentions.
+    targets = set()
+    for settings, name in re.findall(
+        r'\bbuildSettings\s*=\s*\{([^{}]*)\}\s*;\s*name\s*=\s*"?([a-zA-Z]+)"?\s*;', project
+    ):
+        if not re.search(r'\bPRODUCT_BUNDLE_IDENTIFIER\s*=\s*"?com\.earhaven\.rebuild"?\s*;', settings):
+            continue
+        links = re.findall(r'\bINFOPLIST_FILE\s*=\s*"?([^";\s]+)"?\s*;', settings)
+        if links == ["EarHaven/Info.plist"]:
+            targets.add(name)
+    return targets
 
 
 def signature(value):
@@ -134,13 +195,7 @@ class Audit:
                 for f in filters
             ):
                 self.failed.append("Android: missing launcher activity with MAIN and LAUNCHER")
-            for node in list(manifest.findall("uses-permission")) + manifest.findall("uses-permission-sdk-23"):
-                permission = node.get(ANDROID_NS + "name", "")
-                if permission.rsplit(".", 1)[-1] in {
-                    "INTERNET", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
-                    "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO",
-                }:
-                    self.failed.append(f"Android: unexpected broad permission: {permission}")
+            self.failed.extend(media_manifest_issues(manifest))
         base = self.read(ANDROID / "res/values/strings.xml", android_strings)
         zh = self.read(ANDROID / "res/values-zh/strings.xml", android_strings)
         if base and zh:
@@ -166,6 +221,9 @@ class Audit:
             for marker in ("PBXNativeTarget", "Localizable.strings", "InfoPlist.strings"):
                 if marker not in project:
                     self.failed.append(f"iOS: {marker} not found in project")
+            for name in sorted({"Debug", "Release"} - audio_plist_links(project)):
+                self.failed.append(f"iOS: {name} target must use EarHaven/Info.plist")
+        self.read(IOS / "Info.plist", audio_plist)
         scheme = self.read(PROJECT / "xcshareddata/xcschemes/EarHaven.xcscheme", ET.fromstring)
         if scheme is not None and scheme.find(
             "./BuildAction//BuildableReference[@BuildableName='EarHaven.app']"

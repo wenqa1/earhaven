@@ -8,6 +8,8 @@ final class Playback: ObservableObject {
     @Published private(set) var tracks: [URL] = []
     @Published private(set) var current: URL?
     @Published private(set) var playing = false
+    @Published private(set) var remoteEnabled = false
+    @Published private(set) var remoteRate: Double = 0
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var loading = true
@@ -34,7 +36,9 @@ final class Playback: ObservableObject {
     private var stateToken: AnyCancellable?
     private var itemTokens = Set<AnyCancellable>()
     private var endToken: AnyCancellable?
-    private var interruptionToken: AnyCancellable?
+    private var sessionTokens = Set<AnyCancellable>()
+    private var systemControls: NowPlayingBridge?
+    private var requiresExternalOutput = false
     private var pendingSeek: UUID?
     private var requestedPlayback = false
     private var replayFromStart = false
@@ -42,20 +46,40 @@ final class Playback: ObservableObject {
     init() {
         stateToken = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in
-                self?.playing = state != .paused
+            .sink { [weak self] _ in
+                guard let self else { return }
+                // Read live values rather than a queued state from the preceding item.
+                let state = self.player.timeControlStatus
+                self.playing = self.requestedPlayback && state != .paused
+                self.remoteRate = self.requestedPlayback && state == .playing ? Double(self.player.rate) : 0
             }
-        interruptionToken = NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+        let session = AVAudioSession.sharedInstance()
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification, object: session)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                if let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                   type == AVAudioSession.InterruptionType.began.rawValue { self?.pause() }
-            }
+                guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      type == AVAudioSession.InterruptionType.began.rawValue else { return }
+                // Even a later shouldResume hint is not a new user gesture.
+                self?.endSession()
+            }.store(in: &sessionTokens)
+        NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification, object: session)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, self.remoteEnabled else { return }
+                let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue ||
+                    (self.requiresExternalOutput && !self.hasExternalOutput) {
+                    self.endSession()
+                } else if self.requestedPlayback {
+                    self.requiresExternalOutput = self.hasExternalOutput
+                }
+            }.store(in: &sessionTokens)
         timeToken = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshClock() }
         }
+        systemControls = NowPlayingBridge(playback: self)
     }
 
     deinit {
@@ -113,13 +137,61 @@ final class Playback: ObservableObject {
         let snapshot = PlaybackQueue(source: source, library: tracks)
         guard snapshot.contains(url) else { return }
         queue = snapshot
-        start(url)
+        start(url, origin: .user)
     }
 
     private var foreground: Bool { UIApplication.shared.applicationState == .active }
 
-    private func start(_ url: URL) {
-        guard foreground, tracks.contains(url), !removing.contains(url) else { return }
+    private var hasExternalOutput: Bool {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return !outputs.isEmpty && outputs.allSatisfy {
+            $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver
+        }
+    }
+
+    private enum Origin { case user, remote, naturalEnd }
+
+    @discardableResult
+    private func start(_ url: URL, origin: Origin) -> Bool {
+        guard tracks.contains(url), !removing.contains(url) else { return false }
+        switch origin {
+        case .user:
+            guard foreground else { return false }
+        case .remote:
+            guard remoteEnabled else { return false }
+        case .naturalEnd:
+            guard remoteEnabled, requestedPlayback else { return false }
+        }
+
+        // A route notification may still be waiting on the main queue at EOF.
+        if origin != .user && requiresExternalOutput && !hasExternalOutput {
+            endSession()
+            return false
+        }
+        select(url)
+        do {
+            if !requestedPlayback {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .default)
+                try session.setActive(true)
+            }
+            if origin != .user && requiresExternalOutput && !hasExternalOutput {
+                endSession()
+                return false
+            }
+            requiresExternalOutput = hasExternalOutput
+            remoteEnabled = true
+            requestedPlayback = true
+            observeNaturalEnd()
+            player.play()
+            return true
+        } catch {
+            fail()
+            return false
+        }
+    }
+
+    private func select(_ url: URL) {
         let alreadyEnded = pendingSeek == nil && duration > 0 && player.currentTime().seconds >= duration
         if current != url || replayFromStart || alreadyEnded {
             endToken = nil
@@ -127,6 +199,7 @@ final class Playback: ObservableObject {
             replayFromStart = false
             itemTokens.removeAll()
             player.pause()
+            remoteRate = 0
             let item = AVPlayerItem(asset: AudioLibrary.localAsset(url))
             current = url
             elapsed = 0
@@ -134,28 +207,60 @@ final class Playback: ObservableObject {
             player.replaceCurrentItem(with: item)
             observe(item)
         }
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default)
-            try session.setActive(true)
-            requestedPlayback = true
-            observeNaturalEnd()
-            player.play()
-        } catch {
-            fail()
-        }
     }
 
     func pause() {
         requestedPlayback = false
         endToken = nil
         player.pause()
+        playing = false
+        remoteRate = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func endSession() {
+        remoteEnabled = false
+        requiresExternalOutput = false
+        pause()
     }
 
     func toggle() {
         guard let current else { return }
-        if playing || requestedPlayback { pause() } else { start(current) }
+        if requestedPlayback { pause() } else { start(current, origin: .user) }
+    }
+
+    @discardableResult
+    func remotePlay() -> Bool {
+        guard remoteEnabled, let current else { return false }
+        return requestedPlayback || start(current, origin: .remote)
+    }
+
+    @discardableResult
+    func remotePause() -> Bool {
+        guard remoteEnabled else { return false }
+        pause()
+        return true
+    }
+
+    @discardableResult
+    func remoteToggle() -> Bool {
+        requestedPlayback ? remotePause() : remotePlay()
+    }
+
+    @discardableResult
+    func remoteStep(_ direction: Int) -> Bool {
+        guard remoteEnabled, let next = neighbor(direction) else { return false }
+        if requestedPlayback { return start(next, origin: .remote) }
+        // A remote skip while paused selects a song, not a new play intent.
+        select(next)
+        return true
+    }
+
+    @discardableResult
+    func remoteSeek(to seconds: Double) -> Bool {
+        guard remoteEnabled, seconds.isFinite, duration > 0, player.currentItem != nil else { return false }
+        seek(to: seconds)
+        return true
     }
 
     private func neighbor(_ direction: Int) -> URL? {
@@ -168,7 +273,7 @@ final class Playback: ObservableObject {
 
     func step(_ direction: Int) {
         guard let next = neighbor(direction) else { return }
-        start(next)
+        start(next, origin: .user)
     }
 
     func seek(to seconds: Double) {
@@ -198,18 +303,18 @@ final class Playback: ObservableObject {
     }
 
     private func observeNaturalEnd() {
-        guard requestedPlayback, pendingSeek == nil, foreground,
+        guard requestedPlayback, pendingSeek == nil, remoteEnabled,
               let item = player.currentItem else { return }
         endToken = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] _ in
                 guard let self, let item, self.player.currentItem === item,
                       item.status == .readyToPlay, item.error == nil,
-                      self.requestedPlayback, self.pendingSeek == nil, self.foreground else { return }
+                      self.requestedPlayback, self.pendingSeek == nil, self.remoteEnabled else { return }
                 if let next = self.upNext {
-                    self.start(next)
+                    self.start(next, origin: .naturalEnd)
                 } else {
-                    self.pause()
+                    self.endSession()
                     self.seek(to: 0)
                 }
             }
@@ -245,7 +350,7 @@ final class Playback: ObservableObject {
         pendingSeek = nil
         replayFromStart = false
         queue = PlaybackQueue()
-        pause()
+        endSession()
         player.replaceCurrentItem(with: nil)
         current = nil
         elapsed = 0

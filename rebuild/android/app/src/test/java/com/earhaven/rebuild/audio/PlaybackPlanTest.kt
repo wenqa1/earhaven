@@ -130,4 +130,33 @@ class PlaybackPlanTest {
         assertEquals(180L, plan.positionMs)
         assertTrue(plan.complete())
     }
+
+    @Test fun systemPlayIsIdempotentDuringPreparationAndActivePlayback() {
+        val plan = PlaybackPlan()
+        assertFalse(plan.play())
+        plan.pause()
+        assertTrue(plan.play())
+        assertFalse(plan.play())
+        plan.prepared(800)
+        plan.progress(310)
+        val revision = plan.revision
+        assertFalse(plan.play())
+        assertEquals(revision, plan.revision)
+        assertEquals(310L, plan.positionMs)
+        assertTrue(plan.isPlaying)
+    }
+
+    @Test fun resumeKeepsProgressButExplicitReplayStartsAtZero() {
+        val plan = PlaybackPlan()
+        plan.prepared(800)
+        plan.progress(310)
+        plan.pause()
+        assertTrue(plan.play())
+        assertEquals(310L, plan.positionMs)
+        assertTrue(plan.complete())
+        assertTrue(plan.play())
+        assertEquals(0L, plan.positionMs)
+        assertFalse(plan.play())
+        assertTrue(plan.isPlaying)
+    }
 }

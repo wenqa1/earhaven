@@ -25,20 +25,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import com.earhaven.rebuild.audio.AudioController
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Activity and playback service share one lazy, process-local audio engine. No Activity
+// context, playback request or active queue is restored by a cold process start.
+class EarHavenApplication : Application() {
+    internal val listening by lazy { ListeningModel(this) }
+}
+
 class MainActivity : ComponentActivity() {
-    private val player by lazy { ViewModelProvider(this)[ListeningModel::class.java] }
+    private val player by lazy { ListeningModel.retained(application) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,9 +73,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // A rotation or a background transition can interrupt an in-progress drag.
         player.saveGlass()
-        if (!isChangingConfigurations) {
-            player.leaveForeground()
-        }
+        player.leaveForeground()
         super.onStop()
     }
 }
@@ -112,14 +115,22 @@ private fun effectLevel(value: Float, fallback: Float): Float {
 private const val MAX_FILES = 96
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 
-internal class ListeningModel(app: Application) : AndroidViewModel(app) {
+internal class ListeningModel(private val app: Application) {
+    companion object {
+        fun retained(application: Application): ListeningModel =
+            (application as EarHavenApplication).listening
+    }
+
+    // The process owns this scope; an Activity finishing does not cancel a live session.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val resolver = app.contentResolver
     private val preferences = app.getSharedPreferences("listening", 0)
     private val favoriteStore = FavoriteStore(app)
     private var favoriteIds by mutableStateOf(emptySet<String>())
     val audio = AudioController(app)
     val tracks = mutableStateListOf<Track>()
-    private var inForeground = false
+    private val access = PlaybackAccess()
+    private val inForeground get() = access.visible
     private var queue by mutableStateOf<PlaybackQueue<Uri>?>(null)
     private var generation = 0L
     private var advanceEnabled = false
@@ -250,9 +261,10 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // Don't let a slow document provider override a more recent playback choice.
+        val importWindow = access.window
         val importEvent = ++interaction
         val importGeneration = generation
-        viewModelScope.launch {
+        scope.launch {
             val track = withContext(Dispatchers.IO) {
                 val retained = runCatching {
                     resolver.takePersistableUriPermission(uri, READ)
@@ -267,21 +279,65 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             tracks.add(0, track)
             saveLibrary()
             // A picker import isn't a request to play the rest of the library.
-            if (inForeground && importEvent == interaction && importGeneration == generation) {
+            if (inForeground && importWindow == access.window &&
+                importEvent == interaction && importGeneration == generation
+            ) {
                 start(track, listOf(track), toggleCurrent = false)
             }
         }
     }
 
-    fun enterForeground() {
-        inForeground = true
-    }
+    fun enterForeground() = access.enter()
 
     fun leaveForeground() {
-        inForeground = false
+        access.leave()
+        if (!access.mayContinue) pausePlayback()
+    }
+
+    // Called on main after promotion, or when the service loses its foreground status.
+    // A successful startForegroundService request by itself never grants this right.
+    fun setBackgroundServiceActive(active: Boolean) {
+        if (access.serviceActive == active) return
+        access.setActive(active)
+        if (!access.mayContinue) pausePlayback()
+    }
+
+    private fun requestBackground() {
+        if (inForeground && !access.serviceActive) {
+            // A refused request allows foreground use only. Neither success nor a late
+            // confirmation is a command to restart a paused decoder.
+            BackgroundPlaybackService.request(app)
+        }
+    }
+
+    private fun pausePlayback() {
         interaction++
         advanceEnabled = false
         audio.pause()
+    }
+
+    private fun resumePlayback() {
+        interaction++
+        advanceEnabled = true
+        audio.play()
+    }
+
+    // Only the already promoted service can dispatch system controls. Never start
+    // one here, invent a selection, or silently reopen a failed track.
+    fun systemPlay() {
+        if (access.serviceActive && selected != null && !audio.state.value.error) resumePlayback()
+    }
+
+    fun systemPause() {
+        if (access.serviceActive) pausePlayback()
+    }
+
+    fun systemStep(direction: Int) {
+        if (access.serviceActive && !audio.state.value.error) move(direction)
+    }
+
+    fun systemSeek(positionMs: Long) {
+        if (access.serviceActive && !audio.state.value.error) seek(positionMs)
     }
 
     /** Capture the visible order once. Search, favorites and navigation can then change freely. */
@@ -290,11 +346,16 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         val sameTrack = selected?.uri == track.uri
         val available = tracks.mapTo(mutableSetOf()) { it.uri }
         queue = PlaybackQueue.from(visible.map { it.uri }.filter { it in available }, track.uri) ?: return
-        if (sameTrack && toggleCurrent) toggle() else openCurrent()
+        if (sameTrack && toggleCurrent) {
+            toggle()
+        } else {
+            openCurrent()
+            requestBackground()
+        }
     }
 
     // Editing the tail must not restart audio or invalidate the current completion callback.
-    // Both manual skips and natural completion consult the latest queue via step().
+    // Both manual skips and natural completion consult the latest queue via move().
     fun moveUpcoming(track: Track, direction: Int) {
         if (inForeground) queue = queue?.moveUpcoming(track.uri, direction)
     }
@@ -304,24 +365,30 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun step(direction: Int) {
-        if (!inForeground) return
-        queue = queue?.step(direction) ?: return
+        if (inForeground && move(direction)) requestBackground()
+    }
+
+    private fun move(direction: Int): Boolean {
+        val target = queue?.step(direction) ?: return false
+        if (!access.mayContinue || trackFor(target.current) == null) return false
+        queue = target
         openCurrent()
+        return true
     }
 
     fun toggle() {
         if (!inForeground || selected == null) return
-        interaction++
         val state = audio.state.value
-        if (state.error) {
-            openCurrent() // Retry the same item, keeping the previously captured source.
-        } else {
-            advanceEnabled = !state.isPlaying
-            audio.togglePlayback()
+        if (state.isPlaying || (state.preparing && advanceEnabled)) {
+            pausePlayback()
+            return
         }
+        if (state.error) openCurrent() else resumePlayback()
+        requestBackground()
     }
 
     fun seek(positionMs: Long) {
+        if (!access.mayContinue || selected == null) return
         interaction++
         audio.seekTo(positionMs)
     }
@@ -334,12 +401,12 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
             // The audio worker posts only natural completions. Recheck the session and
             // user intent on main: a skip, pause, seek or backgrounding may have won.
             val event = interaction
-            viewModelScope.launch {
+            scope.launch {
                 if (request == generation && event == interaction && advanceEnabled &&
-                    inForeground && selected?.uri == track.uri && !audio.state.value.error
+                    access.mayContinue && selected?.uri == track.uri && !audio.state.value.error
                 ) {
                     advanceEnabled = false
-                    step(1)
+                    move(1)
                 }
             }
         }
@@ -349,7 +416,7 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         if (selected?.uri == track.uri) {
             generation++
             advanceEnabled = false
-            audio.pause()
+            audio.stop()
         }
         queue = queue?.without(track.uri)
         tracks.removeAll { it.uri == track.uri }
@@ -367,11 +434,5 @@ internal class ListeningModel(app: Application) : AndroidViewModel(app) {
         }
         preferences.edit().putString("tracks", rows.toString()).apply()
         saveFavorites()
-    }
-
-    override fun onCleared() {
-        saveGlass()
-        audio.close()
-        super.onCleared()
     }
 }
