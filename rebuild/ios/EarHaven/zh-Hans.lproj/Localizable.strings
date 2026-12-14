@@ -118,6 +118,7 @@
 "sleepTimer.preset %lld" = "%lld 分钟";
 "sleepTimer.custom" = "自定义";
 "sleepTimer.custom_hint" = "请输入 1–180 分钟。";
+"sleepTimer.custom_invalid" = "请输入 1–180 之间的整数。";
 "sleepTimer.start" = "开始定时";
 "sleepTimer.end_track" = "播完这首";
 "sleepTimer.end_track_hint" = "仅在曲目自然播完时暂停。手动切歌不会取消定时。";

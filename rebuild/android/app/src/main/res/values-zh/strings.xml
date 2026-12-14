@@ -131,6 +131,7 @@
     <string name="sleep_timer_custom">自定义</string>
     <string name="sleep_timer_custom_hint">请输入 1–180 分钟。</string>
     <string name="sleep_timer_start">开始定时</string>
+    <string name="sleep_timer_start_failed">暂时无法开始定时，请重试。</string>
     <string name="sleep_timer_end_track">播完这首</string>
     <string name="sleep_timer_end_track_hint">仅在曲目自然播完时暂停。手动切歌不会取消定时。</string>
     <string name="sleep_timer_countdown_hint">暂停播放时，倒计时仍继续。</string>

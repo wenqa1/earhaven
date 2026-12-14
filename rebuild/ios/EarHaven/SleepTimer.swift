@@ -4,6 +4,23 @@ import Foundation
 struct SleepTimer: Equatable {
     static let presetMinutes = [10, 15, 20, 30, 60]
     static let minuteRange = 1...180
+    /// Bounded whole-minute entry, matching Android's ASCII/fullwidth policy.
+    static func parseCustomMinutes(_ raw: String) -> Int? {
+        guard raw.utf8.prefix(65).count <= 64 else { return nil }
+        let edges = CharacterSet(charactersIn: " \t\r\n\u{3000}")
+        let digits = raw.trimmingCharacters(in: edges).unicodeScalars
+        guard (1...3).contains(digits.count) else { return nil }
+        var minutes = 0
+        for scalar in digits {
+            switch scalar.value {
+            case 0x30...0x39: minutes = minutes * 10 + Int(scalar.value - 0x30)
+            case 0xFF10...0xFF19: minutes = minutes * 10 + Int(scalar.value - 0xFF10)
+            default: return nil
+            }
+        }
+        return minuteRange.contains(minutes) ? minutes : nil
+    }
+
     typealias Instant = ContinuousClock.Instant
 
     enum Plan: Equatable {

@@ -2,6 +2,17 @@ import Foundation
 
 @main enum SleepTimerSanity {
     static func main() {
+        let minutesCases: [(String, Int?)] = [
+            ("", nil), ("1", 1), ("180", 180), ("181", nil), ("0", nil),
+            ("0001", nil), ("　２7\n", 27), ("００７", 7), ("1\u{200B}0", nil),
+            ("+1", nil), ("-1", nil), ("1.5", nil), ("1 0", nil),
+            ("1e2", nil), ("٢", nil), ("1\n2", nil),
+            ("1" + String(repeating: " ", count: 64), nil),
+            ("1" + String(repeating: "　", count: 22), nil)
+        ]
+        for (input, expected) in minutesCases {
+            precondition(SleepTimer.parseCustomMinutes(input) == expected)
+        }
         let epoch = ContinuousClock().now
         func at(_ seconds: Int) -> ContinuousClock.Instant { epoch.advanced(by: .seconds(seconds)) }
         var timer = SleepTimer()

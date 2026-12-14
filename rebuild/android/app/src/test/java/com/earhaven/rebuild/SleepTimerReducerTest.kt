@@ -76,4 +76,18 @@ class SleepTimerReducerTest {
         gate.permitDeliberateStart(gate.tokenForDeliberateStart())
         assertTrue(gate.permitsAudio())
     }
+
+    @Test fun customMinutesAcceptsLimitsAndFullwidth() {
+        assertEquals(1, parseCustomSleepTimerMinutes("1"))
+        assertEquals(180, parseCustomSleepTimerMinutes("180"))
+        assertEquals(27, parseCustomSleepTimerMinutes("　２7\n"))
+        assertEquals(7, parseCustomSleepTimerMinutes("007"))
+    }
+
+    @Test fun customMinutesRejectsInvalidAndOversizedInput() {
+        listOf("", " ", "0", "181", "0001", "-1", "+1", "1.5", "1e2", "1 0", "٢", "1\n2",
+            "1\u200B0", "1" + " ".repeat(64), "1" + "　".repeat(22)).forEach { input ->
+            assertNull(parseCustomSleepTimerMinutes(input))
+        }
+    }
 }

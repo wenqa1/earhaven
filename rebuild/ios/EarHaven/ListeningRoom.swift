@@ -1241,9 +1241,12 @@ private struct SleepTimerStatus: View {
     }
 }
 
-private struct SleepTimerSheet: View {
+@MainActor private struct SleepTimerSheet: View {
     @EnvironmentObject private var playback: Playback
     @Environment(\.dismiss) private var dismiss
+
+    @State private var customMinutes = ""
+    @FocusState private var minutesFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -1268,9 +1271,53 @@ private struct SleepTimerSheet: View {
                     }
                 }
                 Button("sleepTimer.end_track") { playback.sleepAfterCurrentTrack() }
+                customCountdown
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("sleepTimer.title")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("action.done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("action.done") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    if minutesFocused {
+                        Spacer()
+                        Button("action.done") { minutesFocused = false }
+                            .accessibilityIdentifier("sleepTimer.custom.dismissKeyboard")
+                    }
+                }
+            }
+        }
+    }
+
+    private var customCountdown: some View {
+        let minutes = SleepTimer.parseCustomMinutes(customMinutes)
+        let invalid = !customMinutes.isEmpty && minutes == nil
+        let guidance: LocalizedStringKey = invalid ? "sleepTimer.custom_invalid" : "sleepTimer.custom_hint"
+        return Section {
+            TextField("sleepTimer.minutes", text: Binding(
+                get: { customMinutes },
+                set: { customMinutes = String($0.unicodeScalars.prefix(65)) }
+            ))
+                .keyboardType(.numberPad)
+                .focused($minutesFocused)
+                .onSubmit { minutesFocused = false }
+                .accessibilityHint(Text(guidance))
+                .accessibilityIdentifier("sleepTimer.custom.minutes")
+            Button("sleepTimer.start") {
+                guard let minutes else { return }
+                minutesFocused = false
+                playback.startSleepTimer(minutes: minutes)
+            }
+            .disabled(minutes == nil)
+            .accessibilityIdentifier("sleepTimer.custom.start")
+        } header: {
+            Text("sleepTimer.custom")
+        } footer: {
+            if invalid {
+                Label("sleepTimer.custom_invalid", systemImage: "exclamationmark.circle")
+                    .accessibilityIdentifier("sleepTimer.custom.invalid")
+            } else {
+                Text("sleepTimer.custom_hint")
+            }
         }
     }
 }

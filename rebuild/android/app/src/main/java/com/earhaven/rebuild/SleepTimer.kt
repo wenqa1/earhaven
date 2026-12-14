@@ -5,6 +5,23 @@ import java.util.concurrent.atomic.AtomicReference
 internal val SLEEP_TIMER_PRESETS = listOf(10, 15, 20, 30, 60)
 internal const val MAX_SLEEP_TIMER_MINUTES = 180
 
+/** Bounded whole-minute entry. Same ASCII/fullwidth and whitespace policy on both platforms. */
+internal fun parseCustomSleepTimerMinutes(raw: String): Int? {
+    if (raw.length > 64 || raw.toByteArray(Charsets.UTF_8).size > 64) return null
+    val input = raw.trim { it in " \t\r\n\u3000" }
+    if (input.length !in 1..3) return null
+    var minutes = 0
+    for (character in input) {
+        val digit = when (character) {
+            in '0'..'9' -> character - '0'
+            in '０'..'９' -> character - '０'
+            else -> return null
+        }
+        minutes = minutes * 10 + digit
+    }
+    return minutes.takeIf { it in 1..MAX_SLEEP_TIMER_MINUTES }
+}
+
 internal sealed interface SleepTimerPlan {
     data class Countdown(val deadlineMs: Long) : SleepTimerPlan
     data class FinishTrack(val generation: Long) : SleepTimerPlan

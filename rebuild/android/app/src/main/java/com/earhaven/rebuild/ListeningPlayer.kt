@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -40,6 +41,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -332,6 +335,9 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
         Text(if (plan == null) label else status, color = Color.White, textAlign = TextAlign.Center)
     }
     if (open) {
+        var draft by remember { mutableStateOf("") }
+        var startFailed by remember { mutableStateOf(false) }
+        val custom = parseCustomSleepTimerMinutes(draft)
         AlertDialog(
             onDismissRequest = { open = false },
             title = { Text(label) },
@@ -350,6 +356,29 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
                     }
                     OutlinedButton(onClick = { model.setFinishThisTrack() }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.sleep_timer_end_track))
+                    }
+                    Text(stringResource(R.string.sleep_timer_custom), style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(65); startFailed = false },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.sleep_timer_minutes)) },
+                        supportingText = { Text(stringResource(R.string.sleep_timer_custom_hint)) },
+                        isError = draft.isNotEmpty() && custom == null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    )
+                    Button(
+                        onClick = {
+                            parseCustomSleepTimerMinutes(draft)?.let { minutes ->
+                                if (model.setSleepCountdown(minutes)) open = false else startFailed = true
+                            }
+                        },
+                        enabled = custom != null,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.sleep_timer_start)) }
+                    if (startFailed) {
+                        Text(stringResource(R.string.sleep_timer_start_failed), color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
