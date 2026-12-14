@@ -58,6 +58,11 @@ struct ListeningRoom: View {
     @State private var openedLyricsPreview = false
     private static let seedLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-lyrics")
     private static let previewLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-lyrics")
+    private static func noteLyricPreview(_ phase: String) {
+        // Fixed stage codes only; never user titles, paths, lyrics or error descriptions.
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-lyric-proof-stage")
+        try? Data((phase + "\n").utf8).write(to: marker, options: .atomic)
+    }
     private static let seedResume = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-resume")
     private static let previewResume = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-resume")
     private static let previewSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-sleep")
@@ -124,23 +129,41 @@ struct ListeningRoom: View {
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
             if Self.seedLyrics || Self.previewLyrics {
-                guard !openedLyricsPreview, playback.tracks.count == 1,
-                      let file = playback.tracks.first, let trackID = playback.playlistTrackID(file) else { return }
+                guard !openedLyricsPreview else { return }
+                guard playback.tracks.count == 1, let file = playback.tracks.first,
+                      let trackID = playback.playlistTrackID(file) else {
+                    Self.noteLyricPreview("fixture-not-ready")
+                    return
+                }
                 openedLyricsPreview = true
+                Self.noteLyricPreview(Self.seedLyrics ? "seed-enter" : "reopen-enter")
                 let temporary = FileManager.default.temporaryDirectory
                 if Self.seedLyrics {
                     do {
                         let source = temporary.appendingPathComponent("earhaven-lyric-preview.lrc")
                         let token = playback.beginLyricsSelection()
                         try await playback.attachLyrics(source, trackID: trackID, selection: token)
+                        Self.noteLyricPreview("seed-attached")
                         guard let document = try await playback.readLyrics(for: trackID),
-                              document.cues.map(\.id) == [0, 3_000, 8_000] else { return }
+                              document.cues.map(\.id) == [0, 3_000, 8_000] else {
+                            Self.noteLyricPreview("seed-cues-mismatch")
+                            return
+                        }
+                        try Task.checkCancellation()
                         try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-seed-verified"), options: .atomic)
-                    } catch { return }
+                        Self.noteLyricPreview("seed-verified")
+                    } catch {
+                        Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "seed-cancelled" : "seed-failed")
+                        return
+                    }
                 } else {
                     do {
                         guard let document = try await playback.readLyrics(for: trackID),
-                              document.cues.map(\.id) == [0, 3_000, 8_000] else { return }
+                              document.cues.map(\.id) == [0, 3_000, 8_000] else {
+                            Self.noteLyricPreview("reopen-cues-mismatch")
+                            return
+                        }
+                        Self.noteLyricPreview("reopen-private-cues")
                         let tracks = playback.tracks
                         playback.play(file, in: tracks)
                         page = .playing
@@ -149,7 +172,11 @@ struct ListeningRoom: View {
                             if playback.duration > 8 { break }
                             try await Task.sleep(for: .milliseconds(100))
                         }
-                        guard playback.current == file, playback.duration > 8, !playback.playing else { return }
+                        guard playback.current == file, playback.duration > 8, !playback.playing else {
+                            Self.noteLyricPreview("reopen-item-not-ready")
+                            return
+                        }
+                        Self.noteLyricPreview("reopen-seeking")
                         playback.seek(to: 5)
                         for _ in 0..<65 {
                             if playback.hasPausedLyricPosition(5) { break }
@@ -157,9 +184,16 @@ struct ListeningRoom: View {
                         }
                         guard playback.current == file, playback.hasPausedLyricPosition(5),
                               document.activeCue(seconds: playback.lyricPosition) == 3_000,
-                              !playback.playing else { return }
+                              !playback.playing else {
+                            Self.noteLyricPreview("reopen-seek-unconfirmed")
+                            return
+                        }
+                        Self.noteLyricPreview("reopen-sheet-requested")
                         showingLyrics = true
-                    } catch { return }
+                    } catch {
+                        Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "reopen-cancelled" : "reopen-failed")
+                        return
+                    }
                 }
             } else if Self.seedResume || Self.previewResume {
                 guard !openedResumePreview, playback.tracks.count == 2 else { return }
@@ -1113,12 +1147,24 @@ private struct PlayerFinish: ViewModifier {
                             Text("localLyrics.hint").foregroundStyle(.secondary)
                         }
                         if let trackID, !loading {
-                            Button(visible == nil ? LocalizedStringKey("localLyrics.add") : LocalizedStringKey("localLyrics.replace")) {
+                            Button {
                                 if visible == nil { choose(for: trackID) }
                                 else { confirmation = true }
+                            } label: {
+                                Text(visible == nil ? LocalizedStringKey("localLyrics.add") : LocalizedStringKey("localLyrics.replace"))
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.bordered)
-                            if visible != nil { Button("localLyrics.remove") { confirmation = false } }
+                            if visible != nil {
+                                Button {
+                                    confirmation = false
+                                } label: {
+                                    Text("localLyrics.remove")
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                            }
                         } else if trackID == nil {
                             Text("localLyrics.temporary").foregroundStyle(.secondary)
                         }
@@ -1140,8 +1186,11 @@ private struct PlayerFinish: ViewModifier {
                 }
             }
             .navigationTitle("localLyrics.title")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("localLyrics.close") { dismiss() } } }
         }
+        // Actions must stay readable even when the palette seed is dark on a sheet.
+        .tint(.primary)
         .task(id: LoadKey(id: trackID, revision: revision)) {
             let id = trackID
             document = nil
