@@ -133,8 +133,6 @@ class BackgroundPlaybackService : Service() {
     private fun controls(state: AudioState, queue: Queue) =
         Controls(queue, state.isPlaying, state.preparing, state.durationMs)
 
-    // Media-session notifications are exempt from POST_NOTIFICATIONS. No other notifications are sent.
-    @SuppressLint("MissingPermission")
     private fun observe(media: MediaSession, initial: Controls) = scope.launch {
         var previous: Controls? = null
         combine(model.audio.state, snapshotFlow { queue() }) { state, queue -> state to queue }
@@ -156,7 +154,7 @@ class BackgroundPlaybackService : Service() {
                             .putLong(MediaMetadata.METADATA_KEY_DURATION, current.duration)
                             .build())
                         if (previous != null || current != initial) {
-                            notifications.notify(NOTIFICATION, notification(current, media))
+                            refreshMediaNotification(current, media)
                         }
                         previous = current
                     }
@@ -171,6 +169,14 @@ class BackgroundPlaybackService : Service() {
                     if (model.audio.state.value == state) finish()
                 }
             }
+    }
+
+    // This helper posts only MediaStyle notifications carrying this session's token.
+    // Android exempts media-session notifications from POST_NOTIFICATIONS:
+    // https://developer.android.com/develop/ui/compose/notifications/notification-permission#media-sessions
+    @SuppressLint("NotificationPermission")
+    private fun refreshMediaNotification(current: Controls, media: MediaSession) {
+        notifications.notify(NOTIFICATION, notification(current, media))
     }
 
     private fun playbackState(c: Controls, position: Long): PlaybackState {
