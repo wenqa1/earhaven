@@ -1,4 +1,3 @@
-import AVFoundation
 import Combine
 import Foundation
 import MediaPlayer
@@ -9,9 +8,7 @@ final class NowPlayingBridge {
     private weak var playback: Playback?
     private var changes: AnyCancellable?
     private var targets: [(MPRemoteCommand, Any)] = []
-    private var titleTask: Task<Void, Never>?
     private var current: URL?
-    private var title = ""
     private var published: Publication?
 
     init(playback: Playback) {
@@ -24,7 +21,6 @@ final class NowPlayingBridge {
     }
 
     deinit {
-        titleTask?.cancel()
         for (command, token) in targets { command.removeTarget(token) }
         if published != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
     }
@@ -37,16 +33,10 @@ final class NowPlayingBridge {
         if current != url {
             current = url
             published = nil
-            let stem = url.deletingPathExtension().lastPathComponent
-            title = stem.components(separatedBy: "\\").last ?? ""
-            titleTask?.cancel()
-            titleTask = Task { [weak self] in
-                guard let name = await Self.readTitle(url), !Task.isCancelled,
-                      let self, self.current == url else { return }
-                self.title = name
-                self.update()
-            }
         }
+        // The system media session is visible on the lock screen and accessories.
+        // Do not derive any of its text from a URL, file, or embedded tag.
+        let title = NSLocalizedString("system.local_audio", value: "Local audio", comment: "Generic title shown by system playback controls")
 
         let commands = MPRemoteCommandCenter.shared()
         if targets.isEmpty {
@@ -91,10 +81,7 @@ final class NowPlayingBridge {
 
     private func clear() {
         guard current != nil else { return }
-        titleTask?.cancel()
-        titleTask = nil
         current = nil
-        title = ""
         published = nil
         for (command, _) in targets { enable(command, false) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -130,18 +117,6 @@ final class NowPlayingBridge {
             }
             return accepted ? .success : .commandFailed
         }
-    }
-
-    private nonisolated static func readTitle(_ url: URL) async -> String? {
-        let asset = AudioLibrary.localAsset(url)
-        guard let tags = try? await asset.load(.commonMetadata), !Task.isCancelled,
-              let tag = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: .commonIdentifierTitle).first,
-              let raw = try? await tag.load(.stringValue) else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Malformed tags sometimes contain a full file or network path.
-        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"),
-              trimmed.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        return String(trimmed.prefix(512))
     }
 
     private struct Publication {
