@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
+import com.earhaven.rebuild.audio.loadEmbeddedTags
 import com.earhaven.rebuild.audio.AudioController
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -155,6 +157,30 @@ internal class ListeningModel(private val app: Application) {
     val upcoming: List<Track> get() = queue?.upcoming?.mapNotNull(::trackFor).orEmpty()
 
     private fun trackFor(id: LocalTrackId?) = tracks.firstOrNull { it.id == id }
+
+    private val tagsById = mutableStateMapOf<LocalTrackId, LocalTrackTags?>()
+    var metadataRevision by mutableStateOf(0)
+        private set
+
+    fun tagsFor(track: Track): LocalTrackTags? = tagsById[track.id]
+    fun displayTitle(track: Track): String = audioDisplayTitle(track.title, tagsFor(track))
+    fun hasPendingTags(rows: List<Track>): Boolean = rows.any { !tagsById.containsKey(it.id) }
+
+    // Only the visible app library/selection calls this. Cache missing tags for the session.
+    suspend fun enrichTags(rows: List<Track>, revision: Int) {
+        for (track in rows) {
+            if (revision != metadataRevision) return
+            if (tagsById.containsKey(track.id) || trackFor(track.id) !== track) continue
+            val tags = loadEmbeddedTags(app, track.uri)
+            if (revision != metadataRevision) return
+            if (trackFor(track.id) === track) tagsById[track.id] = tags
+        }
+    }
+
+    private fun forgetTags(id: LocalTrackId) {
+        tagsById.remove(id)
+        metadataRevision++
+    }
 
     var notice by mutableStateOf<Int?>(null)
     var importProgress by mutableStateOf<LocalImportProgress?>(null)
@@ -397,6 +423,7 @@ internal class ListeningModel(private val app: Application) {
                 tracks.add(target, track)
             }
         }
+        forgetTags(track.id)
         val outcome = when {
             prior != null -> LocalImportOutcome.Existing
             track.retained -> LocalImportOutcome.Added
@@ -545,6 +572,7 @@ internal class ListeningModel(private val app: Application) {
                 }
                 queue = queue?.without(current.id)
                 tracks.removeAll { it.id == current.id }
+                forgetTags(current.id)
                 favoriteIds = keptFavorites
                 if (current.retained) withContext(Dispatchers.IO) {
                     runCatching { resolver.releasePersistableUriPermission(current.uri, READ) }

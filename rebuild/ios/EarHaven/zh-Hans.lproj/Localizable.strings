@@ -15,7 +15,8 @@
 "action.ok" = "好";
 "library.empty" = "从第一首歌开始";
 "library.hint" = "可从「文件」中选择多首音频。静听会保留副本，离线也能听。";
-"library.search" = "搜索文件名";
+"library.search" = "搜索歌名、艺人、专辑或文件名";
+"library.readingTags" = "正在读取曲目信息…";
 "library.filter" = "音乐库筛选";
 "library.all" = "全部";
 "library.favorites" = "收藏";

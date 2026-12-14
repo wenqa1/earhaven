@@ -63,13 +63,16 @@ def atom(name, payload):
     return pack(">I4s", len(payload) + 8, name) + payload
 
 
-def tags():
+def tags(title="窗边细雨", artist="静听音频", album=None, artwork=True):
     # iTunes metadata: type 1 is UTF-8, type 14 is PNG.
     def tag(name, kind, data):
         return atom(name, atom(b"data", pack(">II", kind, 0) + data))
 
-    entries = (tag(b"\xa9nam", 1, "窗边细雨".encode()) + tag(b"\xa9ART", 1, "静听音频".encode())
-               + tag(b"covr", 14, cover()))
+    entries = tag(b"\xa9nam", 1, title.encode("utf-8")) + tag(b"\xa9ART", 1, artist.encode("utf-8"))
+    if album:
+        entries += tag(b"\xa9alb", 1, album.encode("utf-8"))
+    if artwork:
+        entries += tag(b"covr", 14, cover())
     handler = atom(b"hdlr", bytes(8) + b"mdirappl" + bytes(9))
     return atom(b"udta", atom(b"meta", bytes(4) + handler + atom(b"ilst", entries)))
 
@@ -94,7 +97,7 @@ def boxes(data):
         offset += size
 
 
-def embed(data):
+def embed(data, **metadata):
     top = list(boxes(data))
     if not any(name == b"mdat" for name, _, _ in top):
         raise ValueError("Missing audio data")
@@ -103,7 +106,7 @@ def embed(data):
     # Keep all audio offsets intact even when the original moov precedes mdat.
     unchanged = b"".join(atom(b"free", bytes(len(box) - 8)) if name == b"moov" else box
                          for name, box, _ in top)
-    return unchanged + atom(b"moov", tracks + tags())
+    return unchanged + atom(b"moov", tracks + tags(**metadata))
 
 
 if __name__ == "__main__":

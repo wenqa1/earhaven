@@ -61,6 +61,14 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val search = remember(query) { LibrarySearch(query) }
     val state by model.audio.state.collectAsStateWithLifecycle()
     val selected = model.selected
+    val tagCandidates = when {
+        section == Section.Library && model.importProgress == null -> model.tracks.toList()
+        selected != null -> listOf(selected)
+        section == Section.Listen && model.importProgress == null -> model.tracks.take(3)
+        else -> emptyList()
+    }
+    val tagRevision = model.metadataRevision
+    LaunchedEffect(tagCandidates, tagRevision) { model.enrichTags(tagCandidates, tagRevision) }
     val playingPage = selected?.takeIf { section == Section.Listen }
     val snack = remember { SnackbarHostState() }
     val notice = model.notice?.let { stringResource(it) }
@@ -109,7 +117,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(selected.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(model.displayTitle(selected), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     IconButton(onClick = toggle) { PlaybackIcon(state) }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
@@ -155,7 +163,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                 val feed = when {
                     section == Section.Listen -> tracks.take(3)
                     search.isEmpty -> scope
-                    else -> scope.filter { search.matches(it.title) }
+                    else -> scope.filter { search.matches(it.title, model.tagsFor(it)) }
                 }
                 val scroll = if (section == Section.Library) listState else key(section, selected?.id) {
                     rememberLazyListState()
@@ -221,7 +229,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                 else -> {
                                     item("search") { LibrarySearchBar(query, onChange = { query = it }) }
                                     if (!search.isEmpty && feed.isEmpty()) {
-                                        item("no-matches") { NoSearchMatches { query = "" } }
+                                        if (model.hasPendingTags(scope)) {
+                                            item("reading-track-tags") { Hint(stringResource(R.string.library_reading_tags)) }
+                                        } else {
+                                            item("no-matches") { NoSearchMatches { query = "" } }
+                                        }
                                     }
                                 }
                             }
@@ -252,7 +264,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                         }
                         items(feed, key = { it.id.value }) { track ->
                             TrackRow(
-                                track, track == selected, state.isPlaying,
+                                track, track == selected, state.isPlaying, tags = model.tagsFor(track),
                                 play = {
                                     model.start(track, feed)
                                     if (track != selected) section = Section.Listen
@@ -411,6 +423,7 @@ private fun EmptyLibrary(pick: () -> Unit) {
 internal fun FavoriteButton(
     track: Track, favorite: Boolean, onToggle: () -> Unit,
     modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary,
+    title: String = track.title,
 ) {
     IconToggleButton(
         checked = favorite,
@@ -419,7 +432,7 @@ internal fun FavoriteButton(
     ) {
         Icon(
             if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add, track.title),
+            stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add, title),
             tint = tint,
         )
     }
@@ -427,9 +440,11 @@ internal fun FavoriteButton(
 
 @Composable
 private fun TrackRow(
-    track: Track, selected: Boolean, playing: Boolean, play: () -> Unit,
+    track: Track, selected: Boolean, playing: Boolean, tags: LocalTrackTags?, play: () -> Unit,
     favorite: Boolean, onFavorite: () -> Unit, remove: (() -> Unit)?,
 ) {
+    val title = audioDisplayTitle(track.title, tags)
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -445,12 +460,20 @@ private fun TrackRow(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Column {
-                    Text(track.title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Hint(stringResource(if (track.retained) R.string.local_audio else R.string.temporary))
+                    Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = if (largeText) 4 else 2, overflow = TextOverflow.Ellipsis)
+                    val credits = tags?.credits
+                    if (credits != null) {
+                        Text(credits, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (credits == null || !track.retained) {
+                        Hint(stringResource(if (track.retained) R.string.local_audio else R.string.temporary))
+                    }
                 }
             }
-            FavoriteButton(track, favorite, onFavorite)
+            FavoriteButton(track, favorite, onFavorite, title = title)
             if (remove != null) {
                 IconButton(onClick = remove) {
                     Icon(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove))

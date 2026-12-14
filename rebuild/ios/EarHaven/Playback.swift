@@ -6,6 +6,15 @@ import UIKit
 @MainActor
 final class Playback: ObservableObject {
     @Published private var collection = AudioLibrary.ViewState()
+    @Published private var libraryTagsByID: [UUID: LibraryTrackTags] = [:]
+    @Published private(set) var libraryTagsPending = false
+    private var tagIDsByFilename: [Data: UUID] = [:]
+
+    func libraryTags(for file: URL) -> LibraryTrackTags {
+        guard let id = tagIDsByFilename[MediaCatalog.key(file.lastPathComponent)] else { return LibraryTrackTags() }
+        return libraryTagsByID[id] ?? LibraryTrackTags()
+    }
+
     var tracks: [URL] { collection.tracks }
     var canEditLibrary: Bool { collection.catalog != nil }
     func isFavorite(_ url: URL) -> Bool { collection.isFavorite(url) }
@@ -38,6 +47,15 @@ final class Playback: ObservableObject {
     private let library = AudioLibrary()
     private var editingLibrary = false
     private var importTask: Task<Void, Never>?
+    private struct TagInput: Equatable {
+        let id: UUID
+        let file: URL
+    }
+    private var shouldIndexTags = false
+    private var tagTargets: [UUID: URL] = [:]
+    private var pendingTagReads: [TagInput] = []
+    private var activeTagRead: TagInput?
+    private var tagWorker: Task<Void, Never>?
     private let player = AVPlayer()
     private var timeToken: Any?
     private var stateToken: AnyCancellable?
@@ -90,6 +108,7 @@ final class Playback: ObservableObject {
     }
 
     deinit {
+        tagWorker?.cancel()
         if let timeToken { player.removeTimeObserver(timeToken) }
     }
 
@@ -106,9 +125,54 @@ final class Playback: ObservableObject {
 
     private func receive(_ state: AudioLibrary.ViewState) {
         collection = state
+        if shouldIndexTags { stageLibraryTagReads(for: state) }
         queue.retain(state.tracks)
         if let current, !state.tracks.contains(current) { clearSelection() }
         if state.catalog == nil { problem = .library }
+    }
+
+    func startLibraryTags() {
+        guard !shouldIndexTags else { return }
+        shouldIndexTags = true
+        stageLibraryTagReads(for: collection)
+    }
+
+    private func stageLibraryTagReads(for state: AudioLibrary.ViewState) {
+        let entries = state.catalog?.entries ?? []
+        let ids = Dictionary(uniqueKeysWithValues: entries.map { (MediaCatalog.key($0.fileName), $0.id) })
+        let eligible = state.tracks.compactMap { file -> TagInput? in
+            guard let id = ids[MediaCatalog.key(file.lastPathComponent)] else { return nil }
+            return TagInput(id: id, file: file)
+        }
+        let targets = Dictionary(uniqueKeysWithValues: eligible.map { ($0.id, $0.file) })
+        guard targets != tagTargets else { return }
+        let previous = tagTargets
+        tagTargets = targets
+        tagIDsByFilename = ids
+        libraryTagsByID = libraryTagsByID.filter { id, _ in
+            targets[id] != nil && targets[id] == previous[id]
+        }
+        pendingTagReads = Array(eligible.reversed().filter { input in
+            input != activeTagRead && libraryTagsByID[input.id] == nil
+        })
+        libraryTagsPending = !pendingTagReads.isEmpty || activeTagRead.map { targets[$0.id] == $0.file } == true
+        guard tagWorker == nil, !pendingTagReads.isEmpty else { return }
+        tagWorker = Task(priority: .utility) { @MainActor [weak self] in
+            defer {
+                self?.activeTagRead = nil
+                self?.libraryTagsPending = false
+                self?.tagWorker = nil
+            }
+            while !Task.isCancelled, let input = self?.pendingTagReads.popLast() {
+                self?.activeTagRead = input
+                let tags = await AudioLibrary.readLibraryTags(input.file)
+                self?.activeTagRead = nil
+                guard !Task.isCancelled, let self, self.tagTargets[input.id] == input.file else { continue }
+                // Cache empty results too; missing tags never cause repeated reads.
+                self.libraryTagsByID[input.id] = tags
+                await Task.yield()
+            }
+        }
     }
 
     func beginImport(_ urls: [URL]) {

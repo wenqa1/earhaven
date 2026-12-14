@@ -28,6 +28,7 @@
             children = (
                 812345670000000000000021,
                 812345670000000000000022,
+                812345670000000000000063,
                 812345670000000000000023,
                 812345670000000000000024,
                 812345670000000000000025,
@@ -77,6 +78,7 @@
             files = (
                 812345670000000000000041,
                 812345670000000000000042,
+                812345670000000000000064,
                 812345670000000000000043,
                 812345670000000000000044,
                 812345670000000000000045,
@@ -195,6 +197,7 @@
         812345670000000000000029 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         812345670000000000000049 = { isa = PBXBuildFile; fileRef = 812345670000000000000029; };
         812345670000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
+        812345670000000000000063 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTrackTags.swift; sourceTree = "<group>"; };
         812345670000000000000022 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLibrary.swift; sourceTree = "<group>"; };
         812345670000000000000023 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playback.swift; sourceTree = "<group>"; };
         812345670000000000000024 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningRoom.swift; sourceTree = "<group>"; };
@@ -222,6 +225,7 @@
         812345670000000000000033 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
         812345670000000000000034 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000041 = { isa = PBXBuildFile; fileRef = 812345670000000000000021; };
+        812345670000000000000064 = { isa = PBXBuildFile; fileRef = 812345670000000000000063; };
         812345670000000000000042 = { isa = PBXBuildFile; fileRef = 812345670000000000000022; };
         812345670000000000000043 = { isa = PBXBuildFile; fileRef = 812345670000000000000023; };
         812345670000000000000044 = { isa = PBXBuildFile; fileRef = 812345670000000000000024; };

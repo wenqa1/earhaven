@@ -58,10 +58,11 @@
     <string name="count">%1$d tracks</string>
     <string name="one_track">1 track</string>
     <string name="limit">Library full. Remove a track to add another.</string>
-    <string name="library_search">Search local audio</string>
+    <string name="library_search">Search library</string>
     <string name="library_clear_search">Clear search</string>
     <string name="library_no_matches">No matching audio</string>
-    <string name="library_search_hint">Try another word or clear the search.</string>
+    <string name="library_search_hint">Try a title, artist, album, or filename.</string>
+    <string name="library_reading_tags">Reading track info…</string>
     <string name="player_options">Player options</string>
     <string name="player_minimize">Minimize to library</string>
     <string name="library_all">All</string>

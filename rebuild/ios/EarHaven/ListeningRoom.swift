@@ -21,6 +21,7 @@ struct ListeningRoom: View {
     @EnvironmentObject private var playback: Playback
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var favoritesOnly = false
     @State private var returnPage: Page = .listen
@@ -43,6 +44,8 @@ struct ListeningRoom: View {
     #if DEBUG
     @State private var openedFavoritePreview = false
     @State private var openedImportPreview = false
+    @State private var openedTagPreview = false
+    private static let previewTags = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags")
     private static let previewImport = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import")
     private static let previewEditor = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue-editor")
     private static let previewQueue = previewEditor || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
@@ -91,10 +94,18 @@ struct ListeningRoom: View {
         .onChange(of: page) { selected in
             if selected != .playing { returnPage = selected }
         }
+        .task(id: page == .library) {
+            if page == .library { playback.startLibraryTags() }
+        }
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.previewImport {
+            if Self.previewTags {
+                guard !openedTagPreview else { return }
+                openedTagPreview = true
+                page = .library
+                query = "LÍN 深海"
+            } else if Self.previewImport {
                 guard !openedImportPreview else { return }
                 openedImportPreview = true
                 let inputs = FileManager.default.temporaryDirectory.appendingPathComponent("EarHavenImportPreview", isDirectory: true)
@@ -270,8 +281,8 @@ struct ListeningRoom: View {
         } else {
             let tracks = favoritesOnly ? playback.tracks.filter { playback.isFavorite($0) } : playback.tracks
             let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let results = search.isEmpty ? tracks : tracks.filter {
-                $0.lastPathComponent.localizedCaseInsensitiveContains(search)
+            let results = search.isEmpty ? tracks : tracks.filter { file in
+                playback.libraryTags(for: file).matches(search, filename: file.lastPathComponent, locale: locale)
             }
             importButton
             Picker("library.filter", selection: $favoritesOnly) {
@@ -284,6 +295,7 @@ struct ListeningRoom: View {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                 TextField("library.search", text: $query, prompt: Text("library.search").foregroundColor(.secondary))
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("library.searchField")
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .accessibilityLabel("action.clear")
@@ -301,6 +313,8 @@ struct ListeningRoom: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .surface()
+            } else if !search.isEmpty && playback.libraryTagsPending {
+                ProgressView("library.readingTags").surface()
             } else if results.isEmpty {
                 Text("library.noResults").foregroundColor(.secondary).surface()
             }
@@ -369,6 +383,9 @@ struct ListeningRoom: View {
         let isCurrent = track == playback.current
         let isFavoriteRow = inLibrary && favoritesOnly
         let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : "music.note"
+        let tags = inLibrary ? playback.libraryTags(for: track) : LibraryTrackTags()
+        let displayTitle = tags.displayTitle(for: track)
+        let subtitle = tags.subtitle(for: track)
         return HStack(spacing: 12) {
             Button { start(track, in: source) } label: {
                 HStack(spacing: 14) {
@@ -377,10 +394,15 @@ struct ListeningRoom: View {
                         .frame(width: 36, height: 36)
                         .background(Color.secondary.opacity(0.1), in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: track.deletingPathExtension().lastPathComponent)
-                            .font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                        Text(verbatim: track.pathExtension.uppercased())
-                            .font(.caption).foregroundColor(.secondary)
+                        Text(verbatim: displayTitle)
+                            .font(.headline).lineLimit(textSize.isAccessibilitySize ? 4 : 2)
+                            .multilineTextAlignment(.leading)
+                        if !subtitle.isEmpty {
+                            Text(verbatim: subtitle)
+                                .font(.caption).foregroundColor(.secondary)
+                                .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: isCurrent && playback.playing ? "speaker.wave.2.fill" : "play.fill")

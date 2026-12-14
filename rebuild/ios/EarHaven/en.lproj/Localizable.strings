@@ -15,7 +15,8 @@
 "action.ok" = "OK";
 "library.empty" = "Make room for music";
 "library.hint" = "Choose one or more audio files in Files. EarHaven keeps copies you can play offline.";
-"library.search" = "Search filenames";
+"library.search" = "Search titles, artists, albums, or filenames";
+"library.readingTags" = "Reading track info…";
 "library.filter" = "Library filter";
 "library.all" = "All";
 "library.favorites" = "Favorites";

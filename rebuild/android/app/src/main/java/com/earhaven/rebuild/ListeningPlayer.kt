@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.earhaven.rebuild.audio.AudioState
 import com.earhaven.rebuild.audio.loadEmbeddedCover
-import java.util.Locale
 
 @Composable
 internal fun PlayerBackdrop(track: Track, palette: Palette) {
@@ -189,11 +188,12 @@ internal fun NowPlaying(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(Modifier.weight(1f)) { TrackHeading(track) }
+                        Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track)) }
                         FavoriteButton(
                             track, model.isFavorite(track), onToggle = { model.toggleFavorite(track) },
                             modifier = Modifier.background(glass, CircleShape).border(rim, CircleShape),
                             tint = Color.White,
+                            title = model.displayTitle(track),
                         )
                     }
                     if (state.error) {
@@ -262,18 +262,18 @@ private fun PlayerHeader(
 }
 
 @Composable
-private fun TrackHeading(track: Track) {
-    val format = remember(track.title) {
-        track.title.substringAfterLast('.', "").uppercase(Locale.ROOT).takeIf {
-            it in setOf("MP3", "M4A", "AAC", "FLAC", "OGG", "OPUS", "WAV", "WMA", "ALAC", "AIFF")
-        }
-    }
-    val title = if (format == null) track.title else track.title.substringBeforeLast('.').ifBlank { track.title }
+private fun TrackHeading(track: Track, tags: LocalTrackTags?) {
+    val format = audioFileSuffix(track.title)
+    val title = audioDisplayTitle(track.title, tags)
     Text(
         title, Modifier.semantics { heading() }, color = Color.White,
         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         maxLines = 3, overflow = TextOverflow.Ellipsis,
     )
+    tags?.credits?.let {
+        Text(it, Modifier.padding(top = 5.dp), color = Color.White.copy(alpha = .90f),
+            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
     val source = stringResource(if (track.retained) R.string.local_audio else R.string.temporary)
     Text(
         if (format == null) source else "$source  ·  $format", Modifier.padding(top = 5.dp),

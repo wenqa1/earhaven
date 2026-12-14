@@ -58,10 +58,11 @@
     <string name="count">%1$d 首</string>
     <string name="one_track">1 首</string>
     <string name="limit">资料库已满，请先移除一首歌。</string>
-    <string name="library_search">搜索本地音频</string>
+    <string name="library_search">搜索曲库</string>
     <string name="library_clear_search">清除搜索</string>
     <string name="library_no_matches">未找到匹配的音频</string>
-    <string name="library_search_hint">试试其他关键词，或清除搜索。</string>
+    <string name="library_search_hint">可按歌名、艺人、专辑或文件名搜索。</string>
+    <string name="library_reading_tags">正在读取曲目信息…</string>
     <string name="player_options">播放器选项</string>
     <string name="player_minimize">收起播放器，返回资料库</string>
     <string name="library_all">全部</string>

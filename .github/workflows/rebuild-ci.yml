@@ -43,12 +43,13 @@ jobs:
         run: >-
           bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain
           :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-      - name: Require native Android migration regressions
+      - name: Require native Android library regressions
         run: >-
           python3 -B rebuild/ci/check_migration_junit.py
           rebuild/android/app/build/test-results/testDebugUnitTest
           com.earhaven.rebuild.LocalLibraryStoreTest
           com.earhaven.rebuild.LocalImportBatchTest
+          com.earhaven.rebuild.LocalTrackTagsSearchTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -77,6 +78,24 @@ jobs:
             rebuild/ios/EarHaven/MediaIdentity.swift rebuild/ios/Tests/AudioImportBatchSanity.swift \
             -o "$RUNNER_TEMP/eh-audio-import-batch"
           "$RUNNER_TEMP/eh-audio-import-batch"
+      - name: Check tag normalization and search with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LibraryTrackTags.swift \
+            rebuild/ios/Tests/LibraryTrackTagsSanity.swift -o "$RUNNER_TEMP/eh-tags"
+          "$RUNNER_TEMP/eh-tags"
+      - name: Read metadata from synthetic audio with AVFoundation
+        run: |
+          fixture="$(mktemp -d "$RUNNER_TEMP/earhaven-tags.XXXXXX")"
+          PYTHONPATH=rebuild/qa python3 -B -c \
+            'from pathlib import Path; import sys; from make_fixtures import tone; tone(Path(sys.argv[1]), 370, 2)' \
+            "$fixture/03-untagged.wav"
+          /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/03-untagged.wav" "$fixture/plain.m4a"
+          python3 -B rebuild/ci/tag_probe_audio.py "$fixture"
+          xcrun swiftc -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,AudioLibrary}.swift \
+            rebuild/ios/Tests/LibraryNativeTagsSanity.swift -o "$RUNNER_TEMP/eh-native-tags"
+          "$RUNNER_TEMP/eh-native-tags" "$fixture/01-encoded.m4a" "$fixture/02-encoded.m4a" "$fixture/03-untagged.wav"
+          echo "EARHAVEN_TAG_PROBE_FIXTURES=$fixture" >> "$GITHUB_ENV"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
@@ -207,6 +226,19 @@ jobs:
           assert (inputs / "broken.wav").read_bytes() == b"EarHaven intentionally invalid WAV fixture\n"
           PY
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-import-results.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Cold-open an independent catalog from real tagged audio, not seeded UI metadata.
+          tags_library="$data/Library/Application Support/Audio.TagsPreview"
+          mkdir "$tags_library"
+          for track in 01-encoded.m4a 02-encoded.m4a 03-untagged.wav; do
+            cp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$tags_library/$track"
+          done
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-tags -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 7
+          for track in 01-encoded.m4a 02-encoded.m4a 03-untagged.wav; do
+            cmp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$tags_library/$track"
+          done
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-tag-search.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

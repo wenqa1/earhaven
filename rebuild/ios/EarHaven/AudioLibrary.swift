@@ -23,6 +23,27 @@ actor AudioLibrary {
         ])
     }
 
+    private static func commonText(_ tags: [AVMetadataItem], identifier: AVMetadataIdentifier) async -> String? {
+        guard !Task.isCancelled,
+              let tag = AVMetadataItem.metadataItems(from: tags, filteredByIdentifier: identifier).first,
+              let raw = try? await tag.load(.stringValue), !Task.isCancelled else { return nil }
+        return raw
+    }
+
+    // Reads only the owned local copy, without loading artwork or following media references.
+    static func readLibraryTags(_ url: URL) async -> LibraryTrackTags {
+        guard !Task.isCancelled, url.isFileURL,
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let tags = try? await localAsset(url).load(.commonMetadata), !Task.isCancelled else {
+            return LibraryTrackTags()
+        }
+        let title = await commonText(tags, identifier: .commonIdentifierTitle)
+        let artist = await commonText(tags, identifier: .commonIdentifierArtist)
+        let album = await commonText(tags, identifier: .commonIdentifierAlbumName)
+        return LibraryTrackTags(title: title, artist: artist, album: album)
+    }
+
     private func folder() throws -> URL {
         let base = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                  appropriateFor: nil, create: true)
@@ -30,6 +51,8 @@ actor AudioLibrary {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import") {
             name = "Audio.ImportPreview"
+        } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags") {
+            name = "Audio.TagsPreview"
         }
         #endif
         let folder = base.appendingPathComponent(name, isDirectory: true)
@@ -49,6 +72,8 @@ actor AudioLibrary {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--earhaven-screenshot-import") {
             name = "MediaCatalog.importPreview.v1.json"
+        } else if args.contains("--earhaven-screenshot-tags") {
+            name = "MediaCatalog.tagsPreview.v1.json"
         } else if args.contains("--earhaven-screenshot-favorites") || args.contains("--earhaven-screenshot-favorites-reopen") {
             name = "MediaCatalog.favoritePreview.v1.json"
         }
