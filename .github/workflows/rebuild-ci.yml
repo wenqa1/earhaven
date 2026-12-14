@@ -56,6 +56,7 @@ jobs:
           com.earhaven.rebuild.LocalLyricsTest
           com.earhaven.rebuild.FolderImportPolicyTest
           com.earhaven.rebuild.WebDavFoundationTest
+          com.earhaven.rebuild.SourcesStateTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -127,6 +128,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus}.swift \
             rebuild/ios/Tests/WebDAVFoundationSanity.swift -o "$RUNNER_TEMP/eh-webdav-foundation"
           "$RUNNER_TEMP/eh-webdav-foundation"
+      - name: Check independent Sources navigation with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState}.swift \
+            rebuild/ios/Tests/SourcesDirectorySanity.swift -o "$RUNNER_TEMP/eh-sources"
+          "$RUNNER_TEMP/eh-sources"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios

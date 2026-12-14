@@ -4,6 +4,7 @@ import FoundationXML
 #endif
 
 struct WebDAVDirectoryListing: Equatable {
+    let directory: WebDAVEndpoint
     let children: [WebDAVChild]
     let skippedUnsafe: Int
     let selfConfirmed: Bool
@@ -68,7 +69,7 @@ private final class ListingDelegate: NSObject, XMLParserDelegate {
     func result(parsed: Bool) throws -> WebDAVDirectoryListing {
         if let failure { throw failure }
         guard parsed, rootSeen, stack.isEmpty else { throw WebDAVParseError.malformedXML }
-        return WebDAVDirectoryListing(children: entries.compactMap { $0 }, skippedUnsafe: skipped, selfConfirmed: selfConfirmed)
+        return WebDAVDirectoryListing(directory: endpoint, children: entries.compactMap { $0 }, skippedUnsafe: skipped, selfConfirmed: selfConfirmed)
     }
 
     private func abort(_ parser: XMLParser, _ error: WebDAVParseError) {
