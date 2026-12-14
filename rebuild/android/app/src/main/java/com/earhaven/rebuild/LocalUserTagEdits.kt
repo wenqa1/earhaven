@@ -84,6 +84,9 @@ internal object LocalUserTagEdits {
         return if (changed) ok(before, before.copy(tracks = rows.toMap())) else ok(before)
     }
 
+    fun isSupportedSnapshot(snapshot: LocalTagSnapshot): Boolean =
+        snapshot.version == LOCAL_TAG_SCHEMA_VERSION && valid(snapshot)
+
     private fun valid(snapshot: LocalTagSnapshot): Boolean {
         if (snapshot.tags.size > MAX_LOCAL_USER_TAGS || snapshot.tracks.size > MAX_LOCAL_TAGGED_TRACKS) return false
         val ids = HashSet<LocalUserTagId>()
@@ -91,7 +94,9 @@ internal object LocalUserTagEdits {
         if (!snapshot.tags.all {
                 displayName(it.name) == it.name && ids.add(it.id) && keys.add(playlistNameKey(it.name))
             }) return false
-        return snapshot.tracks.values.all { it.tagIds.size <= ids.size && ids.containsAll(it.tagIds) }
+        return snapshot.tracks.values.all {
+            (it.creatorId != null || it.tagIds.isNotEmpty()) && it.tagIds.size <= ids.size && ids.containsAll(it.tagIds)
+        }
     }
 
     private fun displayName(raw: String): String? {
