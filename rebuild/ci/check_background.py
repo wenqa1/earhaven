@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 BUNDLE = "com.earhaven.rebuild"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+PERMISSION_TAGS = {"uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m"}
 
 
 def check_android(xml):
@@ -21,12 +22,22 @@ def check_android(xml):
     }
     network_permissions = {
         tag.get(ANDROID + "name") for tag in root
-        if tag.tag in ("uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m")
+        if tag.tag in PERMISSION_TAGS
     } & offline_forbidden
     if network_permissions:
         raise SystemExit("Offline rebuild APK unexpectedly requests network access: " + ", ".join(sorted(network_permissions)))
+    private_scope_forbidden = {
+        "android.permission.RECORD_AUDIO", "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION", "android.permission.READ_CONTACTS",
+        "android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_AUDIO",
+    }
+    requested = {tag.get(ANDROID + "name") for tag in root if tag.tag in PERMISSION_TAGS}
+    unexpected = requested & private_scope_forbidden
+    if unexpected:
+        raise SystemExit("File-picker-only app requests sensitive permissions: " + ", ".join(sorted(unexpected)))
     permissions = [
-        tag for tag in root if tag.tag in ("uses-permission", "uses-permission-sdk-23")
+        tag for tag in root if tag.tag in PERMISSION_TAGS
         and tag.get(ANDROID + "name", "").startswith("android.permission.FOREGROUND_SERVICE")
     ]
     expected = {"android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"}
@@ -58,7 +69,20 @@ def check_ios(path):
         info = plistlib.load(file)
     if info.get("CFBundleIdentifier") != BUNDLE or info.get("UIBackgroundModes") != ["audio"]:
         raise SystemExit("Expected the EarHaven app with exactly UIBackgroundModes = [audio]")
-    print("Simulator app: audio is the only declared background mode.")
+    with (path.parent / "PrivacyInfo.xcprivacy").open("rb") as file:
+        privacy = plistlib.load(file)
+    expected = {
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [{
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
+        }],
+    }
+    if privacy.get("NSPrivacyTracking") is not False or privacy != expected:
+        raise SystemExit("Unexpected bundled privacy declarations; review the exact app before updating the baseline.")
+    print("Simulator app: audio background mode and expected bundled offline privacy declarations verified.")
 
 
 if __name__ == "__main__":
