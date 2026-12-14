@@ -233,6 +233,15 @@ jobs:
             -o "$RUNNER_TEMP/eh-portable-match"
           "$RUNNER_TEMP/eh-portable-match"
 
+      - name: Check bounded portable preview with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -warnings-as-errors -parse-as-library \
+            rebuild/ios/EarHaven/PortableTrackMatching.swift \
+            rebuild/ios/EarHaven/PortablePreviewDecoder.swift \
+            rebuild/ios/Tests/PortablePreviewDecoderSanity.swift \
+            -o "$RUNNER_TEMP/eh-portable-preview"
+          "$RUNNER_TEMP/eh-portable-preview"
+
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
