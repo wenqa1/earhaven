@@ -30,3 +30,9 @@ WebDAV 共享文件夹、本机音频和个人飞牛音乐是三个独立来源�
 ## iOS 只读适配器（尚未接入界面）
 
 此次只实现匿名 HTTPS Depth:1，验证目录与来源会话后才构造 PROPFIND。临时 URLSession 使用系统 TLS，不跟随重定向、不记 Cookie 或凭据，设定资源等待上限和 512 KiB 实读上限；测试注入合成 transport，不访问端点。目录会话失效后的丢弃由来源 reducer 处理，未来界面需要取消并核对当前任务。普通脱机、连接失败、超时、证书、认证要求和异常响应不同。没有本地网络许可、新账号入口、设备实测或真正连接完成的声明。参考 [Apple URLSession](https://developer.apple.com/documentation/foundation/urlsession) 与 [异步字节响应](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)。
+
+### Android：只读目录适配接口
+
+`WebDavDirectoryReader` 只向注入的读取器发出明确的 PROPFIND / Depth 1 意图，不包含可发出真实请求的实现。它绑定同一个来源会话、请求与目录，只给上层本次目录的临时句柄；结果仍须交给来源导航比对待处理请求，晚到结果的句柄不能缓存或使用。已测合成目录、响应地址及状态错误、声明与实际 512 KiB 上限、取消和关闭读取流。未改权限、登录、网络入口或播放。
+
+连接产品前，另行实现并实测系统 TLS 和主机名校验、禁重定向、禁会话/认证缓存、连接超时与取消。上层在判定请求仍有效后才保留本页句柄；不要记录地址或错误原文。现阶段没有访问真实网络，不等于 WebDAV 或个人飞牛已完成。

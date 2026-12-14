@@ -28,7 +28,7 @@ internal data class SourceListing(
 }
 
 internal data class SourceRequest(val session: UUID, val generation: Long, val node: SourceNode)
-internal enum class SourceFailure { Offline, TimedOut, AuthenticationRequired, Forbidden, Certificate, InvalidListing, Limit }
+internal enum class SourceFailure { Offline, TimedOut, AuthenticationRequired, Forbidden, Certificate, InvalidListing, Limit, Redirect, Unreachable }
 internal sealed interface SourceResponse {
     data class Listed(val listing: SourceListing) : SourceResponse
     data class Failed(val reason: SourceFailure) : SourceResponse
