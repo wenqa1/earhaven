@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,46 @@ APP = "com.earhaven.rebuild"
 FIXTURE = "EH-Adaptive-QA"
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def appearance_frame(raw):
+    width, height, fmt = struct.unpack_from("<III", raw)
+    offset = len(raw) - width * height * 4
+    if (width, height) != (540, 1200) or fmt not in (1, 2) or offset not in (12, 16):
+        raise RuntimeError("Appearance framebuffer is not the expected native 540x1200 RGBA/RGBX")
+    pixels = memoryview(raw)[offset:]
+
+    def rgb(x, y):
+        i = 4 * (y * width + x)
+        return tuple(pixels[i:i + 3])
+
+    return rgb
+
+
+def rgb_change(first, second):
+    return sum(abs(a - b) for p, q in zip(first, second) for a, b in zip(p, q)) / (3 * len(first))
+
+
+def thumb_fraction(rgb, bounds):
+    # The tall thumb crosses rows outside the track and tick marks. Inspect both
+    # sides of that vertical feature, not color (disabled thumb uses different ink).
+    left, top, right, bottom = bounds
+    if right - left < 180 or bottom - top < 28 or left < 8 or right > 532:
+        raise RuntimeError("Slider does not have full on-screen bounds")
+    y = (top + bottom) // 2
+    def score(x):
+        rows = []
+        for dy in (-14, -11, -8, 8, 11, 14):
+            center = rgb(x, y + dy)
+            rows.append(min(
+                sum(abs(a - b) for a, b in zip(center, rgb(x - 6, y + dy))),
+                sum(abs(a - b) for a, b in zip(center, rgb(x + 6, y + dy))),
+            ))
+        return sorted(rows)[2]
+    x, strength = max(((x, score(x)) for x in range(left, right)), key=lambda n: n[1])
+    if strength < 20:
+        raise RuntimeError("No distinct native slider thumb found")
+    return (x - left) / (right - left)
 
 
 def main(serial, apk, out):
@@ -298,6 +339,147 @@ def main(serial, apk, out):
             f"Countdown {clock(armed, suffix=' remaining')}s -> {clock(near, suffix=' remaining')}s -> off. "
             "Foreground emulator UI only; no sound or lock-screen assertion.\n")
 
+    def appearance_proof():
+        nonlocal stage
+        themes = ("Mist", "Record Room", "Minimal")
+        palettes = ("Pine Mist", "Deep Tide", "Amber Room", "Dusk Iris", "Graphite", "Coral")
+        controls = ("Frost strength", "Edge highlight")
+        switch = "Frosted panels"
+
+        def checked(nodes, label):
+            return tag_checked(nodes, label)  # same Compose checkable ancestor as the tag editor
+
+        def selected(nodes, choices, active):
+            return all(checked(nodes, choice) is (choice == active) for choice in choices)
+
+        def slider(nodes, label):
+            for n in nodes:
+                if (n.get("package") == APP and n.get("class") in ("android.widget.SeekBar", "android.widget.ProgressBar")
+                        and any(c.get("content-desc") == label for c in n.iter("node"))):
+                    return n
+            return None
+
+        def glass(nodes, enabled):
+            return checked(nodes, switch) is enabled and all(
+                (node := slider(nodes, label)) is not None and (node.get("enabled") == "true") == enabled
+                and box(node) for label in controls
+            )
+
+        def settings():
+            click("Settings", last=True)
+            wait(lambda n: find(n, "Theme style") and find(n, "Color palette"),
+                 "Settings appearance controls are missing")
+
+        def frame():
+            return appearance_frame(adb("exec-out", "screencap"))
+
+        def background():
+            rgb = frame()
+            # No headings, controls, nav or status icons in these outer margins.
+            return [rgb(x, y) for y in range(150, 850, 10) for x in (6, 12, 530, 535)]
+
+        def choose(label, options):
+            click(label)
+            return wait(lambda n: selected(n, options, label), "Incorrect radio selection for " + label)[1]
+
+        def shot(name, theme, palette):
+            return capture(name, lambda n: selected(n, themes, theme) and selected(n, palettes, palette)
+                           and glass(n, True))
+
+        def positions(nodes):
+            rgb = frame()
+            return tuple(thumb_fraction(rgb, box(slider(nodes, label))) for label in controls)
+
+        def panel_background(nodes):
+            rgb = frame()
+            left, top, right, _ = box(slider(nodes, controls[0]))
+            return [rgb(x, y) for x in range(left + (right - left) // 3, right - 60, 5)
+                    for y in range(top - 16, top - 7, 2)]
+
+        def verify_levels(actual, expected):
+            if any(abs(a - b) >= .024 for a, b in zip(actual, expected)):
+                raise RuntimeError(f"Native glass slider levels {actual} do not match {expected}")
+
+        def move(nodes, label, to_end):
+            left, top, right, bottom = box(slider(nodes, label))
+            sh("input", "tap", str(right - 2 if to_end else left + 2), str((top + bottom) // 2))
+            _, updated = wait(lambda n: glass(n, True), "Glass sliders disappeared after touch")
+            return updated
+
+        stage = "appearance-settings"
+        layout(540, 1200, 1.0)
+        settings()
+        shot("appearance-01-mist-pine", "Mist", "Pine Mist")
+        stage = "appearance-six-palettes"
+        washes = {}
+        for label in palettes:
+            choose(label, palettes)
+            washes[label] = background()
+        min_palette_delta = min(rgb_change(a, b) for i, a in enumerate(washes.values())
+                                for b in list(washes.values())[i + 1:])
+        if min_palette_delta < 0.7:
+            raise RuntimeError(f"Palette change did not render six different backgrounds: {min_palette_delta:.2f}")
+
+        stage = "appearance-three-themes"
+        choose("Amber Room", palettes)
+        choose("Record Room", themes)
+        shot("appearance-02-record-amber", "Record Room", "Amber Room")
+        record = background()
+        choose("Minimal", themes)
+        minimal = background()
+        amber = washes["Amber Room"]
+        min_theme_delta = min(rgb_change(amber, record), rgb_change(amber, minimal), rgb_change(record, minimal))
+        if min_theme_delta < 0.7:
+            raise RuntimeError(f"Theme change did not render three different backgrounds: {min_theme_delta:.2f}")
+        choose("Graphite", palettes)
+        nodes = shot("appearance-03-minimal-graphite", "Minimal", "Graphite")
+        stage = "appearance-independent-levels"
+        verify_levels(positions(nodes), (.60, .45))
+        nodes = move(nodes, controls[0], False)
+        verify_levels(positions(nodes), (0., .45))
+        nodes = move(nodes, controls[1], True)
+        verify_levels(positions(nodes), (0., 1.))
+        nodes = shot("appearance-04-glass-zero-frost", "Minimal", "Graphite")
+        translucent = panel_background(nodes)
+        stage = "appearance-glass-off"
+        click(switch)
+        nodes = capture("appearance-05-glass-off", lambda n: glass(n, False))
+        verify_levels(positions(nodes), (0., 1.))
+        panel_delta = rgb_change(translucent, panel_background(nodes))
+        if panel_delta < 0.7:
+            raise RuntimeError(f"Off did not change the actual glass panel pixels: {panel_delta:.2f}")
+
+        stage = "appearance-cold-reopen"
+        sh("am", "force-stop", APP)
+        launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                    "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
+        if b"Status: ok" not in launch:
+            raise RuntimeError("Appearance cold restart failed")
+        settings()
+        nodes = capture("appearance-06-cold-reopen-off", lambda n: selected(n, themes, "Minimal")
+                        and selected(n, palettes, "Graphite") and glass(n, False))
+        verify_levels(positions(nodes), (0., 1.))
+        click(switch)
+        nodes = shot("appearance-07-glass-on-retained", "Minimal", "Graphite")
+        verify_levels(positions(nodes), (0., 1.))
+        if rgb_change(translucent, panel_background(nodes)) > 0.7:
+            raise RuntimeError("Re-enabled glass does not restore the original panel appearance")
+
+        stage = "appearance-glass-reset"
+        click("Reset glass effects")
+        nodes = shot("appearance-08-reset-only-glass", "Minimal", "Graphite")
+        verify_levels(positions(nodes), (.60, .45))
+        choose("Mist", themes)
+        choose("Pine Mist", palettes)
+        layout(1280, 900, 1.0)
+        (out / "APPEARANCE-PASS.txt").write_text(
+            "Actual API 35 emulator Settings: all three themes and six palettes selected through normal UI. "
+            f"Min. mean RGB delta (per channel): palettes {min_palette_delta:.2f}, fixed-palette themes "
+            f"{min_theme_delta:.2f}, glass panel on/off {panel_delta:.2f}.\n"
+            "Frost 0% and highlight 100% independent, retained while off, after cold restart and re-enable. "
+            "Reset restored 60%/45% and preserved current theme/palette. Native screenshots, single "
+            "window size and system appearance as provided by AVD; no optical-refraction or WCAG claim.\n")
+
     try:
         (out / "target.txt").write_bytes(sh("getprop", "ro.build.version.sdk") + sh("getprop", "ro.build.id"))
         (out / "apk-sha256.txt").write_text(hashlib.sha256(apk.read_bytes()).hexdigest() + "\n")
@@ -335,6 +517,8 @@ def main(serial, apk, out):
             time.sleep(1)
         else:
             raise RuntimeError("App did not become the resumed activity")
+        if os.environ.get("EARHAVEN_ANDROID_APPEARANCE_PROOF") == "true":
+            appearance_proof()
         stage = "open-library"
         click("Library", last=True)
         capture("01-wide-empty", lambda n: find(n, "Choose a track to open the player."))
@@ -404,3 +588,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 4:
         raise SystemExit("usage: android_adaptive_smoke.py emulator-NNNN app-debug.apk output-dir")
     main(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
+

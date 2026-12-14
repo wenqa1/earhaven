@@ -86,6 +86,7 @@ jobs:
         timeout-minutes: 19
         env:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
+          EARHAVEN_ANDROID_APPEARANCE_PROOF: ${{ contains(github.event.head_commit.message, '[android-appearance]') }}
           EARHAVEN_ANDROID_SLEEP_PROOF: ${{ contains(github.event.head_commit.message, '[android-sleep]') }}
         shell: bash
         run: |
