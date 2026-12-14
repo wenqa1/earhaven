@@ -39,6 +39,8 @@
                 812345670000000000000079,
                 812345670000000000000081,
                 812345670000000000000083,
+                812345670000000000000085,
+                812345670000000000000087,
                 812345670000000000000023,
                 8123456700000000000000A2,
                 8123456700000000000000A0,
@@ -101,6 +103,8 @@
                 812345670000000000000080,
                 812345670000000000000082,
                 812345670000000000000084,
+                812345670000000000000086,
+                812345670000000000000088,
                 812345670000000000000043,
                 8123456700000000000000A3,
                 8123456700000000000000A1,
@@ -222,6 +226,8 @@
         812345670000000000000049 = { isa = PBXBuildFile; fileRef = 812345670000000000000029; };
         812345670000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
         812345670000000000000083 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVDirectoryReader.swift; sourceTree = "<group>"; };
+        812345670000000000000085 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalUserTagEdits.swift; sourceTree = "<group>"; };
+        812345670000000000000087 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalUserTagStore.swift; sourceTree = "<group>"; };
         812345670000000000000081 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesDirectoryState.swift; sourceTree = "<group>"; };
         812345670000000000000079 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVMultistatus.swift; sourceTree = "<group>"; };
         812345670000000000000077 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVEndpoint.swift; sourceTree = "<group>"; };
@@ -262,6 +268,8 @@
         812345670000000000000034 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000041 = { isa = PBXBuildFile; fileRef = 812345670000000000000021; };
         812345670000000000000084 = { isa = PBXBuildFile; fileRef = 812345670000000000000083; };
+        812345670000000000000086 = { isa = PBXBuildFile; fileRef = 812345670000000000000085; };
+        812345670000000000000088 = { isa = PBXBuildFile; fileRef = 812345670000000000000087; };
         812345670000000000000082 = { isa = PBXBuildFile; fileRef = 812345670000000000000081; };
         812345670000000000000080 = { isa = PBXBuildFile; fileRef = 812345670000000000000079; };
         812345670000000000000078 = { isa = PBXBuildFile; fileRef = 812345670000000000000077; };

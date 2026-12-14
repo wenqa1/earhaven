@@ -167,6 +167,12 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LocalPlaylistStore.swift \
             rebuild/ios/Tests/LocalPlaylistStoreSanity.swift -o "$RUNNER_TEMP/eh-local-playlists"
           "$RUNNER_TEMP/eh-local-playlists"
+      - name: Check private local user tags with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/{LocalPlaylistStore,LocalUserTagEdits,LocalUserTagStore}.swift \
+            rebuild/ios/Tests/LocalUserTagStoreSanity.swift -o "$RUNNER_TEMP/eh-local-tags"
+          "$RUNNER_TEMP/eh-local-tags"
       - name: Check monotonic sleep timer rules with native Swift
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/SleepTimer.swift \
