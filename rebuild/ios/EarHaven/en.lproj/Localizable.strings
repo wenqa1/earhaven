@@ -187,3 +187,24 @@
 "library.playbackPreview" = "Playback preview";
 "library.openPlayer" = "Open player";
 "system.local_audio" = "Local audio";
+
+"sourcesFixture.title" = "Sources · Sample";
+"sourcesFixture.notice" = "Sample data only. No network connection, playback or downloads.";
+"sourcesFixture.share" = "Shared music";
+"sourcesFixture.back" = "Back";
+"sourcesFixture.close" = "Close sources";
+"sourcesFixture.folder" = "Folder";
+"sourcesFixture.loading" = "Reading folder…";
+"sourcesFixture.retry" = "Try again";
+"sourcesFixture.partial" = "The listing is incomplete. Some items may be missing.";
+"sourcesFixture.empty" = "This folder is empty.";
+"sourcesFixture.depth" = "Go back to open another folder. The browsing depth limit has been reached.";
+"sourcesFixture.auth" = "Sign-in is required. This sample cannot sign in.";
+"sourcesFixture.denied" = "You don’t have access to this folder.";
+"sourcesFixture.offline" = "No network connection.";
+"sourcesFixture.unreachable" = "The source is unreachable.";
+"sourcesFixture.timeout" = "The folder took too long to respond.";
+"sourcesFixture.certificate" = "The server certificate couldn’t be verified.";
+"sourcesFixture.redirect" = "The source requested a redirect. It wasn’t followed.";
+"sourcesFixture.invalid" = "The directory response couldn’t be read.";
+"sourcesFixture.limit" = "The response exceeds the reading limit.";

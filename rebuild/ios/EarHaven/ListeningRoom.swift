@@ -37,6 +37,9 @@ struct ListeningRoom: View {
     #endif
     @State private var choosingFile = false
     @State private var showingQueue = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var showingSourcesFixture = SourcesFixtureSheet.screenshot
+    #endif
     @State private var showingSleepTimer = false
     @State private var showingPlaybackMode = false
     @State private var showingLyrics = false
@@ -328,6 +331,9 @@ struct ListeningRoom: View {
             }
         }
         .sheet(isPresented: $showingAppearance) { AppearanceSheet() }
+        #if DEBUG && targetEnvironment(simulator)
+        .sheet(isPresented: $showingSourcesFixture) { SourcesFixtureSheet() }
+        #endif
         .sheet(isPresented: $showingQueue) {
             QueueEditor()
                 .presentationDetents([.medium, .large])
@@ -531,6 +537,14 @@ struct ListeningRoom: View {
     }
 
     @ViewBuilder private func library(keepsLibraryOpen: Bool) -> some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if SourcesFixtureSheet.enabled {
+            Button { showingSourcesFixture = true } label: {
+                Label("sourcesFixture.title", systemImage: "folder").frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+        }
+        #endif
         let scopes = Picker("library.filter", selection: $libraryScope) {
             Text("library.all").tag(LibraryScope.all)
             Text("library.favorites").tag(LibraryScope.favorites)

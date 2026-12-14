@@ -187,3 +187,24 @@
 "library.playbackPreview" = "播放预览";
 "library.openPlayer" = "打开播放器";
 "system.local_audio" = "本地音频";
+
+"sourcesFixture.title" = "来源 · 模拟目录";
+"sourcesFixture.notice" = "仅显示模拟数据，不连接网络，不支持播放或下载。";
+"sourcesFixture.share" = "共享音乐";
+"sourcesFixture.back" = "返回";
+"sourcesFixture.close" = "关闭来源";
+"sourcesFixture.folder" = "文件夹";
+"sourcesFixture.loading" = "正在读取目录…";
+"sourcesFixture.retry" = "重试";
+"sourcesFixture.partial" = "目录不完整，部分内容可能未显示。";
+"sourcesFixture.empty" = "这是一个空文件夹。";
+"sourcesFixture.depth" = "已到浏览层级上限，请返回上一级再选择其他文件夹。";
+"sourcesFixture.auth" = "需要登录，模拟目录不提供登录功能。";
+"sourcesFixture.denied" = "没有权限查看这个文件夹。";
+"sourcesFixture.offline" = "网络未连接。";
+"sourcesFixture.unreachable" = "无法连接到此来源。";
+"sourcesFixture.timeout" = "读取目录超时。";
+"sourcesFixture.certificate" = "无法验证服务器证书。";
+"sourcesFixture.redirect" = "来源要求重定向，已停止读取。";
+"sourcesFixture.invalid" = "无法解析目录内容。";
+"sourcesFixture.limit" = "目录响应超过读取上限。";

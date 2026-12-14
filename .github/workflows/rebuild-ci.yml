@@ -205,6 +205,12 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader}.swift \
             rebuild/ios/Tests/WebDAVDirectoryReadSanity.swift -o "$RUNNER_TEMP/eh-webdav-reads"
           "$RUNNER_TEMP/eh-webdav-reads"
+      - name: Check the opt-in Sources browser with in-memory fixtures
+        run: |
+          xcrun swiftc -D DEBUG -D SOURCES_FIXTURE_HOST_TEST -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader,SourcesFixtureSheet}.swift \
+            rebuild/ios/Tests/SourcesFixtureSanity.swift -o "$RUNNER_TEMP/eh-sources-fixture"
+          "$RUNNER_TEMP/eh-sources-fixture"
       - name: Check iPad library workspace thresholds with native Swift
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library \

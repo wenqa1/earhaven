@@ -9,6 +9,13 @@ The reducer holds an in-memory navigation stack. This checklist is not evidence 
 - Switch sources, retry, go up, close and reopen. Complete each old fixture request late; it must not display. The last accepted parent stays available without a speculative read.
 - Offline, timeout, authentication required, forbidden, certificate failure, invalid response and response limits are separate states. No fallback service or automatic redirect.
 
+## iOS Debug Simulator sample (no server)
+
+- Launch with `--earhaven-sources-fixture`, go to Library → Sources · Sample, then explicitly select Shared music. The separate `--earhaven-screenshot-sources-fixture` argument opens the sample root directly. Neither entry is available in a normal launch, device app or Release build.
+- This is a local protocol fixture, not a WebDAV connection. It goes through the scoped request builder, in-memory response, XML parser and directory reducer. There is no login, URL entry, download or playback action. A capture from this route must be labeled synthetic.
+- Check 雨夜 (partial, one long filename), Soundcheck (partial, zero rows), Sundays (confirmed empty), Backstage (sign-in required) and Private (denied). Retry each partial listing to obtain a confirmed result. Navigate up, then close: library, queue and audio must be unchanged.
+- The standalone Swift check covers this in-memory session only. Simulator interaction, VoiceOver, split view and actual devices require separate evidence.
+
 ## Future native visual checks
 
 - Enter at Music Library → Sources / 音乐库 → 来源. Keep playing view, queue, filters and scroll position when dismissing. Fixture sources are separate from release behavior.
