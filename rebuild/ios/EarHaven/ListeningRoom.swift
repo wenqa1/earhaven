@@ -1274,6 +1274,12 @@ private struct Transport: View {
     @State private var draft: Double?
     private var glass = GlassOptions()
 
+    init(openQueue: @escaping () -> Void, openSleepTimer: @escaping () -> Void, openMode: @escaping () -> Void) {
+        self.openQueue = openQueue
+        self.openSleepTimer = openSleepTimer
+        self.openMode = openMode
+    }
+
     private var utilityFill: Color {
         glass.active ? .black.opacity(0.58) : Color(red: 0.14, green: 0.14, blue: 0.14)
     }
