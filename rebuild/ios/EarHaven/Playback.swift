@@ -6,6 +6,13 @@ import UIKit
 @MainActor
 final class Playback: ObservableObject {
     @Published private var collection = AudioLibrary.ViewState()
+    @Published private(set) var playlistSnapshot: PlaylistSnapshot?
+    @Published private(set) var playlistLoadFailed = false
+    @Published private(set) var editingPlaylists = false
+    private var readingPlaylists = false
+    private var playlistFilesByID: [UUID: URL] = [:]
+    private var playlistIDsByName: [Data: UUID] = [:]
+
     @Published private var libraryTagsByID: [UUID: LibraryTrackTags] = [:]
     @Published private(set) var libraryTagsPending = false
     private var tagIDsByFilename: [Data: UUID] = [:]
@@ -124,11 +131,58 @@ final class Playback: ObservableObject {
     }
 
     private func receive(_ state: AudioLibrary.ViewState) {
+        let records = state.catalog?.entries ?? []
+        let ids = Dictionary(uniqueKeysWithValues: records.map { (MediaCatalog.key($0.fileName), $0.id) })
+        playlistIDsByName = ids
+        let files = state.tracks.compactMap { file -> (UUID, URL)? in
+            guard let id = ids[MediaCatalog.key(file.lastPathComponent)] else { return nil }
+            return (id, file)
+        }
+        playlistFilesByID = Dictionary(files, uniquingKeysWith: { first, _ in first })
         collection = state
         if shouldIndexTags { stageLibraryTagReads(for: state) }
         queue.retain(state.tracks)
         if let current, !state.tracks.contains(current) { clearSelection() }
         if state.catalog == nil { problem = .library }
+    }
+
+    func playlistTracks(_ playlist: LocalPlaylist) -> [URL] {
+        playlist.members.compactMap { playlistFilesByID[$0] }
+    }
+
+    func playlistTrackID(_ file: URL) -> UUID? {
+        guard let id = playlistIDsByName[MediaCatalog.key(file.lastPathComponent)],
+              playlistFilesByID[id] == file else { return nil }
+        return id
+    }
+
+    func loadPlaylists() async {
+        guard !readingPlaylists, !editingPlaylists else { return }
+        readingPlaylists = true
+        defer { readingPlaylists = false }
+        do {
+            playlistSnapshot = try await library.readPlaylists()
+            playlistLoadFailed = false
+        } catch {
+            // Keep the last confirmed list view read-only if a later read fails.
+            playlistLoadFailed = true
+        }
+    }
+
+    func changePlaylists(_ edit: PlaylistEdit) async -> PlaylistProblem? {
+        guard !readingPlaylists, !editingPlaylists else { return .busy }
+        guard playlistSnapshot != nil, !playlistLoadFailed else { return .storage }
+        editingPlaylists = true
+        defer { editingPlaylists = false }
+        do {
+            playlistSnapshot = try await library.editPlaylists(edit)
+            return nil
+        } catch let issue as PlaylistProblem where issue != .storage {
+            return issue
+        } catch {
+            playlistLoadFailed = true
+            return .storage
+        }
     }
 
     func startLibraryTags() {

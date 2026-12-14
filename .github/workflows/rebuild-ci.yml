@@ -50,6 +50,7 @@ jobs:
           com.earhaven.rebuild.LocalLibraryStoreTest
           com.earhaven.rebuild.LocalImportBatchTest
           com.earhaven.rebuild.LocalTrackTagsSearchTest
+          com.earhaven.rebuild.LocalPlaylistStoreTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -96,6 +97,11 @@ jobs:
             rebuild/ios/Tests/LibraryNativeTagsSanity.swift -o "$RUNNER_TEMP/eh-native-tags"
           "$RUNNER_TEMP/eh-native-tags" "$fixture/01-encoded.m4a" "$fixture/02-encoded.m4a" "$fixture/03-untagged.wav"
           echo "EARHAVEN_TAG_PROBE_FIXTURES=$fixture" >> "$GITHUB_ENV"
+      - name: Check independent local playlist store with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LocalPlaylistStore.swift \
+            rebuild/ios/Tests/LocalPlaylistStoreSanity.swift -o "$RUNNER_TEMP/eh-local-playlists"
+          "$RUNNER_TEMP/eh-local-playlists"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
@@ -239,6 +245,34 @@ jobs:
             cmp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$tags_library/$track"
           done
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-tag-search.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          playlists_library="$data/Library/Application Support/Audio.PlaylistPreview"
+          mkdir "$playlists_library"
+          for track in 01-encoded.m4a 02-encoded.m4a 03-untagged.wav; do
+            cp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$playlists_library/$track"
+          done
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-playlists -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          lists="$data/Library/Application Support/MediaCatalog.playlistPreview.v1.json.playlists-v1"
+          cp "$lists" "$RUNNER_TEMP/eh-playlists-before.json"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-playlists-reopen -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          cmp "$lists" "$RUNNER_TEMP/eh-playlists-before.json"
+          python3 - "$lists" "$data/Library/Application Support/MediaCatalog.playlistPreview.v1.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          lists, catalog = (json.loads(Path(p).read_text()) for p in sys.argv[1:])
+          ids = {row["fileName"]: row["id"] for row in catalog["entries"]}
+          rows = lists["playlists"]
+          assert [row["name"] for row in rows] == ["夜航歌单", "通勤"]
+          assert rows[0]["members"] == [ids["02-encoded.m4a"], ids["01-encoded.m4a"]]
+          assert rows[1]["members"] == [ids["01-encoded.m4a"]] and rows[0]["id"] != rows[1]["id"]
+          PY
+          for track in 01-encoded.m4a 02-encoded.m4a 03-untagged.wav; do
+            cmp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$playlists_library/$track"
+          done
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-playlist-reopen.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

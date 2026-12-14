@@ -52,10 +52,17 @@ private enum class Section(val title: Int, val icon: ImageVector) {
     Settings(R.string.settings, Icons.Default.Tune),
 }
 
+private enum class LibraryView(val label: Int) {
+    All(R.string.library_all), Favorites(R.string.favorites), Playlists(R.string.playlists_heading),
+}
+
 @Composable
 internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Listen) }
-    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var libraryView by rememberSaveable { mutableStateOf(LibraryView.All) }
+    var playlistKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlistId = playlistKey?.let { LocalPlaylistId.parse(it) }
+    var playlistDialog by remember { mutableStateOf<LocalPlaylistDialog?>(null) }
     var removal by remember { mutableStateOf<Track?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val search = remember(query) { LibrarySearch(query) }
@@ -70,6 +77,13 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val tagRevision = model.metadataRevision
     LaunchedEffect(tagCandidates, tagRevision) { model.enrichTags(tagCandidates, tagRevision) }
     val playingPage = selected?.takeIf { section == Section.Listen }
+    val openLibrary: () -> Unit = {
+        model.activePlaylistOrigin?.let {
+            libraryView = LibraryView.Playlists
+            playlistKey = it.value
+        }
+        section = Section.Library
+    }
     val snack = remember { SnackbarHostState() }
     val notice = model.notice?.let { stringResource(it) }
     val listState = rememberLazyListState()
@@ -81,7 +95,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             val result = snack.showSnackbar(importDone, actionLabel = importReview, withDismissAction = true,
                 duration = SnackbarDuration.Long)
             model.consumeImportAnnouncement(importAnnouncement)
-            if (result == SnackbarResult.ActionPerformed) section = Section.Library
+            if (result == SnackbarResult.ActionPerformed) {
+                libraryView = LibraryView.All
+                query = ""
+                section = Section.Library
+            }
         }
     }
     LaunchedEffect(notice) {
@@ -90,7 +108,13 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             model.notice = null
         }
     }
-    BackHandler(enabled = section != Section.Listen) { section = Section.Listen }
+    BackHandler(enabled = section != Section.Listen || (playingPage != null && model.activePlaylistOrigin != null)) {
+        when {
+            section == Section.Listen -> openLibrary()
+            section == Section.Library && libraryView == LibraryView.Playlists && playlistId != null -> playlistKey = null
+            else -> section = Section.Listen
+        }
+    }
     val toggle = model::toggle
 
     ListeningTheme(model.palette, model.style, model.glass) {
@@ -151,22 +175,25 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             if (playingPage != null) {
                 NowPlaying(
                     model = model, track = playingPage, state = state, toggle = toggle, pick = pick,
-                    library = { section = Section.Library }, settings = { section = Section.Settings },
+                    library = openLibrary, settings = { section = Section.Settings },
                     modifier = Modifier.fillMaxSize().padding(bars),
                 )
                 return@Scaffold
             }
             Box(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
                 val tracks = model.tracks
-                val favorites = section == Section.Library && favoritesOnly
+                val browsingPlaylists = section == Section.Library && libraryView == LibraryView.Playlists
+                val favorites = section == Section.Library && libraryView == LibraryView.Favorites
                 val scope = if (favorites) tracks.filter(model::isFavorite) else tracks
                 val feed = when {
                     section == Section.Listen -> tracks.take(3)
                     search.isEmpty -> scope
                     else -> scope.filter { search.matches(it.title, model.tagsFor(it)) }
                 }
-                val scroll = if (section == Section.Library) listState else key(section, selected?.id) {
-                    rememberLazyListState()
+                val scroll = when {
+                    browsingPlaylists -> key(playlistKey) { rememberLazyListState() }
+                    section == Section.Library -> listState
+                    else -> key(section, selected?.id) { rememberLazyListState() }
                 }
                 LazyColumn(
                     state = scroll,
@@ -200,8 +227,23 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                             LocalImportSummary(report) { model.clearImportReport() }
                         }
                     }
+                    if (section == Section.Library) item("library-filter") {
+                        LibraryFilter(libraryView) { view ->
+                            if (libraryView != view) {
+                                libraryView = view
+                                query = ""
+                            }
+                        }
+                    }
                     if (section == Section.Settings) {
                         item("settings") { Preferences(model) }
+                    } else if (browsingPlaylists) {
+                        localPlaylistItems(
+                            model, playlistId,
+                            open = { playlistKey = it.value }, back = { playlistKey = null },
+                            dialog = { playlistDialog = it },
+                            play = { id, from -> if (model.startPlaylist(id, from)) section = Section.Listen },
+                        )
                     } else if (model.libraryNotice != null && tracks.isEmpty()) {
                         model.libraryNotice?.let { problem ->
                             item("library-notice") { Hint(stringResource(problem)) }
@@ -213,17 +255,9 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                             }
                         }
                         if (section == Section.Library) {
-                            item("library-filter") {
-                                LibraryFilter(favoritesOnly) {
-                                    if (favoritesOnly != it) {
-                                        favoritesOnly = it
-                                        query = ""
-                                    }
-                                }
-                            }
                             when {
                                 favorites && scope.isEmpty() -> item("empty-favorites") {
-                                    EmptyFavorites { favoritesOnly = false; query = "" }
+                                    EmptyFavorites { libraryView = LibraryView.All; query = "" }
                                 }
                                 tracks.isEmpty() -> item("empty") { EmptyLibrary(pick) }
                                 else -> {
@@ -252,7 +286,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                     )
                                     if (section == Section.Listen) {
                                         TextButton(onClick = {
-                                            favoritesOnly = false
+                                            libraryView = LibraryView.All
                                             query = ""
                                             section = Section.Library
                                         }) {
@@ -282,6 +316,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             }
         }
 
+        LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null }, created = { playlistKey = it.value })
         removal?.let { track ->
             AlertDialog(
                 onDismissRequest = { removal = null },
@@ -329,31 +364,29 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun LibraryFilter(favoritesOnly: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().selectableGroup().background(
+private fun LibraryFilter(view: LibraryView, change: (LibraryView) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val group = Modifier.fillMaxWidth().selectableGroup().background(
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f), MaterialTheme.shapes.extraLarge,
-        ).padding(4.dp),
-    ) {
-        for (favorites in listOf(false, true)) {
-            val active = favorites == favoritesOnly
-            val colors = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
-                    .background(if (active) colors.primary else Color.Transparent)
-                    .selectable(active, role = Role.Tab, onClick = { onChange(favorites) })
-                    .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    stringResource(if (favorites) R.string.favorites else R.string.library_all),
-                    color = if (active) colors.onPrimary else colors.onSurface,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        ).padding(4.dp)
+        if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.5f) {
+            Column(group) { LibraryView.entries.forEach { LibraryTab(it, view, Modifier.fillMaxWidth(), change) } }
+        } else {
+            Row(group) { LibraryView.entries.forEach { LibraryTab(it, view, Modifier.weight(1f), change) } }
         }
+    }
+}
+
+@Composable
+private fun LibraryTab(tab: LibraryView, view: LibraryView, modifier: Modifier, change: (LibraryView) -> Unit) {
+    val active = tab == view
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.clip(MaterialTheme.shapes.extraLarge)
+        .background(if (active) colors.primary else Color.Transparent)
+        .selectable(active, role = Role.Tab, onClick = { change(tab) })
+        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Text(stringResource(tab.label), color = if (active) colors.onPrimary else colors.onSurface,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center)
     }
 }
 

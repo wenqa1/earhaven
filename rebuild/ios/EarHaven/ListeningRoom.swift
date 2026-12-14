@@ -23,7 +23,10 @@ struct ListeningRoom: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("appearance.palette") private var palette: Palette = .pine
-    @State private var favoritesOnly = false
+    private enum LibraryScope: Hashable { case all, favorites, playlists }
+    @State private var libraryScope: LibraryScope = .all
+    @State private var selectedPlaylist: UUID?
+    private var favoritesOnly: Bool { libraryScope == .favorites }
     @State private var returnPage: Page = .listen
     #if DEBUG
     @Environment(\.scenePhase) private var scenePhase
@@ -45,6 +48,9 @@ struct ListeningRoom: View {
     @State private var openedFavoritePreview = false
     @State private var openedImportPreview = false
     @State private var openedTagPreview = false
+    @State private var openedPlaylistPreview = false
+    private static let previewPlaylistSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists")
+    private static let previewPlaylistReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists-reopen")
     private static let previewTags = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags")
     private static let previewImport = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import")
     private static let previewEditor = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue-editor")
@@ -55,7 +61,7 @@ struct ListeningRoom: View {
     #endif
 
     private func showAll() {
-        favoritesOnly = false
+        libraryScope = .all
         query = ""
         page = .library
     }
@@ -89,7 +95,7 @@ struct ListeningRoom: View {
             }
         }
         .onChange(of: playback.canEditLibrary) { allowed in
-            if !allowed { favoritesOnly = false }
+            if !allowed && favoritesOnly { libraryScope = .all }
         }
         .onChange(of: page) { selected in
             if selected != .playing { returnPage = selected }
@@ -100,7 +106,27 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.previewTags {
+            if Self.previewPlaylistSeed || Self.previewPlaylistReopen {
+                guard !openedPlaylistPreview else { return }
+                openedPlaylistPreview = true
+                await playback.loadPlaylists()
+                if Self.previewPlaylistSeed, playback.playlistSnapshot?.playlists.isEmpty == true,
+                   playback.tracks.count == 3,
+                   await playback.changePlaylists(.create("夜听")) == nil,
+                   await playback.changePlaylists(.create("通勤")) == nil,
+                   let first = playback.playlistSnapshot?.playlists.first,
+                   let second = playback.playlistSnapshot?.playlists.last,
+                   let a = playback.playlistTrackID(playback.tracks[0]),
+                   let b = playback.playlistTrackID(playback.tracks[1]) {
+                    _ = await playback.changePlaylists(.add(first.id, b))
+                    _ = await playback.changePlaylists(.add(first.id, a))
+                    _ = await playback.changePlaylists(.add(second.id, a))
+                    _ = await playback.changePlaylists(.rename(first.id, "夜航歌单"))
+                }
+                selectedPlaylist = playback.playlistSnapshot?.playlists.first?.id
+                libraryScope = .playlists
+                page = .library
+            } else if Self.previewTags {
                 guard !openedTagPreview else { return }
                 openedTagPreview = true
                 page = .library
@@ -121,7 +147,7 @@ struct ListeningRoom: View {
                 if !Self.previewReopen, let sample = playback.tracks.first, !playback.isFavorite(sample) {
                     await playback.toggleFavorite(sample)
                 }
-                favoritesOnly = true
+                libraryScope = .favorites
                 page = .library
             } else if Self.previewPlayer, playback.current == nil,
                       !Self.previewQueue || playback.tracks.count >= 2, let sample = playback.tracks.first {
@@ -190,7 +216,7 @@ struct ListeningRoom: View {
                 } else {
                     if let status = playback.importStatus { importPanel(status) }
                     if !playback.canEditLibrary { Text(AudioProblem.library.message).surface() }
-                    if playback.canEditLibrary || !playback.tracks.isEmpty { content() }
+                    if target == .library || playback.canEditLibrary || !playback.tracks.isEmpty { content() }
                 }
             }
             .frame(maxWidth: 680)
@@ -276,8 +302,23 @@ struct ListeningRoom: View {
     }
 
     @ViewBuilder private var library: some View {
-        if playback.tracks.isEmpty {
-            empty
+        let scopes = Picker("library.filter", selection: $libraryScope) {
+            Text("library.all").tag(LibraryScope.all)
+            Text("library.favorites").tag(LibraryScope.favorites)
+            Text("playlists.heading").tag(LibraryScope.playlists)
+        }
+        Group {
+            if textSize.isAccessibilitySize { scopes.pickerStyle(.menu) }
+            else { scopes.pickerStyle(.segmented) }
+        }
+        .onChange(of: libraryScope) { scope in
+            query = ""
+            if scope != .playlists { selectedPlaylist = nil }
+        }
+        if libraryScope == .playlists {
+            LocalPlaylistsView(selection: $selectedPlaylist) { file, files in start(file, in: files) }
+        } else if playback.tracks.isEmpty {
+            if playback.canEditLibrary { empty }
         } else {
             let tracks = favoritesOnly ? playback.tracks.filter { playback.isFavorite($0) } : playback.tracks
             let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,12 +326,6 @@ struct ListeningRoom: View {
                 playback.libraryTags(for: file).matches(search, filename: file.lastPathComponent, locale: locale)
             }
             importButton
-            Picker("library.filter", selection: $favoritesOnly) {
-                Text("library.all").tag(false)
-                Text("library.favorites").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: favoritesOnly) { _ in query = "" }
             HStack {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                 TextField("library.search", text: $query, prompt: Text("library.search").foregroundColor(.secondary))

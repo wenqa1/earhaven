@@ -113,6 +113,7 @@ private fun AppLanguage(language: Language, content: @Composable () -> Unit) {
 }
 
 internal data class Track(val id: LocalTrackId, val uri: Uri, val title: String, val retained: Boolean)
+internal data class LocalPlaylistMember(val trackId: LocalTrackId, val track: Track?)
 
 internal const val EFFECT_INTERVALS = 20
 
@@ -135,6 +136,17 @@ internal class ListeningModel(private val app: Application) {
     private val preferences = app.getSharedPreferences("listening", 0)
     private val library = LocalLibraryStore(app.getSharedPreferences("local-library", 0), preferences)
     private val libraryWrites = Mutex()
+    private val playlistStore = LocalPlaylistStore(app.getSharedPreferences("local-playlists", 0))
+    private var playlistLoading by mutableStateOf(true)
+    private var playlistBlocked by mutableStateOf(false)
+    var playlists by mutableStateOf(emptyList<LocalPlaylist>())
+        private set
+    val playlistNotice: Int? get() = when {
+        playlistLoading -> R.string.loading
+        playlistBlocked -> R.string.playlists_cannot_open
+        else -> null
+    }
+
     private var libraryLoading by mutableStateOf(true)
     private var libraryBlocked by mutableStateOf(false)
     val libraryNotice: Int? get() = when {
@@ -224,6 +236,14 @@ internal class ListeningModel(private val app: Application) {
             frost = level("frost", defaults.frost),
             highlight = level("highlight", defaults.highlight),
         )
+    }
+
+    init {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { playlistStore.read() }
+            if (loaded == null) playlistBlocked = true else playlists = loaded
+            playlistLoading = false
+        }
     }
 
     init {
@@ -486,17 +506,68 @@ internal class ListeningModel(private val app: Application) {
     }
 
     /** Capture the visible order once. Search, favorites and navigation can then change freely. */
-    fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true) {
-        if (!inForeground) return
+    fun playlistMembers(id: LocalPlaylistId): List<LocalPlaylistMember> =
+        playlists.firstOrNull { it.id == id }?.trackIds.orEmpty().map { key ->
+            LocalPlaylistMember(key, trackFor(key)?.takeIf { it.retained })
+        }
+
+    var activePlaylistOrigin by mutableStateOf<LocalPlaylistId?>(null)
+        private set
+
+    fun startPlaylist(id: LocalPlaylistId, from: LocalTrackId? = null): Boolean {
+        val ordered = playlistMembers(id).mapNotNull { it.track }
+        val selected = (if (from == null) ordered.firstOrNull() else ordered.firstOrNull { it.id == from }) ?: return false
+        return start(selected, ordered, toggleCurrent = false, origin = id)
+    }
+
+    fun createPlaylist(name: String, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
+        editPlaylists(result) { LocalPlaylistRules.create(playlists, name) }
+
+    fun renamePlaylist(id: LocalPlaylistId, name: String, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
+        editPlaylists(result) { LocalPlaylistRules.rename(playlists, id, name) }
+
+    fun addPlaylistTrack(id: LocalPlaylistId, track: LocalTrackId, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
+        editPlaylists(result) { LocalPlaylistRules.add(playlists, id, track, trackFor(track)?.retained == true) }
+
+    fun removePlaylistTrack(id: LocalPlaylistId, track: LocalTrackId, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
+        editPlaylists(result) { LocalPlaylistRules.remove(playlists, id, track) }
+
+    private fun editPlaylists(result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit, mutation: () -> LocalPlaylistEdit) {
+        scope.launch {
+            libraryWrites.withLock {
+                if (playlistNotice != null) {
+                    result(null, LocalPlaylistIssue.Storage)
+                    return@withLock
+                }
+                when (val edit = mutation()) {
+                    is LocalPlaylistEdit.Rejected -> result(null, edit.issue)
+                    is LocalPlaylistEdit.Accepted -> {
+                        if (edit.playlists != playlists && !withContext(Dispatchers.IO) { playlistStore.save(edit.playlists) }) {
+                            playlistBlocked = true
+                            result(null, LocalPlaylistIssue.Storage)
+                            return@withLock
+                        }
+                        playlists = edit.playlists
+                        result(edit.id, null)
+                    }
+                }
+            }
+        }
+    }
+
+    fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true, origin: LocalPlaylistId? = null): Boolean {
+        if (!inForeground) return false
         val sameTrack = selected?.id == track.id
         val available = tracks.mapTo(mutableSetOf()) { it.id }
-        queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return
+        queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return false
+        activePlaylistOrigin = origin
         if (sameTrack && toggleCurrent) {
             toggle()
         } else {
             openCurrent()
             requestBackground()
         }
+        return true
     }
 
     // Editing the tail must not restart audio or invalidate the current completion callback.

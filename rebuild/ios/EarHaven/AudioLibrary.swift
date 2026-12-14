@@ -53,6 +53,9 @@ actor AudioLibrary {
             name = "Audio.ImportPreview"
         } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags") {
             name = "Audio.TagsPreview"
+        } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists") ||
+                    ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists-reopen") {
+            name = "Audio.PlaylistPreview"
         }
         #endif
         let folder = base.appendingPathComponent(name, isDirectory: true)
@@ -74,6 +77,9 @@ actor AudioLibrary {
             name = "MediaCatalog.importPreview.v1.json"
         } else if args.contains("--earhaven-screenshot-tags") {
             name = "MediaCatalog.tagsPreview.v1.json"
+        } else if args.contains("--earhaven-screenshot-playlists") ||
+                    args.contains("--earhaven-screenshot-playlists-reopen") {
+            name = "MediaCatalog.playlistPreview.v1.json"
         } else if args.contains("--earhaven-screenshot-favorites") || args.contains("--earhaven-screenshot-favorites-reopen") {
             name = "MediaCatalog.favoritePreview.v1.json"
         }
@@ -184,6 +190,29 @@ actor AudioLibrary {
         }
         if let coordinationError { throw coordinationError }
         if let copyError { throw copyError }
+    }
+
+    private func playlistStore() throws -> LocalPlaylistStore {
+        let mediaStore = store(in: try folder())
+        return LocalPlaylistStore(url: mediaStore.url.appendingPathExtension("playlists-v1"))
+    }
+
+    func readPlaylists() throws -> PlaylistSnapshot { try playlistStore().load() }
+
+    func editPlaylists(_ edit: PlaylistEdit) throws -> PlaylistSnapshot {
+        let available: Set<UUID>
+        if case .add = edit {
+            guard let state = try? requireWritable(), let catalog = state.catalog else {
+                throw PlaylistProblem.unavailable
+            }
+            let names = Set(state.tracks.map { MediaCatalog.key($0.lastPathComponent) })
+            available = Set(catalog.entries.compactMap { entry in
+                names.contains(MediaCatalog.key(entry.fileName)) ? entry.id : nil
+            })
+        } else {
+            available = []
+        }
+        return try playlistStore().update(edit, availableIDs: available)
     }
 
     func toggleFavorite(_ url: URL) throws -> ViewState {
