@@ -4,20 +4,25 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 
 @Composable
 internal fun LocalUserTagsDialog(model: ListeningModel, track: Track, close: () -> Unit) {
     val snapshot = model.userTagSnapshot
+    val focus = LocalFocusManager.current
     val available = model.tracks.any { it.id == track.id && it.retained }
     val title = model.displayTitle(track)
     var draft by remember(track.id) { mutableStateOf("") }
@@ -81,6 +86,8 @@ internal fun LocalUserTagsDialog(model: ListeningModel, track: Track, close: () 
                             onValueChange = { draft = it.take(321); error = null },
                             label = { Text(stringResource(R.string.user_tags_name)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                         )

@@ -82,6 +82,8 @@ jobs:
       - name: Capture and validate Android adaptive library on a clean emulator
         if: contains(github.event.head_commit.message, '[android-adaptive]')
         timeout-minutes: 19
+        env:
+          EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
         shell: bash
         run: |
           set -euo pipefail

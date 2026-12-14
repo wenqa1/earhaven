@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Use only an isolated AVD. No model injection, app-private fixtures or accessibility bypass."""
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -149,6 +150,44 @@ def main(serial, apk, out):
             sh("wm", "size") + sh("wm", "density") + sh("settings", "get", "system", "font_scale")
         )
 
+    def tag_checked(nodes, name):
+        parents = {child: parent for parent in nodes for child in parent}
+        for node in nodes:
+            if node.get("package") != APP or name not in (node.get("text"), node.get("content-desc")):
+                continue
+            for _ in range(7):
+                if node.get("checkable") == "true":
+                    return node.get("checked") == "true"
+                node = parents.get(node)
+                if node is None or node.get("package") != APP:
+                    break
+        return None
+
+    def tag_proof():
+        click("Edit tags for QA-Tide-A")
+        wait(lambda n: find(n, "Track tags") and find(n, "Tag name"), "Tag editor did not load")
+        click("Tag name")
+        sh("input", "text", "QuietQA")
+        sh("input", "keyevent", "66")
+        click("Create tag")
+        wait(lambda n: tag_checked(n, "QuietQA") is False, "New tag missing in actual editor")
+        click("QuietQA")
+        wait(lambda n: tag_checked(n, "QuietQA") is True, "Tag checkbox did not commit")
+        click("Done")
+        force_stop = sh("am", "force-stop", APP)
+        start = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                   "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
+        if b"Status: ok" not in start:
+            raise RuntimeError("Tag cold restart failed")
+        click("Library", last=True)
+        click("Edit tags for QA-Tide-A")
+        capture("07-tag-cold-reopen", lambda n: tag_checked(n, "QuietQA") is True)
+        click("Done")
+        click("Edit tags for QA-Tide-B")
+        wait(lambda n: tag_checked(n, "QuietQA") is False, "Second track's membership changed unexpectedly")
+        click("Done")
+        (out / "TAG-PASS.txt").write_text("Tag created and assigned through the native UI. Survived force-stop; other track unchanged.\n")
+
     try:
         (out / "target.txt").write_bytes(sh("getprop", "ro.build.version.sdk") + sh("getprop", "ro.build.id"))
         (out / "apk-sha256.txt").write_text(hashlib.sha256(apk.read_bytes()).hexdigest() + "\n")
@@ -183,6 +222,9 @@ def main(serial, apk, out):
         stage = "system-file-picker"
         choose("QA-Tide-A.wav")
         choose("QA-Tide-B.wav")
+        if os.environ.get("EARHAVEN_ANDROID_TAG_PROOF") == "true":
+            stage = "tag-editor-and-cold-reopen"
+            tag_proof()
         stage = "search-and-play"
         click("Search library")
         sh("input", "text", "QA-Tide")
