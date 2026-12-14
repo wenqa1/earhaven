@@ -214,3 +214,13 @@ struct WebDAVEndpoint: Equatable {
         }
     }
 }
+
+extension WebDAVEndpoint {
+    func readURL(within configured: Self) throws -> URL {
+        guard origin == configured.origin, root == configured.root,
+              directory.prefix(root.count).elementsEqual(root) else { throw WebDAVParseError.address }
+        let exact = origin.base + encodedCollectionPath
+        guard let url = URL(string: exact), url.absoluteString == exact else { throw WebDAVParseError.address }
+        return url
+    }
+}

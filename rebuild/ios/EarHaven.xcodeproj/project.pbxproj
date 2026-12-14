@@ -38,6 +38,7 @@
                 812345670000000000000077,
                 812345670000000000000079,
                 812345670000000000000081,
+                812345670000000000000083,
                 812345670000000000000023,
                 812345670000000000000024,
                 812345670000000000000025,
@@ -97,6 +98,7 @@
                 812345670000000000000078,
                 812345670000000000000080,
                 812345670000000000000082,
+                812345670000000000000084,
                 812345670000000000000043,
                 812345670000000000000044,
                 812345670000000000000045,
@@ -215,6 +217,7 @@
         812345670000000000000029 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         812345670000000000000049 = { isa = PBXBuildFile; fileRef = 812345670000000000000029; };
         812345670000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
+        812345670000000000000083 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVDirectoryReader.swift; sourceTree = "<group>"; };
         812345670000000000000081 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesDirectoryState.swift; sourceTree = "<group>"; };
         812345670000000000000079 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVMultistatus.swift; sourceTree = "<group>"; };
         812345670000000000000077 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVEndpoint.swift; sourceTree = "<group>"; };
@@ -252,6 +255,7 @@
         812345670000000000000033 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
         812345670000000000000034 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000041 = { isa = PBXBuildFile; fileRef = 812345670000000000000021; };
+        812345670000000000000084 = { isa = PBXBuildFile; fileRef = 812345670000000000000083; };
         812345670000000000000082 = { isa = PBXBuildFile; fileRef = 812345670000000000000081; };
         812345670000000000000080 = { isa = PBXBuildFile; fileRef = 812345670000000000000079; };
         812345670000000000000078 = { isa = PBXBuildFile; fileRef = 812345670000000000000077; };

@@ -9,7 +9,7 @@ struct SourcesDirectoryRequest: Equatable {
 }
 
 enum SourcesDirectoryFailure: Equatable {
-    case offline, timeout, authenticationRequired, forbidden, certificate, invalidResponse, limit
+    case offline, unreachable, timeout, authenticationRequired, forbidden, certificate, redirect, invalidResponse, limit
 }
 
 struct SourcesDirectoryPage: Equatable {

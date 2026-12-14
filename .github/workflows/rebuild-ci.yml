@@ -137,6 +137,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState}.swift \
             rebuild/ios/Tests/SourcesDirectorySanity.swift -o "$RUNNER_TEMP/eh-sources"
           "$RUNNER_TEMP/eh-sources"
+      - name: Check scoped WebDAV reads with synthetic transport
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader}.swift \
+            rebuild/ios/Tests/WebDAVDirectoryReadSanity.swift -o "$RUNNER_TEMP/eh-webdav-reads"
+          "$RUNNER_TEMP/eh-webdav-reads"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios

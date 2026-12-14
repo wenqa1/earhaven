@@ -26,3 +26,7 @@ WebDAV 共享文件夹、本机音频和个人飞牛音乐是三个独立来源�
 未来如支持串流和拖动，需要核对单范围 206 和 Content-Range；服务回传 200、416 或发生替换时不能冒充定位成功。只有生成正确范围且同源受控的读取机制才交给播放器。
 
 参考：[WebDAV PROPFIND 和 207](https://datatracker.ietf.org/doc/html/rfc4918#section-8.3) · [URI 路径与相对引用](https://www.rfc-editor.org/info/rfc3986/) · [HTTP Range](https://www.rfc-editor.org/rfc/rfc9110.html#name-range-requests)
+
+## iOS 只读适配器（尚未接入界面）
+
+此次只实现匿名 HTTPS Depth:1，验证目录与来源会话后才构造 PROPFIND。临时 URLSession 使用系统 TLS，不跟随重定向、不记 Cookie 或凭据，设定资源等待上限和 512 KiB 实读上限；测试注入合成 transport，不访问端点。目录会话失效后的丢弃由来源 reducer 处理，未来界面需要取消并核对当前任务。普通脱机、连接失败、超时、证书、认证要求和异常响应不同。没有本地网络许可、新账号入口、设备实测或真正连接完成的声明。参考 [Apple URLSession](https://developer.apple.com/documentation/foundation/urlsession) 与 [异步字节响应](https://developer.apple.com/documentation/foundation/urlsession/bytes%28for%3Adelegate%3A%29)。
