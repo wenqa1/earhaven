@@ -205,4 +205,7 @@
     <string name="playback_mode_one_hint">Repeat the current track when it ends. You can still skip.</string>
     <string name="playback_mode_queue_hint">Return to the start of this queue at the end.</string>
     <string name="playback_mode_shuffle_hint">Shuffle upcoming tracks without restarting this one.</string>
+    <string name="library_playback_preview">Now playing</string>
+    <string name="library_playback_empty">Choose a track to open the player.</string>
+    <string name="library_open_player">Open player</string>
 </resources>

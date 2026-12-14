@@ -182,7 +182,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                 )
                 return@Scaffold
             }
-            Box(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
+                val hasRoom = libraryArrangement(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale) ==
+                    LibraryArrangement.WithPlaybackPreview
+                val showPlaybackPreview = hasRoom && section == Section.Library
                 val tracks = model.tracks
                 val browsingPlaylists = section == Section.Library && libraryView == LibraryView.Playlists
                 val favorites = section == Section.Library && libraryView == LibraryView.Favorites
@@ -197,135 +200,141 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     section == Section.Library -> listState
                     else -> key(section, selected?.id) { rememberLazyListState() }
                 }
-                LazyColumn(
-                    state = scroll,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
-                ) {
-                    item("header") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("EARHAVEN", style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
-                                    color = MaterialTheme.colorScheme.primary)
-                                Text(stringResource(section.title), modifier = Modifier.semantics { heading() },
-                                    style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Row(Modifier.widthIn(max = if (showPlaybackPreview) 1_120.dp else 640.dp).fillMaxSize()) {
+                    LazyColumn(
+                        state = scroll,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    ) {
+                        item("header") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("EARHAVEN", style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                                        color = MaterialTheme.colorScheme.primary)
+                                    Text(stringResource(section.title), modifier = Modifier.semantics { heading() },
+                                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                                }
+                                if (section == Section.Library) {
+                                    Box {
+                                        FilledTonalIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
+                                            Icon(Icons.Default.Add, stringResource(R.string.add_more))
+                                        }
+                                        DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
+                                            DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
+                                                onClick = { importOptions = false; pick() })
+                                            DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose)) },
+                                                enabled = model.importProgress == null && model.libraryNotice == null && !model.folderCommitting,
+                                                onClick = { importOptions = false; pickFolder() })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (section != Section.Settings) model.importProgress?.let { progress ->
+                            item("import-progress") {
+                                ImportBatchProgress(model, progress)
+                            }
+                        }
+                        if (section == Section.Library) model.importReport?.let { report ->
+                            item("import-report") {
+                                LocalImportSummary(report) { model.clearImportReport() }
+                            }
+                        }
+                        if (section == Section.Library) item("library-filter") {
+                            LibraryFilter(libraryView) { view ->
+                                if (libraryView != view) {
+                                    libraryView = view
+                                    query = ""
+                                }
+                            }
+                        }
+                        if (section == Section.Settings) {
+                            item("settings") { Preferences(model) }
+                        } else if (browsingPlaylists) {
+                            localPlaylistItems(
+                                model, playlistId, sortingPlaylist,
+                                open = { playlistKey = it.value; sortingPlaylist = false },
+                                back = { playlistKey = null; sortingPlaylist = false },
+                                sort = { sortingPlaylist = it }, dialog = { playlistDialog = it },
+                                play = { id, from -> if (model.startPlaylist(id, from) && !showPlaybackPreview) section = Section.Listen },
+                            )
+                        } else if (model.libraryNotice != null && tracks.isEmpty()) {
+                            model.libraryNotice?.let { problem ->
+                                item("library-notice") { Hint(stringResource(problem)) }
+                            }
+                        } else {
+                            if (section == Section.Listen) {
+                                if (model.checkpointOffer != null || model.checkpointIssue != null) item("last-listening") {
+                                    ResumeCheckpointCard(model)
+                                }
+                                item("player") {
+                                    EmptyPlayer(model.palette, pick)
+                                }
                             }
                             if (section == Section.Library) {
-                                Box {
-                                    FilledTonalIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Default.Add, stringResource(R.string.add_more))
+                                when {
+                                    favorites && scope.isEmpty() -> item("empty-favorites") {
+                                        EmptyFavorites { libraryView = LibraryView.All; query = "" }
                                     }
-                                    DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
-                                            onClick = { importOptions = false; pick() })
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose)) },
-                                            enabled = model.importProgress == null && model.libraryNotice == null && !model.folderCommitting,
-                                            onClick = { importOptions = false; pickFolder() })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (section != Section.Settings) model.importProgress?.let { progress ->
-                        item("import-progress") {
-                            ImportBatchProgress(model, progress)
-                        }
-                    }
-                    if (section == Section.Library) model.importReport?.let { report ->
-                        item("import-report") {
-                            LocalImportSummary(report) { model.clearImportReport() }
-                        }
-                    }
-                    if (section == Section.Library) item("library-filter") {
-                        LibraryFilter(libraryView) { view ->
-                            if (libraryView != view) {
-                                libraryView = view
-                                query = ""
-                            }
-                        }
-                    }
-                    if (section == Section.Settings) {
-                        item("settings") { Preferences(model) }
-                    } else if (browsingPlaylists) {
-                        localPlaylistItems(
-                            model, playlistId, sortingPlaylist,
-                            open = { playlistKey = it.value; sortingPlaylist = false },
-                            back = { playlistKey = null; sortingPlaylist = false },
-                            sort = { sortingPlaylist = it }, dialog = { playlistDialog = it },
-                            play = { id, from -> if (model.startPlaylist(id, from)) section = Section.Listen },
-                        )
-                    } else if (model.libraryNotice != null && tracks.isEmpty()) {
-                        model.libraryNotice?.let { problem ->
-                            item("library-notice") { Hint(stringResource(problem)) }
-                        }
-                    } else {
-                        if (section == Section.Listen) {
-                            if (model.checkpointOffer != null || model.checkpointIssue != null) item("last-listening") {
-                                ResumeCheckpointCard(model)
-                            }
-                            item("player") {
-                                EmptyPlayer(model.palette, pick)
-                            }
-                        }
-                        if (section == Section.Library) {
-                            when {
-                                favorites && scope.isEmpty() -> item("empty-favorites") {
-                                    EmptyFavorites { libraryView = LibraryView.All; query = "" }
-                                }
-                                tracks.isEmpty() -> item("empty") { EmptyLibrary(pick) }
-                                else -> {
-                                    item("search") { LibrarySearchBar(query, onChange = { query = it }) }
-                                    if (!search.isEmpty && feed.isEmpty()) {
-                                        if (model.hasPendingTags(scope)) {
-                                            item("reading-track-tags") { Hint(stringResource(R.string.library_reading_tags)) }
-                                        } else {
-                                            item("no-matches") { NoSearchMatches { query = "" } }
+                                    tracks.isEmpty() -> item("empty") { EmptyLibrary(pick) }
+                                    else -> {
+                                        item("search") { LibrarySearchBar(query, onChange = { query = it }) }
+                                        if (!search.isEmpty && feed.isEmpty()) {
+                                            if (model.hasPendingTags(scope)) {
+                                                item("reading-track-tags") { Hint(stringResource(R.string.library_reading_tags)) }
+                                            } else {
+                                                item("no-matches") { NoSearchMatches { query = "" } }
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        if (feed.isNotEmpty()) {
-                            item("summary") {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = when {
-                                            section == Section.Listen -> stringResource(R.string.up_next)
-                                            feed.size == 1 -> stringResource(R.string.one_track)
-                                            else -> stringResource(R.string.count, feed.size)
-                                        },
-                                        modifier = Modifier.weight(1f).semantics { heading() },
-                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                    )
-                                    if (section == Section.Listen) {
-                                        TextButton(onClick = {
-                                            libraryView = LibraryView.All
-                                            query = ""
-                                            section = Section.Library
-                                        }) {
-                                            Text(stringResource(R.string.all_tracks))
+                            if (feed.isNotEmpty()) {
+                                item("summary") {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = when {
+                                                section == Section.Listen -> stringResource(R.string.up_next)
+                                                feed.size == 1 -> stringResource(R.string.one_track)
+                                                else -> stringResource(R.string.count, feed.size)
+                                            },
+                                            modifier = Modifier.weight(1f).semantics { heading() },
+                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (section == Section.Listen) {
+                                            TextButton(onClick = {
+                                                libraryView = LibraryView.All
+                                                query = ""
+                                                section = Section.Library
+                                            }) {
+                                                Text(stringResource(R.string.all_tracks))
+                                            }
                                         }
                                     }
                                 }
                             }
+                            items(feed, key = { it.id.value }) { track ->
+                                TrackRow(
+                                    track, track == selected, state.isPlaying, tags = model.tagsFor(track),
+                                    play = {
+                                        val accepted = model.start(track, feed)
+                                        if (accepted && track != selected && !showPlaybackPreview) section = Section.Listen
+                                    },
+                                    favorite = model.isFavorite(track),
+                                    onFavorite = { model.toggleFavorite(track) },
+                                    remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,
+                                )
+                            }
+                            if (section == Section.Library && !favorites && tracks.isNotEmpty()) {
+                                item("info") { Hint(stringResource(R.string.local_hint)) }
+                            }
                         }
-                        items(feed, key = { it.id.value }) { track ->
-                            TrackRow(
-                                track, track == selected, state.isPlaying, tags = model.tagsFor(track),
-                                play = {
-                                    model.start(track, feed)
-                                    if (track != selected) section = Section.Listen
-                                },
-                                favorite = model.isFavorite(track),
-                                onFavorite = { model.toggleFavorite(track) },
-                                remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,
-                            )
-                        }
-                        if (section == Section.Library && !favorites && tracks.isNotEmpty()) {
-                            item("info") { Hint(stringResource(R.string.local_hint)) }
-                        }
+                    }
+                    if (showPlaybackPreview) {
+                        LibraryPlaybackPreview(model, selected, onOpen = { section = Section.Listen },
+                            modifier = Modifier.width(280.dp).padding(end = 18.dp, top = 18.dp))
                     }
                 }
             }
@@ -351,6 +360,30 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     TextButton(onClick = { removal = null }) { Text(stringResource(R.string.cancel)) }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen: () -> Unit, modifier: Modifier) {
+    Panel(modifier) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.library_playback_preview),
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (track == null) {
+                Hint(stringResource(R.string.library_playback_empty))
+            } else {
+                Text(model.displayTitle(track), style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val upcoming = model.upcoming.firstOrNull()
+                if (upcoming != null) {
+                    Text(stringResource(R.string.queue_next_title, model.displayTitle(upcoming)),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.library_open_player))
+                }
+            }
         }
     }
 }
