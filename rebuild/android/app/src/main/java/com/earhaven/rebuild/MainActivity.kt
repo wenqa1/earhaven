@@ -6,8 +6,11 @@ import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -132,7 +135,14 @@ private fun AppLanguage(language: Language, content: @Composable () -> Unit) {
     val localized = remember(context, configuration, language) {
         val override = Configuration(configuration)
         language.tag?.let { override.setLocale(Locale.forLanguageTag(it)) }
-        context.createConfigurationContext(override)
+        val resourcesContext = context.createConfigurationContext(override)
+        // Translate resources without removing the Activity from the ContextWrapper chain:
+        // Compose discovers the file chooser, Back and window owners through that chain.
+        object : ContextWrapper(context) {
+            override fun getResources(): Resources = resourcesContext.resources
+            override fun getAssets(): AssetManager = resourcesContext.assets
+            override fun getTheme(): Resources.Theme = resourcesContext.theme
+        }
     }
     CompositionLocalProvider(
         LocalContext provides localized,

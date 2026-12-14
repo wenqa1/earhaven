@@ -10,3 +10,7 @@ The pure decision tests cover exact thresholds, split, large font and invalid di
 - Cover narrow portrait, compact landscape, split, and a roomy tablet in Simplified Chinese and English, normal and largest practical font. Search in the library, play a visible item, then resize; retain query/filter and queue. Check no overlap with navigation or cut-off button bounds.
 - In wide mode, play a row and verify current title changes in the pane without switching tabs; Open player then opens the normal full-screen playback view. Resize to single-pane and verify current media remains selected. Reopen player and return to library without refreshing the list.
 - Record genuine emulator PNGs as emulator previews, not speaker, system-control or real tablet proof. If a simulator cannot run, report the missing lane; Debug/JVM/Lint do not replace it.
+
+### 正常入口回归
+
+API 35 隔离模拟器曾在正常启动即因 `No ActivityResultRegistryOwner` 退出（AndroidX 文件选择器在语言资源容器里找不到 Activity）。保留资源语言覆盖，但让上下文保留其原 Activity 作为底层。验收从系统启动，先确认 App 为前台，再从真实「添加音频」打开 DocumentsUI；另用跟随系统、英文与中文重复，不因换语言失去系统返回或文件选择。诊断照片不是预览，未通过不得交截图。
