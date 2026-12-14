@@ -115,22 +115,55 @@ def main(serial, apk, out):
         click("Choose files")
         _, nodes = wait(picker, "The DocumentsUI activity did not appear")
         pkg = picker(nodes)
-        if not find(nodes, filename, pkg):
+        def open_root(label):
+            _, tree = snapshot()
+            if not find(tree, "Open from", pkg):
+                click("Show roots", pkg)
+            drawer_left = lambda b: b[0] < 280 and b[3] > 105
+            if not find(wait(lambda n: find(n, "Open from", pkg), "DocumentsUI roots did not open")[1],
+                        label, pkg, drawer_left):
+                return False
+            click(label, pkg, area=drawer_left)
+            wait(lambda n: not find(n, "Open from", pkg), "DocumentsUI roots did not close")
+            return True
+
+        def enter_fixture(nodes):
             if not find(nodes, FIXTURE, pkg):
-                if not find(nodes, "Open from", pkg):
-                    click("Show roots", pkg)
-                product = sh("getprop", "ro.product.model").decode().strip()
-                if not product:
-                    raise RuntimeError("No disposable device storage label")
-                wait(lambda n: find(n, "Open from", pkg) and find(n, product, pkg),
-                     "Actual device-storage root was not offered")
-                click(product, pkg)
-                wait(lambda n: not find(n, "Open from", pkg) and find(n, "Download", pkg),
-                     "DocumentsUI did not open device storage")
-                click("Download", pkg)
-                wait(lambda n: find(n, FIXTURE, pkg), "Fixture folder is not visible in device Download")
+                return False
             click(FIXTURE, pkg)
             wait(lambda n: find(n, filename, pkg), "Fixture WAV is not visible through DocumentsUI")
+            return True
+
+        if not find(nodes, filename, pkg) and not enter_fixture(nodes):
+            try:
+                configured = open_root("Downloads")
+                if not configured:
+                    raise RuntimeError("Dedicated Downloads root was not offered")
+                _, nodes = wait(lambda n: find(n, filename, pkg) or find(n, FIXTURE, pkg),
+                                "Downloads does not show the indexed fixture", seconds=12)
+                if not find(nodes, filename, pkg):
+                    enter_fixture(nodes)
+            except RuntimeError:
+                # On system images that don't list raw folders in Downloads,
+                # traverse the explicitly offered device root, like a person.
+                product = sh("getprop", "ro.product.model").decode().strip()
+                if not product or not open_root(product):
+                    raise RuntimeError("Actual device-storage root was not offered")
+                try:
+                    wait(lambda n: find(n, "Download", pkg), "Device storage did not list Download", seconds=12)
+                    click("Download", pkg)
+                    _, nodes = wait(lambda n: find(n, FIXTURE, pkg), "Fixture folder is not visible in device Download")
+                    enter_fixture(nodes)
+                except RuntimeError:
+                    # Audio is the system's indexed view, not an injected URI.
+                    # Still require the exact synthetic name and a user-style tap.
+                    if not open_root("Audio"):
+                        raise RuntimeError("DocumentsUI did not show either storage or the Audio root")
+                    wait(lambda n: find(n, filename, pkg) or find(n, FIXTURE, pkg),
+                         "DocumentsUI Audio could not find the indexed fixture", seconds=20)
+                    _, nodes = snapshot()
+                    if not find(nodes, filename, pkg):
+                        enter_fixture(nodes)
         click(filename, pkg)
         _, nodes = wait(lambda n: not picker(n) or find(n, "Open", pkg),
                         "Selecting the file did not finish or display Open")
@@ -278,7 +311,16 @@ def main(serial, apk, out):
             for label, pitch in [("A", 330), ("B", 440)]:
                 sample = Path(tmp) / f"QA-Tide-{label}.wav"
                 tone(sample, pitch, 120)
-                adb("push", str(sample), dest + "/" + sample.name)
+                remote = dest + "/" + sample.name
+                adb("push", str(sample), remote)
+                digest = hashlib.sha256(sample.read_bytes()).hexdigest()
+                if sh("sha256sum", remote).decode().split()[0] != digest:
+                    raise RuntimeError("Synthetic WAV bytes were not staged in public emulator storage")
+                # Waits for the broadcast; DocumentsUI still discovers and grants
+                # access through the unmodified public system picker UI.
+                sh("am", "broadcast", "--user", "current",
+                   "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                   "-d", "file:///storage/emulated/0/Download/" + FIXTURE + "/" + sample.name)
         layout(1280, 900, 1.0)
         stage = "launch"
         launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
