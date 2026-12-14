@@ -215,6 +215,18 @@ final class Playback: ObservableObject {
     }
 
     #if DEBUG
+    private var acknowledgedLyricSeek: Double?
+
+    func hasPausedLyricPosition(_ expected: Double) -> Bool {
+        guard !requestedPlayback, !playing, !restoringCheckpoint, pendingSeek == nil,
+              player.rate == 0, player.timeControlStatus == .paused,
+              let item = player.currentItem, item.status == .readyToPlay,
+              let acknowledgedLyricSeek, acknowledgedLyricSeek.isFinite else { return false }
+        let actual = item.currentTime().seconds
+        return actual.isFinite && abs(acknowledgedLyricSeek - expected) <= 0.25 &&
+            abs(actual - expected) <= 0.25 && abs(lyricPosition - actual) <= 0.05
+    }
+
     var hasPlaybackForCheckpointPreview: Bool {
         player.currentItem != nil || current != nil || remoteEnabled || playing || requestedPlayback
     }
@@ -745,6 +757,9 @@ final class Playback: ObservableObject {
 
     func seek(to seconds: Double, saveCheckpoint: Bool = true) {
         guard !restoringCheckpoint, !enforceSleepDeadline(), seconds.isFinite, duration > 0, let item = player.currentItem else { return }
+        #if DEBUG
+        acknowledgedLyricSeek = nil
+        #endif
         // Seeking to EOF can emit the same notification as actual playback.
         // Disarm before seeking; only the newest completed seek can rearm it.
         disarmNaturalEnd()
@@ -759,6 +774,9 @@ final class Playback: ObservableObject {
                 guard let self, let item, self.player.currentItem === item, self.pendingSeek == ticket else { return }
                 self.pendingSeek = nil
                 self.refreshClock()
+                #if DEBUG
+                if finished, !self.replayFromStart { self.acknowledgedLyricSeek = item.currentTime().seconds }
+                #endif
                 if !finished || self.replayFromStart || self.elapsed >= self.duration {
                     self.replayFromStart = self.replayFromStart || self.elapsed >= self.duration
                     self.pause()

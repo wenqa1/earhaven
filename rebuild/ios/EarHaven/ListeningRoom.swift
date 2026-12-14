@@ -37,6 +37,7 @@ struct ListeningRoom: View {
     @State private var choosingFile = false
     @State private var showingQueue = false
     @State private var showingSleepTimer = false
+    @State private var showingPlaybackMode = false
     @State private var showingLyrics = false
     #if DEBUG
     @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
@@ -92,6 +93,7 @@ struct ListeningRoom: View {
                     settings: { showingAppearance = true },
                     openQueue: { showingQueue = true },
                     openSleepTimer: { showingSleepTimer = true },
+                    openMode: { showingPlaybackMode = true },
                     openLyrics: { showingLyrics = true }
                 )
                 .id(current)
@@ -149,14 +151,13 @@ struct ListeningRoom: View {
                         guard playback.current == file, playback.duration > 8, !playback.playing else { return }
                         playback.seek(to: 5)
                         for _ in 0..<65 {
-                            if abs(playback.lyricPosition - 5) < 0.2 { break }
+                            if playback.hasPausedLyricPosition(5) { break }
                             try await Task.sleep(for: .milliseconds(100))
                         }
-                        guard playback.current == file, abs(playback.lyricPosition - 5) < 0.2,
+                        guard playback.current == file, playback.hasPausedLyricPosition(5),
                               document.activeCue(seconds: playback.lyricPosition) == 3_000,
                               !playback.playing else { return }
                         showingLyrics = true
-                        try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-cue-verified"), options: .atomic)
                     } catch { return }
                 }
             } else if Self.seedResume || Self.previewResume {
@@ -289,6 +290,11 @@ struct ListeningRoom: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingPlaybackMode) {
+            PlaybackModeSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showingLyrics) {
             LocalLyricsSheet()
                 .presentationDetents([.large])
@@ -298,6 +304,7 @@ struct ListeningRoom: View {
             if track == nil {
                 showingQueue = false
                 showingSleepTimer = false
+                showingPlaybackMode = false
                 showingLyrics = false
             }
         }
@@ -738,6 +745,7 @@ private struct ImmersivePlayer: View {
     let settings: () -> Void
     let openQueue: () -> Void
     let openSleepTimer: () -> Void
+    let openMode: () -> Void
     let openLyrics: () -> Void
 
     @EnvironmentObject private var playback: Playback
@@ -756,12 +764,12 @@ private struct ImmersivePlayer: View {
                     if wide {
                         HStack(alignment: .bottom, spacing: 32) {
                             identity
-                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer).frame(width: min(420, bounds.size.width * 0.48))
+                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode).frame(width: min(420, bounds.size.width * 0.48))
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 20) {
                             identity
-                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer)
+                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode)
                         }
                     }
                 }
@@ -996,9 +1004,6 @@ private struct PlayerFinish: ViewModifier {
                         if let visible {
                             if visible.isTimed {
                                 let currentCue = visible.activeCue(seconds: playback.lyricPosition)
-                                Button("localLyrics.follow") {
-                                    if let currentCue { scroll.scrollTo(currentCue, anchor: .center) }
-                                }.disabled(currentCue == nil)
                                 Text("localLyrics.synced").font(.caption).foregroundStyle(.secondary)
                                 ForEach(visible.cues) { cue in
                                     VStack(alignment: .leading, spacing: 6) {
@@ -1012,6 +1017,18 @@ private struct PlayerFinish: ViewModifier {
                                     .accessibilityElement(children: .combine)
                                     .accessibilityValue(cue.id == currentCue ? Text("localLyrics.current") : Text(verbatim: ""))
                                     .id(cue.id)
+                                    #if DEBUG
+                                    .onAppear {
+                                        if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-lyrics"),
+                                           loadedTrack == trackID, failed == nil, cue.id == 3_000,
+                                           currentCue == cue.id, cue.lines == ["风把这一句留给夜色"],
+                                           playback.hasPausedLyricPosition(5) {
+                                            let marker = FileManager.default.temporaryDirectory
+                                                .appendingPathComponent("earhaven-lyric-cue-verified")
+                                            try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                                        }
+                                    }
+                                    #endif
                                 }
                             } else {
                                 Text("localLyrics.plain").font(.caption).foregroundStyle(.secondary)
@@ -1040,6 +1057,17 @@ private struct PlayerFinish: ViewModifier {
                     .padding()
                     .frame(maxWidth: .infinity)
                 }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if let visible, visible.isTimed {
+                        let cue = visible.activeCue(seconds: playback.lyricPosition)
+                        Button("localLyrics.follow") {
+                            if let cue { scroll.scrollTo(cue, anchor: .center) }
+                        }
+                        .disabled(cue == nil)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(.bar)
+                    }
+                }
             }
             .navigationTitle("localLyrics.title")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("localLyrics.close") { dismiss() } } }
@@ -1055,6 +1083,7 @@ private struct PlayerFinish: ViewModifier {
                 guard id == trackID, !Task.isCancelled else { return }
                 document = value
                 loadedTrack = id
+
             } catch {
                 guard id == trackID, !Task.isCancelled else { return }
                 failed = "localLyrics.failed"
@@ -1196,14 +1225,53 @@ private extension PlaybackOrderMode {
     }
 }
 
+@MainActor private struct PlaybackModeSheet: View {
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(PlaybackOrderMode.allCases, id: \.self) { choice in
+                let selected = choice == playback.playbackOrderMode
+                Button {
+                    playback.choosePlaybackOrderMode(choice)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(choice.title).font(.headline)
+                            Text(choice.hint).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            .navigationTitle("playbackMode.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("action.done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 private struct Transport: View {
     let openQueue: () -> Void
     let openSleepTimer: () -> Void
+    let openMode: () -> Void
 
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
-    @State private var showingMode = false
 
     private func time(_ seconds: Double) -> String {
         let total = Int(max(0, min(seconds, Double(Int32.max))))
@@ -1275,50 +1343,17 @@ private struct Transport: View {
     }
 
     private var modeButton: some View {
-        Button { showingMode = true } label: {
+        Button(action: openMode) {
             Text(playback.playbackOrderMode.title)
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
+                .background(.black.opacity(0.58), in: Capsule())
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("playbackMode.title")
         .accessibilityValue(Text(playback.playbackOrderMode.title))
         .accessibilityIdentifier("playbackMode.open")
-        .sheet(isPresented: $showingMode) {
-            NavigationStack {
-                List(PlaybackOrderMode.allCases, id: \.self) { choice in
-                    let selected = choice == playback.playbackOrderMode
-                    Button {
-                        playback.choosePlaybackOrderMode(choice)
-                        showingMode = false
-                    } label: {
-                        HStack(spacing: 16) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(choice.title).font(.headline)
-                                Text(choice.hint).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if selected {
-                                Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-                .navigationTitle("playbackMode.title")
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("action.done") { showingMode = false }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
     }
 
     private var sleepButton: some View {
@@ -1329,6 +1364,7 @@ private struct Transport: View {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
+            .background(.black.opacity(0.58), in: Capsule())
             .contentShape(Rectangle())
         }
         .accessibilityLabel("sleepTimer.title")
