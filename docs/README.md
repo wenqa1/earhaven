@@ -1,16 +1,19 @@
 # 静听文档
 
-静听使用 Kotlin 和 Jetpack Compose 开发 Android 客户端，使用 SwiftUI 开发 iOS 客户端。
+## 正在开发：原生重构
 
-## 当前开发
-
-| 想了解什么 | 从这里开始 |
+| 你想查什么 | 从这里开始 |
 | --- | --- |
-| Android 已完成什么，下一步做什么？ | [Android 路线图与验收记录](native-android-roadmap.md) |
-| 如何启动、测试和构建原生工程？ | [开发说明](DEVELOPMENT.md) |
-| Android 的修改与发行要求是什么？ | [Android 源码说明](../native/android/EARHAVEN-CHANGES.md) |
-| 当前协议、第三方署名及 iOS 范围是什么？ | [原生客户端与开源说明](ios-and-opensource.md) · [第三方声明](../native/android/THIRD-PARTY-NOTICES.md) |
-| 如何贡献和合并改动？ | [贡献指南](../CONTRIBUTING.md) · [PR 检查与合并规则](github-pr-policy.md) |
-| GitHub 自动检查和 AI 初审如何维护？ | [GitHub 维护手册](github-maintenance.md) |
-| 如何准备 WebDAV 服务？ | [WebDAV 连接参考](fnos-connection-guide.md) |
-| 早期 Flutter 方案与任务清单？ | [历史归档](archive/README.md) |
+| 本地启动、构建和测试 | [开发说明](DEVELOPMENT.md) · [新版工程](../rebuild/README.md) |
+| 范围、顺序和进度 | [重构计划](../rebuild/docs/rebuild-plan.md) |
+| 测试资料与各平台核对 | [合成音频验收](../rebuild/qa/README.md) · [发布验收](../rebuild/docs/release-gates.md) |
+| 可以发布前要满足什么 | [发布门槛](../rebuild/docs/professional-release-plan.md) |
+| 如何贡献、审核与报安全问题 | [贡献指南](../CONTRIBUTING.md) · [维护手册](github-maintenance.md) · [安全报告](../SECURITY.md) |
+
+## 旧版参考
+
+以下是旧工程的资料，不作为重构版已完成或可发布的证据：
+
+- [Android 路线图及旧版验收](native-android-roadmap.md)、[图片与历史入口](archive/README.md)、[原生 Android 源码说明](../native/android/EARHAVEN-CHANGES.md)
+- [旧版 WebDAV 连接参考](fnos-connection-guide.md)；新版个人飞牛音乐与共享 WebDAV 分开规划，尚未验收
+- [工程与开源说明](ios-and-opensource.md)，旧版及第三方作者署名和原许可仍保留

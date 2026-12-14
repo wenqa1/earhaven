@@ -1,36 +1,30 @@
 # 静听开发说明
 
-静听分为两个原生客户端。Windows 本机开发使用 E 盘项目工作区中的工具链、依赖缓存、模拟器数据和构建目录。
-
-| 平台 | 代码位置 | 实际运行的检查 |
-| --- | --- | --- |
-| Android | `native/android`，Kotlin 与 Jetpack Compose | 调试构建、全量 JVM 单测和 Android Lint |
-| iOS 与 iPadOS | `native/ios`，SwiftUI 与 Xcode，最低系统 16.2 | 模拟器构建、启动界面测试和产物最低系统版本检查 |
-
-仓库只包含两个原生客户端，没有第二套可构建工程。Android 配置与发行要求见 [Android 源码说明](../native/android/EARHAVEN-CHANGES.md)。
+新客户端在 `rebuild/`，独立于历史的 `native/`。不需要指定本机磁盘或私有环境脚本。应用安装标识为 `com.earhaven.rebuild`，源码构建不会发布到商店。验证时用合成或有权使用的样本。
 
 ## Android
 
-在 Windows 上按工作区的本机环境配置加载 `.local/env.ps1`。Android 需要 JDK 21、SDK 平台 `android-37.0`、Build Tools 36.0.0、NDK 28.2.13676358 和 CMake 3.22.1。进入 `native/android` 执行原生检查。
+重构版使用 [Gradle Wrapper](../rebuild/android/gradle/wrapper/gradle-wrapper.properties)、JDK 21、Android SDK 37，应用最低 Android 10。安装 Build Tools 36.0.0 与 Platform Tools，在 Android Studio 打开 `rebuild/android`，或从根目录在 PowerShell 执行：
 
 ```powershell
-.\gradlew.bat --no-daemon --continue :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+cd rebuild/android
+.\gradlew.bat --no-parallel --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-macOS 和 Linux 使用 `./gradlew`。Debug APK 可在 `app/build/outputs/apk/debug/` 查看。单测失败会使 PR 检查失败。Lint 会给出诊断报告，其中错误级安全诊断也会阻止通过。
+macOS 与 Linux 从同目录使用 `bash ./gradlew`。调试 APK 在 `app/build/outputs/apk/debug/`，不作为签名发行包。旧 Android 工程仍需要其独立的 NDK、CMake 和 Gradle 配置，参见[旧工程说明](../native/android/README.md#构建与检查)，不要用旧工程要求替代新版。
 
 ## iOS
 
-通过 Xcode 打开 `native/ios/EarHaven.xcodeproj`，选中 `EarHaven` 方案和已安装的 iPhone 模拟器，执行测试。GitHub Actions 会运行原生启动测试，并从构建后的应用核验最低系统版本。较新模拟器上的通过结果与 iOS 16.2 设备上的实际验证分别记录。
+在 macOS 使用 Xcode 打开 [重构工程](../rebuild/ios/EarHaven.xcodeproj)，选择 `EarHaven` 方案和已安装的模拟器。无需签名的编译：
 
-## GitHub 检查
-
-GitHub 对每个 PR 运行风险路径分析和凭据扫描，按涉及的原生项目运行构建与测试。普通文档改动跳过原生构建。Linux、Windows 和 macOS 可运行审核工具的本地测试。
-
-```powershell
-$env:PYTHONPATH = '.github/scripts/review'
-$env:PYTHONDONTWRITEBYTECODE = '1'
-python -m unittest discover -s .github/scripts/review/tests -v
+```sh
+cd rebuild/ios
+xcodebuild -project EarHaven.xcodeproj -scheme EarHaven \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-应用功能验收记录需写清实际设备、系统版本与步骤。个人媒体、NAS 配置、访问令牌和签名文件留在本机。提交与审核见[贡献指南](../CONTRIBUTING.md)及[维护说明](github-maintenance.md)。
+应用最低 iOS／iPadOS 16.2。新系统里的模拟器构建不能替代 16.2 真机、iPad 和锁屏音频验收。旧 iOS 源码在 [native/ios](../native/ios/)，不是这条命令的构建入口。
+
+## 自动验证
+
+在仓库根目录运行 `python3 -B rebuild/qa/check.py` 和 `python3 -B -m unittest discover -s rebuild/qa`。这两条只跑静态检查与离线夹具。重构分支的实际 Android、macOS 检查见[原生重构工作流](../.github/workflows/rebuild-ci.yml)；默认分支的旧版检查不等于新版合格。[发布前核对](../rebuild/docs/release-gates.md)

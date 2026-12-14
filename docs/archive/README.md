@@ -8,6 +8,10 @@
 - [Android 路线图](../native-android-roadmap.md)
 - [Android 源码说明](../../native/android/EARHAVEN-CHANGES.md)
 
+## 历史原生预览
+
+旧版 Android 的[音乐库](../assets/readme/android-library.webp)、[歌单](../assets/readme/android-playlist.webp)、[播放器](../assets/readme/android-player.webp)、[直链下载](../assets/readme/android-direct-download.webp)和[当时的横幅](../assets/readme/earhaven-banner.webp)保留作参考，不是重构截图。旧 Flutter 版本的[变更记录](flutter-changelog.md)保留历史用语。
+
 ## 目录内容
 
 | 路径 | 内容 |

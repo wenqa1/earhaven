@@ -7,8 +7,14 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
 
-[*.{dart,yaml,yml,json,md}]
+[*.{json,yaml,yml,xml}]
 indent_size = 2
 
-[*.{kt,kts,java,gradle}]
+[*.{kt,kts,java,gradle,swift,py}]
 indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.bat]
+end_of_line = crlf

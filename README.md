@@ -1,66 +1,32 @@
 <div align="center">
-  <img src="docs/assets/readme/earhaven-banner.webp" width="100%" alt="静听应用图标与暖色声波背景">
-  <h1>静听</h1>
-  <p>把收藏的音乐、白噪声和助眠音频整理成自己的资料库。</p>
-  <p>
-    <a href="#界面预览">界面预览</a> ·
-    <a href="https://github.com/wenqa1/earhaven/releases">版本发布</a> ·
-    <a href="https://github.com/wenqa1/earhaven/issues/new/choose">问题反馈</a> ·
-    <a href="LICENSE">GPLv3</a>
-  </p>
+  <img src="rebuild/docs/earhaven-icon.svg" width="104" alt="静听耳机图标">
+  <h1>静听 · EarHaven</h1>
+  <p>把本地音乐、白噪声和助眠音频，收进自己的音乐库。</p>
 </div>
 
-## 简介
+## 原生重构进行中
 
-静听是一款专注于本地音频整理和播放的开源播放器。Android 客户端支持按博主和标签整理音频、建立本地歌单、播放 WebDAV 音频，以及把原视频加入本地歌曲收听。
+这是重构分支，**不是正式发行版**。新版 Android 与 iPhone／iPad 工程在 [rebuild/](rebuild/)。[native/](native/) 是旧原生工程，用来核对现有功能、数据兼容和界面；旧版截图、联网能力和验收结果不能当成新版已经交付。
 
-Android 使用 Kotlin 与 Jetpack Compose，iOS 与 iPadOS 使用 SwiftUI。仓库只维护这两个原生工程。
+- **音乐库**：本地音频多选导入、收藏、命名歌单，按内嵌歌名、艺人、专辑或原文件名搜索。Android 保留系统授予的文件访问；iOS 保存自己的副本，不覆盖同名文件。
+- **播放**：满屏封面、进度与曲目控制、待播队列。后台播放和锁屏控制需由 App 内主动播放启动，真机验收独立记录。
+- **外观**：六套配色、三种风格、可关闭或调节的液态玻璃；简体中文、English 和跟随系统。
 
-## 界面预览
+新版使用独立的应用标识，不覆盖旧版。不要用尚在验证的重构包替换日常播放器或唯一的媒体副本。飞牛音乐、WebDAV、旧版资料迁移及发行准备以[重构计划](rebuild/docs/rebuild-plan.md)和[发布门槛](rebuild/docs/professional-release-plan.md)为准。
 
-<p align="center">
-  <img src="docs/assets/readme/android-library.webp" width="30%" alt="静听本地歌曲列表，显示四首带封面的演示音频">
-  <img src="docs/assets/readme/android-playlist.webp" width="30%" alt="静听本地歌单，按保存的顺序播放">
-  <img src="docs/assets/readme/android-player.webp" width="30%" alt="静听播放页，显示封面、进度和播放控制">
-</p>
+## 构建与验证
 
-Android 模拟器中的资料库、歌单和播放页。曲目及封面为演示素材。另见[直链下载界面](docs/assets/readme/android-direct-download.webp)，使用公开的合成音频验收。
-
-## Android 预览版功能
-
-| 功能 | 说明 |
-| --- | --- |
-| 本地资料库 | 选择设备文件夹导入音频，按歌曲、专辑或文件夹浏览，也可在静听里修改曲目的显示名称。 |
-| 博主与标签 | 为音频分配博主和多个标签，支持批量整理、标签合并与博主封面。 |
-| 本地歌单 | 从曲目或分类加入歌单，拖动调整顺序，按保存顺序播放。 |
-| 直链下载 | 粘贴 HTTPS 音频或视频文件链接，查看进度、取消和重试。下载的音频、视频可加入资料库，原文件可另存。 |
-| 播放与定时 | 播放进度、队列和 0%–100% 应用内音量微调。支持 1–180 分钟自定义定时和播完队列后停止。 |
-| 本地视频 | 原视频可直接入库。默认显示封面并播放音频，播放页可切换到视频画面。封面可自动选帧、手动选帧或从相册选择。 |
-| WebDAV | 保存连接、逐级浏览目录、生成歌单并播放远程音频。远程视频可下载到本地歌曲中播放。正式版使用 HTTPS。 |
-| 平台连接 | 从资料库或设置打开连接页。网易云音乐和 QQ 音乐的扫码预览使用自行管理的兼容 HTTPS 服务，登录后可查看歌单列表。 |
-| 液态玻璃 | 首页顶栏、推荐卡片、播放器、队列及常用设置支持玻璃效果，可在「外观」关闭。 |
-| 语言与备份 | 默认跟随手机语言，支持简体中文和英语切换；备份收藏、歌单及分类，缺少音频指纹时在保存前提示。 |
-
-各项功能的自动化、模拟器和真机验收进度见 [Android 路线图](docs/native-android-roadmap.md)。
-
-## 开始使用
-
-| 平台 | 当前进度 | 系统要求 |
+| 平台 | 重构工程 | 验证环境 |
 | --- | --- | --- |
-| Android | 原生预览版，见 [Android 工程](native/android) | Android 10 起 |
-| iOS 与 iPadOS | SwiftUI 启动工程，播放功能待开发，见 [iOS 工程](native/ios) | iOS 与 iPadOS 16.2 起 |
+| Android 10 及以上 | [Kotlin / Jetpack Compose](rebuild/android/) | JDK 21、Android SDK 37；调试构建、JVM 测试、Lint |
+| iOS 与 iPadOS 16.2 及以上 | [Swift / SwiftUI](rebuild/ios/) | macOS + Xcode；模拟器构建与原生回归，真机另验 |
 
-安装包以 [GitHub Releases](https://github.com/wenqa1/earhaven/releases) 中实际发布的版本为准。体验 Android 预览版时，可用游客模式进入，在 **资料库 → 本地歌曲** 选择文件夹，再点选曲目播放。在「资料库 → 连接其他平台」可以查看在线账号与网络资料库入口。
+从[开发说明](docs/DEVELOPMENT.md)开始。重构分支使用[专用原生检查](.github/workflows/rebuild-ci.yml)；构建通过或看到模拟器截图，都不代表已签名、通过真机验收或发布。
 
-## 从源码构建
-
-- **Android**：按[开发说明](docs/DEVELOPMENT.md#android)准备 SDK 和 JDK 21，在 `native/android` 运行 `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`。Windows 使用 `.\gradlew.bat`。
-- **iOS 与 iPadOS**：在 macOS 用 Xcode 打开 [EarHaven.xcodeproj](native/ios/EarHaven.xcodeproj)，选择 `EarHaven` 方案和已安装的模拟器，运行构建与启动测试。
-
-参与开发请看[贡献指南](CONTRIBUTING.md)，更多资料见[文档目录](docs/README.md)。发现问题可通过 [Issues](https://github.com/wenqa1/earhaven/issues/new/choose) 反馈。
+[项目文档](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [开发变更](CHANGELOG.md) · [问题反馈](https://github.com/wenqa1/earhaven/issues/new/choose) · [安全报告](SECURITY.md)
 
 ## 开源与致谢
 
-静听按 GNU GPL 第三版（GPL-3.0-only）分发。源文件中的版权与许可证声明继续有效，第三方组件按各自许可分发。[项目许可证](LICENSE) · [Android 第三方许可](native/android/THIRD-PARTY-NOTICES.md) · [历史 Apache 2.0 许可证](docs/licenses/apache-2.0-legacy.txt)
+静听按 GNU GPL 第三版（GPL-3.0-only）分发。源文件中的版权和许可证声明继续有效，第三方组件按各自许可分发。[项目许可证](LICENSE) · [旧版 Android 第三方许可](native/android/THIRD-PARTY-NOTICES.md) · [历史 Apache 2.0 许可证](docs/licenses/apache-2.0-legacy.txt)
 
-感谢 [LastWave Native 项目及其贡献者](https://github.com/Clash-Projects/LastWave-Native) 提供 Android 开源代码基础。原始版本及贡献署名见 [原贡献署名](https://github.com/Clash-Projects/LastWave-Native/blob/b34ff3a46d7546df1ceb03b4002e5e05d942bb51/docs/releases/5.3.0/CREDITS.md)。
+感谢 [LastWave Native 项目及其贡献者](https://github.com/Clash-Projects/LastWave-Native) 为旧版 Android 源码提供基础。[原贡献署名](https://github.com/Clash-Projects/LastWave-Native/blob/b34ff3a46d7546df1ceb03b4002e5e05d942bb51/docs/releases/5.3.0/CREDITS.md)

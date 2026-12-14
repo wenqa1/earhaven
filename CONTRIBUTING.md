@@ -1,25 +1,15 @@
 # 参与静听
 
-发现问题、想提建议或需要帮助，可以先查看已有 Issue，再选择对应表单。较大的功能建议先讨论使用场景和改动范围。小修复与文档改进可以直接提交 PR。 [打开 Issue 表单](https://github.com/wenqa1/earhaven/issues/new/choose)
+请先区分重构版与旧版。新版功能、界面和测试改在 [rebuild/](rebuild/)；旧版 [native/](native/) 按单独范围维护，不顺手搬入或删掉。公开问题请先查重，再用 [Issue 表单](https://github.com/wenqa1/earhaven/issues/new/choose)。隐私和安全问题走[私下渠道](SECURITY.md)。
 
-## 开发工程
+## 开发与检查
 
-| 工程 | 入口 | 本地检查 |
-| --- | --- | --- |
-| Android | `native/android`，Kotlin 和 Jetpack Compose 工程 | 使用工程的 Gradle Wrapper 构建 Debug、运行单测与 Lint。 |
-| iOS | `native/ios`，SwiftUI 工程 | 在 macOS 使用 Xcode 构建与运行模拟器测试。产品最低支持 iOS 和 iPadOS 16.2。 |
+- 按[开发说明](docs/DEVELOPMENT.md)使用仓库提供的 Gradle Wrapper 或共享 Xcode 方案，不要求个人磁盘、编辑器或私有脚本。
+- Android 至少跑调试整包、相关 JVM 单测和 Lint；iOS 至少跑原生回归与模拟器编译。改 UI 附真实原生图，并注明模拟器或真机、系统版本和测试提交。
+- 资料迁移、锁屏、文件授权和 NAS 来源附成功与失败两条路径；未验证的设备和环境如实列出。不要把旧版结果算给重构版。
 
-Windows 使用工作区配置的 SDK、JDK、缓存、临时文件和模拟器。本地环境有 `.local/env.ps1` 时，从工作区根目录加载它。两端命令和 GitHub 审核步骤见 [维护手册](docs/github-maintenance.md)。
+## 提交约定
 
-## 提交 PR
+每个提交聚焦一件事。说明改了什么、如何验证、是否影响数据和回退；引入代码或依赖要注明来源、适用许可证和维护情况。让维护者在当前提交的检查完整后决定是否合并。不要提交私人音频、NAS 连接信息、账号、工作区路径、密钥或签名材料；自动化和截图使用合成资料。
 
-1. 从目标分支切出独立分支，每个 PR 聚焦一件事。
-2. 填写模板，说明目的、真实改动、测试与兼容影响。新依赖附用途、许可与维护情况。数据库改动附迁移及回退说明。
-3. 界面变化附截图。锁屏播放、音频焦点、文件授权和 NAS 改动说明设备、系统版本及验证结果。还未实测时在 PR 中标明。
-4. 更新后等 GitHub 检查当前提交，由维护者审阅并作合并决定。使用 AI 辅助的提交同样由提交者负责。
-
-提交前移除令牌、NAS 地址及凭据、签名材料、个人路径和媒体文件。安全漏洞请按[安全报告说明](SECURITY.md)私下提交。
-
-## 许可证与署名
-
-原创改动按 GPL-3.0-only 提交。引入第三方代码或资源时，保留原作者署名、版权和许可声明，说明来源及适用范围，并更新相关第三方声明。早期按 Apache 2.0 发布的版本保留原有授权。[项目许可证](LICENSE) · [开源与致谢](README.md#开源与致谢) · [历史许可证](docs/licenses/apache-2.0-legacy.txt)
+提交时保留已有版权、许可证和署名。原创改动按项目的 GPL-3.0-only 许可提交。[项目许可证](LICENSE) · [开源与致谢](README.md#开源与致谢) · [历史许可证](docs/licenses/apache-2.0-legacy.txt)

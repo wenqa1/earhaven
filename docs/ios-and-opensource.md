@@ -1,15 +1,14 @@
 # 原生客户端与开源说明
 
-## 当前架构
+## 原生工程
 
-| 平台 | 工程 | 当前范围 |
-| --- | --- | --- |
-| Android | `native/android`，Kotlin、Jetpack Compose 与 Media3 | 本地资料库、分类、歌单、播放、定时、视频转 MP3 和 WebDAV 等功能。标准版最低 Android 10。[Android 路线图](native-android-roadmap.md) |
-| iOS 与 iPadOS | `native/ios`；Swift 与 SwiftUI | 最低系统 16.2。当前默认分支是可构建和运行启动测试的基础工程，尚未完成本地播放功能。 |
+| 工程 | 用途 |
+| --- | --- |
+| [重构 Android](../rebuild/android/) 与 [重构 iOS／iPadOS](../rebuild/ios/) | 新一代静听，使用独立的应用标识。本地播放、队列和媒体控制已接入，发布、真机与迁移另行验收。 |
+| [旧版原生源码](../native/) | 保留功能对照、历史维护和第三方出处；不能把旧版能力写成重构交付。 |
+| [早期 Flutter 文档](archive/README.md) | 已归档；旧 Flutter 工程不再包含在当前目录。 |
 
-仓库只保留上述两个原生客户端。早期 Flutter 方案的文档已归入[历史归档](archive/README.md)，对应的工程代码不再保留。
-
-iOS 后续使用系统文件导入、AVFoundation 播放与平台媒体控制，逐步完成导入、队列、续播和锁屏控制。相关能力需要在 macOS 与 Xcode 中构建和测试，iOS 16.2 真机、iPad 及分发渠道另行验收。具体开发命令见[开发说明](DEVELOPMENT.md)。
+构建与验收见[开发说明](DEVELOPMENT.md)和[重构发布门槛](../rebuild/docs/professional-release-plan.md)。
 
 ## 当前开源协议
 
