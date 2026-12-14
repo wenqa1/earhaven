@@ -247,6 +247,36 @@ jobs:
           grep -qx passed "$data/tmp/earhaven-mode-preview-verified"
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-playback-mode.png"
           xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Bind known local text through production code and reopen it in a separate debug catalog.
+          lyric_library="$data/Library/Application Support/Audio.LyricsPreview"
+          lyric_fixture="$data/tmp/earhaven-lyric-preview.lrc"
+          mkdir -p "$lyric_library" "$data/tmp"
+          cp "$fixture/tone.wav" "$lyric_library/01-窗边来信.wav"
+          cat > "$fixture/cue.lrc" <<'EOF'
+          [00:00.00]雨停在窗边
+          [00:03.00]风把这一句留给夜色
+          [00:08.00]灯在远处慢慢亮起
+          EOF
+          cp "$fixture/cue.lrc" "$lyric_fixture"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-seed-lyrics -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          for attempt in {1..14}; do
+            test -f "$data/tmp/earhaven-lyric-seed-verified" && break
+            sleep 1
+          done
+          grep -qx passed "$data/tmp/earhaven-lyric-seed-verified"
+          cmp "$fixture/cue.lrc" "$lyric_fixture"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          rm "$lyric_fixture"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-lyrics -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          for attempt in {1..18}; do
+            test -f "$data/tmp/earhaven-lyric-cue-verified" && break
+            sleep 1
+          done
+          grep -qx passed "$data/tmp/earhaven-lyric-cue-verified"
+          cmp "$fixture/tone.wav" "$lyric_library/01-窗边来信.wav"
+          sleep 2
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-local-lyrics.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
           # In a separate debug catalog, run the real batch importer against staged files.
           inputs="$data/tmp/EarHavenImportPreview"
           mkdir -p "$inputs/a" "$inputs/b"

@@ -53,6 +53,9 @@ struct ListeningRoom: View {
     @State private var openedPlaylistPreview = false
     @State private var openedSleepPreview = false
     @State private var openedResumePreview = false
+    @State private var openedLyricsPreview = false
+    private static let seedLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-lyrics")
+    private static let previewLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-lyrics")
     private static let seedResume = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-resume")
     private static let previewResume = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-resume")
     private static let previewSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-sleep")
@@ -117,7 +120,46 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.seedResume || Self.previewResume {
+            if Self.seedLyrics || Self.previewLyrics {
+                guard !openedLyricsPreview, playback.tracks.count == 1,
+                      let file = playback.tracks.first, let trackID = playback.playlistTrackID(file) else { return }
+                openedLyricsPreview = true
+                let temporary = FileManager.default.temporaryDirectory
+                if Self.seedLyrics {
+                    do {
+                        let source = temporary.appendingPathComponent("earhaven-lyric-preview.lrc")
+                        let token = playback.beginLyricsSelection()
+                        try await playback.attachLyrics(source, trackID: trackID, selection: token)
+                        guard let document = try await playback.readLyrics(for: trackID),
+                              document.cues.map(\.id) == [0, 3_000, 8_000] else { return }
+                        try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-seed-verified"), options: .atomic)
+                    } catch { return }
+                } else {
+                    do {
+                        guard let document = try await playback.readLyrics(for: trackID),
+                              document.cues.map(\.id) == [0, 3_000, 8_000] else { return }
+                        let tracks = playback.tracks
+                        playback.play(file, in: tracks)
+                        page = .playing
+                        playback.pause()
+                        for _ in 0..<60 {
+                            if playback.duration > 8 { break }
+                            try await Task.sleep(for: .milliseconds(100))
+                        }
+                        guard playback.current == file, playback.duration > 8, !playback.playing else { return }
+                        playback.seek(to: 5)
+                        for _ in 0..<65 {
+                            if abs(playback.lyricPosition - 5) < 0.2 { break }
+                            try await Task.sleep(for: .milliseconds(100))
+                        }
+                        guard playback.current == file, abs(playback.lyricPosition - 5) < 0.2,
+                              document.activeCue(seconds: playback.lyricPosition) == 3_000,
+                              !playback.playing else { return }
+                        showingLyrics = true
+                        try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-cue-verified"), options: .atomic)
+                    } catch { return }
+                }
+            } else if Self.seedResume || Self.previewResume {
                 guard !openedResumePreview, playback.tracks.count == 2 else { return }
                 openedResumePreview = true
                 if Self.seedResume, let first = playback.tracks.first {

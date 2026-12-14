@@ -62,6 +62,9 @@ actor AudioLibrary {
         } else if ProcessInfo.processInfo.arguments.contains("--earhaven-seed-resume") ||
                     ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-resume") {
             name = "Audio.ResumePreview"
+        } else if ProcessInfo.processInfo.arguments.contains("--earhaven-seed-lyrics") ||
+                    ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-lyrics") {
+            name = "Audio.LyricsPreview"
         }
         #endif
         let folder = base.appendingPathComponent(name, isDirectory: true)
@@ -92,6 +95,8 @@ actor AudioLibrary {
         } else if args.contains("--earhaven-seed-resume") ||
                     args.contains("--earhaven-screenshot-resume") {
             name = "MediaCatalog.resumePreview.v1.json"
+        } else if args.contains("--earhaven-seed-lyrics") || args.contains("--earhaven-screenshot-lyrics") {
+            name = "MediaCatalog.lyricsPreview.v1.json"
         } else if args.contains("--earhaven-screenshot-favorites") || args.contains("--earhaven-screenshot-favorites-reopen") {
             name = "MediaCatalog.favoritePreview.v1.json"
         }
