@@ -722,6 +722,7 @@ private fun Preferences(model: ListeningModel) {
             }
         }
         Hint(stringResource(R.string.playback_hint))
+        WebDavAddressPreview()
     }
 }
 

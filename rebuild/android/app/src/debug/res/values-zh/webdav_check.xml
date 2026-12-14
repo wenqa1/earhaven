@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webdav_check_open">WebDAV 地址校验 · 调试</string>
+    <string name="webdav_check_close">关闭地址校验</string>
+    <string name="webdav_check_notice">仅检查地址格式，不连接、不保存。请勿填写账号、密码或访问令牌。</string>
+    <string name="webdav_check_field">HTTPS 服务器及目录</string>
+    <string name="webdav_check_run">检查格式</string>
+    <string name="webdav_check_valid">地址格式正确，未连接服务器。</string>
+    <string name="webdav_check_missing">请先填写服务器及目录地址。</string>
+    <string name="webdav_check_too_long">地址过长，请填写较短的地址。</string>
+    <string name="webdav_check_https">请输入以 https:// 开头的完整地址。不支持普通 HTTP。</string>
+    <string name="webdav_check_extras">只填写服务器和目录，请移除登录信息、查询参数及片段。</string>
+    <string name="webdav_check_invalid">请检查主机、端口及目录。主机请使用 ASCII 域名或 IP 地址。</string>
+</resources>

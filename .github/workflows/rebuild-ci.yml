@@ -68,6 +68,7 @@ jobs:
           com.earhaven.rebuild.LocalLyricsTest
           com.earhaven.rebuild.FolderImportPolicyTest
           com.earhaven.rebuild.WebDavFoundationTest
+          com.earhaven.rebuild.WebDavAddressCheckTest
           com.earhaven.rebuild.SourcesStateTest
           com.earhaven.rebuild.WebDavDirectoryReaderTest
           com.earhaven.rebuild.PlaybackQueueTest
