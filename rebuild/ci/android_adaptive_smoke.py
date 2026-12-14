@@ -202,7 +202,8 @@ def main(serial, apk, out):
                     find(n, "Open player", area=right) and find(n, "Up next: " + second, area=right))
         capture("02-wide-selected", wide)
         click("Open player", area=right)
-        capture("03-explicit-full-player", lambda n: find(n, "Minimize to library") and not find(n, "Open player"))
+        capture("03-explicit-full-player", lambda n: find(n, "Minimize to library")
+                and not any(find(n, tab) for tab in ("Listen", "Library", "Settings")))
         click("Minimize to library")
         wait(wide, "Returned Library lost the filtered queue")
         def narrow(n):

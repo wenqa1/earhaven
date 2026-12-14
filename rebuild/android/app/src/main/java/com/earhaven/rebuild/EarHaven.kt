@@ -109,7 +109,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             model.notice = null
         }
     }
-    BackHandler(enabled = section != Section.Listen || (playingPage != null && model.activePlaylistOrigin != null)) {
+    BackHandler(enabled = section != Section.Listen || playingPage != null) {
         when {
             section == Section.Listen -> openLibrary()
             section == Section.Library && libraryView == LibraryView.Playlists && sortingPlaylist -> sortingPlaylist = false
@@ -124,48 +124,50 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
         if (playingPage != null) PlayerBackdrop(playingPage, model.palette)
         Scaffold(
             containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            contentWindowInsets = WindowInsets.safeDrawing.only(
+                if (playingPage != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                else WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+            ),
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
-                Column(
-                    Modifier.fillMaxWidth().windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                    ).padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    NavigationSurface(immersive = playingPage != null) {
-                        Column {
-                            if (selected != null && section != Section.Listen) {
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { section = Section.Listen }
-                                        .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(model.displayTitle(selected), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    IconButton(onClick = toggle) { PlaybackIcon(state) }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
-                            }
-                            Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
-                                Section.entries.forEach { tab ->
-                                    val active = section == tab
-                                    val color = when {
-                                        playingPage != null -> Color.White.copy(alpha = if (active) 1f else .78f)
-                                        active -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
-                                            .background(if (active) color.copy(alpha = .12f) else Color.Transparent)
-                                            .selectable(active, role = Role.Tab, onClick = { section = tab })
-                                            .heightIn(min = 58.dp).padding(vertical = 7.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                if (playingPage == null) {
+                    Column(
+                        Modifier.fillMaxWidth().windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        ).padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        NavigationSurface {
+                            Column {
+                                if (selected != null && section != Section.Listen) {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable { section = Section.Listen }
+                                            .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
-                                        Text(stringResource(tab.title), color = color, style = MaterialTheme.typography.labelMedium)
+                                        Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
+                                        Text(model.displayTitle(selected), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        IconButton(onClick = toggle) { PlaybackIcon(state) }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                                }
+                                Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
+                                    Section.entries.forEach { tab ->
+                                        val active = section == tab
+                                        val color = if (active) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                        Column(
+                                            modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
+                                                .background(if (active) color.copy(alpha = .12f) else Color.Transparent)
+                                                .selectable(active, role = Role.Tab, onClick = { section = tab })
+                                                .heightIn(min = 58.dp).padding(vertical = 7.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                        ) {
+                                            Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
+                                            Text(stringResource(tab.title), color = color, style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
                                 }
                             }
@@ -389,9 +391,8 @@ private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen:
 }
 
 @Composable
-private fun NavigationSurface(immersive: Boolean, content: @Composable () -> Unit) {
-    val width = Modifier.widthIn(max = 600.dp).fillMaxWidth()
-    if (immersive) Box(width) { content() } else Panel(width, content)
+private fun NavigationSurface(content: @Composable () -> Unit) {
+    Panel(Modifier.widthIn(max = 600.dp).fillMaxWidth(), content)
 }
 
 @Composable
