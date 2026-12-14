@@ -172,3 +172,13 @@
 "playlists.move_down" = "下移";
 "playlists.more" = "更多";
 "playlists.changed" = "歌单已变更，请查看最新顺序再试。";
+
+"playbackMode.title" = "播放模式";
+"playbackMode.order" = "顺序播放";
+"playbackMode.one" = "单曲循环";
+"playbackMode.queue" = "队列循环";
+"playbackMode.shuffle" = "随机播放";
+"playbackMode.order_hint" = "按队列顺序播放，最后一首播完就停。";
+"playbackMode.one_hint" = "自然播完会重播当前曲目，仍可手动切歌。";
+"playbackMode.queue_hint" = "最后一首播完回到当前队列开头。";
+"playbackMode.shuffle_hint" = "打乱待播曲目，不重启当前歌曲。";

@@ -63,10 +63,22 @@ final class Playback: ObservableObject {
     @Published var problem: AudioProblem?
 
     @Published private var queue = PlaybackQueue()
+    @Published private(set) var playbackOrderMode: PlaybackOrderMode = .inOrder
+    private var queueSourceOrder: [URL]?
     @Published private var removing = Set<URL>()
 
-    var upNext: URL? { neighbor(1) }
+    var upNext: URL? { queue.naturalStep(after: current, mode: playbackOrderMode, excluding: removing).track }
     var upcoming: [URL] { queue.upcoming(after: current, excluding: removing) }
+
+    func choosePlaybackOrderMode(_ value: PlaybackOrderMode) {
+        guard foreground, !restoringCheckpoint, let current, playbackOrderMode != value else { return }
+        _ = enforceSleepDeadline()
+        if value == .shuffle {
+            queue.shuffleUpcoming(after: current, seed: UInt64.random(in: UInt64.min...UInt64.max), excluding: removing)
+        }
+        playbackOrderMode = value
+        captureCheckpoint(force: true)
+    }
 
     func moveUpcoming(_ track: URL, direction: Int) {
         queue.moveUpcoming(track, after: current, direction: direction, excluding: removing)
@@ -267,6 +279,8 @@ final class Playback: ObservableObject {
         guard let ids = saved.eligibleOrder(allowed) else { resumeIssue = .unavailable; return false }
         queue = PlaybackQueue(source: ids.compactMap { playlistFilesByID[$0] }, library: tracks)
         guard queue.contains(file) else { return false }
+        playbackOrderMode = .inOrder
+        queueSourceOrder = nil
         select(file, asset: asset)
         guard let item = player.currentItem, let generation = sleepItem else { return false }
         pendingSeek = ticket
@@ -506,14 +520,22 @@ final class Playback: ObservableObject {
     func play(_ url: URL, in source: [URL]) {
         guard !enforceSleepDeadline() else { return }
         guard foreground, !removing.contains(url) else { return }
-        let snapshot = PlaybackQueue(source: source, library: tracks)
+        var snapshot = PlaybackQueue(source: source, library: tracks)
         guard snapshot.contains(url) else { return }
+        let sourceOrder = snapshot.snapshot
+        let keepShuffle = playbackOrderMode == .shuffle && current == url && queueSourceOrder == sourceOrder
         cancelCheckpointPlayback()
         stagedCheckpoint = nil
         resumeIssue = nil
         parkedCheckpoint = nil
         parkedIDs = []
-        queue = snapshot
+        if !keepShuffle {
+            if playbackOrderMode == .shuffle {
+                snapshot.shuffleUpcoming(after: url, seed: UInt64.random(in: UInt64.min...UInt64.max), excluding: removing)
+            }
+            queue = snapshot
+            queueSourceOrder = sourceOrder
+        }
         start(url, origin: .user)
     }
 
@@ -709,7 +731,7 @@ final class Playback: ObservableObject {
     }
 
     private func neighbor(_ direction: Int) -> URL? {
-        queue.neighbor(of: current, by: direction, excluding: removing)
+        queue.manualNeighbor(of: current, direction: direction, mode: playbackOrderMode, excluding: removing)
     }
 
     func canStep(_ direction: Int) -> Bool {
@@ -769,12 +791,22 @@ final class Playback: ObservableObject {
                     self.completeSleep(timer)
                     return
                 }
-                if let next = self.upNext {
-                    self.start(next, origin: .naturalEnd)
-                } else {
+                switch self.queue.naturalStep(after: self.current, mode: self.playbackOrderMode, excluding: self.removing) {
+                case .replay(let file):
+                    self.replayFromStart = true
+                    self.start(file, origin: .naturalEnd)
+                case .advance(let file):
+                    self.start(file, origin: .naturalEnd)
+                case .blocked:
+                    self.endSession(saveCheckpoint: false)
+                    self.replayFromStart = true
+                case .exhausted:
                     self.endSession(saveCheckpoint: false)
                     self.seek(to: 0, saveCheckpoint: false)
-                    self.enqueueCheckpoint(.clear)
+                    if self.canEditLibrary, self.parkedIDs.isEmpty,
+                       self.savedCheckpoint?.ordered.contains(where: { self.playlistFilesByID[$0] == nil }) != true {
+                        self.enqueueCheckpoint(.clear)
+                    }
                 }
             }
     }
@@ -816,6 +848,7 @@ final class Playback: ObservableObject {
         pendingSeek = nil
         replayFromStart = false
         queue = PlaybackQueue()
+        queueSourceOrder = nil
         endSession()
         player.replaceCurrentItem(with: nil)
         current = nil

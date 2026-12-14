@@ -238,6 +238,15 @@ jobs:
           sleep 6
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-queue-editor.png"
           xcrun simctl terminate "$device" com.earhaven.rebuild
+          # Render a real selected mode without asserting audible playback from a screenshot.
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-mode -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          for attempt in {1..15}; do
+            test -f "$data/tmp/earhaven-mode-preview-verified" && break
+            sleep 1
+          done
+          grep -qx passed "$data/tmp/earhaven-mode-preview-verified"
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-playback-mode.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
           # In a separate debug catalog, run the real batch importer against staged files.
           inputs="$data/tmp/EarHavenImportPreview"
           mkdir -p "$inputs/a" "$inputs/b"

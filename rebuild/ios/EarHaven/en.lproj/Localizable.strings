@@ -172,3 +172,13 @@
 "playlists.move_down" = "Move down";
 "playlists.more" = "More";
 "playlists.changed" = "This playlist changed. Review the latest order and try again.";
+
+"playbackMode.title" = "Playback mode";
+"playbackMode.order" = "In order";
+"playbackMode.one" = "Repeat one";
+"playbackMode.queue" = "Repeat queue";
+"playbackMode.shuffle" = "Shuffle";
+"playbackMode.order_hint" = "Play in queue order, then stop.";
+"playbackMode.one_hint" = "Repeat the current track when it ends. You can still skip.";
+"playbackMode.queue_hint" = "Return to the start of this queue at the end.";
+"playbackMode.shuffle_hint" = "Shuffle upcoming tracks without restarting this one.";

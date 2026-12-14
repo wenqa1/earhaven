@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -225,7 +228,7 @@ internal fun NowPlaying(
                     Spacer(Modifier.height(20.dp))
                     Transport(model, state, toggle, glass, rim)
                     QueueEntry(model, track)
-                    SleepTimerControls(model)
+                    PlayerModeAndTimer(model)
                     model.importProgress?.let { ImportBatchProgress(model, it) }
                 }
             }
@@ -233,9 +236,70 @@ internal fun NowPlaying(
     }
 }
 
+private fun PlaybackMode.titleRes(): Int = when (this) {
+    PlaybackMode.InOrder -> R.string.playback_mode_order
+    PlaybackMode.RepeatOne -> R.string.playback_mode_one
+    PlaybackMode.RepeatQueue -> R.string.playback_mode_queue
+    PlaybackMode.Shuffle -> R.string.playback_mode_shuffle
+}
+
+private fun PlaybackMode.hintRes(): Int = when (this) {
+    PlaybackMode.InOrder -> R.string.playback_mode_order_hint
+    PlaybackMode.RepeatOne -> R.string.playback_mode_one_hint
+    PlaybackMode.RepeatQueue -> R.string.playback_mode_queue_hint
+    PlaybackMode.Shuffle -> R.string.playback_mode_shuffle_hint
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SleepTimerControls(model: ListeningModel) {
+private fun PlayerModeAndTimer(model: ListeningModel) {
+    var open by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.playback_mode_title)
+    val mode = model.playbackMode
+    val status = stringResource(mode.titleRes())
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+        TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = label
+            stateDescription = status
+        }) {
+            Text(status, color = Color.White)
+        }
+        SleepTimerControls(model, Modifier)
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PlaybackMode.entries.forEach { choice ->
+                        val checked = choice == mode
+                        Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).selectable(
+                            selected = checked, role = Role.RadioButton, onClick = {
+                                model.choosePlaybackMode(choice)
+                                open = false
+                            }
+                        ).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = checked, onClick = null)
+                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                                Text(stringResource(choice.titleRes()), style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(choice.hintRes()), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(R.string.playlists_done)) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val plan = model.sleepTimer
     var now by remember(plan) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -257,7 +321,7 @@ private fun SleepTimerControls(model: ListeningModel) {
     val label = stringResource(R.string.sleep_timer_title)
     TextButton(
         onClick = { open = true },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+        modifier = modifier.heightIn(min = 48.dp).semantics {
             contentDescription = label
             if (plan != null) stateDescription = status
         },

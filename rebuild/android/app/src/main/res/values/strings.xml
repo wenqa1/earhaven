@@ -196,4 +196,13 @@
     <string name="folder_restore">Choose the original folder again</string>
     <string name="folder_reconnect">Reconnect this folder</string>
     <string name="folder_reconnected">Folder access is ready. Try playing the track again.</string>
+    <string name="playback_mode_title">Playback mode</string>
+    <string name="playback_mode_order">In order</string>
+    <string name="playback_mode_one">Repeat one</string>
+    <string name="playback_mode_queue">Repeat queue</string>
+    <string name="playback_mode_shuffle">Shuffle</string>
+    <string name="playback_mode_order_hint">Play in queue order, then stop.</string>
+    <string name="playback_mode_one_hint">Repeat the current track when it ends. You can still skip.</string>
+    <string name="playback_mode_queue_hint">Return to the start of this queue at the end.</string>
+    <string name="playback_mode_shuffle_hint">Shuffle upcoming tracks without restarting this one.</string>
 </resources>

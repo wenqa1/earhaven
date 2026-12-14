@@ -196,4 +196,13 @@
     <string name="folder_restore">重新选择原文件夹</string>
     <string name="folder_reconnect">重新连接文件夹</string>
     <string name="folder_reconnected">文件夹访问已恢复，可以重新尝试播放。</string>
+    <string name="playback_mode_title">播放模式</string>
+    <string name="playback_mode_order">顺序播放</string>
+    <string name="playback_mode_one">单曲循环</string>
+    <string name="playback_mode_queue">队列循环</string>
+    <string name="playback_mode_shuffle">随机播放</string>
+    <string name="playback_mode_order_hint">按队列顺序播放，最后一首播完就停。</string>
+    <string name="playback_mode_one_hint">自然播完会重播当前曲目，仍可手动切歌。</string>
+    <string name="playback_mode_queue_hint">最后一首播完回到当前队列开头。</string>
+    <string name="playback_mode_shuffle_hint">打乱待播曲目，不重启当前歌曲。</string>
 </resources>

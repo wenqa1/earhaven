@@ -1,5 +1,7 @@
 package com.earhaven.rebuild
 
+import kotlin.random.Random
+
 import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -222,12 +224,15 @@ internal class ListeningModel(private val app: Application) {
     private val access = PlaybackAccess()
     private val inForeground get() = access.visible
     private var queue by mutableStateOf<PlaybackQueue<LocalTrackId>?>(null)
+    var playbackMode by mutableStateOf(PlaybackMode.InOrder)
+        private set
+    private var sourceQueueOrder: List<LocalTrackId>? = null
     private var generation = 0L
     private var advanceEnabled = false
     @Volatile private var interaction = 0L
     val selected: Track? get() = trackFor(queue?.current)
-    val previous: Track? get() = trackFor(queue?.previous)
-    val next: Track? get() = trackFor(queue?.next)
+    val previous: Track? get() = trackFor(queue?.manualNeighbor(-1, playbackMode))
+    val next: Track? get() = trackFor(queue?.manualNeighbor(1, playbackMode))
     val upcoming: List<Track> get() = queue?.upcoming?.mapNotNull(::trackFor).orEmpty()
 
     private fun trackFor(id: LocalTrackId?) = tracks.firstOrNull { it.id == id }
@@ -881,6 +886,8 @@ internal class ListeningModel(private val app: Application) {
             return false
         }
         queue = PlaybackQueue.from(ready.orderedIds, ready.currentId) ?: return false
+        playbackMode = PlaybackMode.InOrder
+        sourceQueueOrder = null
         stagedCheckpoint = null
         checkpointIssue = null
         selectedByUser = true
@@ -1012,7 +1019,14 @@ internal class ListeningModel(private val app: Application) {
         if (!inForeground || consumeSleepTimer()) return false
         val sameTrack = selected?.id == track.id
         val available = tracks.mapTo(mutableSetOf()) { it.id }
-        queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return false
+        val order = visible.map { it.id }.filter { it in available }.distinct()
+        val keepShuffle = playbackMode == PlaybackMode.Shuffle && sameTrack && toggleCurrent &&
+            sourceQueueOrder == order && activePlaylistOrigin == origin
+        if (!keepShuffle) {
+            val fresh = PlaybackQueue.from(order, track.id) ?: return false
+            queue = if (playbackMode == PlaybackMode.Shuffle) fresh.shuffledUpcoming(Random.nextLong()) else fresh
+            sourceQueueOrder = order
+        }
         activePlaylistOrigin = origin
         selectedByUser = true
         checkpointOffer = null
@@ -1030,8 +1044,16 @@ internal class ListeningModel(private val app: Application) {
         return true
     }
 
-    // Editing the tail must not restart audio or invalidate the current completion callback.
-    // Both manual skips and natural completion consult the latest queue via move().
+    fun choosePlaybackMode(value: PlaybackMode) {
+        val current = queue ?: return
+        if (!inForeground || playbackMode == value) return
+        consumeSleepTimer()
+        if (value == PlaybackMode.Shuffle) queue = current.shuffledUpcoming(Random.nextLong())
+        playbackMode = value
+        captureCheckpoint(audio.state.value, force = true)
+    }
+
+    // Edits, manual skips and natural completion consult the current queue snapshot.
     fun moveUpcoming(track: Track, direction: Int) {
         if (inForeground) {
             queue = queue?.moveUpcoming(track.id, direction)
@@ -1055,7 +1077,11 @@ internal class ListeningModel(private val app: Application) {
 
     private fun move(direction: Int, deliberateStart: Boolean = false): Boolean {
         if (consumeSleepTimer()) return false
-        val target = queue?.step(direction) ?: return false
+        val target = queue?.step(direction, playbackMode) ?: return false
+        return openQueueTarget(target, deliberateStart)
+    }
+
+    private fun openQueueTarget(target: PlaybackQueue<LocalTrackId>, deliberateStart: Boolean): Boolean {
         if (!access.mayContinue || trackFor(target.current) == null) return false
         queue = target
         openCurrent(deliberateStart)
@@ -1102,7 +1128,14 @@ internal class ListeningModel(private val app: Application) {
                         return@launch
                     }
                     advanceEnabled = false
-                    if (!move(1)) checkpoint(null, force = true)
+                    val target = queue?.afterNaturalEnd(playbackMode)
+                    if (consumeSleepTimer()) {
+                        captureCheckpoint(audio.state.value.copy(positionMs = 0), force = true)
+                    } else if (target == null) {
+                        checkpoint(null, force = true)
+                    } else {
+                        openQueueTarget(target, deliberateStart = false)
+                    }
                 }
             }
         }

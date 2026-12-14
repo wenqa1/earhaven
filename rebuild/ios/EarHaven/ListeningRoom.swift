@@ -62,8 +62,9 @@ struct ListeningRoom: View {
     private static let previewTags = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags")
     private static let previewImport = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import")
     private static let previewEditor = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue-editor")
+    private static let previewModes = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-mode")
     private static let previewQueue = previewEditor || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
-    private static let previewPlayer = previewQueue || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing")
+    private static let previewPlayer = previewModes || previewQueue || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing")
     private static let previewSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites")
     private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
     #endif
@@ -215,6 +216,15 @@ struct ListeningRoom: View {
                 playback.play(sample, in: playback.tracks)
                 playback.pause()
                 if Self.previewEditor, playback.upcoming.count >= 2 { showingQueue = true }
+                if Self.previewModes, playback.upcoming.count >= 2 {
+                    let source = Set(playback.upcoming)
+                    playback.choosePlaybackOrderMode(.shuffle)
+                    if playback.current == sample, !playback.playing, playback.playbackOrderMode == .shuffle,
+                       Set(playback.upcoming) == source {
+                        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-mode-preview-verified")
+                        try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                    }
+                }
             }
         }
         #endif
@@ -1124,6 +1134,26 @@ private struct SleepTimerSheet: View {
     }
 }
 
+private extension PlaybackOrderMode {
+    var title: LocalizedStringKey {
+        switch self {
+        case .inOrder: return "playbackMode.order"
+        case .repeatOne: return "playbackMode.one"
+        case .repeatQueue: return "playbackMode.queue"
+        case .shuffle: return "playbackMode.shuffle"
+        }
+    }
+
+    var hint: LocalizedStringKey {
+        switch self {
+        case .inOrder: return "playbackMode.order_hint"
+        case .repeatOne: return "playbackMode.one_hint"
+        case .repeatQueue: return "playbackMode.queue_hint"
+        case .shuffle: return "playbackMode.shuffle_hint"
+        }
+    }
+}
+
 private struct Transport: View {
     let openQueue: () -> Void
     let openSleepTimer: () -> Void
@@ -1131,6 +1161,7 @@ private struct Transport: View {
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
+    @State private var showingMode = false
 
     private func time(_ seconds: Double) -> String {
         let total = Int(max(0, min(seconds, Double(Int32.max))))
@@ -1184,12 +1215,13 @@ private struct Transport: View {
                 skip(1)
             }
             .padding(.top, 18)
+            queueButton
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    queueButton.frame(minWidth: 148)
+                    modeButton.fixedSize(horizontal: true, vertical: false)
                     sleepButton.fixedSize(horizontal: true, vertical: false)
                 }
-                VStack(spacing: 1) { queueButton; sleepButton }
+                VStack(spacing: 1) { modeButton; sleepButton }
             }
             if playback.sleepEnded {
                 Button { playback.dismissSleepResult() } label: {
@@ -1197,6 +1229,53 @@ private struct Transport: View {
                         .frame(minHeight: 44)
                 }
             }
+        }
+    }
+
+    private var modeButton: some View {
+        Button { showingMode = true } label: {
+            Text(playback.playbackOrderMode.title)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("playbackMode.title")
+        .accessibilityValue(Text(playback.playbackOrderMode.title))
+        .accessibilityIdentifier("playbackMode.open")
+        .sheet(isPresented: $showingMode) {
+            NavigationStack {
+                List(PlaybackOrderMode.allCases, id: \.self) { choice in
+                    let selected = choice == playback.playbackOrderMode
+                    Button {
+                        playback.choosePlaybackOrderMode(choice)
+                        showingMode = false
+                    } label: {
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(choice.title).font(.headline)
+                                Text(choice.hint).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                .navigationTitle("playbackMode.title")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("action.done") { showingMode = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
