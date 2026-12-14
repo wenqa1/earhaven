@@ -106,6 +106,38 @@ struct PlaybackQueueSanity {
         let saved = withParked.snapshot
         withParked.shuffleUpcoming(after: missing, seed: 1)
         precondition(withParked.snapshot == saved)
-        print("Local queue: boundaries, edits, repeat and seeded upcoming shuffle passed.")
+        let available = Set(letters), other = letters[3]
+        var placements = PlaybackQueue(source: [first, current, next, parked, other], library: letters)
+        let excluded: Set<URL> = [parked]
+        precondition(placements.place(other, after: current, at: .next, available: available, excluding: excluded, canAdd: false) == .changed)
+        precondition(placements.snapshot == [first, current, other, parked, next])
+        precondition(placements.place(other, after: current, at: .next, available: available, excluding: excluded, canAdd: false) == .unchanged)
+        precondition(placements.place(last, after: current, at: .end, available: available, excluding: excluded, canAdd: false) == .capacity)
+        precondition(placements.place(last, after: current, at: .end, available: available, excluding: excluded, canAdd: true) == .changed)
+        precondition(placements.place(next, after: current, at: .end, available: available, excluding: excluded, canAdd: false) == .changed)
+        let placed = placements.snapshot
+        precondition(placed == [first, current, other, parked, last, next])
+        precondition(placements.place(next, after: current, at: .end, available: available, excluding: excluded, canAdd: false) == .unchanged)
+        for track in [first, current] {
+            precondition(placements.place(track, after: current, at: .next, available: available, canAdd: true) == .currentOrPlayed)
+        }
+        for track in [parked, missing] {
+            precondition(placements.place(track, after: current, at: .end, available: available, excluding: excluded, canAdd: true) == .unavailableTrack)
+        }
+        precondition(placements.place(last, after: nil, at: .next, available: available, canAdd: true) == .noActiveQueue)
+        precondition(placements.place(last, after: current, at: .next, available: available, excluding: [current], canAdd: true) == .noActiveQueue)
+        precondition(placements.snapshot == placed)
+        precondition(placements.naturalStep(after: current, mode: .repeatOne, excluding: excluded) == .replay(current))
+        precondition(placements.manualNeighbor(of: current, direction: 1, mode: .repeatOne, excluding: excluded) == other)
+        precondition(placements.naturalStep(after: next, mode: .repeatQueue, excluding: excluded) == .advance(first))
+        var empty = PlaybackQueue()
+        precondition(empty.place(last, after: current, at: .next, available: available, canAdd: true) == .noActiveQueue && empty.snapshot.isEmpty)
+        var explicitShuffle = randomized
+        let suffix = explicitShuffle.upcoming(after: current)
+        let chosen = suffix.last!
+        precondition(explicitShuffle.place(chosen, after: current, at: .next, available: available, canAdd: false) == .changed)
+        precondition(explicitShuffle.snapshot == [first, current, chosen] + Array(suffix.dropLast()))
+        precondition(explicitShuffle.naturalStep(after: current, mode: .shuffle) == .advance(chosen))
+        print("Local queue: boundaries, edits, repeat, shuffle, and pending placement passed.")
     }
 }

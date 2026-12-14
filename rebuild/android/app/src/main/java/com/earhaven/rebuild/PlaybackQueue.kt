@@ -4,10 +4,14 @@ import kotlin.random.Random
 
 internal enum class PlaybackMode { InOrder, RepeatOne, RepeatQueue, Shuffle }
 
+/** In-memory lineage minted only for a new committed snapshot. */
+internal class PlaybackQueueIdentity
+
 /** Immutable session snapshot of the actual queue order. IDs are opaque IDs, never document locations. */
 internal class PlaybackQueue<T : Any> private constructor(
     private val order: List<T>,
     private val index: Int,
+    val identity: PlaybackQueueIdentity,
 ) {
     val orderedIds: List<T> get() = order.toList()
     val current: T get() = order[index]
@@ -23,11 +27,11 @@ internal class PlaybackQueue<T : Any> private constructor(
         if (from <= index || to <= index || to >= order.size) return this
         val edited = order.toMutableList()
         edited.add(to, edited.removeAt(from))
-        return PlaybackQueue(edited, index)
+        return PlaybackQueue(edited, index, identity)
     }
 
     fun removeUpcoming(id: T): PlaybackQueue<T> =
-        if (order.indexOf(id) <= index) this else PlaybackQueue(order - id, index)
+        if (order.indexOf(id) <= index) this else PlaybackQueue(order - id, index, identity)
 
     private fun manualIndex(direction: Int, mode: PlaybackMode): Int? {
         if (direction != -1 && direction != 1) return null
@@ -40,12 +44,12 @@ internal class PlaybackQueue<T : Any> private constructor(
     fun manualNeighbor(direction: Int, mode: PlaybackMode): T? = manualIndex(direction, mode)?.let(order::get)
 
     fun step(direction: Int, mode: PlaybackMode = PlaybackMode.InOrder): PlaybackQueue<T>? =
-        manualIndex(direction, mode)?.let { PlaybackQueue(order, it) }
+        manualIndex(direction, mode)?.let { PlaybackQueue(order, it, identity) }
 
     /** Only call after confirming natural completion and giving sleep/interruptions priority. */
     fun afterNaturalEnd(mode: PlaybackMode): PlaybackQueue<T>? = when (mode) {
         PlaybackMode.RepeatOne -> this
-        PlaybackMode.RepeatQueue -> PlaybackQueue(order, if (index == order.lastIndex) 0 else index + 1)
+        PlaybackMode.RepeatQueue -> PlaybackQueue(order, if (index == order.lastIndex) 0 else index + 1, identity)
         PlaybackMode.InOrder, PlaybackMode.Shuffle -> step(1)
     }
 
@@ -68,7 +72,7 @@ internal class PlaybackQueue<T : Any> private constructor(
             shuffled[to] = shuffled[last]
             shuffled[last] = saved
         }
-        return if (shuffled == order) this else PlaybackQueue(shuffled, index)
+        return if (shuffled == order) this else PlaybackQueue(shuffled, index, identity)
     }
 
     fun without(id: T): PlaybackQueue<T>? {
@@ -76,7 +80,7 @@ internal class PlaybackQueue<T : Any> private constructor(
         return when {
             removed < 0 -> this
             removed == index -> null
-            else -> PlaybackQueue(order - id, if (removed < index) index - 1 else index)
+            else -> PlaybackQueue(order - id, if (removed < index) index - 1 else index, identity)
         }
     }
 
@@ -84,7 +88,7 @@ internal class PlaybackQueue<T : Any> private constructor(
         fun <T : Any> from(visible: List<T>, selected: T): PlaybackQueue<T>? {
             val order = visible.distinct()
             val index = order.indexOf(selected)
-            return if (index >= 0) PlaybackQueue(order, index) else null
+            return if (index >= 0) PlaybackQueue(order, index, PlaybackQueueIdentity()) else null
         }
     }
 }

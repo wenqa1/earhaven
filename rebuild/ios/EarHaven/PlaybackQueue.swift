@@ -127,3 +127,39 @@ private struct QueueShuffleRandom {
         }
     }
 }
+
+enum QueuePlacement: Equatable { case next, end }
+
+enum QueuePlacementResult: Equatable {
+    case changed, unchanged, noActiveQueue, unavailableTrack, currentOrPlayed, capacity
+}
+
+extension PlaybackQueue {
+    /// Edits the pending order only. The integration supplies remaining room including any parked IDs.
+    mutating func place(_ track: URL, after current: URL?, at position: QueuePlacement,
+                        available: Set<URL>, excluding unavailable: Set<URL> = [],
+                        canAdd: Bool) -> QueuePlacementResult {
+        guard let current, available.contains(current), !unavailable.contains(current),
+              let playhead = entries.firstIndex(of: current) else { return .noActiveQueue }
+        guard available.contains(track), !unavailable.contains(track) else { return .unavailableTrack }
+        let existing = entries.firstIndex(of: track)
+        if let existing, existing <= playhead { return .currentOrPlayed }
+        let slots = ((playhead + 1)..<entries.endIndex).filter {
+            available.contains(entries[$0]) && !unavailable.contains(entries[$0])
+        }
+        if let existing {
+            guard let from = slots.firstIndex(of: existing) else { return .unavailableTrack }
+            let to = position == .next ? 0 : slots.count - 1
+            guard from != to else { return .unchanged }
+            var future = slots.map { entries[$0] }
+            let moved = future.remove(at: from)
+            future.insert(moved, at: to)
+            for (slot, item) in zip(slots, future) { entries[slot] = item }
+        } else {
+            guard canAdd else { return .capacity }
+            let insertion = position == .next ? (slots.first ?? entries.endIndex) : entries.endIndex
+            entries.insert(track, at: insertion)
+        }
+        return .changed
+    }
+}

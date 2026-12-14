@@ -72,6 +72,7 @@ jobs:
           com.earhaven.rebuild.WebDavDirectoryReaderTest
           com.earhaven.rebuild.PlaybackQueueTest
           com.earhaven.rebuild.PlaybackModeTest
+          com.earhaven.rebuild.FinishQueueTimerTest
           com.earhaven.rebuild.ListeningLayoutTest
           com.earhaven.rebuild.PortableTrackMatchingTest
           com.earhaven.rebuild.LocalUserTagEditsTest
