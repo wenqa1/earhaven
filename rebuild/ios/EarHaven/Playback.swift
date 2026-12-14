@@ -5,7 +5,10 @@ import UIKit
 
 @MainActor
 final class Playback: ObservableObject {
-    @Published private(set) var tracks: [URL] = []
+    @Published private var collection = AudioLibrary.ViewState()
+    var tracks: [URL] { collection.tracks }
+    var canEditLibrary: Bool { collection.catalog != nil }
+    func isFavorite(_ url: URL) -> Bool { collection.isFavorite(url) }
     @Published private(set) var current: URL?
     @Published private(set) var playing = false
     @Published private(set) var remoteEnabled = false
@@ -31,6 +34,7 @@ final class Playback: ObservableObject {
     }
 
     private let library = AudioLibrary()
+    private var editingLibrary = false
     private let player = AVPlayer()
     private var timeToken: Any?
     private var stateToken: AnyCancellable?
@@ -93,39 +97,50 @@ final class Playback: ObservableObject {
     }
 
     private func reload() async {
-        do {
-            let loaded = try await library.tracks()
-            tracks = loaded
-            queue.retain(loaded)
-            if let current, !loaded.contains(current) { clearSelection() }
-        } catch { problem = .library }
+        do { receive(try await library.view()) }
+        catch { problem = .library }
+    }
+
+    private func receive(_ state: AudioLibrary.ViewState) {
+        collection = state
+        queue.retain(state.tracks)
+        if let current, !state.tracks.contains(current) { clearSelection() }
+        if state.catalog == nil { problem = .library }
     }
 
     func add(_ url: URL) async -> Bool {
-        guard !importing, !loading else { return false }
+        guard canEditLibrary, !editingLibrary, !loading else { return false }
+        editingLibrary = true
         importing = true
-        defer { importing = false }
+        defer { importing = false; editingLibrary = false }
         do {
-            try await library.add(url)
-            await reload()
+            receive(try await library.add(url))
             return true
         } catch is CancellationError {
             return false
         } catch {
-            problem = (error as? AudioProblem) ?? .access
+            let issue = (error as? AudioProblem) ?? .access
+            if case .library = issue { await reload() }
+            problem = issue
             return false
         }
     }
 
+    func toggleFavorite(_ url: URL) async {
+        guard canEditLibrary, !editingLibrary else { return }
+        editingLibrary = true
+        defer { editingLibrary = false }
+        do { receive(try await library.toggleFavorite(url)) }
+        catch { await reload(); problem = .library }
+    }
+
     func remove(_ url: URL) async {
-        guard tracks.contains(url), removing.insert(url).inserted else { return }
-        defer { removing.remove(url) }
-        if current == url { clearSelection() }
-        do {
-            try await library.removeCopy(url)
-            tracks.removeAll { $0 == url }
-            queue.retain(tracks)
-        } catch { problem = .library }
+        guard canEditLibrary, !editingLibrary, tracks.contains(url),
+              removing.insert(url).inserted else { return }
+        editingLibrary = true
+        defer { removing.remove(url); editingLibrary = false }
+        do { receive(try await library.removeCopy(url)) }
+        catch { await reload(); problem = .library }
     }
 
     func play(_ url: URL) {

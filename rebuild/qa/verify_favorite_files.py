@@ -8,6 +8,9 @@ from make_fixtures import QUEUE_TRACKS
 SAMPLES = (("A", "雾 & Tide.wav", 4), ("B", "晴昼.wav", 9))
 
 
+MIGRATION_SAMPLES = SAMPLES + (("B", "雾 & Tide.wav", 9),)
+
+
 def digest(folder, name, seconds):
     path = folder / name
     if folder.is_symlink() or path.is_symlink() or not path.is_file():
@@ -21,22 +24,27 @@ def digest(folder, name, seconds):
     return hashlib.sha256(data).digest()
 
 
-def compare(before, after, ios_copies=False, *, queue=False):
+def compare(before, after, ios_copies=False, *, queue=False, migration_sources=False):
+    if migration_sources and (ios_copies or queue):
+        raise ValueError("migration source layout is separate from iOS copies and queue")
     errors = []
-    samples = [(name, name, seconds) for name, _, seconds in QUEUE_TRACKS] if queue else SAMPLES
+    samples = [(name, name, seconds) for name, _, seconds in QUEUE_TRACKS] if queue else (
+        MIGRATION_SAMPLES if migration_sources else SAMPLES
+    )
     for label, name, seconds in samples:
         original = before if queue else before / label
         observed = after if queue or ios_copies else after / label
+        location = f"{label}/{name}" if migration_sources else label
         try:
             expected = digest(original, name, seconds)
             actual = digest(observed, name, seconds)
             if (original / name).samefile(observed / name):
-                errors.append(f"{label}: use an independent copy for the second argument")
+                errors.append(f"{location}: use an independent copy for the second argument")
             elif expected != actual:
-                errors.append(f"{label}: SHA-256 mismatch")
+                errors.append(f"{location}: SHA-256 mismatch")
         except (ValueError, OSError) as err:
             reason = str(err) if isinstance(err, ValueError) else "unreadable file"
-            errors.append(f"{label}: {reason}")
+            errors.append(f"{location}: {reason}")
     return errors
 
 
@@ -47,8 +55,10 @@ if __name__ == "__main__":
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--ios-copies", action="store_true", help="two flat iOS favorites copies")
     layout.add_argument("--queue", action="store_true", help="four flat queue WAVs in both directories")
+    layout.add_argument("--migration-sources", action="store_true", help="all three source WAVs in their original folders")
     args = parser.parse_args()
-    problems = compare(args.before, args.after, args.ios_copies, queue=args.queue)
+    problems = compare(args.before, args.after, args.ios_copies, queue=args.queue,
+                       migration_sources=args.migration_sources)
     for problem in problems:
         print("FAIL:", problem)
     if problems:

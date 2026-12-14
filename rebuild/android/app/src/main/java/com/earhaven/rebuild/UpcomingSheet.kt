@@ -105,7 +105,7 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            itemsIndexed(upcoming, key = { _, track -> track.uri.toString() }) { index, track ->
+            itemsIndexed(upcoming, key = { _, track -> track.id.value }) { index, track ->
                 QueueRow(
                     track = track, canMoveUp = index > 0, canMoveDown = index < upcoming.lastIndex,
                     move = { direction -> model.moveUpcoming(track, direction) },

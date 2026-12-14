@@ -2,7 +2,6 @@ package com.earhaven.rebuild
 
 import android.app.Application
 import android.content.ActivityNotFoundException
-import android.content.ContentResolver
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -33,8 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // Activity and playback service share one lazy, process-local audio engine. No Activity
 // context, playback request or active queue is restored by a cold process start.
@@ -54,7 +53,11 @@ class MainActivity : ComponentActivity() {
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     if (uri != null) player.add(uri, fallback)
                 }
-                EarHaven(player) {
+                EarHaven(player) pick@{
+                    player.libraryNotice?.let { blocking ->
+                        player.notice = blocking
+                        return@pick
+                    }
                     try {
                         picker.launch(arrayOf("audio/*"))
                     } catch (_: ActivityNotFoundException) {
@@ -103,7 +106,7 @@ private fun AppLanguage(language: Language, content: @Composable () -> Unit) {
     )
 }
 
-internal data class Track(val uri: Uri, val title: String, val retained: Boolean)
+internal data class Track(val id: LocalTrackId, val uri: Uri, val title: String, val retained: Boolean)
 
 internal const val EFFECT_INTERVALS = 20
 
@@ -112,7 +115,6 @@ private fun effectLevel(value: Float, fallback: Float): Float {
     return (value.coerceIn(0f, 1f) * EFFECT_INTERVALS).roundToInt() / EFFECT_INTERVALS.toFloat()
 }
 
-private const val MAX_FILES = 96
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 
 internal class ListeningModel(private val app: Application) {
@@ -125,13 +127,21 @@ internal class ListeningModel(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val resolver = app.contentResolver
     private val preferences = app.getSharedPreferences("listening", 0)
-    private val favoriteStore = FavoriteStore(app)
-    private var favoriteIds by mutableStateOf(emptySet<String>())
+    private val library = LocalLibraryStore(app.getSharedPreferences("local-library", 0), preferences)
+    private val libraryWrites = Mutex()
+    private var libraryLoading by mutableStateOf(true)
+    private var libraryBlocked by mutableStateOf(false)
+    val libraryNotice: Int? get() = when {
+        libraryLoading -> R.string.loading
+        libraryBlocked -> R.string.error_library_storage
+        else -> null
+    }
+    private var favoriteIds by mutableStateOf(emptySet<LocalTrackId>())
     val audio = AudioController(app)
     val tracks = mutableStateListOf<Track>()
     private val access = PlaybackAccess()
     private val inForeground get() = access.visible
-    private var queue by mutableStateOf<PlaybackQueue<Uri>?>(null)
+    private var queue by mutableStateOf<PlaybackQueue<LocalTrackId>?>(null)
     private var generation = 0L
     private var advanceEnabled = false
     @Volatile private var interaction = 0L
@@ -140,7 +150,7 @@ internal class ListeningModel(private val app: Application) {
     val next: Track? get() = trackFor(queue?.next)
     val upcoming: List<Track> get() = queue?.upcoming?.mapNotNull(::trackFor).orEmpty()
 
-    private fun trackFor(uri: Uri?) = tracks.firstOrNull { it.uri == uri }
+    private fun trackFor(id: LocalTrackId?) = tracks.firstOrNull { it.id == id }
 
     var notice by mutableStateOf<Int?>(null)
     var palette by mutableStateOf(Palette.entries.firstOrNull {
@@ -173,38 +183,49 @@ internal class ListeningModel(private val app: Application) {
     }
 
     init {
-        val saved = runCatching { JSONArray(preferences.getString("tracks", "[]").orEmpty()) }
-            .getOrDefault(JSONArray())
-        for (i in 0 until minOf(saved.length(), MAX_FILES)) {
-            val row = saved.optJSONObject(i) ?: continue
-            val uri = Uri.parse(row.optString("uri"))
-            val title = row.optString("title")
-            if (uri.scheme == ContentResolver.SCHEME_CONTENT && title.isNotBlank()) {
-                tracks.add(Track(uri, title, retained = true))
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { library.read() }
+            if (saved == null) {
+                libraryBlocked = true
+            } else {
+                tracks.addAll(saved.tracks.map { Track(it.id, Uri.parse(it.uri), it.title, true) })
+                favoriteIds = saved.favorites
             }
+            libraryLoading = false
         }
-        val savedFavorites = favoriteStore.read()
-        favoriteIds = savedFavorites.intersect(tracks.map { it.uri.toString() })
-        if (favoriteIds != savedFavorites) favoriteStore.write(favoriteIds)
     }
 
-    fun isFavorite(track: Track): Boolean = track.uri.toString() in favoriteIds
+    fun isFavorite(track: Track): Boolean = track.id in favoriteIds
 
     fun toggleFavorite(track: Track) {
-        if (track !in tracks) return
-        favoriteIds = favoriteStore.toggle(favoriteIds, track.uri.toString())
-        if (track.retained) {
-            saveFavorites()
-        } else if (isFavorite(track)) {
-            notice = R.string.favorite_session
+        scope.launch {
+            libraryWrites.withLock {
+                if (!allowLibraryEdit()) return@withLock
+                val current = trackFor(track.id) ?: return@withLock
+                val next = if (isFavorite(current)) favoriteIds - current.id else favoriteIds + current.id
+                if (current.retained && !persistLibrary(tracks, next)) return@withLock
+                favoriteIds = next
+                if (!current.retained && current.id in next) notice = R.string.favorite_session
+            }
         }
     }
 
-    // Session-only documents can be liked in memory, but their temporary grants
-    // must never be carried into a future library.
-    private fun saveFavorites() {
-        val retained = tracks.filter { it.retained }.map { it.uri.toString() }
-        favoriteStore.write(favoriteIds.intersect(retained))
+    private fun allowLibraryEdit(): Boolean {
+        val blocked = libraryNotice ?: return true
+        notice = blocked
+        return false
+    }
+
+    private suspend fun persistLibrary(rows: List<Track>, favorites: Set<LocalTrackId>): Boolean {
+        val references = rows.filter { it.retained }
+            .map { LocalTrackReference(it.id, it.uri.toString(), it.title) }
+        val snapshot = LocalLibrarySnapshot(references, favorites.intersect(references.map { it.id }.toSet()))
+        val saved = withContext(Dispatchers.IO) { library.save(snapshot) }
+        if (!saved) {
+            libraryBlocked = true
+            notice = R.string.error_library_storage
+        }
+        return saved
     }
 
     fun choose(value: Palette) {
@@ -252,37 +273,45 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun add(uri: Uri, fallback: String) {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
+        val locator = uri.toString()
+        if (!allowLibraryEdit()) return
+        if (!validLocalAudioReference(locator)) {
             notice = R.string.error_read
             return
         }
-        if (tracks.size >= MAX_FILES && tracks.none { it.uri == uri }) {
-            notice = R.string.limit
-            return
-        }
-        // Don't let a slow document provider override a more recent playback choice.
         val importWindow = access.window
         val importEvent = ++interaction
         val importGeneration = generation
         scope.launch {
-            val track = withContext(Dispatchers.IO) {
-                val retained = runCatching {
-                    resolver.takePersistableUriPermission(uri, READ)
-                }.isSuccess
-                val name = runCatching {
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
-                Track(uri, name ?: fallback, retained)
-            }
-            tracks.removeAll { it.uri == uri }
-            tracks.add(0, track)
-            saveLibrary()
-            // A picker import isn't a request to play the rest of the library.
-            if (inForeground && importWindow == access.window &&
-                importEvent == interaction && importGeneration == generation
-            ) {
-                start(track, listOf(track), toggleCurrent = false)
+            libraryWrites.withLock {
+                if (!allowLibraryEdit()) return@withLock
+                val prior = tracks.firstOrNull { it.uri.toString() == locator }
+                if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
+                    notice = R.string.limit
+                    return@withLock
+                }
+                val (granted, name) = withContext(Dispatchers.IO) {
+                    val retained = runCatching {
+                        resolver.takePersistableUriPermission(uri, READ)
+                    }.isSuccess
+                    val title = runCatching {
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull()?.trim()?.take(4096)?.takeIf { it.isNotBlank() }
+                    retained to title
+                }
+                // A read-only temporary grant never downgrades a saved reference.
+                val track = Track(prior?.id ?: LocalTrackId.create(), uri,
+                    name ?: prior?.title ?: fallback, granted || prior?.retained == true)
+                val next = listOf(track) + tracks.filterNot { it.id == track.id }
+                if (track.retained && !persistLibrary(next, favoriteIds)) return@withLock
+                tracks.removeAll { it.id == track.id }
+                tracks.add(0, track)
+                if (inForeground && importWindow == access.window &&
+                    importEvent == interaction && importGeneration == generation
+                ) {
+                    start(track, listOf(track), toggleCurrent = false)
+                }
             }
         }
     }
@@ -343,9 +372,9 @@ internal class ListeningModel(private val app: Application) {
     /** Capture the visible order once. Search, favorites and navigation can then change freely. */
     fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true) {
         if (!inForeground) return
-        val sameTrack = selected?.uri == track.uri
-        val available = tracks.mapTo(mutableSetOf()) { it.uri }
-        queue = PlaybackQueue.from(visible.map { it.uri }.filter { it in available }, track.uri) ?: return
+        val sameTrack = selected?.id == track.id
+        val available = tracks.mapTo(mutableSetOf()) { it.id }
+        queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return
         if (sameTrack && toggleCurrent) {
             toggle()
         } else {
@@ -357,11 +386,11 @@ internal class ListeningModel(private val app: Application) {
     // Editing the tail must not restart audio or invalidate the current completion callback.
     // Both manual skips and natural completion consult the latest queue via move().
     fun moveUpcoming(track: Track, direction: Int) {
-        if (inForeground) queue = queue?.moveUpcoming(track.uri, direction)
+        if (inForeground) queue = queue?.moveUpcoming(track.id, direction)
     }
 
     fun removeUpcoming(track: Track) {
-        if (inForeground) queue = queue?.removeUpcoming(track.uri)
+        if (inForeground) queue = queue?.removeUpcoming(track.id)
     }
 
     fun step(direction: Int) {
@@ -403,7 +432,7 @@ internal class ListeningModel(private val app: Application) {
             val event = interaction
             scope.launch {
                 if (request == generation && event == interaction && advanceEnabled &&
-                    access.mayContinue && selected?.uri == track.uri && !audio.state.value.error
+                    access.mayContinue && selected?.id == track.id && !audio.state.value.error
                 ) {
                     advanceEnabled = false
                     move(1)
@@ -413,26 +442,25 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun remove(track: Track) {
-        if (selected?.uri == track.uri) {
-            generation++
-            advanceEnabled = false
-            audio.stop()
+        scope.launch {
+            libraryWrites.withLock {
+                if (!allowLibraryEdit()) return@withLock
+                val current = trackFor(track.id) ?: return@withLock
+                val remaining = tracks.filterNot { it.id == current.id }
+                val keptFavorites = favoriteIds - current.id
+                if (current.retained && !persistLibrary(remaining, keptFavorites)) return@withLock
+                if (selected?.id == current.id) {
+                    generation++
+                    advanceEnabled = false
+                    audio.stop()
+                }
+                queue = queue?.without(current.id)
+                tracks.removeAll { it.id == current.id }
+                favoriteIds = keptFavorites
+                if (current.retained) withContext(Dispatchers.IO) {
+                    runCatching { resolver.releasePersistableUriPermission(current.uri, READ) }
+                }
+            }
         }
-        queue = queue?.without(track.uri)
-        tracks.removeAll { it.uri == track.uri }
-        favoriteIds = favoriteIds - track.uri.toString()
-        saveLibrary()
-        if (track.retained) {
-            runCatching { resolver.releasePersistableUriPermission(track.uri, READ) }
-        }
-    }
-
-    private fun saveLibrary() {
-        val rows = JSONArray()
-        tracks.filter { it.retained }.forEach {
-            rows.put(JSONObject().put("uri", it.uri.toString()).put("title", it.title))
-        }
-        preferences.edit().putString("tracks", rows.toString()).apply()
-        saveFavorites()
     }
 }

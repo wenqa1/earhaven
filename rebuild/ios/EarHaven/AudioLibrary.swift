@@ -8,6 +8,16 @@ enum AudioProblem: Error {
 /// Only the copies committed in this folder belong to the library.
 /// The original file is never retained, moved or removed.
 actor AudioLibrary {
+    struct ViewState {
+        var tracks: [URL] = []
+        var catalog: MediaCatalog?
+
+        func isFavorite(_ url: URL) -> Bool {
+            guard let catalog, let id = catalog.id(for: url.lastPathComponent) else { return false }
+            return catalog.favorites.contains(id)
+        }
+    }
+
     private let files = FileManager.default
 
     // A selected file must not redirect playback to the network or another file.
@@ -22,11 +32,28 @@ actor AudioLibrary {
                                  appropriateFor: nil, create: true)
         let folder = base.appendingPathComponent("Audio", isDirectory: true)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try checkOwnedDirectory(folder)
         return folder
     }
 
-    func tracks() throws -> [URL] {
-        let entries = try files.contentsOfDirectory(at: folder(),
+    private func checkOwnedDirectory(_ url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { throw AudioProblem.library }
+    }
+
+    private func store(in folder: URL) -> MediaIdentityStore {
+        var name = "MediaCatalog.v1.json"
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--earhaven-screenshot-favorites") || args.contains("--earhaven-screenshot-favorites-reopen") {
+            name = "MediaCatalog.favoritePreview.v1.json"
+        }
+        #endif
+        return MediaIdentityStore(url: folder.deletingLastPathComponent().appendingPathComponent(name))
+    }
+
+    private func tracks(in folder: URL) throws -> [URL] {
+        let entries = try files.contentsOfDirectory(at: folder,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         return try entries.filter { url in
             let metadata = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -34,10 +61,37 @@ actor AudioLibrary {
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    func add(_ source: URL) async throws {
-        guard source.isFileURL else { throw AudioProblem.access }
-        let target = try folder().appendingPathComponent(source.lastPathComponent, isDirectory: false)
-        guard !files.fileExists(atPath: target.path) else { throw AudioProblem.duplicate }
+    func view() throws -> ViewState {
+        let folder = try folder()
+        let visible = try tracks(in: folder)
+        do {
+            let store = store(in: folder)
+            if files.fileExists(atPath: removals(in: store).path), !files.fileExists(atPath: store.url.path) {
+                throw AudioProblem.library
+            }
+            let legacy = UserDefaults.standard.array(forKey: MediaIdentityStore.legacyFavoriteKey) ?? []
+            let catalog = try store.open(fileNames: visible.map(\.lastPathComponent), legacyFavorites: legacy)
+            try recoverPendingRemovals(catalog, store: store, folder: folder, visible: visible)
+            return ViewState(tracks: try tracks(in: folder), catalog: catalog)
+        } catch {
+            // Preserve existing copies for playback without turning a broken catalog into a writable empty one.
+            return ViewState(tracks: visible, catalog: nil)
+        }
+    }
+
+    private func requireWritable() throws -> ViewState {
+        let state = try view()
+        guard state.catalog != nil else { throw AudioProblem.library }
+        return state
+    }
+
+    func add(_ source: URL) async throws -> ViewState {
+        guard source.isFileURL, MediaCatalog.valid(source.lastPathComponent) else { throw AudioProblem.access }
+        let folder = try folder()
+        let target = folder.appendingPathComponent(source.lastPathComponent)
+        let existing = try requireWritable()
+        guard !files.fileExists(atPath: target.path),
+              existing.catalog?.id(for: source.lastPathComponent) == nil else { throw AudioProblem.duplicate }
 
         let temporary = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(source.pathExtension)
@@ -56,7 +110,23 @@ actor AudioLibrary {
             throw AudioProblem.format
         }
         try Task.checkCancellation()
+        let state = try requireWritable()
+        guard var catalog = state.catalog else { throw AudioProblem.library }
+        guard !files.fileExists(atPath: target.path),
+              catalog.id(for: source.lastPathComponent) == nil else { throw AudioProblem.duplicate }
+        _ = try catalog.append(target.lastPathComponent)
         try files.moveItem(at: temporary, to: target)
+        do {
+            try store(in: folder).save(catalog)
+        } catch {
+            // Only roll back this import's new private copy. The selected source is untouched.
+            try? files.removeItem(at: target)
+            throw AudioProblem.library
+        }
+        let urls = (state.tracks + [target]).sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
+        return ViewState(tracks: urls, catalog: catalog)
     }
 
     private func copySelection(_ source: URL, to destination: URL) throws {
@@ -81,9 +151,60 @@ actor AudioLibrary {
         if let copyError { throw copyError }
     }
 
-    func removeCopy(_ url: URL) throws {
-        let owned = try folder().appendingPathComponent(url.lastPathComponent, isDirectory: false)
+    func toggleFavorite(_ url: URL) throws -> ViewState {
+        let state = try requireWritable()
+        guard var catalog = state.catalog, state.tracks.contains(url),
+              let id = catalog.id(for: url.lastPathComponent) else { throw AudioProblem.library }
+        try catalog.toggle(id)
+        try store(in: folder()).save(catalog)
+        return ViewState(tracks: state.tracks, catalog: catalog)
+    }
+
+    private func removals(in store: MediaIdentityStore) -> URL {
+        store.url.appendingPathExtension("pending-removals")
+    }
+
+    private func recoverPendingRemovals(_ catalog: MediaCatalog, store: MediaIdentityStore,
+                                        folder: URL, visible: [URL]) throws {
+        let directory = removals(in: store)
+        guard files.fileExists(atPath: directory.path) else { return }
+        try checkOwnedDirectory(directory)
+        let names = Set(visible.map { MediaCatalog.key($0.lastPathComponent) })
+        let records = Dictionary(uniqueKeysWithValues: catalog.entries.map { ($0.id, $0.fileName) })
+        for pending in try tracks(in: directory) {
+            guard let id = UUID(uuidString: pending.lastPathComponent) else { continue }
+            if let fileName = records[id] {
+                // This removal did not commit. Restore only that exact owned copy.
+                guard !names.contains(MediaCatalog.key(fileName)) else { throw AudioProblem.library }
+                try files.moveItem(at: pending, to: folder.appendingPathComponent(fileName))
+            } else {
+                try? files.removeItem(at: pending)
+            }
+        }
+    }
+
+    func removeCopy(_ url: URL) throws -> ViewState {
+        let folder = try folder()
+        let store = store(in: folder)
+        let state = try requireWritable()
+        guard var catalog = state.catalog, state.tracks.contains(url),
+              let id = catalog.id(for: url.lastPathComponent) else { throw AudioProblem.library }
+        let owned = folder.appendingPathComponent(url.lastPathComponent)
         guard owned.standardizedFileURL == url.standardizedFileURL else { throw AudioProblem.library }
-        try files.removeItem(at: owned)
+        let directory = removals(in: store)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try checkOwnedDirectory(directory)
+        let pending = directory.appendingPathComponent(id.uuidString)
+        try files.moveItem(at: owned, to: pending)
+        catalog.remove(id)
+        do {
+            try store.save(catalog)
+        } catch {
+            // A still-valid catalog and the pending path allow restoration on a future read.
+            try? files.moveItem(at: pending, to: owned)
+            throw AudioProblem.library
+        }
+        try? files.removeItem(at: pending)
+        return ViewState(tracks: state.tracks.filter { $0 != url }, catalog: catalog)
     }
 }

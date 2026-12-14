@@ -1,6 +1,6 @@
 package com.earhaven.rebuild
 
-/** Immutable, non-looping session snapshot. IDs are document URIs, never file names. */
+/** Immutable, non-looping session snapshot. IDs are opaque IDs, never document locations. */
 internal class PlaybackQueue<T : Any> private constructor(
     private val order: List<T>,
     private val index: Int,

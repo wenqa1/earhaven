@@ -80,4 +80,5 @@
     <string name="queue_move_up">上移《%1$s》</string>
     <string name="queue_move_down">下移《%1$s》</string>
     <string name="queue_remove">将《%1$s》移出待播队列</string>
+    <string name="error_library_storage">无法读取或保存曲库，原始文件未改动。</string>
 </resources>

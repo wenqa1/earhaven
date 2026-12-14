@@ -43,6 +43,10 @@ jobs:
         run: >-
           bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain
           :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Require native Android migration regressions
+        run: >-
+          python3 -B rebuild/ci/check_migration_junit.py
+          rebuild/android/app/build/test-results/testDebugUnitTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -55,11 +59,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check local favorites persistence with native Swift
+      - name: Check media identity migration with native Swift
         run: |
-          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/Favorites.swift \
-            rebuild/ci/FavoriteStoreSanity.swift -o "$RUNNER_TEMP/earhaven-favorites-check"
-          "$RUNNER_TEMP/earhaven-favorites-check"
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/MediaIdentity.swift \
+            rebuild/ios/Tests/MediaIdentityMigrationSanity.swift -o "$RUNNER_TEMP/eh-identity-migration"
+          "$RUNNER_TEMP/eh-identity-migration"
       - name: Check playback queue with native Swift
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/PlaybackQueue.swift \

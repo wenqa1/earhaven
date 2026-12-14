@@ -62,7 +62,7 @@ internal fun PlayerBackdrop(track: Track, palette: Palette) {
 
     // A new identity discards the previous image before the next decoder starts.
     // There is no path-based lookup, network request or persistent image cache.
-    key(track.uri) {
+    key(track.id) {
         val cover by produceState<ImageBitmap?>(initialValue = null) {
             value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
         }
@@ -342,7 +342,7 @@ private fun GlassIcon(
 @Composable
 private fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
     val duration = state.durationMs
-    var drag by remember(track.uri, duration) { mutableStateOf<Float?>(null) }
+    var drag by remember(track.id, duration) { mutableStateOf<Float?>(null) }
     val current = drag?.let { (it * duration).toLong() } ?: state.positionMs
     val value = if (duration > 0) current.toFloat() / duration else 0f
     val position = timeLabel(current)

@@ -146,7 +146,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                     search.isEmpty -> scope
                     else -> scope.filter { search.matches(it.title) }
                 }
-                val scroll = if (section == Section.Library) listState else key(section, selected?.uri) {
+                val scroll = if (section == Section.Library) listState else key(section, selected?.id) {
                     rememberLazyListState()
                 }
                 LazyColumn(
@@ -173,6 +173,10 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                     }
                     if (section == Section.Settings) {
                         item("settings") { Preferences(model) }
+                    } else if (model.libraryNotice != null && tracks.isEmpty()) {
+                        model.libraryNotice?.let { problem ->
+                            item("library-notice") { Hint(stringResource(problem)) }
+                        }
                     } else {
                         if (section == Section.Listen) {
                             item("player") {
@@ -225,7 +229,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                 }
                             }
                         }
-                        items(feed, key = { it.uri.toString() }) { track ->
+                        items(feed, key = { it.id.value }) { track ->
                             TrackRow(
                                 track, track == selected, state.isPlaying,
                                 play = {

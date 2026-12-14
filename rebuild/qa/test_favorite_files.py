@@ -35,5 +35,24 @@ class FavoriteFiles(unittest.TestCase):
         self.assertEqual(changed.read_bytes(), data)
         self.assertFalse((self.after / "晴昼.wav").exists())
 
+    def test_migration_covers_all_sources_and_distinguishes_same_names(self):
+        shutil.copytree(self.before, self.after)
+        self.assertEqual(compare(self.before, self.after, migration_sources=True), [])
+        duplicate = self.after / "B/雾 & Tide.wav"
+        data = bytearray(duplicate.read_bytes())
+        data[-1] ^= 1
+        duplicate.write_bytes(data)
+        self.assertEqual(compare(self.before, self.after), [])
+        self.assertEqual(compare(self.before, self.after, migration_sources=True),
+                         ["B/雾 & Tide.wav: SHA-256 mismatch"])
+        self.assertEqual(duplicate.read_bytes(), data)
+        duplicate.unlink()
+        self.assertEqual(compare(self.before, self.after, migration_sources=True),
+                         ["B/雾 & Tide.wav: missing, linked or not a regular file"])
+
+    def test_migration_never_flattens_same_names(self):
+        with self.assertRaises(ValueError):
+            compare(self.before, self.after, ios_copies=True, migration_sources=True)
+
     def test_self_comparison_cannot_count_as_evidence(self):
         self.assertEqual(len(compare(self.before, self.before)), 2)

@@ -21,7 +21,6 @@ struct ListeningRoom: View {
     @EnvironmentObject private var playback: Playback
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.palette") private var palette: Palette = .pine
-    @StateObject private var favorites = FavoriteStore(defaults: ListeningRoom.favoriteDefaults)
     @State private var favoritesOnly = false
     @State private var returnPage: Page = .listen
     #if DEBUG
@@ -49,19 +48,6 @@ struct ListeningRoom: View {
     private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
     #endif
 
-    private static var favoriteDefaults: UserDefaults {
-        #if DEBUG
-        if previewSeed || previewReopen {
-            // Both simulator launches share a separate store; never seed real favorites.
-            guard let suite = UserDefaults(suiteName: "com.earhaven.rebuild.favoritePreview") else {
-                preconditionFailure("Unable to open the preview favorites suite")
-            }
-            return suite
-        }
-        #endif
-        return .standard
-    }
-
     private func showAll() {
         favoritesOnly = false
         query = ""
@@ -75,8 +61,8 @@ struct ListeningRoom: View {
                 // Keep a single route to the controls; don't stack a tab bar under them.
                 ImmersivePlayer(
                     track: current,
-                    isFavorite: favorites.contains(current),
-                    toggleFavorite: { favorites.toggle(current) },
+                    isFavorite: playback.isFavorite(current),
+                    toggleFavorite: { Task { await playback.toggleFavorite(current) } },
                     backTitle: returnPage.title,
                     close: { page = returnPage },
                     settings: { showingAppearance = true },
@@ -96,6 +82,9 @@ struct ListeningRoom: View {
                 .tint(palette.accent(in: scheme))
             }
         }
+        .onChange(of: playback.canEditLibrary) { allowed in
+            if !allowed { favoritesOnly = false }
+        }
         .onChange(of: page) { selected in
             if selected != .playing { returnPage = selected }
         }
@@ -105,8 +94,8 @@ struct ListeningRoom: View {
             if Self.previewSeed || Self.previewReopen {
                 guard !openedFavoritePreview else { return }
                 openedFavoritePreview = true
-                if !Self.previewReopen, let sample = playback.tracks.first, !favorites.contains(sample) {
-                    favorites.toggle(sample)
+                if !Self.previewReopen, let sample = playback.tracks.first, !playback.isFavorite(sample) {
+                    await playback.toggleFavorite(sample)
                 }
                 favoritesOnly = true
                 page = .library
@@ -150,10 +139,7 @@ struct ListeningRoom: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { url in
             Button("action.remove", role: .destructive) {
-                Task {
-                    await playback.remove(url)
-                    if !playback.tracks.contains(url) { favorites.remove(url) }
-                }
+                Task { await playback.remove(url) }
             }
             Button("action.cancel", role: .cancel) { }
         } message: { url in
@@ -181,7 +167,8 @@ struct ListeningRoom: View {
                     ProgressView("library.loading").surface()
                 } else {
                     if playback.importing { ProgressView("library.importing").surface() }
-                    content()
+                    if !playback.canEditLibrary { Text(AudioProblem.library.message).surface() }
+                    if playback.canEditLibrary || !playback.tracks.isEmpty { content() }
                 }
             }
             .frame(maxWidth: 680)
@@ -232,7 +219,7 @@ struct ListeningRoom: View {
         if playback.tracks.isEmpty {
             empty
         } else {
-            let tracks = favoritesOnly ? playback.tracks.filter { favorites.contains($0) } : playback.tracks
+            let tracks = favoritesOnly ? playback.tracks.filter { playback.isFavorite($0) } : playback.tracks
             let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let results = search.isEmpty ? tracks : tracks.filter {
                 $0.lastPathComponent.localizedCaseInsensitiveContains(search)
@@ -321,7 +308,7 @@ struct ListeningRoom: View {
         .buttonStyle(.borderedProminent)
         .tint(palette.accent(in: .light))
         .controlSize(.large)
-        .disabled(playback.importing)
+        .disabled(playback.importing || !playback.canEditLibrary)
     }
 
     private func start(_ track: URL, in source: [URL]) {
@@ -332,7 +319,7 @@ struct ListeningRoom: View {
     private func trackRow(_ track: URL, source: [URL], inLibrary: Bool) -> some View {
         let isCurrent = track == playback.current
         let isFavoriteRow = inLibrary && favoritesOnly
-        let symbol = !isFavoriteRow && favorites.contains(track) ? "heart.fill" : "music.note"
+        let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : "music.note"
         return HStack(spacing: 12) {
             Button { start(track, in: source) } label: {
                 HStack(spacing: 14) {
@@ -355,16 +342,18 @@ struct ListeningRoom: View {
             .buttonStyle(.plain)
             .accessibilityHint("action.play")
             if isFavoriteRow {
-                Button { favorites.remove(track) } label: {
+                Button { Task { await playback.toggleFavorite(track) } } label: {
                     Image(systemName: "heart.fill").font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("favorites.remove")
+                .disabled(!playback.canEditLibrary)
                 .accessibilityValue(Text(verbatim: track.lastPathComponent))
             } else if inLibrary {
                 Button(role: .destructive) { removal = track } label: {
                     Image(systemName: "trash").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("action.remove")
+                .disabled(!playback.canEditLibrary)
                 .accessibilityValue(Text(verbatim: track.lastPathComponent))
             }
         }
@@ -595,6 +584,7 @@ private struct ImmersivePlayer: View {
                 }
                 .accessibilityLabel(isFavorite ? Text("favorites.remove") : Text("favorites.add"))
                 .accessibilityAddTraits(isFavorite ? .isSelected : [])
+                .disabled(!playback.canEditLibrary)
             }
             if let artist = info.artist {
                 Text(verbatim: artist)
