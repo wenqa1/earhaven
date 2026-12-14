@@ -39,12 +39,26 @@ def main(serial, apk, out):
         sh("wm", "size", f"{width}x{height}")
         sh("settings", "put", "system", "font_scale", str(scale))
 
+    last_ui = b""
+    last_error = ""
+    stage = "preflight"
+    resumed = re.compile(rb"(?:topResumedActivity|mResumedActivity)[^\r\n]*")
+
+    def resumed_package():
+        activities = sh("dumpsys", "activity", "activities")
+        lines = resumed.findall(activities)
+        if not lines:
+            return "unknown"
+        return "earhaven" if any(b"com.earhaven.rebuild/.MainActivity" in line for line in lines) else "other"
+
     def snapshot():
+        nonlocal last_ui
         remote = "/sdcard/eh-native-ui.xml"
         reply = sh("uiautomator", "dump", remote)
         if not re.search(rb"dumped|hierarchy", reply, re.I):
             raise RuntimeError("Fresh UI tree unavailable")
         raw = adb("exec-out", "cat", remote)
+        last_ui = raw[:262_144]
         return raw, list(ET.fromstring(raw).iter("node"))
 
     def box(node):
@@ -61,14 +75,15 @@ def main(serial, apk, out):
         return items
 
     def wait(predicate, reason, seconds=38):
+        nonlocal last_error
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             try:
                 raw, nodes = snapshot()
                 if predicate(nodes):
                     return raw, nodes
-            except (RuntimeError, ET.ParseError, subprocess.SubprocessError):
-                pass
+            except (RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
+                last_error = type(error).__name__
             time.sleep(.6)
         raise RuntimeError(reason)
 
@@ -126,11 +141,26 @@ def main(serial, apk, out):
                 tone(sample, pitch, 120)
                 adb("push", str(sample), dest + "/" + sample.name)
         layout(1280, 900, 1.0)
-        sh("am", "start", "-W", "-n", APP + "/.MainActivity")
+        stage = "launch"
+        launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                    "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
+        (out / "launch.txt").write_bytes(launch[-4096:])
+        if b"Status: ok" not in launch or b"Error:" in launch or b"Exception" in launch:
+            raise RuntimeError("Launcher did not report a successful start")
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            if resumed_package() == "earhaven":
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("App did not become the resumed activity")
+        stage = "open-library"
         click("Library", last=True)
         capture("01-wide-empty", lambda n: find(n, "Choose a track to open the player."))
+        stage = "system-file-picker"
         choose("QA-Tide-A.wav")
         choose("QA-Tide-B.wav")
+        stage = "search-and-play"
         click("Search library")
         sh("input", "text", "QA-Tide")
         wait(lambda n: find(n, "Clear search"), "The real search field did not apply the query")
@@ -162,11 +192,23 @@ def main(serial, apk, out):
         capture("06-wide-returned", wide)
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
-        (out / "FAIL.txt").write_text(str(exc) + "\n")
+        (out / "FAIL.txt").write_text(f"{stage}: {exc}\n", encoding="utf-8")
         try:
-            (out / "failure-only.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            (out / "foreground.txt").write_text(
+                f"{resumed_package()}\nlast-ui-probe: {last_error or 'none'}\n", encoding="utf-8"
+            )
         except (OSError, subprocess.SubprocessError):
             pass
+        if last_ui:
+            (out / "failure-ui.xml").write_bytes(last_ui)
+        for name, args in [
+            ("failure-only.png", ("exec-out", "screencap", "-p")),
+            ("failure-crash.txt", ("logcat", "-b", "crash", "-d", "-t", "70", "-v", "brief")),
+        ]:
+            try:
+                (out / name).write_bytes(adb(*args)[:2_097_152])
+            except (OSError, subprocess.SubprocessError):
+                pass
         raise
 
 
