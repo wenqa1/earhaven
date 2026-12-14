@@ -17,6 +17,8 @@ final class Playback: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published private(set) var loading = true
     @Published private(set) var importing = false
+    @Published private(set) var importStatus: AudioImportBatch?
+    @Published private(set) var stoppingImport = false
     @Published var problem: AudioProblem?
 
     @Published private var queue = PlaybackQueue()
@@ -35,6 +37,7 @@ final class Playback: ObservableObject {
 
     private let library = AudioLibrary()
     private var editingLibrary = false
+    private var importTask: Task<Void, Never>?
     private let player = AVPlayer()
     private var timeToken: Any?
     private var stateToken: AnyCancellable?
@@ -108,22 +111,42 @@ final class Playback: ObservableObject {
         if state.catalog == nil { problem = .library }
     }
 
-    func add(_ url: URL) async -> Bool {
-        guard canEditLibrary, !editingLibrary, !loading else { return false }
+    func beginImport(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard canEditLibrary, !loading else { problem = .library; return }
+        guard !editingLibrary else {
+            if !importing { problem = .busy }
+            return
+        }
         editingLibrary = true
         importing = true
-        defer { importing = false; editingLibrary = false }
-        do {
-            receive(try await library.add(url))
-            return true
-        } catch is CancellationError {
-            return false
-        } catch {
-            let issue = (error as? AudioProblem) ?? .access
-            if case .library = issue { await reload() }
-            problem = issue
-            return false
+        importStatus = AudioImportBatch(total: urls.count)
+        importTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.importing = false
+                self.stoppingImport = false
+                self.editingLibrary = false
+                self.importTask = nil
+            }
+            await AudioImportBatch.run(urls, publish: { self.importStatus = $0 }) { url in
+                do { self.receive(try await self.library.add(url)) }
+                catch let error as AudioProblem where error == .library {
+                    await self.reload()
+                    throw error
+                }
+            }
         }
+    }
+
+    func cancelImport() {
+        guard importing, !stoppingImport else { return }
+        stoppingImport = true
+        importTask?.cancel()
+    }
+
+    func dismissImportResult() {
+        if importStatus?.ending != nil { importStatus = nil }
     }
 
     func toggleFavorite(_ url: URL) async {

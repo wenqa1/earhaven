@@ -81,4 +81,15 @@
     <string name="queue_move_down">Move %1$s down</string>
     <string name="queue_remove">Remove %1$s from the queue</string>
     <string name="error_library_storage">The library could not be opened or saved. Your files were not changed.</string>
+    <string name="import_busy">Another import is in progress.</string>
+    <string name="import_done">Audio import finished.</string>
+    <string name="import_review">See results</string>
+    <string name="import_close">Done</string>
+    <string name="import_results">Import results</string>
+    <string name="import_progress">Processed %1$d of %2$d</string>
+    <string name="import_counts">Added: %1$d · Already in library: %2$d · Failed: %3$d</string>
+    <string name="import_session_count">Of those added, available for this session only: %d</string>
+    <string name="import_limit_count">Skipped because the library is full: %d. Remove a track, then try again.</string>
+    <string name="import_unprocessed_count">Not processed: %d</string>
+    <string name="import_retry_hint">Choose the files that were not added to try again.</string>
 </resources>

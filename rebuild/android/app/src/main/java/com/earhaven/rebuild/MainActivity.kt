@@ -50,10 +50,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppLanguage(player.language) {
                 val fallback = stringResource(R.string.local_audio)
-                val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                    if (uri != null) player.add(uri, fallback)
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                    player.addSelection(uris, fallback)
                 }
                 EarHaven(player) pick@{
+                    if (player.importProgress != null) {
+                        player.notice = R.string.import_busy
+                        return@pick
+                    }
                     player.libraryNotice?.let { blocking ->
                         player.notice = blocking
                         return@pick
@@ -153,6 +157,20 @@ internal class ListeningModel(private val app: Application) {
     private fun trackFor(id: LocalTrackId?) = tracks.firstOrNull { it.id == id }
 
     var notice by mutableStateOf<Int?>(null)
+    var importProgress by mutableStateOf<LocalImportProgress?>(null)
+        private set
+    var importReport by mutableStateOf<LocalImportReport?>(null)
+        private set
+
+    private var importSerial = 0
+    var importAnnouncement by mutableStateOf<Int?>(null)
+        private set
+
+    fun consumeImportAnnouncement(id: Int) {
+        if (importAnnouncement == id) importAnnouncement = null
+    }
+
+    fun clearImportReport() { importReport = null }
     var palette by mutableStateOf(Palette.entries.firstOrNull {
         it.name == preferences.getString("palette", null)
     } ?: Palette.Pine)
@@ -272,48 +290,119 @@ internal class ListeningModel(private val app: Application) {
         savedGlass = glass
     }
 
-    fun add(uri: Uri, fallback: String) {
-        val locator = uri.toString()
-        if (!allowLibraryEdit()) return
-        if (!validLocalAudioReference(locator)) {
-            notice = R.string.error_read
+    fun addSelection(uris: List<Uri>, fallback: String) {
+        if (uris.isEmpty()) return
+        if (importProgress != null) {
+            notice = R.string.import_busy
             return
         }
-        val importWindow = access.window
-        val importEvent = ++interaction
-        val importGeneration = generation
-        scope.launch {
-            libraryWrites.withLock {
-                if (!allowLibraryEdit()) return@withLock
-                val prior = tracks.firstOrNull { it.uri.toString() == locator }
-                if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
-                    notice = R.string.limit
-                    return@withLock
+        if (!allowLibraryEdit()) return
+        if (uris.size == 1) {
+            val importWindow = access.window
+            val importEvent = ++interaction
+            val importGeneration = generation
+            scope.launch {
+                val attempt = importOne(uris.single(), fallback, null)
+                when (attempt.outcome) {
+                    LocalImportOutcome.Capacity -> notice = R.string.limit
+                    LocalImportOutcome.Failed -> notice = R.string.error_read
+                    else -> Unit
                 }
-                val (granted, name) = withContext(Dispatchers.IO) {
-                    val retained = runCatching {
-                        resolver.takePersistableUriPermission(uri, READ)
-                    }.isSuccess
-                    val title = runCatching {
-                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                    }.getOrNull()?.trim()?.take(4096)?.takeIf { it.isNotBlank() }
-                    retained to title
-                }
-                // A read-only temporary grant never downgrades a saved reference.
-                val track = Track(prior?.id ?: LocalTrackId.create(), uri,
-                    name ?: prior?.title ?: fallback, granted || prior?.retained == true)
-                val next = listOf(track) + tracks.filterNot { it.id == track.id }
-                if (track.retained && !persistLibrary(next, favoriteIds)) return@withLock
-                tracks.removeAll { it.id == track.id }
-                tracks.add(0, track)
-                if (inForeground && importWindow == access.window &&
+                val track = attempt.track
+                if (track != null && inForeground && importWindow == access.window &&
                     importEvent == interaction && importGeneration == generation
                 ) {
                     start(track, listOf(track), toggleCurrent = false)
                 }
             }
+            return
         }
+        // Importing multiple tracks does not alter the current playback or queue.
+        val addedIds = mutableSetOf<LocalTrackId>()
+        importReport = null
+        val locators = uris.map { it.toString() }.distinct()
+        importProgress = LocalImportProgress(0, locators.size)
+        scope.launch {
+            try {
+                importReport = runLocalImportBatch(locators, { importProgress = it }) { locator ->
+                    val attempt = importOne(Uri.parse(locator), fallback, addedIds)
+                    if (attempt.outcome == LocalImportOutcome.Added ||
+                        attempt.outcome == LocalImportOutcome.AddedForSession
+                    ) {
+                        attempt.track?.let { addedIds += it.id }
+                    }
+                    attempt.outcome
+                }
+                importAnnouncement = ++importSerial
+            } finally {
+                importProgress = null
+            }
+        }
+    }
+
+    private data class ImportAttempt(val outcome: LocalImportOutcome, val track: Track? = null)
+
+    // Keep picker order for newly added items without moving existing ones.
+    private suspend fun importOne(
+        uri: Uri,
+        fallback: String,
+        batchPrefix: Set<LocalTrackId>?,
+    ): ImportAttempt = libraryWrites.withLock {
+        if (!allowLibraryEdit()) return@withLock ImportAttempt(LocalImportOutcome.StorageBlocked)
+        val locator = uri.toString()
+        if (!validLocalAudioReference(locator)) return@withLock ImportAttempt(LocalImportOutcome.Failed)
+        val index = tracks.indexOfFirst { it.uri.toString() == locator }
+        val prior = tracks.getOrNull(index)
+        if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
+            return@withLock ImportAttempt(LocalImportOutcome.Capacity)
+        }
+        val (granted, name) = withContext(Dispatchers.IO) {
+            if (batchPrefix != null) {
+                val readable = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { true } == true }
+                    .getOrDefault(false)
+                if (!readable) return@withContext null
+            }
+            val title = runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull()?.trim()?.take(4096)?.takeIf { it.isNotBlank() }
+            val alreadyHeld = runCatching {
+                resolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == locator }
+            }.getOrDefault(false)
+            val retained = alreadyHeld || runCatching { resolver.takePersistableUriPermission(uri, READ) }.isSuccess
+            retained to title
+        } ?: return@withLock ImportAttempt(LocalImportOutcome.Failed)
+        // An existing document is never downgraded to a temporary grant.
+        val track = Track(prior?.id ?: LocalTrackId.create(), uri,
+            name ?: prior?.title ?: fallback, granted || prior?.retained == true)
+        val target = when {
+            batchPrefix == null -> 0
+            prior != null -> index
+            else -> tracks.indexOfLast { it.id in batchPrefix } + 1
+        }
+        if (target != index || track != prior) {
+            val next = tracks.toMutableList().apply {
+                if (index >= 0) removeAt(index)
+                add(target, track)
+            }
+            if (track.retained && !persistLibrary(next, favoriteIds)) {
+                // A failed disk commit can have changed the process map. Do not risk
+                // revoking permission used by a recovered snapshot; stop the batch.
+                return@withLock ImportAttempt(LocalImportOutcome.StorageFailed)
+            }
+            if (target == index) {
+                tracks[index] = track
+            } else {
+                if (index >= 0) tracks.removeAt(index)
+                tracks.add(target, track)
+            }
+        }
+        val outcome = when {
+            prior != null -> LocalImportOutcome.Existing
+            track.retained -> LocalImportOutcome.Added
+            else -> LocalImportOutcome.AddedForSession
+        }
+        ImportAttempt(outcome, track)
     }
 
     fun enterForeground() = access.enter()

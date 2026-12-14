@@ -65,6 +65,17 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val snack = remember { SnackbarHostState() }
     val notice = model.notice?.let { stringResource(it) }
     val listState = rememberLazyListState()
+    val importAnnouncement = model.importAnnouncement
+    val importDone = stringResource(R.string.import_done)
+    val importReview = stringResource(R.string.import_review)
+    LaunchedEffect(importAnnouncement) {
+        if (importAnnouncement != null) {
+            val result = snack.showSnackbar(importDone, actionLabel = importReview, withDismissAction = true,
+                duration = SnackbarDuration.Long)
+            model.consumeImportAnnouncement(importAnnouncement)
+            if (result == SnackbarResult.ActionPerformed) section = Section.Library
+        }
+    }
     LaunchedEffect(notice) {
         if (notice != null) {
             snack.showSnackbar(notice)
@@ -171,6 +182,16 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                             }
                         }
                     }
+                    if (section != Section.Settings) model.importProgress?.let { progress ->
+                        item("import-progress") {
+                            Hint(stringResource(R.string.import_progress, progress.processed, progress.total))
+                        }
+                    }
+                    if (section == Section.Library) model.importReport?.let { report ->
+                        item("import-report") {
+                            LocalImportSummary(report) { model.clearImportReport() }
+                        }
+                    }
                     if (section == Section.Settings) {
                         item("settings") { Preferences(model) }
                     } else if (model.libraryNotice != null && tracks.isEmpty()) {
@@ -271,6 +292,23 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
 private fun NavigationSurface(immersive: Boolean, content: @Composable () -> Unit) {
     val width = Modifier.widthIn(max = 600.dp).fillMaxWidth()
     if (immersive) Box(width) { content() } else Panel(width, content)
+}
+
+@Composable
+private fun LocalImportSummary(report: LocalImportReport, close: () -> Unit) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(stringResource(R.string.import_results), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium)
+            Hint(stringResource(R.string.import_counts, report.added, report.existing, report.failed))
+            if (report.sessionOnly > 0) Hint(stringResource(R.string.import_session_count, report.sessionOnly))
+            if (report.capacity > 0) Hint(stringResource(R.string.import_limit_count, report.capacity))
+            if (report.notProcessed > 0) Hint(stringResource(R.string.import_unprocessed_count, report.notProcessed))
+            if (report.failed > 0 && !report.storageBlocked) Hint(stringResource(R.string.import_retry_hint))
+            if (report.storageBlocked) Hint(stringResource(R.string.error_library_storage))
+            TextButton(onClick = close) { Text(stringResource(R.string.import_close)) }
+        }
+    }
 }
 
 @Composable

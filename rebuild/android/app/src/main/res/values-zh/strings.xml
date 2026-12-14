@@ -81,4 +81,15 @@
     <string name="queue_move_down">下移《%1$s》</string>
     <string name="queue_remove">将《%1$s》移出待播队列</string>
     <string name="error_library_storage">无法读取或保存曲库，原始文件未改动。</string>
+    <string name="import_busy">正在导入另一批音频。</string>
+    <string name="import_done">音频处理完成。</string>
+    <string name="import_review">查看结果</string>
+    <string name="import_close">完成</string>
+    <string name="import_results">导入结果</string>
+    <string name="import_progress">已处理 %1$d / %2$d</string>
+    <string name="import_counts">已添加：%1$d · 已在曲库：%2$d · 未能添加：%3$d</string>
+    <string name="import_session_count">其中仅本次可用：%d</string>
+    <string name="import_limit_count">曲库已满，未添加：%d。移除不需要的条目后再试。</string>
+    <string name="import_unprocessed_count">未处理：%d</string>
+    <string name="import_retry_hint">可重新选择未添加的文件再试。</string>
 </resources>

@@ -14,7 +14,7 @@
 "action.clear" = "清空搜索";
 "action.ok" = "好";
 "library.empty" = "从第一首歌开始";
-"library.hint" = "从「文件」选择音频。静听会保存一份副本，离线也能听。";
+"library.hint" = "可从「文件」中选择多首音频。静听会保留副本，离线也能听。";
 "library.search" = "搜索文件名";
 "library.filter" = "音乐库筛选";
 "library.all" = "全部";
@@ -27,7 +27,7 @@
 "library.title" = "本机音乐";
 "library.removing" = "移除这首歌？";
 "library.removeHint" = "只移除静听里的副本，不会删除原文件。";
-"library.importing" = "正在检查音频…";
+"library.importing" = "正在导入音频…";
 "library.loading" = "正在打开音乐库…";
 "player.upNext" = "下一首";
 "queue.title" = "播放队列";
@@ -69,3 +69,12 @@
 "error.playback" = "播放失败，请检查音频文件或换一首歌。";
 "player.active" = "正在播放";
 "player.paused" = "已暂停";
+"import.batch.stop" = "停止导入";
+"import.batch.stopping" = "正在停止，已导入的音频会保留。";
+"import.batch.results" = "导入结果";
+"import.batch.added" = "已导入";
+"import.batch.conflicts" = "同名冲突";
+"import.batch.failed" = "未能导入";
+"import.batch.unprocessed" = "未处理";
+"import.batch.cancelled" = "已停止导入。已导入的音频会保留。";
+"import.batch.busy" = "音乐库正在更新，请稍后重试。";

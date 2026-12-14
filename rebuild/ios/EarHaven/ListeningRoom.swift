@@ -20,6 +20,7 @@ struct ListeningRoom: View {
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var favoritesOnly = false
     @State private var returnPage: Page = .listen
@@ -41,6 +42,8 @@ struct ListeningRoom: View {
 
     #if DEBUG
     @State private var openedFavoritePreview = false
+    @State private var openedImportPreview = false
+    private static let previewImport = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import")
     private static let previewEditor = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue-editor")
     private static let previewQueue = previewEditor || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-queue")
     private static let previewPlayer = previewQueue || ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playing")
@@ -91,7 +94,17 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.previewSeed || Self.previewReopen {
+            if Self.previewImport {
+                guard !openedImportPreview else { return }
+                openedImportPreview = true
+                let inputs = FileManager.default.temporaryDirectory.appendingPathComponent("EarHavenImportPreview", isDirectory: true)
+                let names = ["a/窗边.wav", "b/雨后.wav", "b/窗边.wav", "broken.wav"]
+                let urls = names.map { name in
+                    name.split(separator: "/").reduce(inputs) { $0.appendingPathComponent(String($1)) }
+                }
+                showAll()
+                playback.beginImport(urls)
+            } else if Self.previewSeed || Self.previewReopen {
                 guard !openedFavoritePreview else { return }
                 openedFavoritePreview = true
                 if !Self.previewReopen, let sample = playback.tracks.first, !playback.isFavorite(sample) {
@@ -107,12 +120,10 @@ struct ListeningRoom: View {
             }
         }
         #endif
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio]) { result in
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let url):
-                Task {
-                    if await playback.add(url) { showAll() }
-                }
+            case .success(let urls):
+                playback.beginImport(urls)
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { playback.problem = .access }
             }
@@ -166,7 +177,7 @@ struct ListeningRoom: View {
                 if playback.loading {
                     ProgressView("library.loading").surface()
                 } else {
-                    if playback.importing { ProgressView("library.importing").surface() }
+                    if let status = playback.importStatus { importPanel(status) }
                     if !playback.canEditLibrary { Text(AudioProblem.library.message).surface() }
                     if playback.canEditLibrary || !playback.tracks.isEmpty { content() }
                 }
@@ -178,6 +189,44 @@ struct ListeningRoom: View {
         .scrollDismissesKeyboard(.interactively)
         .background(ThemeBackdrop())
     }
+
+    private func importPanel(_ status: AudioImportBatch) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if status.ending == nil {
+                ProgressView(value: Double(status.processed), total: Double(status.total)) {
+                    Text(playback.stoppingImport ? LocalizedStringKey("import.batch.stopping") : LocalizedStringKey("library.importing"))
+                } currentValueLabel: {
+                    Text(verbatim: "\(importNumber(status.processed)) / \(importNumber(status.total))")
+                }
+                .accessibilityIdentifier("import.batch.progress")
+                Button("import.batch.stop") { playback.cancelImport() }
+                    .disabled(playback.stoppingImport)
+            } else {
+                Text("import.batch.results").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("import.batch.results")
+                LabeledContent("import.batch.added", value: importNumber(status.imported))
+                LabeledContent("import.batch.conflicts", value: importNumber(status.conflicts))
+                LabeledContent("import.batch.failed", value: importNumber(status.failed))
+                if status.unprocessed > 0 {
+                    LabeledContent("import.batch.unprocessed", value: importNumber(status.unprocessed))
+                }
+                if status.ending == .cancelled { Text("import.batch.cancelled").foregroundStyle(.secondary) }
+                if status.ending == .libraryUnavailable { Text(AudioProblem.library.message).foregroundStyle(.secondary) }
+                ForEach(status.issues) { issue in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: issue.fileName).lineLimit(2)
+                        Text(issue.problem.message).foregroundStyle(.secondary)
+                    }
+                    .font(.footnote)
+                }
+                Button("action.done") { playback.dismissImportResult() }
+            }
+        }
+        .surface()
+    }
+
+    private func importNumber(_ count: Int) -> String { count.formatted(.number.locale(locale)) }
 
     @ViewBuilder private var listen: some View {
         if playback.tracks.isEmpty {
@@ -866,6 +915,7 @@ private extension AudioProblem {
         case .format: return "error.format"
         case .library: return "error.library"
         case .playback: return "error.playback"
+        case .busy: return "import.batch.busy"
         }
     }
 }

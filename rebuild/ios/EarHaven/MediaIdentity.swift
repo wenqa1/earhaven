@@ -98,3 +98,52 @@ struct MediaIdentityStore {
         return catalog
     }
 }
+
+extension MediaIdentityStore {
+    // Retain the existing directory name to recover removals left by A03 builds.
+    var pendingCopies: URL { url.appendingPathExtension("pending-removals") }
+
+    /// Only the exact owned UUID-named copy in the private staging directory is eligible.
+    func settlePendingCopy(_ pending: URL, in folder: URL, catalog: MediaCatalog) throws {
+        let files = FileManager.default
+        guard let id = UUID(uuidString: pending.lastPathComponent),
+              pending.standardizedFileURL == pendingCopies.appendingPathComponent(id.uuidString).standardizedFileURL else { return }
+        let values = try pending.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw MediaCatalog.Invalid.catalog }
+        if let entry = catalog.entries.first(where: { $0.id == id }) {
+            guard MediaCatalog.valid(entry.fileName) else { throw MediaCatalog.Invalid.fileName }
+            let destination = folder.appendingPathComponent(entry.fileName)
+            guard !files.fileExists(atPath: destination.path) else { throw MediaCatalog.Invalid.catalog }
+            try files.moveItem(at: pending, to: destination)
+        } else {
+            try files.removeItem(at: pending)
+        }
+    }
+
+    func commitOwnedImport(_ temporary: URL, entry: MediaIdentity, in folder: URL,
+                           before: MediaCatalog, after: MediaCatalog) throws {
+        let files = FileManager.default
+        let pending = pendingCopies.appendingPathComponent(entry.id.uuidString)
+        try files.moveItem(at: temporary, to: pending)
+        do {
+            try Task.checkCancellation()
+            try save(after)
+        } catch {
+            // Keep the staged copy if the attempted write changed the catalog or its
+            // outcome cannot be checked; opening the committed catalog will settle it.
+            if let saved = try? read(), saved == before { try? files.removeItem(at: pending) }
+            throw error
+        }
+        do {
+            try settlePendingCopy(pending, in: folder, catalog: after)
+        } catch {
+            do {
+                try save(before)
+                try? files.removeItem(at: pending)
+            } catch {
+                // Preserve the staged copy for exact recovery against the durable catalog.
+            }
+            throw error
+        }
+    }
+}
