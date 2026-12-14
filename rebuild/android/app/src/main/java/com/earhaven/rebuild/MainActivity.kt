@@ -1,5 +1,6 @@
 package com.earhaven.rebuild
 
+import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,6 +40,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
@@ -65,8 +68,23 @@ class MainActivity : ComponentActivity() {
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                     player.addSelection(uris, fallback)
                 }
-                EarHaven(player) pick@{
-                    if (player.importProgress != null) {
+                val folder = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        result.data?.let { data ->
+                            data.data?.let { tree -> player.previewFolder(tree, data.flags, fallback) }
+                        }
+                    }
+                }
+                EarHaven(player, pickFolder = {
+                    try {
+                        folder.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                        ))
+                    } catch (_: ActivityNotFoundException) {
+                        player.notice = R.string.folder_unavailable
+                    }
+                }) pick@{
+                    if (player.importProgress != null || player.folderCommitting) {
                         player.notice = R.string.import_busy
                         return@pick
                     }
@@ -122,7 +140,11 @@ private fun AppLanguage(language: Language, content: @Composable () -> Unit) {
     )
 }
 
-internal data class Track(val id: LocalTrackId, val uri: Uri, val title: String, val retained: Boolean)
+internal data class Track(
+    val id: LocalTrackId, val uri: Uri, val title: String, val retained: Boolean,
+    val source: LocalAudioSource = LocalAudioSource.Direct(uri.toString()),
+    val readGrant: String = uri.toString(),
+)
 internal data class LocalPlaylistMember(val trackId: LocalTrackId, val track: Track?)
 
 internal const val EFFECT_INTERVALS = 20
@@ -146,6 +168,16 @@ internal class ListeningModel(private val app: Application) {
     private val preferences = app.getSharedPreferences("listening", 0)
     private val library = LocalLibraryStore(app.getSharedPreferences("local-library", 0), preferences)
     private val libraryWrites = Mutex()
+    private var treeLeases = emptyList<LocalTreeLease>()
+    internal data class FolderReview(val tree: Uri, val flags: Int, val preview: FolderPreview)
+    var folderReview by mutableStateOf<FolderReview?>(null)
+        private set
+    var folderScanning by mutableStateOf(false)
+        private set
+    var folderCommitting by mutableStateOf(false)
+        private set
+    private var folderPreviewJob: Job? = null
+
     private val lyricsStore = LocalLyricsStore(File(app.noBackupFilesDir, "lyrics-v1"))
     private var lyricsEditEpoch = 0L
 
@@ -317,12 +349,21 @@ internal class ListeningModel(private val app: Application) {
 
     init {
         scope.launch {
-            val saved = withContext(Dispatchers.IO) { library.read() }
-            if (saved == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                library.read()?.let { saved ->
+                    runCatching {
+                        val rows = saved.tracks.map { materialize(it, saved) }
+                        saved to rows
+                    }.getOrNull()
+                }
+            }
+            if (loaded == null) {
                 libraryBlocked = true
             } else {
-                tracks.addAll(saved.tracks.map { Track(it.id, Uri.parse(it.uri), it.title, true) })
+                val (saved, rows) = loaded
+                tracks.addAll(rows)
                 favoriteIds = saved.favorites
+                treeLeases = saved.trees
             }
             libraryLoading = false
         }
@@ -349,16 +390,146 @@ internal class ListeningModel(private val app: Application) {
         return false
     }
 
-    private suspend fun persistLibrary(rows: List<Track>, favorites: Set<LocalTrackId>): Boolean {
-        val references = rows.filter { it.retained }
-            .map { LocalTrackReference(it.id, it.uri.toString(), it.title) }
-        val snapshot = LocalLibrarySnapshot(references, favorites.intersect(references.map { it.id }.toSet()))
+    private fun materialize(reference: LocalTrackReference, catalog: LocalLibrarySnapshot): Track {
+        val grant = checkNotNull(catalog.requiredReadGrant(reference.source))
+        val uri = when (val source = reference.source) {
+            is LocalAudioSource.Direct -> Uri.parse(source.uri)
+            is LocalAudioSource.TreeChild -> DocumentsContract.buildDocumentUriUsingTree(Uri.parse(grant), source.documentId)
+        }
+        return Track(reference.id, uri, reference.title, true, reference.source, grant)
+    }
+
+    private fun diskCatalog(
+        rows: List<Track>, favorites: Set<LocalTrackId>, availableTrees: List<LocalTreeLease> = treeLeases,
+    ): LocalLibrarySnapshot {
+        val refs = rows.filter { it.retained }.map { LocalTrackReference(it.id, it.source, it.title) }
+        val roots = refs.mapNotNull { (it.source as? LocalAudioSource.TreeChild)?.leaseId }.toSet()
+        return LocalLibrarySnapshot(refs, favorites.intersect(refs.map { it.id }.toSet()), availableTrees.filter { it.id in roots })
+    }
+
+    private suspend fun persistLibrary(rows: List<Track>, favorites: Set<LocalTrackId>): Boolean =
+        persistCatalog(diskCatalog(rows, favorites))
+
+    private suspend fun persistCatalog(snapshot: LocalLibrarySnapshot): Boolean {
         val saved = withContext(Dispatchers.IO) { library.save(snapshot) }
-        if (!saved) {
+        if (saved) treeLeases = snapshot.trees
+        else {
             libraryBlocked = true
             notice = R.string.error_library_storage
         }
         return saved
+    }
+
+    private var folderFallback = "Audio"
+    fun previewFolder(tree: Uri, flags: Int, fallback: String) {
+        if (!allowLibraryEdit() || folderCommitting || importProgress != null) return
+        folderPreviewJob?.cancel()
+        folderFallback = fallback
+        folderReview = null
+        folderScanning = true
+        folderPreviewJob = scope.launch {
+            val result = previewSelectedFolder(resolver, tree)
+            folderReview = FolderReview(tree, flags, result)
+            folderScanning = false
+        }
+    }
+
+    fun dismissFolderReview() {
+        if (folderCommitting) return
+        folderPreviewJob?.cancel()
+        folderScanning = false
+        folderReview = null
+    }
+
+    fun folderCounts(review: FolderReview): Pair<Int, Int> {
+        val lease = treeLeases.firstOrNull { it.readGrantUri == review.tree.toString() }
+        val existing = review.preview.audio.count { entry ->
+            lease?.let { tree -> tracks.any { it.source == LocalAudioSource.TreeChild(tree.id, entry.documentId) } } == true
+        }
+        return existing to (MAX_LOCAL_TRACKS - tracks.size).coerceAtLeast(0)
+    }
+
+    /** A preview only uses transient access; confirmation may obtain exactly one read-only root. */
+    fun isKnownFolder(review: FolderReview): Boolean =
+        treeLeases.any { it.readGrantUri == review.tree.toString() }
+
+    fun confirmFolderReview() {
+        val review = folderReview ?: return
+        if (!inForeground || folderCommitting || importProgress != null) return
+        folderCommitting = true
+        scope.launch {
+            try {
+                libraryWrites.withLock {
+                    if (folderReview !== review || !allowLibraryEdit() || importProgress != null) return@withLock
+                    val root = review.tree.toString()
+                    if (!validLocalTreeGrant(root) || review.preview.ending == FolderPreview.Ending.Unavailable) {
+                        notice = R.string.folder_unavailable
+                        return@withLock
+                    }
+                    val before = diskCatalog(tracks, favoriteIds)
+                    val known = before.findTree(root)
+                    val leaseID = known?.id ?: LocalTreeLeaseId.create()
+                    val existing = before.tracks.mapTo(mutableSetOf()) { it.source }
+                    val chosen = review.preview.audio.map { entry ->
+                        LocalTrackReference(
+                            LocalTrackId.create(), LocalAudioSource.TreeChild(leaseID, entry.documentId),
+                            entry.displayName ?: folderFallback,
+                        )
+                    }.filter { it.source !in existing }
+                    val room = (MAX_LOCAL_TRACKS - tracks.size).coerceAtLeast(0)
+                    val newRefs = chosen.take(room)
+                    if (newRefs.isEmpty() && known == null) {
+                        notice = if (chosen.isNotEmpty()) R.string.limit else R.string.folder_no_new
+                        folderReview = null
+                        return@withLock
+                    }
+                    var writeAttempted = false
+                    val committed = withContext(Dispatchers.IO + NonCancellable) {
+                        fun actualReadGrant(): Boolean? = runCatching {
+                            resolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == root }
+                        }.getOrNull()
+                        val preheld = actualReadGrant() ?: return@withContext null
+                        if (!preheld) {
+                            val readOffered = review.flags and READ != 0
+                            val persistOffered = review.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0
+                            if (!readOffered || !persistOffered) return@withContext null
+                            val taken = runCatching { resolver.takePersistableUriPermission(review.tree, READ) }.isSuccess
+                            if (!taken || actualReadGrant() != true) return@withContext null
+                        }
+                        if (newRefs.isEmpty()) return@withContext before
+                        val owned = known ?: LocalTreeLease(leaseID, root, mayRelease = !preheld)
+                        val next = before.copy(tracks = before.tracks + newRefs,
+                            trees = if (known != null) before.trees else before.trees + owned)
+                        writeAttempted = true
+                        // On a failed or indeterminate disk result leave this exact grant untouched.
+                        if (library.save(next)) next else null
+                    }
+                    if (committed == null) {
+                        if (writeAttempted) {
+                            libraryBlocked = true
+                            notice = R.string.error_library_storage
+                        } else notice = R.string.folder_unavailable
+                        return@withLock
+                    }
+                    treeLeases = committed.trees
+                    if (newRefs.isEmpty()) {
+                        notice = R.string.folder_reconnected
+                        folderReview = null
+                        return@withLock
+                    }
+                    tracks.addAll(newRefs.map { materialize(it, committed) })
+                    importReport = LocalImportReport(
+                        added = newRefs.size,
+                        existing = review.preview.audio.size - chosen.size,
+                        capacity = chosen.size - newRefs.size,
+                    )
+                    importAnnouncement = ++importSerial
+                    folderReview = null
+                }
+            } finally {
+                folderCommitting = false
+            }
+        }
     }
 
     fun choose(value: Palette) {
@@ -407,7 +578,7 @@ internal class ListeningModel(private val app: Application) {
 
     fun addSelection(uris: List<Uri>, fallback: String) {
         if (uris.isEmpty()) return
-        if (importProgress != null) {
+        if (importProgress != null || folderCommitting) {
             notice = R.string.import_busy
             return
         }
@@ -472,7 +643,7 @@ internal class ListeningModel(private val app: Application) {
         if (!allowLibraryEdit()) return@withLock ImportAttempt(LocalImportOutcome.StorageBlocked)
         val locator = uri.toString()
         if (!validLocalAudioReference(locator)) return@withLock ImportAttempt(LocalImportOutcome.Failed)
-        val index = tracks.indexOfFirst { it.uri.toString() == locator }
+        val index = tracks.indexOfFirst { it.source == LocalAudioSource.Direct(locator) }
         val prior = tracks.getOrNull(index)
         if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
             return@withLock ImportAttempt(LocalImportOutcome.Capacity)
@@ -691,7 +862,7 @@ internal class ListeningModel(private val app: Application) {
                 }
                 if (!inForeground || access.window != window || checkpointOffer !== offer || selected != null) return@launch
                 if (readable == null) { checkpointIssue = R.string.resume_unavailable; return@launch }
-                val allowed = tracks.filter { it.retained && it.uri.toString() in readable }.mapTo(mutableSetOf()) { it.id }
+                val allowed = tracks.filter { it.retained && it.readGrant in readable }.mapTo(mutableSetOf()) { it.id }
                 val staged = offer.forAvailable(allowed)
                 if (staged == null) checkpointIssue = R.string.resume_unavailable
                 stagedCheckpoint = staged
@@ -942,9 +1113,9 @@ internal class ListeningModel(private val app: Application) {
             libraryWrites.withLock {
                 if (!allowLibraryEdit()) return@withLock
                 val current = trackFor(track.id) ?: return@withLock
-                val remaining = tracks.filterNot { it.id == current.id }
                 val keptFavorites = favoriteIds - current.id
-                if (current.retained && !persistLibrary(remaining, keptFavorites)) return@withLock
+                val removal = if (current.retained) diskCatalog(tracks, favoriteIds).withoutTrack(current.id) else null
+                if (removal != null && !persistCatalog(removal.snapshot)) return@withLock
                 if (selected?.id == current.id) {
                     cancelSleepTimer()
                     generation++
@@ -955,8 +1126,10 @@ internal class ListeningModel(private val app: Application) {
                 tracks.removeAll { it.id == current.id }
                 forgetTags(current.id)
                 favoriteIds = keptFavorites
-                if (current.retained) withContext(Dispatchers.IO) {
-                    runCatching { resolver.releasePersistableUriPermission(current.uri, READ) }
+                removal?.releaseAfterCommit?.let { grant ->
+                    withContext(Dispatchers.IO) {
+                        runCatching { resolver.releasePersistableUriPermission(Uri.parse(grant), READ) }
+                    }
                 }
             }
         }

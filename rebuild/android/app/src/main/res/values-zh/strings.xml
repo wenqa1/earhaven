@@ -180,4 +180,20 @@
     <string name="playlists_move_up">上移：%s</string>
     <string name="playlists_move_down">下移：%s</string>
     <string name="playlists_changed">歌单已变更，请查看最新顺序再试。</string>
+    <string name="folder_choose_files">选择文件</string>
+    <string name="folder_choose">选择文件夹</string>
+    <string name="folder_scanning">正在查找音频…</string>
+    <string name="folder_review">预览文件夹导入</string>
+    <string name="folder_scope">只检查这个文件夹，不检查子文件夹。不会复制或删除原文件。</string>
+    <string name="folder_found">已找到 %d 个音频文件</string>
+    <string name="folder_existing">此来源已加入 %d 首</string>
+    <string name="folder_capacity">曲库还能添加 %d 首</string>
+    <string name="folder_limited">扫描未完整结束，只显示已找到的文件。</string>
+    <string name="folder_empty">此文件夹没有找到支持的音频。</string>
+    <string name="folder_unavailable">无法使用此文件夹。请换个文件夹，或选择文件。</string>
+    <string name="folder_no_new">没有可新增的音频。</string>
+    <string name="folder_import">导入找到的音频</string>
+    <string name="folder_restore">重新选择原文件夹</string>
+    <string name="folder_reconnect">重新连接文件夹</string>
+    <string name="folder_reconnected">文件夹访问已恢复，可以重新尝试播放。</string>
 </resources>

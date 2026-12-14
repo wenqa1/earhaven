@@ -157,6 +157,7 @@ internal fun NowPlaying(
     state: AudioState,
     toggle: () -> Unit,
     pick: () -> Unit,
+    pickFolder: () -> Unit,
     library: () -> Unit,
     settings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -213,6 +214,11 @@ internal fun NowPlaying(
                             Modifier.padding(vertical = 16.dp),
                             color = Color.White, style = MaterialTheme.typography.bodyMedium,
                         )
+                        if (state.error && track.source is LocalAudioSource.TreeChild) {
+                            TextButton(onClick = pickFolder, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.folder_restore))
+                            }
+                        }
                     } else {
                         SeekBar(track, state, model::seek)
                     }

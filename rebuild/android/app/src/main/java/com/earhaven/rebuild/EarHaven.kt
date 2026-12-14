@@ -57,8 +57,9 @@ private enum class LibraryView(val label: Int) {
 }
 
 @Composable
-internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
+internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Listen) }
+    var importOptions by remember { mutableStateOf(false) }
     var libraryView by rememberSaveable { mutableStateOf(LibraryView.All) }
     var playlistKey by rememberSaveable { mutableStateOf<String?>(null) }
     var sortingPlaylist by rememberSaveable { mutableStateOf(false) }
@@ -175,7 +176,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
         ) { bars ->
             if (playingPage != null) {
                 NowPlaying(
-                    model = model, track = playingPage, state = state, toggle = toggle, pick = pick,
+                    model = model, track = playingPage, state = state, toggle = toggle, pick = pick, pickFolder = pickFolder,
                     library = openLibrary, settings = { section = Section.Settings },
                     modifier = Modifier.fillMaxSize().padding(bars),
                 )
@@ -212,8 +213,17 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                                     style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                             }
                             if (section == Section.Library) {
-                                FilledTonalIconButton(onClick = pick, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Default.Add, stringResource(R.string.add_more))
+                                Box {
+                                    FilledTonalIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Default.Add, stringResource(R.string.add_more))
+                                    }
+                                    DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
+                                            onClick = { importOptions = false; pick() })
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose)) },
+                                            enabled = model.importProgress == null && model.libraryNotice == null && !model.folderCommitting,
+                                            onClick = { importOptions = false; pickFolder() })
+                                    }
                                 }
                             }
                         }
@@ -321,6 +331,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             }
         }
 
+        FolderImportDialogs(model)
         LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null },
             created = { playlistKey = it.value },
             deleted = { id ->

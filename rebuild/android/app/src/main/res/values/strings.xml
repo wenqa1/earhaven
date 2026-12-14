@@ -180,4 +180,20 @@
     <string name="playlists_move_up">Move up: %s</string>
     <string name="playlists_move_down">Move down: %s</string>
     <string name="playlists_changed">This playlist changed. Review the latest order and try again.</string>
+    <string name="folder_choose_files">Choose files</string>
+    <string name="folder_choose">Choose folder</string>
+    <string name="folder_scanning">Finding audio…</string>
+    <string name="folder_review">Review folder import</string>
+    <string name="folder_scope">Checks this folder only, not subfolders. The files stay where they are.</string>
+    <string name="folder_found">Audio files found: %d</string>
+    <string name="folder_existing">Already in this library source: %d</string>
+    <string name="folder_capacity">Available library slots: %d</string>
+    <string name="folder_limited">The scan didn’t finish. Only discovered files are shown.</string>
+    <string name="folder_empty">No supported audio was found in this folder.</string>
+    <string name="folder_unavailable">This folder can’t be used. Choose another folder or pick files instead.</string>
+    <string name="folder_no_new">No new audio was found to import.</string>
+    <string name="folder_import">Import found audio</string>
+    <string name="folder_restore">Choose the original folder again</string>
+    <string name="folder_reconnect">Reconnect this folder</string>
+    <string name="folder_reconnected">Folder access is ready. Try playing the track again.</string>
 </resources>

@@ -51,7 +51,7 @@ class LocalLibraryStoreTest {
         seed("favoriteTrackIds", setOf(original, orphan))
         val saved = checkNotNull(LocalLibraryStore(prefs).read())
         val (first, second) = saved.tracks
-        assertEquals(listOf(original, sameName), saved.tracks.map { it.uri })
+        assertEquals(listOf(original, sameName), saved.tracks.map { it.directUri })
         assertNotEquals(first.id, second.id)
         assertFalse(first.id.value.contains("provider"))
         assertEquals(setOf(first.id), saved.favorites)
@@ -97,7 +97,7 @@ class LocalLibraryStoreTest {
         assertFalse(store.save(LocalLibrarySnapshot()))
         assertEquals(1, commits)
         restart()
-        assertEquals(original, LocalLibraryStore(prefs).read()?.tracks?.single()?.uri)
+        assertEquals(original, LocalLibraryStore(prefs).read()?.tracks?.single()?.directUri)
     }
 
     @Test fun capacityIsPreservedAndDuplicateLocatorsAreRejectedWithoutWrites() {
@@ -114,5 +114,92 @@ class LocalLibraryStoreTest {
         assertNull(LocalLibraryStore(prefs).read())
         assertFalse(LOCAL_LIBRARY_KEY in disk)
         assertEquals(1, commits)
+    }
+
+    @Test fun onlyCommittedFolderActivatesStickyV2AndKeepsV1Identity() {
+        val direct = LocalTrackReference(LocalTrackId.create(), original, "雪.mp3")
+        val initial = LocalLibrarySnapshot(listOf(direct), setOf(direct.id))
+        val store = LocalLibraryStore(prefs)
+        assertTrue(store.save(initial))
+        assertEquals(1, JSONObject(disk[LOCAL_LIBRARY_KEY] as String).getInt("version"))
+        restart()
+        val reopened = LocalLibraryStore(prefs)
+        assertEquals(initial, reopened.read())
+        assertEquals(1, commits)
+        val root = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/primary%3AMusic", true)
+        val child = LocalTrackReference(LocalTrackId.create(), LocalAudioSource.TreeChild(root.id, "primary:Music/雪.mp3"), "雪.mp3")
+        val expected = initial.copy(tracks = listOf(child, direct), favorites = setOf(child.id, direct.id), trees = listOf(root))
+        assertTrue(reopened.save(expected))
+        assertEquals(2, JSONObject(disk[LOCAL_LIBRARY_KEY] as String).getInt("version"))
+        restart()
+        val v2 = LocalLibraryStore(prefs)
+        assertEquals(expected, v2.read())
+        val removed = expected.withoutTrack(child.id)
+        assertEquals(root.readGrantUri, removed.releaseAfterCommit)
+        assertEquals(initial, removed.snapshot)
+        assertTrue(v2.save(removed.snapshot))
+        assertEquals(2, JSONObject(disk[LOCAL_LIBRARY_KEY] as String).getInt("version"))
+        restart()
+        assertEquals(initial, LocalLibraryStore(prefs).read())
+    }
+
+    @Test fun rootPermissionsAreExactAndAdoptedRootsAreNeverReleased() {
+        val tree = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/dir", true)
+        val prior = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/other", false)
+        fun child(lease: LocalTreeLease, doc: String) = LocalTrackReference(
+            LocalTrackId.create(), LocalAudioSource.TreeChild(lease.id, doc), "same.mp3")
+        val one = child(tree, "opaque/X")
+        val two = child(tree, "opaque/Y")
+        val elsewhere = child(prior, "opaque/X")
+        val direct = LocalTrackReference(LocalTrackId.create(), original, "same.mp3")
+        val state = LocalLibrarySnapshot(listOf(one, two, elsewhere, direct), setOf(one.id), listOf(tree, prior))
+        assertTrue(LocalLibraryStore(prefs).save(state))
+        assertEquals(setOf(one.id, two.id), state.retainedIdsWithReadGrants(setOf(tree.readGrantUri)))
+        assertEquals(setOf(elsewhere.id, direct.id), state.retainedIdsWithReadGrants(setOf(prior.readGrantUri, original)))
+        assertTrue(state.retainedIdsWithReadGrants(setOf(tree.readGrantUri + "/document/opaque%2FX")).isEmpty())
+        assertEquals(setOf(one.id), state.favorites)
+        assertEquals(one.id, state.findSource(LocalAudioSource.TreeChild(checkNotNull(state.findTree(tree.readGrantUri)).id, "opaque/X"))?.id)
+        assertEquals(elsewhere.id, state.findSource(LocalAudioSource.TreeChild(prior.id, "opaque/X"))?.id)
+        assertNull(state.withoutTrack(one.id).releaseAfterCommit)
+        assertEquals(tree.readGrantUri, state.withoutTrack(one.id).snapshot.withoutTrack(two.id).releaseAfterCommit)
+        assertNull(state.withoutTrack(elsewhere.id).releaseAfterCommit)
+        assertNull(state.findTree("content://provider.two/tree/dir"))
+    }
+
+    @Test fun undeclaredOrUnusedRootsAndUnknownDiskFieldsDoNotOverwrite() {
+        val store = LocalLibraryStore(prefs)
+        val root = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/e%2FF", true)
+        val direct = LocalTrackReference(LocalTrackId.create(), original, "direct")
+        assertTrue(store.save(LocalLibrarySnapshot(listOf(direct))))
+        val before = disk[LOCAL_LIBRARY_KEY]
+        val child = LocalTrackReference(LocalTrackId.create(), LocalAudioSource.TreeChild(root.id, "Z"), "folder")
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(child))))
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(direct), trees = listOf(root))))
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(child), trees = listOf(root.copy(readGrantUri = root.readGrantUri + "/document/Z")))))
+        assertEquals(before, disk[LOCAL_LIBRARY_KEY])
+        val unknown = JSONObject(before as String).put("unknown", true).toString()
+        seed(LOCAL_LIBRARY_KEY, unknown)
+        val blocked = LocalLibraryStore(prefs)
+        assertFalse(blocked.save(LocalLibrarySnapshot()))
+        assertNull(blocked.read())
+        assertEquals(unknown, disk[LOCAL_LIBRARY_KEY])
+    }
+
+    @Test fun failedV2WriteCannotEraseConfirmedV1IdentityOrFavorite() {
+        val direct = LocalTrackReference(LocalTrackId.create(), original, "source")
+        val v1 = LocalLibrarySnapshot(listOf(direct), setOf(direct.id))
+        val store = LocalLibraryStore(prefs)
+        assertTrue(store.save(v1))
+        val before = disk[LOCAL_LIBRARY_KEY]
+        val root = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/root", true)
+        val child = LocalTrackReference(LocalTrackId.create(), LocalAudioSource.TreeChild(root.id, "one"), "child")
+        failCommit = true
+        assertFalse(store.save(v1.copy(tracks = v1.tracks + child, trees = listOf(root))))
+        assertNotEquals(before, memory[LOCAL_LIBRARY_KEY])
+        assertNull(store.read())
+        assertEquals(before, disk[LOCAL_LIBRARY_KEY])
+        restart()
+        failCommit = false
+        assertEquals(v1, LocalLibraryStore(prefs).read())
     }
 }
