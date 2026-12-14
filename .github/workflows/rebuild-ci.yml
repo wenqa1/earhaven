@@ -40,9 +40,21 @@ jobs:
           python3 -B -m unittest discover -s qa
       - name: Build a disposable debug package and run checks
         working-directory: rebuild/android
-        run: >-
-          bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain
-          :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--no-daemon --no-parallel --max-workers=2 --console=plain
+            :app:assembleDebug :app:testDebugUnitTest :app:lintDebug)
+          trace="$(mktemp "$RUNNER_TEMP/earhaven-gradle.XXXXXX")"
+          trap 'rm -f "$trace"' EXIT
+          if bash ./gradlew "${args[@]}" 2>&1 | tee "$trace"; then exit 0; fi
+          # A fresh hosted runner sometimes cannot resolve the published Kotlin marker.
+          # Retry that exact pre-compilation failure once; do not retry tests or lint.
+          missing="Plugin [id: 'org.jetbrains.kotlin.android', version: '2.5.0', apply: false] was not found"
+          if ! grep -Fq "$missing" "$trace" || grep -q '^> Task :app:' "$trace"; then exit 1; fi
+          echo "::warning::Retrying Kotlin plugin resolution once on unchanged versions."
+          sleep 8
+          bash ./gradlew --refresh-dependencies "${args[@]}"
       - name: Require native Android library regressions
         run: >-
           python3 -B rebuild/ci/check_migration_junit.py
@@ -157,7 +169,7 @@ jobs:
           python3 -B rebuild/ci/check_background.py ios
           "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app/Info.plist"
       - name: Capture the new app on a clean iPhone simulator
-        if: ${{ !cancelled() && steps.ios_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ios-capture]') }}
         id: capture
         timeout-minutes: 17
         continue-on-error: true
