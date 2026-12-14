@@ -90,7 +90,20 @@ def main(serial, apk, out):
     def click(label, package=APP, last=False, area=lambda b: True):
         _, nodes = wait(lambda n: find(n, label, package, area), "Could not find " + label)
         boxes = find(nodes, label, package, area)
-        x, y, right, bottom = max(boxes, key=lambda b: b[3]) if last else boxes[0]
+        bounds = max(boxes, key=lambda b: b[3]) if last else boxes[0]
+        node = next(n for n in nodes if box(n) == bounds and n.get("package") == package
+                    and label in (n.get("text"), n.get("content-desc")))
+        parents = {child: parent for parent in nodes for child in parent}
+        for _ in range(8):
+            if node.get("clickable") == "true":
+                if target := box(node):
+                    if target[2] > target[0] and target[3] > target[1]:
+                        bounds = target
+                break
+            node = parents.get(node)
+            if node is None or node.get("package") != package:
+                break
+        x, y, right, bottom = bounds
         sh("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
     def picker(nodes):
@@ -103,10 +116,20 @@ def main(serial, apk, out):
         pkg = picker(nodes)
         if not find(nodes, filename, pkg):
             if not find(nodes, FIXTURE, pkg):
-                if not find(nodes, "Downloads", pkg):
+                if not find(nodes, "Open from", pkg):
                     click("Show roots", pkg)
-                click("Downloads", pkg)
+                product = sh("getprop", "ro.product.model").decode().strip()
+                if not product:
+                    raise RuntimeError("No disposable device storage label")
+                wait(lambda n: find(n, "Open from", pkg) and find(n, product, pkg),
+                     "Actual device-storage root was not offered")
+                click(product, pkg)
+                wait(lambda n: not find(n, "Open from", pkg) and find(n, "Download", pkg),
+                     "DocumentsUI did not open device storage")
+                click("Download", pkg)
+                wait(lambda n: find(n, FIXTURE, pkg), "Fixture folder is not visible in device Download")
             click(FIXTURE, pkg)
+            wait(lambda n: find(n, filename, pkg), "Fixture WAV is not visible through DocumentsUI")
         click(filename, pkg)
         _, nodes = wait(lambda n: not picker(n) or find(n, "Open", pkg),
                         "Selecting the file did not finish or display Open")
