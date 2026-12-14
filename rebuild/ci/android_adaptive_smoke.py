@@ -140,7 +140,7 @@ def main(serial, apk, out):
              "Imported file did not appear")
 
     def capture(stage, expectation):
-        raw, _ = wait(expectation, "Missing UI state for " + stage)
+        raw, nodes = wait(expectation, "Missing UI state for " + stage)
         png = adb("exec-out", "screencap", "-p")
         if not png.startswith(PNG):
             raise RuntimeError("Native capture unavailable")
@@ -149,6 +149,7 @@ def main(serial, apk, out):
         (out / (stage + ".config")).write_bytes(
             sh("wm", "size") + sh("wm", "density") + sh("settings", "get", "system", "font_scale")
         )
+        return nodes
 
     def tag_checked(nodes, name):
         parents = {child: parent for parent in nodes for child in parent}
@@ -187,6 +188,82 @@ def main(serial, apk, out):
         wait(lambda n: tag_checked(n, "QuietQA") is False, "Second track's membership changed unexpectedly")
         click("Done")
         (out / "TAG-PASS.txt").write_text("Tag created and assigned through the native UI. Survived force-stop; other track unchanged.\n")
+
+    def sleep_proof(title, upcoming):
+        nonlocal stage
+
+        def field(nodes, value):
+            return next((n for n in nodes if n.get("package") == APP and
+                         n.get("class") == "android.widget.EditText" and n.get("text") == value and
+                         any(child.get("text") == "Minutes" for child in n.iter("node"))), None)
+
+        def draft(nodes, value, enabled):
+            # Compose's TextView stays enabled even when the actual clickable parent is disabled.
+            return (field(nodes, value) is not None and find(nodes, "No timer set") and
+                    not find(nodes, "Turn off timer") and any(
+                        n.get("package") == APP and n.get("clickable") == "true" and
+                        n.get("enabled") == enabled and any(c.get("text") == "Start timer" for c in n)
+                        for n in nodes))
+
+        def clock(nodes, prefix="", suffix=""):
+            return next((60 * int(m[1]) + int(m[2]) for n in nodes if n.get("package") == APP
+                         and (m := re.fullmatch(prefix + r"([0-2]):([0-5]\d)" + suffix, n.get("text", "")))), -1)
+
+        def player(nodes, playing):
+            labels = ("Now playing", "Pause") if playing else ("Paused", "Play")
+            pos, left = clock(nodes), clock(nodes, "−")
+            return (all(find(nodes, t) for t in (*labels, title, "Up next: " + upcoming + ".wav")) and
+                    pos > 0 and left > 0 and 119 <= pos + left <= 120)
+
+        def focus(nodes, value):
+            x, y, right, bottom = box(field(nodes, value))
+            sh("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+
+        stage = "sleep-invalid-181"
+        sh("settings", "put", "system", "screen_off_timeout", "180000")
+        click("Sleep timer")
+        _, nodes = wait(lambda n: field(n, "") is not None, "Missing custom minutes field")
+        focus(nodes, "")
+        sh("input", "text", "181")
+        sh("input", "keyevent", "66")  # IME Done may hide the keyboard but must not arm a timer.
+        invalid = capture("08-sleep-181-disabled", lambda n: draft(n, "181", "false"))
+        stage = "sleep-valid-1"
+        focus(invalid, "181")
+        sh("input", "keyevent", "123", "67", "67", "66")  # Move to end, delete twice, Done.
+        capture("09-sleep-1-enabled", lambda n: draft(n, "1", "true"))
+        stage = "sleep-start"
+        click("Start timer")
+        started = time.monotonic()
+        armed = capture("10-sleep-armed", lambda n: player(n, True) and 42 <= clock(n, suffix=" remaining") <= 60)
+        if abs(clock(armed, suffix=" remaining") + time.monotonic() - started - 60) > 4:
+            raise RuntimeError("Initial countdown disagrees with a one-minute timer")
+        target = clock(armed) + clock(armed, suffix=" remaining")
+        if not 60 <= target < 118:
+            raise RuntimeError("Insufficient playback before fixture EOF to prove timer expiry")
+        stage = "sleep-counting"
+        time.sleep(max(0, started + 50 - time.monotonic()))
+        near = capture("11-sleep-counting", lambda n: player(n, True) and 1 <= clock(n, suffix=" remaining") <= 11)
+        if clock(near) <= clock(armed) or abs(clock(near) + clock(near, suffix=" remaining") - target) > 3:
+            raise RuntimeError("Transport and countdown did not advance together")
+        stage = "sleep-expiry"
+        time.sleep(max(0, started + 60 - time.monotonic()))
+
+        def stopped(n):
+            return (player(n, False) and any(x.get("package") == APP and x.get("text") == "Sleep timer" for x in n)
+                    and clock(n, suffix=" remaining") == -1 and abs(clock(n) - target) <= 3)
+
+        expired = capture("12-sleep-paused", stopped)
+        elapsed = time.monotonic() - started
+        if elapsed > 75:
+            raise RuntimeError("Pause not confirmed within 75s of Start")
+        stage = "sleep-stays-paused"
+        time.sleep(3)
+        capture("13-sleep-held", lambda n: stopped(n) and clock(n) == clock(expired))
+        (out / "SLEEP-PASS.txt").write_text(
+            f"Native custom 181 disabled, 1 enabled and explicitly started. {title} (120s) at "
+            f"{clock(armed)}s -> {clock(near)}s -> {clock(expired)}s paused, observed +{elapsed:.1f}s. "
+            f"Countdown {clock(armed, suffix=' remaining')}s -> {clock(near, suffix=' remaining')}s -> off. "
+            "Foreground emulator UI only; no sound or lock-screen assertion.\n")
 
     try:
         (out / "target.txt").write_bytes(sh("getprop", "ro.build.version.sdk") + sh("getprop", "ro.build.id"))
@@ -246,6 +323,9 @@ def main(serial, apk, out):
         click("Open player", area=right)
         capture("03-explicit-full-player", lambda n: find(n, "Minimize to library")
                 and not any(find(n, tab) for tab in ("Listen", "Library", "Settings")))
+        if os.environ.get("EARHAVEN_ANDROID_SLEEP_PROOF") == "true":
+            sleep_proof(first, second)
+            stage = "return-from-player"
         click("Minimize to library")
         wait(wide, "Returned Library lost the filtered queue")
         def narrow(n):
