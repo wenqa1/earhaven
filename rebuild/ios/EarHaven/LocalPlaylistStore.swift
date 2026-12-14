@@ -8,10 +8,21 @@ struct LocalPlaylist: Codable, Equatable, Identifiable {
     func availableMembers(in available: Set<UUID>) -> [UUID] {
         members.filter { available.contains($0) }
     }
+
+    func neighbor(of member: UUID, direction: PlaylistMoveDirection) -> UUID? {
+        guard let from = members.firstIndex(of: member) else { return nil }
+        let to = from + direction.offset
+        return members.indices.contains(to) ? members[to] : nil
+    }
 }
 
 enum PlaylistProblem: Error, Equatable {
-    case invalidName, duplicateName, listLimit, memberLimit, unavailable, storage, busy
+    case invalidName, duplicateName, listLimit, memberLimit, unavailable, storage, busy, changed
+}
+
+enum PlaylistMoveDirection: Equatable {
+    case up, down
+    var offset: Int { self == .up ? -1 : 1 }
 }
 
 enum PlaylistEdit {
@@ -19,6 +30,8 @@ enum PlaylistEdit {
     case rename(UUID, String)
     case add(UUID, UUID)
     case remove(UUID, UUID)
+    case move(UUID, member: UUID, expectedNeighbor: UUID, direction: PlaylistMoveDirection)
+    case delete(UUID, confirmedName: String)
 }
 
 struct PlaylistSnapshot: Codable, Equatable {
@@ -85,6 +98,17 @@ struct PlaylistSnapshot: Codable, Equatable {
         case .remove(let id, let track):
             let index = try index(of: id)
             playlists[index].members.removeAll { $0 == track }
+        case .move(let id, let member, let expectedNeighbor, let direction):
+            let index = try index(of: id)
+            guard let from = playlists[index].members.firstIndex(of: member) else { throw PlaylistProblem.unavailable }
+            let to = from + direction.offset
+            guard playlists[index].members.indices.contains(to),
+                  playlists[index].members[to] == expectedNeighbor else { throw PlaylistProblem.changed }
+            playlists[index].members.swapAt(from, to)
+        case .delete(let id, let confirmedName):
+            let index = try index(of: id)
+            guard Data(playlists[index].name.utf8) == Data(confirmedName.utf8) else { throw PlaylistProblem.changed }
+            playlists.remove(at: index)
         }
     }
 

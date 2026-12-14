@@ -18,7 +18,7 @@ internal value class LocalPlaylistId private constructor(val value: String) {
 }
 
 internal data class LocalPlaylist(val id: LocalPlaylistId, val name: String, val trackIds: List<LocalTrackId> = emptyList())
-internal enum class LocalPlaylistIssue { InvalidName, DuplicateName, Limit, MissingPlaylist, TrackNotSaved, AlreadyMember, Storage }
+internal enum class LocalPlaylistIssue { InvalidName, DuplicateName, Limit, MissingPlaylist, TrackNotSaved, AlreadyMember, Storage, Changed }
 internal sealed interface LocalPlaylistEdit {
     data class Accepted(val playlists: List<LocalPlaylist>, val id: LocalPlaylistId) : LocalPlaylistEdit
     data class Rejected(val issue: LocalPlaylistIssue) : LocalPlaylistEdit
@@ -75,6 +75,28 @@ internal object LocalPlaylistRules {
     fun remove(rows: List<LocalPlaylist>, id: LocalPlaylistId, track: LocalTrackId): LocalPlaylistEdit {
         val original = rows.firstOrNull { it.id == id } ?: return reject(LocalPlaylistIssue.MissingPlaylist)
         return replace(rows, original.copy(trackIds = original.trackIds - track))
+    }
+
+    fun move(
+        rows: List<LocalPlaylist>, id: LocalPlaylistId, member: LocalTrackId,
+        expectedNeighbor: LocalTrackId, direction: Int,
+    ): LocalPlaylistEdit {
+        val original = rows.firstOrNull { it.id == id } ?: return reject(LocalPlaylistIssue.MissingPlaylist)
+        if (direction != -1 && direction != 1) return reject(LocalPlaylistIssue.Changed)
+        val from = original.trackIds.indexOf(member)
+        if (from < 0) return reject(LocalPlaylistIssue.Changed)
+        val to = from + direction
+        if (original.trackIds.getOrNull(to) != expectedNeighbor) return reject(LocalPlaylistIssue.Changed)
+        val order = original.trackIds.toMutableList()
+        order[to] = member
+        order[from] = expectedNeighbor
+        return replace(rows, original.copy(trackIds = order))
+    }
+
+    fun delete(rows: List<LocalPlaylist>, id: LocalPlaylistId, confirmedName: String): LocalPlaylistEdit {
+        val existing = rows.firstOrNull { it.id == id } ?: return reject(LocalPlaylistIssue.MissingPlaylist)
+        if (existing.name != confirmedName) return reject(LocalPlaylistIssue.Changed)
+        return LocalPlaylistEdit.Accepted(rows.filterNot { it.id == id }, id)
     }
 
     private fun replace(rows: List<LocalPlaylist>, playlist: LocalPlaylist) = LocalPlaylistEdit.Accepted(

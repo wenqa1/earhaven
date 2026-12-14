@@ -48,6 +48,38 @@ enum LocalPlaylistStoreSanity {
         let unchanged = try Data(contentsOf: source)
         precondition(unchanged == original)
 
+        let parked = UUID()
+        _ = try store.update(.add(one.id, parked), availableIDs: [parked])
+        _ = try store.update(.add(one.id, a), availableIDs: available)
+        let beforeMove = try store.load()
+        let playingSnapshot = beforeMove.playlists[0].availableMembers(in: available)
+        precondition(beforeMove.playlists[0].members == [b, parked, a] && playingSnapshot == [b, a])
+        let moved = try store.update(.move(one.id, member: b, expectedNeighbor: parked, direction: .down))
+        precondition(moved.playlists[0].members == [parked, b, a] && moved.playlists[1].members == [a])
+        let durable = try Data(contentsOf: store.url)
+        reject(.changed) { _ = try store.update(.move(one.id, member: b, expectedNeighbor: parked, direction: .down)) }
+        reject(.changed) { _ = try store.update(.move(one.id, member: parked, expectedNeighbor: b, direction: .up)) }
+        reject(.unavailable) { _ = try store.update(.move(two.id, member: b, expectedNeighbor: a, direction: .up)) }
+        let unchangedAfterStale = try Data(contentsOf: store.url)
+        precondition(unchangedAfterStale == durable)
+        _ = try store.update(.move(one.id, member: a, expectedNeighbor: b, direction: .up))
+        let movedParked = try store.update(.move(one.id, member: parked, expectedNeighbor: a, direction: .down))
+        precondition(movedParked.playlists[0].members == [a, parked, b])
+        precondition(movedParked.playlists[0].availableMembers(in: available) == [a, b] && playingSnapshot == [b, a])
+        let oldName = movedParked.playlists[0].name
+        _ = try store.update(.rename(one.id, "新名称"))
+        let beforeRejectedDelete = try Data(contentsOf: store.url)
+        reject(.changed) { _ = try store.update(.delete(one.id, confirmedName: oldName)) }
+        let afterRejectedDelete = try Data(contentsOf: store.url)
+        precondition(afterRejectedDelete == beforeRejectedDelete)
+        _ = try store.update(.delete(one.id, confirmedName: "新名称"))
+        let afterDelete = try LocalPlaylistStore(url: store.url).load()
+        precondition(afterDelete.playlists.count == 1 && afterDelete.playlists[0].id == two.id &&
+                     afterDelete.playlists[0].members == [a] && playingSnapshot == [b, a])
+        reject(.unavailable) { _ = try store.update(.delete(one.id, confirmedName: "新名称")) }
+        let sourceAfter = try Data(contentsOf: source)
+        precondition(sourceAfter == original)
+
         var limit = PlaylistSnapshot()
         for index in 0..<PlaylistSnapshot.maxLists { try limit.apply(.create("Set \(index)"), availableIDs: []) }
         reject(.listLimit) { try limit.apply(.create("Extra"), availableIDs: []) }

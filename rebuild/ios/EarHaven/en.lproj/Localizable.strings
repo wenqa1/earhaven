@@ -162,3 +162,13 @@
 "localLyrics.follow" = "Back to current line";
 "localLyrics.temporary" = "Save this audio to your library before adding lyrics.";
 "localLyrics.confirm_replace" = "Replace the saved lyrics for this track? The original file is kept.";
+
+"playlists.delete_title" = "Delete this playlist?";
+"playlists.delete" = "Delete playlist";
+"playlists.delete_message %@" = "Only “%@” is removed. Your tracks, favorites, and current queue stay as they are.";
+"playlists.reorder" = "Reorder tracks";
+"playlists.reorder_hint" = "Moves save immediately. The current queue won’t change.";
+"playlists.move_up" = "Move up";
+"playlists.move_down" = "Move down";
+"playlists.more" = "More";
+"playlists.changed" = "This playlist changed. Review the latest order and try again.";

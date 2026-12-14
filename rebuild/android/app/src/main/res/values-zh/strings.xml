@@ -172,4 +172,12 @@
     <string name="local_lyrics_follow">回到当前句</string>
     <string name="local_lyrics_temporary">请先把音频添加到音乐库，再关联歌词。</string>
     <string name="local_lyrics_confirm_replace">更换这首歌的已保存歌词？原歌词文件不会删除。</string>
+    <string name="playlists_delete_title">删除这个歌单？</string>
+    <string name="playlists_delete">删除歌单</string>
+    <string name="playlists_delete_message">只删除“%s”。歌曲、收藏和正在播放的队列会保留。</string>
+    <string name="playlists_reorder">调整顺序</string>
+    <string name="playlists_reorder_hint">移动会即时保存，不改变正在播放的队列。</string>
+    <string name="playlists_move_up">上移：%s</string>
+    <string name="playlists_move_down">下移：%s</string>
+    <string name="playlists_changed">歌单已变更，请查看最新顺序再试。</string>
 </resources>

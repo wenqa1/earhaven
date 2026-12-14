@@ -7,6 +7,8 @@ import SwiftUI
     @State private var naming: PlaylistNameRequest?
     @State private var choosingTracks = false
     @State private var issue: PlaylistProblem?
+    @State private var reorderingPlaylist: UUID?
+    @State private var pendingDelete: LocalPlaylist?
 
     init(selection: Binding<UUID?>, play: @escaping (URL, [URL]) -> Void) {
         _selection = selection
@@ -67,6 +69,20 @@ import SwiftUI
         .sheet(isPresented: $choosingTracks) {
             if let selection { PlaylistTrackPicker(playlistID: selection) }
         }
+        .onChange(of: selection) { _ in reorderingPlaylist = nil }
+        .confirmationDialog("playlists.delete_title", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible, presenting: pendingDelete) { target in
+            Button("playlists.delete", role: .destructive) {
+                Task {
+                    let result = await playback.changePlaylists(.delete(target.id, confirmedName: target.name))
+                    issue = result
+                    if result == nil, selection == target.id { selection = nil }
+                }
+            }
+            .accessibilityIdentifier("playlists.confirmDelete")
+            Button("action.cancel", role: .cancel) {}
+        } message: { target in Text("playlists.delete_message \(target.name)") }
         .alert("error.title", isPresented: Binding(
             get: { issue != nil }, set: { if !$0 { issue = nil } }
         ), presenting: issue) { _ in
@@ -76,50 +92,72 @@ import SwiftUI
 
     @ViewBuilder private func detail(_ list: LocalPlaylist) -> some View {
         let tracks = playback.playlistTracks(list)
-        let availableIDs = Set(tracks.compactMap { playback.playlistTrackID($0) })
-        let unavailable = list.members.filter { !availableIDs.contains($0) }
+        let byID = Dictionary(tracks.compactMap { file -> (UUID, URL)? in
+            playback.playlistTrackID(file).map { ($0, file) }
+        }, uniquingKeysWith: { first, _ in first })
+        let missing = list.members.count - byID.count
+        let sorting = reorderingPlaylist == list.id
         Button { selection = nil } label: { Label("playlists.back", systemImage: "chevron.backward") }
         Text(verbatim: list.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
-        ViewThatFits(in: .horizontal) {
-            HStack { actions(list, tracks: tracks) }
-            VStack(alignment: .leading) { actions(list, tracks: tracks) }
-        }
-        if list.members.isEmpty {
-            Text("playlists.empty_detail").foregroundStyle(.secondary).surface()
-        }
-        ForEach(tracks, id: \.self) { file in
-            HStack {
-                Button { play(file, tracks) } label: {
-                    PlaylistTrackLabel(file: file).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityHint("action.play")
-                if let member = playback.playlistTrackID(file) {
-                    let name = playback.libraryTags(for: file).displayTitle(for: file)
-                    removeButton(member, from: list)
-                        .accessibilityLabel(Text("playlists.remove_track \(name) \(list.name)"))
-                }
+        if sorting {
+            Button("action.done") { reorderingPlaylist = nil }.buttonStyle(.borderedProminent)
+            Text("playlists.reorder_hint").foregroundStyle(.secondary)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack { actions(list, tracks: tracks) }
+                VStack(alignment: .leading) { actions(list, tracks: tracks) }
             }
-            .surface()
         }
-        if !unavailable.isEmpty {
-            Text("playlists.unavailable_count \(unavailable.count)").font(.subheadline).foregroundStyle(.secondary)
-            ForEach(unavailable, id: \.self) { member in
+        if list.members.isEmpty { Text("playlists.empty_detail").foregroundStyle(.secondary).surface() }
+        if missing > 0 { Text("playlists.unavailable_count \(missing)").font(.subheadline).foregroundStyle(.secondary) }
+        ForEach(list.members, id: \.self) { member in
+            let file = byID[member]
+            if sorting {
+                HStack(spacing: 4) {
+                    trackName(file).frame(maxWidth: .infinity, alignment: .leading)
+                    moveButton(member, from: list, direction: .up, file: file)
+                    moveButton(member, from: list, direction: .down, file: file)
+                }
+                .surface()
+            } else {
                 HStack {
-                    Text("playlists.unavailable_track").foregroundStyle(.secondary)
-                    Spacer()
-                    removeButton(member, from: list).accessibilityLabel("playlists.remove")
+                    if let file {
+                        Button { play(file, tracks) } label: {
+                            PlaylistTrackLabel(file: file).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityHint("action.play")
+                    } else {
+                        trackName(nil).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button { Task { issue = await playback.changePlaylists(.remove(list.id, member)) } } label: {
+                        Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).disabled(!canEdit)
+                    .accessibilityLabel(Text("playlists.remove") + Text(verbatim: ", ") + trackName(file))
                 }
                 .surface()
             }
         }
     }
 
-    private func removeButton(_ member: UUID, from list: LocalPlaylist) -> some View {
-        Button {
-            Task { issue = await playback.changePlaylists(.remove(list.id, member)) }
-        } label: { Image(systemName: "minus.circle").frame(width: 44, height: 44) }
-        .buttonStyle(.plain).disabled(!canEdit)
+    private func trackName(_ file: URL?) -> Text {
+        if let file { return Text(verbatim: playback.libraryTags(for: file).displayTitle(for: file)) }
+        return Text("playlists.unavailable_track")
+    }
+
+    private func moveButton(_ member: UUID, from list: LocalPlaylist, direction: PlaylistMoveDirection, file: URL?) -> some View {
+        let expected = list.neighbor(of: member, direction: direction)
+        let up = direction == .up
+        return Button {
+            guard let expected else { return }
+            Task { issue = await playback.changePlaylists(.move(list.id, member: member, expectedNeighbor: expected, direction: direction)) }
+        } label: {
+            Image(systemName: up ? "arrow.up" : "arrow.down").frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain).disabled(!canEdit || expected == nil)
+        .accessibilityLabel((up ? Text("playlists.move_up") : Text("playlists.move_down")) + Text(verbatim: ", ") + trackName(file))
+        .accessibilityIdentifier(up ? "playlists.moveUp" : "playlists.moveDown")
     }
 
     @ViewBuilder private func actions(_ list: LocalPlaylist, tracks: [URL]) -> some View {
@@ -130,8 +168,15 @@ import SwiftUI
         Button("playlists.add", action: { choosingTracks = true })
             .buttonStyle(.bordered).disabled(!canEdit || !playback.canEditLibrary)
             .accessibilityIdentifier("playlists.add")
-        Button("playlists.rename", action: { naming = PlaylistNameRequest(list: list) })
-            .buttonStyle(.bordered).disabled(!canEdit)
+        Button("playlists.reorder") { reorderingPlaylist = list.id }
+            .buttonStyle(.bordered).disabled(!canEdit || list.members.count < 2)
+            .accessibilityIdentifier("playlists.reorder")
+        Menu {
+            Button("playlists.rename") { naming = PlaylistNameRequest(list: list) }
+            Button("playlists.delete", role: .destructive) { pendingDelete = list }
+                .accessibilityIdentifier("playlists.delete")
+        } label: { Label("playlists.more", systemImage: "ellipsis.circle") }
+        .buttonStyle(.bordered).disabled(!canEdit)
     }
 }
 
@@ -255,6 +300,7 @@ private extension PlaylistProblem {
         case .unavailable: return "playlists.unavailable_track"
         case .storage: return "playlists.cannot_save"
         case .busy: return "playlists.busy"
+        case .changed: return "playlists.changed"
         }
     }
 }

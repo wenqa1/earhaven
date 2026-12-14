@@ -106,4 +106,41 @@ class LocalPlaylistStoreTest {
         assertEquals(LocalPlaylistEdit.Rejected(LocalPlaylistIssue.Limit),
             LocalPlaylistRules.add(listOf(full), full.id, LocalTrackId.create(), retained = true))
     }
+
+    @Test fun movingAcrossParkedMemberCannotApplyAStaleIndexOrChangeActiveSnapshot() {
+        val a = LocalTrackId.create()
+        val parked = LocalTrackId.create()
+        val b = LocalTrackId.create()
+        val x = LocalPlaylist(LocalPlaylistId.create(), "Ordered", listOf(a, parked, b))
+        val y = LocalPlaylist(LocalPlaylistId.create(), "Shared", listOf(a, b))
+        val active = checkNotNull(PlaybackQueue.from(listOf(a, b), a))
+        val rows = listOf(x, y)
+        val moved = LocalPlaylistRules.move(rows, x.id, a, parked, 1) as LocalPlaylistEdit.Accepted
+        assertEquals(listOf(parked, a, b), moved.playlists[0].trackIds)
+        assertEquals(y, moved.playlists[1])
+        assertEquals(b, active.next)
+        assertEquals(LocalPlaylistEdit.Rejected(LocalPlaylistIssue.Changed),
+            LocalPlaylistRules.move(moved.playlists, x.id, a, parked, 1))
+        assertEquals(LocalPlaylistEdit.Rejected(LocalPlaylistIssue.Changed),
+            LocalPlaylistRules.move(moved.playlists, x.id, parked, a, -1))
+        val store = LocalPlaylistStore(prefs)
+        assertTrue(store.save(moved.playlists))
+        assertEquals(moved.playlists, LocalPlaylistStore(prefs).read())
+    }
+
+    @Test fun deletingRequiresConfirmedNameAndNeverRemovesOtherMemberships() {
+        val a = LocalTrackId.create()
+        val x = LocalPlaylist(LocalPlaylistId.create(), "Old name", listOf(a))
+        val y = LocalPlaylist(LocalPlaylistId.create(), "Shared", listOf(a))
+        val active = checkNotNull(PlaybackQueue.from(listOf(a), a))
+        val renamed = LocalPlaylistRules.rename(listOf(x, y), x.id, "New name") as LocalPlaylistEdit.Accepted
+        assertEquals(LocalPlaylistEdit.Rejected(LocalPlaylistIssue.Changed),
+            LocalPlaylistRules.delete(renamed.playlists, x.id, "Old name"))
+        val deleted = LocalPlaylistRules.delete(renamed.playlists, x.id, "New name") as LocalPlaylistEdit.Accepted
+        assertEquals(listOf(y), deleted.playlists)
+        val store = LocalPlaylistStore(prefs)
+        assertTrue(store.save(deleted.playlists))
+        assertEquals(listOf(y), LocalPlaylistStore(prefs).read())
+        assertEquals(a, active.current)
+    }
 }

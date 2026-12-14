@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.*
@@ -20,13 +22,16 @@ import androidx.compose.ui.unit.dp
 internal sealed interface LocalPlaylistDialog {
     data class Name(val id: LocalPlaylistId?) : LocalPlaylistDialog
     data class Add(val id: LocalPlaylistId) : LocalPlaylistDialog
+    data class Delete(val id: LocalPlaylistId, val confirmedName: String) : LocalPlaylistDialog
 }
 
 internal fun LazyListScope.localPlaylistItems(
     model: ListeningModel,
     id: LocalPlaylistId?,
+    sorting: Boolean,
     open: (LocalPlaylistId) -> Unit,
     back: () -> Unit,
+    sort: (Boolean) -> Unit,
     dialog: (LocalPlaylistDialog) -> Unit,
     play: (LocalPlaylistId, LocalTrackId?) -> Unit,
 ) {
@@ -62,18 +67,29 @@ internal fun LazyListScope.localPlaylistItems(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = back) { Text(stringResource(R.string.playlists_back)) }
             Text(list.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            if (members.any { it.track != null }) {
-                Button(onClick = { play(list.id, null) }) {
-                    Icon(Icons.Default.PlayArrow, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.play))
+            if (sorting) {
+                Button(onClick = { sort(false) }) { Text(stringResource(R.string.playlists_done)) }
+                Text(stringResource(R.string.playlists_reorder_hint))
+            } else {
+                if (members.any { it.track != null }) {
+                    Button(onClick = { play(list.id, null) }) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.play))
+                    }
                 }
-            }
-            OutlinedButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Add(list.id)) }) {
-                Text(stringResource(R.string.playlists_add))
-            }
-            TextButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Name(list.id)) }) {
-                Text(stringResource(R.string.playlists_rename))
+                OutlinedButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Add(list.id)) }) {
+                    Text(stringResource(R.string.playlists_add))
+                }
+                TextButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Name(list.id)) }) {
+                    Text(stringResource(R.string.playlists_rename))
+                }
+                TextButton(enabled = status == null && members.size > 1, onClick = { sort(true) }) {
+                    Text(stringResource(R.string.playlists_reorder))
+                }
+                TextButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Delete(list.id, list.name)) }) {
+                    Text(stringResource(R.string.playlists_delete), color = MaterialTheme.colorScheme.error)
+                }
             }
             val unavailable = members.count { it.track == null }
             if (unavailable > 0) Text(stringResource(R.string.playlists_unavailable_count, unavailable))
@@ -85,6 +101,26 @@ internal fun LazyListScope.localPlaylistItems(
         val title = if (track == null) stringResource(R.string.playlists_unavailable_track) else model.displayTitle(track)
         Panel(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (sorting) {
+                    Text(title, Modifier.weight(1f).padding(10.dp))
+                    val index = list.trackIds.indexOf(member.trackId)
+                    for (direction in listOf(-1, 1)) {
+                        val expected = list.trackIds.getOrNull(index + direction).takeIf { index >= 0 }
+                        IconButton(enabled = status == null && expected != null, onClick = {
+                            expected?.let {
+                                model.movePlaylistMember(list.id, member.trackId, it, direction) { _, issue ->
+                                    if (issue != null) model.notice = playlistIssueString(issue)
+                                }
+                            }
+                        }) {
+                            Icon(
+                                if (direction < 0) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                stringResource(if (direction < 0) R.string.playlists_move_up else R.string.playlists_move_down, title),
+                            )
+                        }
+                    }
+                    return@Row
+                }
                 if (track == null) {
                     Text(title, Modifier.weight(1f).padding(10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
@@ -115,6 +151,7 @@ internal fun LocalPlaylistDialogs(
     dialog: LocalPlaylistDialog?,
     close: () -> Unit,
     created: (LocalPlaylistId) -> Unit,
+    deleted: (LocalPlaylistId) -> Unit,
 ) {
     when (dialog) {
         is LocalPlaylistDialog.Name -> key(dialog.id?.value) {
@@ -122,6 +159,33 @@ internal fun LocalPlaylistDialogs(
             if (dialog.id == null || row != null) PlaylistNameDialog(model, row, close, created)
         }
         is LocalPlaylistDialog.Add -> key(dialog.id.value) { PlaylistAddDialog(model, dialog.id, close) }
+        is LocalPlaylistDialog.Delete -> {
+            var saving by remember(dialog.id) { mutableStateOf(false) }
+            var issue by remember(dialog.id) { mutableStateOf<LocalPlaylistIssue?>(null) }
+            AlertDialog(
+                onDismissRequest = { if (!saving) close() },
+                title = { Text(stringResource(R.string.playlists_delete_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.playlists_delete_message, dialog.confirmedName))
+                        issue?.let { Text(stringResource(playlistIssueString(it)), color = MaterialTheme.colorScheme.error) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !saving && model.playlistNotice == null, onClick = {
+                        saving = true
+                        model.deletePlaylist(dialog.id, dialog.confirmedName) { id, error ->
+                            saving = false
+                            issue = error
+                            if (id != null) { deleted(id); close() }
+                        }
+                    }) { Text(stringResource(R.string.playlists_delete), color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = close, enabled = !saving) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
         null -> Unit
     }
 }
@@ -205,4 +269,5 @@ private fun playlistIssueString(issue: LocalPlaylistIssue): Int = when (issue) {
     LocalPlaylistIssue.TrackNotSaved -> R.string.playlists_session_only
     LocalPlaylistIssue.AlreadyMember -> R.string.playlists_added
     LocalPlaylistIssue.Storage -> R.string.playlists_cannot_save
+    LocalPlaylistIssue.Changed -> R.string.playlists_changed
 }

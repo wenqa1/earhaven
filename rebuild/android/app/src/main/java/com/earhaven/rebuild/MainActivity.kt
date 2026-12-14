@@ -806,6 +806,14 @@ internal class ListeningModel(private val app: Application) {
     fun removePlaylistTrack(id: LocalPlaylistId, track: LocalTrackId, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
         editPlaylists(result) { LocalPlaylistRules.remove(playlists, id, track) }
 
+    fun movePlaylistMember(
+        id: LocalPlaylistId, member: LocalTrackId, expectedNeighbor: LocalTrackId, direction: Int,
+        result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit,
+    ) = editPlaylists(result) { LocalPlaylistRules.move(playlists, id, member, expectedNeighbor, direction) }
+
+    fun deletePlaylist(id: LocalPlaylistId, name: String, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =
+        editPlaylists(result) { LocalPlaylistRules.delete(playlists, id, name) }
+
     private fun editPlaylists(result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit, mutation: () -> LocalPlaylistEdit) {
         scope.launch {
             libraryWrites.withLock {

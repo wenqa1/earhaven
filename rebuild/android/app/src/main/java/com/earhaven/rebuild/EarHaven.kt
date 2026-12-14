@@ -61,6 +61,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(Section.Listen) }
     var libraryView by rememberSaveable { mutableStateOf(LibraryView.All) }
     var playlistKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var sortingPlaylist by rememberSaveable { mutableStateOf(false) }
     val playlistId = playlistKey?.let { LocalPlaylistId.parse(it) }
     var playlistDialog by remember { mutableStateOf<LocalPlaylistDialog?>(null) }
     var removal by remember { mutableStateOf<Track?>(null) }
@@ -110,6 +111,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     BackHandler(enabled = section != Section.Listen || (playingPage != null && model.activePlaylistOrigin != null)) {
         when {
             section == Section.Listen -> openLibrary()
+            section == Section.Library && libraryView == LibraryView.Playlists && sortingPlaylist -> sortingPlaylist = false
             section == Section.Library && libraryView == LibraryView.Playlists && playlistId != null -> playlistKey = null
             else -> section = Section.Listen
         }
@@ -238,9 +240,10 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                         item("settings") { Preferences(model) }
                     } else if (browsingPlaylists) {
                         localPlaylistItems(
-                            model, playlistId,
-                            open = { playlistKey = it.value }, back = { playlistKey = null },
-                            dialog = { playlistDialog = it },
+                            model, playlistId, sortingPlaylist,
+                            open = { playlistKey = it.value; sortingPlaylist = false },
+                            back = { playlistKey = null; sortingPlaylist = false },
+                            sort = { sortingPlaylist = it }, dialog = { playlistDialog = it },
                             play = { id, from -> if (model.startPlaylist(id, from)) section = Section.Listen },
                         )
                     } else if (model.libraryNotice != null && tracks.isEmpty()) {
@@ -318,7 +321,11 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
             }
         }
 
-        LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null }, created = { playlistKey = it.value })
+        LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null },
+            created = { playlistKey = it.value },
+            deleted = { id ->
+                if (playlistKey == id.value) { playlistKey = null; sortingPlaylist = false }
+            })
         removal?.let { track ->
             AlertDialog(
                 onDismissRequest = { removal = null },

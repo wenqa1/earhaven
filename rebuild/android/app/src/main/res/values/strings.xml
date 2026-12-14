@@ -172,4 +172,12 @@
     <string name="local_lyrics_follow">Back to current line</string>
     <string name="local_lyrics_temporary">Save this audio to your library before adding lyrics.</string>
     <string name="local_lyrics_confirm_replace">Replace the saved lyrics for this track? The original file is kept.</string>
+    <string name="playlists_delete_title">Delete this playlist?</string>
+    <string name="playlists_delete">Delete playlist</string>
+    <string name="playlists_delete_message">Only “%s” is removed. Your tracks, favorites, and current queue stay as they are.</string>
+    <string name="playlists_reorder">Reorder tracks</string>
+    <string name="playlists_reorder_hint">Moves save immediately. The current queue won’t change.</string>
+    <string name="playlists_move_up">Move up: %s</string>
+    <string name="playlists_move_down">Move down: %s</string>
+    <string name="playlists_changed">This playlist changed. Review the latest order and try again.</string>
 </resources>
