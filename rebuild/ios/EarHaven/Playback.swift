@@ -426,6 +426,15 @@ final class Playback: ObservableObject {
         }
     }
 
+    func readUserTags(for trackID: UUID) async throws -> LocalTagSnapshot {
+        try await library.readUserTags(for: trackID)
+    }
+
+    func editUserTags(_ edit: LocalTagEdit, for trackID: UUID) async throws -> LocalTagChange {
+        // No collection refresh, AVPlayer update or queue/checkpoint side effect.
+        try await library.editUserTags(edit, for: trackID)
+    }
+
     func startLibraryTags() {
         guard !shouldIndexTags else { return }
         shouldIndexTags = true

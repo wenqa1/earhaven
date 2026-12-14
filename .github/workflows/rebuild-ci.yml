@@ -160,7 +160,7 @@ jobs:
           /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/03-untagged.wav" "$fixture/plain.m4a"
           python3 -B rebuild/ci/tag_probe_audio.py "$fixture"
           xcrun swiftc -swift-version 5 -parse-as-library \
-            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,LocalLyrics,LocalLyricsStore,AudioLibrary}.swift \
+            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,LocalLyrics,LocalLyricsStore,LocalUserTagEdits,LocalUserTagStore,AudioLibrary}.swift \
             rebuild/ios/Tests/LibraryNativeTagsSanity.swift -o "$RUNNER_TEMP/eh-native-tags"
           "$RUNNER_TEMP/eh-native-tags" "$fixture/01-encoded.m4a" "$fixture/02-encoded.m4a" "$fixture/03-untagged.wav"
           echo "EARHAVEN_TAG_PROBE_FIXTURES=$fixture" >> "$GITHUB_ENV"
@@ -175,6 +175,12 @@ jobs:
             rebuild/ios/EarHaven/{LocalPlaylistStore,LocalUserTagEdits,LocalUserTagStore}.swift \
             rebuild/ios/Tests/LocalUserTagStoreSanity.swift -o "$RUNNER_TEMP/eh-local-tags"
           "$RUNNER_TEMP/eh-local-tags"
+      - name: Check actual AudioLibrary user-tag binding on private synthetic fixtures
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,LocalLyrics,LocalLyricsStore,LocalUserTagEdits,LocalUserTagStore,AudioLibrary}.swift \
+            rebuild/ios/Tests/AudioLibraryUserTagsSanity.swift -o "$RUNNER_TEMP/eh-tag-actor"
+          "$RUNNER_TEMP/eh-tag-actor"
       - name: Check monotonic sleep timer rules with native Swift
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/SleepTimer.swift \

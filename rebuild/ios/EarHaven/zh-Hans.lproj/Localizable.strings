@@ -208,3 +208,24 @@
 "sourcesFixture.redirect" = "来源要求重定向，已停止读取。";
 "sourcesFixture.invalid" = "无法解析目录内容。";
 "sourcesFixture.limit" = "目录响应超过读取上限。";
+
+"localUserTags.track_actions" = "曲目操作";
+"localUserTags.title" = "编辑标签";
+"localUserTags.private_hint" = "标签用于整理本机曲库，不会修改音频文件或原有元数据。";
+"localUserTags.memberships" = "这首曲目的标签";
+"localUserTags.empty" = "还没有标签。先新建一个，再为这首曲目选中它。";
+"localUserTags.loading" = "正在读取标签…";
+"localUserTags.new" = "新建标签";
+"localUserTags.rename" = "重命名标签";
+"localUserTags.rename_label" = "重命名 %@";
+"localUserTags.name" = "标签名称";
+"localUserTags.save" = "保存标签";
+"localUserTags.included" = "已应用到这首曲目";
+"localUserTags.excluded" = "未应用到这首曲目";
+"localUserTags.membership_hint" = "为这首曲目添加或取消此标签。";
+"localUserTags.invalid_name" = "请输入 1 至 80 字的名称，不要换行。";
+"localUserTags.duplicate_name" = "已有同名标签。";
+"localUserTags.capacity" = "标签数或已整理曲目数已达上限。";
+"localUserTags.track_missing" = "这首曲目已无法编辑。关闭此页面后，重新选择曲目。";
+"localUserTags.changed" = "这个标签已发生变化。请关闭并重新打开标签页面。";
+"localUserTags.storage" = "标签读取或保存失败。暂不可编辑，应用不会自动重置标签。重启应用后可再试。";

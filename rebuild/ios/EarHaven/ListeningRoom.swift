@@ -43,6 +43,7 @@ struct ListeningRoom: View {
     @State private var showingSleepTimer = false
     @State private var showingPlaybackMode = false
     @State private var showingLyrics = false
+    @State private var editingUserTags: LocalUserTagTarget?
     #if DEBUG
     @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
     #else
@@ -351,6 +352,11 @@ struct ListeningRoom: View {
         }
         .sheet(isPresented: $showingLyrics) {
             LocalLyricsSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingUserTags) { target in
+            LocalUserTagsView(target: target)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -745,20 +751,29 @@ struct ListeningRoom: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("action.play")
-            if isFavoriteRow {
-                Button { Task { await playback.toggleFavorite(track) } } label: {
-                    Image(systemName: "heart.fill").font(.title3).frame(width: 44, height: 44)
+            if inLibrary {
+                Menu {
+                    if let id = playback.playlistTrackID(track) {
+                        Button { editingUserTags = LocalUserTagTarget(id: id, title: displayTitle) } label: {
+                            Label("localUserTags.title", systemImage: "tag")
+                        }
+                    }
+                    if isFavoriteRow {
+                        Button { Task { await playback.toggleFavorite(track) } } label: {
+                            Label("favorites.remove", systemImage: "heart.slash")
+                        }
+                    } else {
+                        Button(role: .destructive) { removal = track } label: {
+                            Label("action.remove", systemImage: "trash")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("favorites.remove")
+                .accessibilityLabel("localUserTags.track_actions")
+                .accessibilityValue(Text(verbatim: displayTitle))
                 .disabled(!playback.canEditLibrary)
-                .accessibilityValue(Text(verbatim: track.lastPathComponent))
-            } else if inLibrary {
-                Button(role: .destructive) { removal = track } label: {
-                    Image(systemName: "trash").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("action.remove")
-                .disabled(!playback.canEditLibrary)
-                .accessibilityValue(Text(verbatim: track.lastPathComponent))
             }
         }
         .surface()

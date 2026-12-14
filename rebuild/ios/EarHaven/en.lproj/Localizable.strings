@@ -208,3 +208,24 @@
 "sourcesFixture.redirect" = "The source requested a redirect. It wasn’t followed.";
 "sourcesFixture.invalid" = "The directory response couldn’t be read.";
 "sourcesFixture.limit" = "The response exceeds the reading limit.";
+
+"localUserTags.track_actions" = "Track actions";
+"localUserTags.title" = "Edit tags";
+"localUserTags.private_hint" = "Tags organize your library on this device. They don’t change audio files or their original metadata.";
+"localUserTags.memberships" = "Tags for this track";
+"localUserTags.empty" = "No tags yet. Create a tag, then select it for this track.";
+"localUserTags.loading" = "Loading tags…";
+"localUserTags.new" = "New tag";
+"localUserTags.rename" = "Rename tag";
+"localUserTags.rename_label" = "Rename %@";
+"localUserTags.name" = "Tag name";
+"localUserTags.save" = "Save tag";
+"localUserTags.included" = "Applied to this track";
+"localUserTags.excluded" = "Not applied to this track";
+"localUserTags.membership_hint" = "Changes whether this track has the tag.";
+"localUserTags.invalid_name" = "Enter a name with 1 to 80 characters, without line breaks.";
+"localUserTags.duplicate_name" = "A tag with this name already exists.";
+"localUserTags.capacity" = "The tag or tagged-track limit has been reached.";
+"localUserTags.track_missing" = "This track is no longer available for editing. Close this sheet and select a track again.";
+"localUserTags.changed" = "This tag has changed. Close this sheet and open it again.";
+"localUserTags.storage" = "Tags couldn’t be saved or loaded. Editing is disabled. EarHaven won’t reset tags automatically. Restart the app before trying again.";

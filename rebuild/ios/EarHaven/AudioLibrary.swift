@@ -15,6 +15,12 @@ actor AudioLibrary {
     }
 
     private let files = FileManager.default
+    private let applicationSupport: URL?
+    private var userTagStores: [URL: LocalUserTagStore] = [:]
+
+    init(applicationSupport: URL? = nil) {
+        self.applicationSupport = applicationSupport
+    }
 
     // A selected file must not redirect playback to the network or another file.
     static func localAsset(_ url: URL) -> AVURLAsset {
@@ -45,8 +51,8 @@ actor AudioLibrary {
     }
 
     private func folder() throws -> URL {
-        let base = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                 appropriateFor: nil, create: true)
+        let base = try applicationSupport ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                        appropriateFor: nil, create: true)
         var name = "Audio"
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-import") {
@@ -324,6 +330,35 @@ actor AudioLibrary {
             available = []
         }
         return try playlistStore().update(edit, availableIDs: available)
+    }
+
+    private func userTagContext(for trackID: UUID) throws -> (LocalUserTagStore, Set<UUID>) {
+        let catalogStore = store(in: try folder())
+        let catalog = try catalogStore.read()
+        guard let catalog, catalog.entries.contains(where: { $0.id == trackID }) else {
+            throw LocalTagIssue.trackNotRetained
+        }
+        let tags: LocalUserTagStore
+        if let existing = userTagStores[catalogStore.url] { tags = existing }
+        else {
+            tags = LocalUserTagStore(catalogURL: catalogStore.url)
+            userTagStores[catalogStore.url] = tags
+        }
+        return (tags, Set(catalog.entries.map(\.id)))
+    }
+
+    func readUserTags(for trackID: UUID) throws -> LocalTagSnapshot {
+        let (tags, _) = try userTagContext(for: trackID)
+        return try tags.load()
+    }
+
+    /// This UI's authority is one retained UUID. It cannot reuse another sheet's selection.
+    func editUserTags(_ edit: LocalTagEdit, for trackID: UUID) throws -> LocalTagChange {
+        if case .setMembership(_, let selected, _) = edit, selected != [trackID] {
+            throw LocalTagIssue.trackNotRetained
+        }
+        let (tags, retained) = try userTagContext(for: trackID)
+        return try tags.edit(edit, retained: retained)
     }
 
     func toggleFavorite(_ url: URL) throws -> ViewState {

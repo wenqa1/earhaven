@@ -83,7 +83,8 @@ struct MediaIdentityStore {
         try data.write(to: url, options: .atomic)
     }
 
-    private func read() throws -> MediaCatalog? {
+    /// Reads the durable catalog without migration, recovery or a write.
+    func read() throws -> MediaCatalog? {
         let attributes: [FileAttributeKey: Any]
         do {
             attributes = try FileManager.default.attributesOfItem(atPath: url.path)
