@@ -56,6 +56,9 @@ struct ListeningRoom: View {
     @State private var openedSleepPreview = false
     @State private var openedResumePreview = false
     @State private var openedLyricsPreview = false
+    @State private var openedIPadLibraryPreview = false
+    private static let iPadLibraryPreview = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-ipad-library")
+    private static let iPadFixtureNames = ["01-夜航来信.wav", "02-夜航回响.wav"]
     private static let seedLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-lyrics")
     private static let previewLyrics = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-lyrics")
     private static func noteLyricPreview(_ phase: String) {
@@ -128,7 +131,17 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.seedLyrics || Self.previewLyrics {
+            if Self.iPadLibraryPreview {
+                guard !openedIPadLibraryPreview, playback.tracks.map(\.lastPathComponent) == Self.iPadFixtureNames,
+                      let track = playback.tracks.first, FileManager.default.fileExists(atPath:
+                        FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-ipad-proof-enabled").path
+                      ) else { return }
+                openedIPadLibraryPreview = true
+                showAll()
+                query = "夜航"
+                playback.play(track, in: playback.tracks)
+                playback.pause()
+            } else if Self.seedLyrics || Self.previewLyrics {
                 guard !openedLyricsPreview else { return }
                 guard playback.tracks.count == 1, let file = playback.tracks.first,
                       let trackID = playback.playlistTrackID(file) else {
@@ -597,6 +610,17 @@ struct ListeningRoom: View {
                         Text(verbatim: playback.libraryTags(for: next).displayTitle(for: next))
                             .font(.subheadline).lineLimit(2)
                     }.accessibilityElement(children: .combine)
+                    #if DEBUG
+                    .task(id: next) {
+                        guard Self.iPadLibraryPreview, page == .library,
+                              playback.current == track, !playback.playing, query == "夜航",
+                              track.lastPathComponent == Self.iPadFixtureNames[0],
+                              next.lastPathComponent == Self.iPadFixtureNames[1] else { return }
+                        // The actual next-track view is mounted only in the wide library pane.
+                        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-ipad-library-pane-verified")
+                        try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                    }
+                    #endif
                 }
                 Button { page = .playing } label: {
                     Label("library.openPlayer", systemImage: "arrow.up.right")

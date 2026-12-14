@@ -238,6 +238,21 @@ jobs:
           path: ${{ runner.temp }}/eh-focused-lyric-evidence/
           if-no-files-found: warn
           retention-days: 2
+      - name: Capture the actual wide library on an isolated iPad simulator
+        if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ipad-preview]') }}
+        timeout-minutes: 10
+        run: >-
+          bash rebuild/ci/ios_ipad_library_smoke.sh
+          "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app"
+          "$RUNNER_TEMP/eh-ipad-library-evidence"
+      - name: Save iPad library evidence (no app binary)
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[ipad-preview]') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ipad-library-native
+          path: ${{ runner.temp }}/eh-ipad-library-evidence/
+          if-no-files-found: warn
+          retention-days: 2
       - name: Capture the new app on a clean iPhone simulator
         if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ios-capture]') && !contains(github.event.head_commit.message, '[ios-lyric-focus]') }}
         id: capture
