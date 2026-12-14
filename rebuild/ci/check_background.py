@@ -14,6 +14,17 @@ def check_android(xml):
     root = ET.fromstring(xml)
     if root.tag != "manifest" or root.get("package") != BUNDLE:
         raise SystemExit("Unexpected APK package")
+    offline_forbidden = {
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_LOCAL_NETWORK",
+    }
+    network_permissions = {
+        tag.get(ANDROID + "name") for tag in root
+        if tag.tag in ("uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m")
+    } & offline_forbidden
+    if network_permissions:
+        raise SystemExit("Offline rebuild APK unexpectedly requests network access: " + ", ".join(sorted(network_permissions)))
     permissions = [
         tag for tag in root if tag.tag in ("uses-permission", "uses-permission-sdk-23")
         and tag.get(ANDROID + "name", "").startswith("android.permission.FOREGROUND_SERVICE")
@@ -39,7 +50,7 @@ def check_android(xml):
             is_audio = False
         if not is_audio:
             raise SystemExit(f"Expected exactly mediaPlayback, got {kind!r}")
-    print("APK: private mediaPlayback service and both foreground-service permissions verified.")
+    print("APK: private mediaPlayback service, both foreground-service permissions and offline network policy verified.")
 
 
 def check_ios(path):
