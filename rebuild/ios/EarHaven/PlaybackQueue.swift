@@ -58,3 +58,72 @@ struct PlaybackQueue {
         return nil
     }
 }
+
+enum PlaybackOrderMode: String, CaseIterable { case inOrder, repeatOne, repeatQueue, shuffle }
+
+enum NaturalQueueStep: Equatable {
+    case advance(URL), replay(URL), exhausted, blocked
+
+    var track: URL? {
+        switch self {
+        case .advance(let file), .replay(let file): return file
+        case .exhausted, .blocked: return nil
+        }
+    }
+}
+
+extension PlaybackQueue {
+    /// Only call after confirming natural completion and giving sleep/interruptions priority.
+    func naturalStep(after current: URL?, mode: PlaybackOrderMode, excluding unavailable: Set<URL> = []) -> NaturalQueueStep {
+        guard let current, let index = entries.firstIndex(of: current) else { return .blocked }
+        if mode == .repeatOne && !unavailable.contains(current) { return .replay(current) }
+        if let next = neighbor(of: current, by: 1, excluding: unavailable) { return .advance(next) }
+        if mode == .repeatQueue, let first = entries.first(where: { !unavailable.contains($0) }) {
+            return first == current ? .replay(current) : .advance(first)
+        }
+        if unavailable.contains(current) || entries.indices.contains(index + 1) { return .blocked }
+        return .exhausted
+    }
+
+    func manualNeighbor(of current: URL?, direction: Int, mode: PlaybackOrderMode,
+                        excluding unavailable: Set<URL> = []) -> URL? {
+        guard direction == -1 || direction == 1, let current, entries.contains(current) else { return nil }
+        if let adjacent = neighbor(of: current, by: direction, excluding: unavailable) { return adjacent }
+        guard mode == .repeatQueue else { return nil }
+        let canSelect: (URL) -> Bool = { $0 != current && !unavailable.contains($0) }
+        return direction == 1 ? entries.first(where: canSelect) : entries.last(where: canSelect)
+    }
+
+    /// Leave the current item, earlier history and unavailable slots unchanged.
+    mutating func shuffleUpcoming(after current: URL?, seed: UInt64, excluding unavailable: Set<URL> = []) {
+        let slots = future(after: current).filter { !unavailable.contains(entries[$0]) }
+        guard slots.count > 1 else { return }
+        var shuffled = slots.map { entries[$0] }
+        var random = QueueShuffleRandom(state: seed)
+        for i in stride(from: shuffled.count - 1, through: 1, by: -1) {
+            shuffled.swapAt(i, random.index(below: i + 1))
+        }
+        for (index, url) in zip(slots, shuffled) { entries[index] = url }
+    }
+}
+
+private struct QueueShuffleRandom {
+    var state: UInt64
+
+    private mutating func next() -> UInt64 {
+        state = state &+ 0x9e3779b97f4a7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+        z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+        return z ^ (z >> 31)
+    }
+
+    mutating func index(below count: Int) -> Int {
+        let bound = UInt64(count)
+        let threshold = (UInt64.zero &- bound) % bound
+        while true {
+            let value = next()
+            if value >= threshold { return Int(value % bound) }
+        }
+    }
+}

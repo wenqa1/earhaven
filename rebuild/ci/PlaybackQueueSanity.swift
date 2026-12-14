@@ -75,6 +75,37 @@ struct PlaybackQueueSanity {
         precondition(edited.neighbor(of: d, by: 1) == nil)
         precondition(edited.neighbor(of: d, by: -1) == a)
         precondition(PlaybackQueue(source: library, library: library).upcoming(after: a) == [b, c, d])
-        print("Local queue: snapshot order, membership, boundaries and removal checks passed.")
+        let letters = ["A", "B", "C", "D", "E", "F"].map { URL(fileURLWithPath: "/test/" + $0) }
+        let modes = PlaybackQueue(source: letters, library: letters)
+        let first = letters[0], current = letters[1], next = letters[2], last = letters[5]
+        precondition(modes.naturalStep(after: current, mode: .repeatOne) == .replay(current))
+        precondition(modes.manualNeighbor(of: current, direction: 1, mode: .repeatOne) == next)
+        precondition(modes.manualNeighbor(of: first, direction: -1, mode: .repeatOne) == nil)
+        precondition(modes.naturalStep(after: last, mode: .repeatQueue) == .advance(first))
+        precondition(modes.manualNeighbor(of: last, direction: 1, mode: .repeatQueue) == first)
+        precondition(modes.manualNeighbor(of: first, direction: -1, mode: .repeatQueue) == last)
+        precondition(modes.manualNeighbor(of: last, direction: 1, mode: .repeatQueue, excluding: [first]) == current)
+        precondition(modes.naturalStep(after: last, mode: .inOrder) == .exhausted)
+        precondition(modes.naturalStep(after: last, mode: .shuffle) == .exhausted)
+        precondition(modes.naturalStep(after: current, mode: .inOrder, excluding: Set(letters.dropFirst(2))) == .blocked)
+        precondition(modes.naturalStep(after: missing, mode: .repeatQueue) == .blocked)
+        precondition(single.naturalStep(after: d, mode: .repeatQueue) == .replay(d))
+        precondition(single.manualNeighbor(of: d, direction: 1, mode: .repeatQueue) == nil)
+
+        var randomized = modes, sameSeed = modes
+        randomized.shuffleUpcoming(after: current, seed: 20_261_214)
+        sameSeed.shuffleUpcoming(after: current, seed: 20_261_214)
+        precondition(randomized.snapshot == sameSeed.snapshot && modes.snapshot == letters)
+        precondition(Array(randomized.snapshot.prefix(2)) == [first, current])
+        precondition(Set(randomized.upcoming(after: current)) == Set(letters.dropFirst(2)))
+        precondition(randomized.naturalStep(after: randomized.snapshot.last, mode: .shuffle) == .exhausted)
+        let parked = letters[4]
+        var withParked = modes
+        withParked.shuffleUpcoming(after: current, seed: 20_261_214, excluding: [parked])
+        precondition(withParked.snapshot[4] == parked && Array(withParked.snapshot.prefix(2)) == [first, current])
+        let saved = withParked.snapshot
+        withParked.shuffleUpcoming(after: missing, seed: 1)
+        precondition(withParked.snapshot == saved)
+        print("Local queue: boundaries, edits, repeat and seeded upcoming shuffle passed.")
     }
 }

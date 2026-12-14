@@ -1,6 +1,10 @@
 package com.earhaven.rebuild
 
-/** Immutable, non-looping session snapshot. IDs are opaque IDs, never document locations. */
+import kotlin.random.Random
+
+internal enum class PlaybackMode { InOrder, RepeatOne, RepeatQueue, Shuffle }
+
+/** Immutable session snapshot of the actual queue order. IDs are opaque IDs, never document locations. */
 internal class PlaybackQueue<T : Any> private constructor(
     private val order: List<T>,
     private val index: Int,
@@ -25,10 +29,46 @@ internal class PlaybackQueue<T : Any> private constructor(
     fun removeUpcoming(id: T): PlaybackQueue<T> =
         if (order.indexOf(id) <= index) this else PlaybackQueue(order - id, index)
 
-    fun step(direction: Int): PlaybackQueue<T>? {
+    private fun manualIndex(direction: Int, mode: PlaybackMode): Int? {
         if (direction != -1 && direction != 1) return null
         val target = index + direction
-        return if (target in order.indices) PlaybackQueue(order, target) else null
+        if (target in order.indices) return target
+        if (mode != PlaybackMode.RepeatQueue || order.size < 2) return null
+        return if (direction < 0) order.lastIndex else 0
+    }
+
+    fun manualNeighbor(direction: Int, mode: PlaybackMode): T? = manualIndex(direction, mode)?.let(order::get)
+
+    fun step(direction: Int, mode: PlaybackMode = PlaybackMode.InOrder): PlaybackQueue<T>? =
+        manualIndex(direction, mode)?.let { PlaybackQueue(order, it) }
+
+    /** Only call after confirming natural completion and giving sleep/interruptions priority. */
+    fun afterNaturalEnd(mode: PlaybackMode): PlaybackQueue<T>? = when (mode) {
+        PlaybackMode.RepeatOne -> this
+        PlaybackMode.RepeatQueue -> PlaybackQueue(order, if (index == order.lastIndex) 0 else index + 1)
+        PlaybackMode.InOrder, PlaybackMode.Shuffle -> step(1)
+    }
+
+    /** Explicit mode selection only. The current and earlier entries keep their positions. */
+    fun shuffledUpcoming(seed: Long): PlaybackQueue<T> {
+        val random = Random(seed)
+        return shuffledUpcoming { random.nextInt(it) }
+    }
+
+    internal fun shuffledUpcoming(pick: (Int) -> Int): PlaybackQueue<T> {
+        val start = index + 1
+        if (order.size - start < 2) return this
+        val shuffled = order.toMutableList()
+        for (last in order.lastIndex downTo start + 1) {
+            val count = last - start + 1
+            val offset = pick(count)
+            require(offset in 0 until count)
+            val to = start + offset
+            val saved = shuffled[to]
+            shuffled[to] = shuffled[last]
+            shuffled[last] = saved
+        }
+        return if (shuffled == order) this else PlaybackQueue(shuffled, index)
     }
 
     fun without(id: T): PlaybackQueue<T>? {
