@@ -145,3 +145,20 @@
 "import.storage.item" = "存储空间不足，无法复制这份音频。";
 "import.storage.stopped" = "存储空间不足，已停止导入。已经导入的音频会保留。";
 "import.storage.retry" = "重新选择要重试的文件";
+
+"localLyrics.title" = "歌词";
+"localLyrics.close" = "关闭歌词";
+"localLyrics.empty" = "这首歌还没有歌词";
+"localLyrics.hint" = "从设备选择 .lrc 或 .txt 文件。";
+"localLyrics.add" = "添加本地歌词";
+"localLyrics.replace" = "更换歌词";
+"localLyrics.remove" = "移除歌词";
+"localLyrics.remove_note" = "仅移除这首歌的歌词关联，不删除原文件。";
+"localLyrics.failed" = "无法读取歌词，请选择有效的歌词文件重试。";
+"localLyrics.storage" = "无法保存歌词，原有歌词已保留。";
+"localLyrics.synced" = "同步歌词";
+"localLyrics.plain" = "纯文本歌词";
+"localLyrics.current" = "当前句";
+"localLyrics.follow" = "回到当前句";
+"localLyrics.temporary" = "请先把音频添加到音乐库，再关联歌词。";
+"localLyrics.confirm_replace" = "更换这首歌的已保存歌词？原歌词文件不会删除。";

@@ -221,6 +221,61 @@ actor AudioLibrary {
         if let coordinationError { throw coordinationError }
     }
 
+    private func lyricsStore() throws -> LocalLyricsStore {
+        let catalog = store(in: try folder()).url
+        let directory = catalog.deletingLastPathComponent()
+            .appendingPathComponent("Lyrics", isDirectory: true)
+            .appendingPathComponent(catalog.lastPathComponent, isDirectory: true)
+        return LocalLyricsStore(directory: directory)
+    }
+
+    func lyrics(for trackID: UUID) throws -> LocalLyrics? {
+        guard let bytes = try lyricsStore().read(trackID) else { return nil }
+        return try LocalLyrics.parse(bytes)
+    }
+
+    func attachLyrics(_ source: URL, trackID: UUID) throws {
+        try Task.checkCancellation()
+        guard source.isFileURL, ["lrc", "txt"].contains(source.pathExtension.lowercased()) else {
+            throw LocalLyricsFailure.invalid
+        }
+        let state = try requireWritable()
+        guard state.tracks.contains(where: { state.catalog?.id(for: $0.lastPathComponent) == trackID })
+        else { throw LocalLyricsFailure.storage }
+        let document = try Self.readLyricsSelection(source)
+        try Task.checkCancellation()
+        try lyricsStore().write(Data(document.normalizedText.utf8), for: trackID)
+    }
+
+    func removeLyrics(for trackID: UUID) throws {
+        let state = try requireWritable()
+        guard state.tracks.contains(where: { state.catalog?.id(for: $0.lastPathComponent) == trackID })
+        else { throw LocalLyricsFailure.storage }
+        try lyricsStore().remove(trackID)
+    }
+
+    private static func readLyricsSelection(_ source: URL) throws -> LocalLyrics {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<LocalLyrics, Error>?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: source, options: [],
+                                       error: &coordinationError) { readable in
+            result = Result {
+                try Task.checkCancellation()
+                let metadata = try readable.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+                      metadata.fileSize.map({ $0 <= maxLocalLyricBytes }) != false else { throw LocalLyricsFailure.invalid }
+                let handle = try FileHandle(forReadingFrom: readable)
+                defer { try? handle.close() }
+                return try LocalLyrics.parse(readBoundedLyrics(handle))
+            }
+        }
+        if let result { return try result.get() }
+        if let coordinationError { throw coordinationError }
+        throw LocalLyricsFailure.invalid
+    }
+
     private func checkpointStore(create: Bool) throws -> QueueCheckpointStore {
         let catalog = store(in: try folder()).url
         var support = catalog.deletingLastPathComponent().appendingPathComponent("LocalPlayback", isDirectory: true)

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -164,6 +165,10 @@ internal fun NowPlaying(
     val glass = lerp(Color(0xFF080C17), model.palette.seed, .16f)
         .copy(alpha = if (model.glass.enabled) .18f + .36f * finish.opacity else 1f)
     val rim = BorderStroke(1.dp, Color.White.copy(alpha = .10f + .36f * finish.edge))
+    var showingLyrics by rememberSaveable { mutableStateOf(false) }
+    if (showingLyrics) {
+        LocalLyricsDialog(model = model, track = track, actualPositionMs = state.confirmedPositionMs, close = { showingLyrics = false })
+    }
     BoxWithConstraints(modifier) {
         val viewport = maxHeight
         val short = viewport < 430.dp || LocalDensity.current.fontScale > 1.4f
@@ -198,6 +203,9 @@ internal fun NowPlaying(
                             tint = Color.White,
                             title = model.displayTitle(track),
                         )
+                    }
+                    TextButton(onClick = { showingLyrics = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.local_lyrics_title), color = Color.White)
                     }
                     if (state.error || state.resumeRejected) {
                         Text(

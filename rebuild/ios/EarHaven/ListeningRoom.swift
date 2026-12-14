@@ -37,6 +37,7 @@ struct ListeningRoom: View {
     @State private var choosingFile = false
     @State private var showingQueue = false
     @State private var showingSleepTimer = false
+    @State private var showingLyrics = false
     #if DEBUG
     @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
     #else
@@ -86,7 +87,8 @@ struct ListeningRoom: View {
                     close: { page = returnPage },
                     settings: { showingAppearance = true },
                     openQueue: { showingQueue = true },
-                    openSleepTimer: { showingSleepTimer = true }
+                    openSleepTimer: { showingSleepTimer = true },
+                    openLyrics: { showingLyrics = true }
                 )
                 .id(current)
             } else {
@@ -235,10 +237,16 @@ struct ListeningRoom: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingLyrics) {
+            LocalLyricsSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
         .onChange(of: playback.current) { track in
             if track == nil {
                 showingQueue = false
                 showingSleepTimer = false
+                showingLyrics = false
             }
         }
         .alert("error.title", isPresented: Binding(
@@ -678,6 +686,7 @@ private struct ImmersivePlayer: View {
     let settings: () -> Void
     let openQueue: () -> Void
     let openSleepTimer: () -> Void
+    let openLyrics: () -> Void
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -782,6 +791,14 @@ private struct ImmersivePlayer: View {
                 .accessibilityAddTraits(isFavorite ? .isSelected : [])
                 .disabled(!playback.canEditLibrary)
             }
+            Button(action: openLyrics) {
+                Label("localLyrics.title", systemImage: "quote.bubble")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .modifier(PlayerFinish())
+            }
+            .accessibilityIdentifier("localLyrics.open")
             if let artist = info.artist {
                 Text(verbatim: artist)
                     .font(.body.weight(.medium))
@@ -890,6 +907,165 @@ private struct PlayerFinish: ViewModifier {
 
     private func begin(fromBeginning: Bool = false) {
         Task { if await playback.playStagedCheckpoint(fromBeginning: fromBeginning) { didPlay() } }
+    }
+}
+
+@MainActor private struct LocalLyricsSheet: View {
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dismiss) private var dismiss
+    @State private var openingFile = false
+    @State private var pickerTrack: UUID?
+    @State private var pickerSelection: UUID?
+    @State private var revision = 0
+    @State private var document: LocalLyrics?
+    @State private var loadedTrack: UUID?
+    @State private var loading = false
+    @State private var failed: LocalizedStringKey?
+    @State private var confirmation: Bool?
+
+    private var trackID: UUID? { playback.current.flatMap { playback.playlistTrackID($0) } }
+    private var visible: LocalLyrics? { loadedTrack == trackID ? document : nil }
+    private var types: [UTType] {
+        var result: [UTType] = [.plainText]
+        if let lrc = UTType(filenameExtension: "lrc") { result.append(lrc) }
+        return result
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if let current = playback.current {
+                            Text(verbatim: playback.libraryTags(for: current).displayTitle(for: current))
+                                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        }
+                        if let failed { Text(failed).foregroundStyle(.secondary) }
+                        if let visible {
+                            if visible.isTimed {
+                                let currentCue = visible.activeCue(seconds: playback.lyricPosition)
+                                Button("localLyrics.follow") {
+                                    if let currentCue { scroll.scrollTo(currentCue, anchor: .center) }
+                                }.disabled(currentCue == nil)
+                                Text("localLyrics.synced").font(.caption).foregroundStyle(.secondary)
+                                ForEach(visible.cues) { cue in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        ForEach(Array(cue.lines.enumerated()), id: \.offset) { _, line in
+                                            Text(verbatim: line.isEmpty ? " " : line)
+                                                .font(cue.id == currentCue ? .body.bold() : .body)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .foregroundStyle(cue.id == currentCue ? .primary : .secondary)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityValue(cue.id == currentCue ? Text("localLyrics.current") : Text(verbatim: ""))
+                                    .id(cue.id)
+                                }
+                            } else {
+                                Text("localLyrics.plain").font(.caption).foregroundStyle(.secondary)
+                                ForEach(Array(visible.plainLines.enumerated()), id: \.offset) { _, line in
+                                    Text(verbatim: line.isEmpty ? " " : line)
+                                }
+                            }
+                        } else if loading {
+                            ProgressView()
+                        } else {
+                            Text("localLyrics.empty").font(.headline)
+                            Text("localLyrics.hint").foregroundStyle(.secondary)
+                        }
+                        if let trackID, !loading {
+                            Button(visible == nil ? LocalizedStringKey("localLyrics.add") : LocalizedStringKey("localLyrics.replace")) {
+                                if visible == nil { choose(for: trackID) }
+                                else { confirmation = true }
+                            }
+                            .buttonStyle(.bordered)
+                            if visible != nil { Button("localLyrics.remove") { confirmation = false } }
+                        } else if trackID == nil {
+                            Text("localLyrics.temporary").foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .navigationTitle("localLyrics.title")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("localLyrics.close") { dismiss() } } }
+        }
+        .task(id: LoadKey(id: trackID, revision: revision)) {
+            let id = trackID
+            document = nil
+            loadedTrack = nil
+            guard let id else { loading = false; return }
+            loading = true
+            do {
+                let value = try await playback.readLyrics(for: id)
+                guard id == trackID, !Task.isCancelled else { return }
+                document = value
+                loadedTrack = id
+            } catch {
+                guard id == trackID, !Task.isCancelled else { return }
+                failed = "localLyrics.failed"
+            }
+            loading = false
+        }
+        .onChange(of: trackID) { _ in
+            failed = nil
+            confirmation = nil
+        }
+        .fileImporter(isPresented: $openingFile, allowedContentTypes: types, allowsMultipleSelection: false) { result in
+            let target = pickerTrack
+            let selection = pickerSelection
+            pickerTrack = nil
+            pickerSelection = nil
+            guard let target, let selection else { return }
+            switch result {
+            case .success(let urls):
+                guard urls.count == 1, let source = urls.first else { return }
+                Task {
+                    do {
+                        try await playback.attachLyrics(source, trackID: target, selection: selection)
+                        if trackID == target { failed = nil; revision += 1 }
+                    } catch {
+                        if trackID == target { failed = "localLyrics.failed" }
+                    }
+                }
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled && target == trackID { failed = "localLyrics.failed" }
+            }
+        }
+        .confirmationDialog(
+            confirmation == true ? LocalizedStringKey("localLyrics.replace") : LocalizedStringKey("localLyrics.remove"),
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            titleVisibility: .visible, presenting: confirmation
+        ) { replace in
+            Button(replace ? LocalizedStringKey("localLyrics.replace") : LocalizedStringKey("localLyrics.remove"),
+                   role: replace ? nil : .destructive) {
+                guard let trackID else { return }
+                if replace { choose(for: trackID) }
+                else {
+                    Task {
+                        do {
+                            try await playback.removeLyrics(for: trackID)
+                            if self.trackID == trackID { failed = nil; revision += 1 }
+                        } catch {
+                            if self.trackID == trackID { failed = "localLyrics.storage" }
+                        }
+                    }
+                }
+            }
+            Button("action.cancel", role: .cancel) {}
+        } message: { replace in
+            Text(replace ? LocalizedStringKey("localLyrics.confirm_replace") : LocalizedStringKey("localLyrics.remove_note"))
+        }
+    }
+
+    private struct LoadKey: Hashable { let id: UUID?; let revision: Int }
+
+    private func choose(for id: UUID) {
+        pickerTrack = id
+        pickerSelection = playback.beginLyricsSelection()
+        openingFile = true
     }
 }
 

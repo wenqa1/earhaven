@@ -156,4 +156,20 @@
     <string name="import_stop">Stop importing</string>
     <string name="import_stopping">Stopping after the current file. Imported audio will be kept.</string>
     <string name="import_remaining">Remaining: %d</string>
+    <string name="local_lyrics_title">Lyrics</string>
+    <string name="local_lyrics_close">Close lyrics</string>
+    <string name="local_lyrics_empty">No lyrics for this track yet</string>
+    <string name="local_lyrics_hint">Choose an .lrc or .txt file from your device.</string>
+    <string name="local_lyrics_add">Add local lyrics</string>
+    <string name="local_lyrics_replace">Replace lyrics</string>
+    <string name="local_lyrics_remove">Remove lyrics</string>
+    <string name="local_lyrics_remove_note">This only detaches the lyrics from this track. The original file is kept.</string>
+    <string name="local_lyrics_failed">Couldn’t read the lyrics. Choose a valid lyrics file and try again.</string>
+    <string name="local_lyrics_storage">Couldn’t save the lyrics. Existing lyrics were kept.</string>
+    <string name="local_lyrics_synced">Synced lyrics</string>
+    <string name="local_lyrics_plain">Plain-text lyrics</string>
+    <string name="local_lyrics_current">Current line</string>
+    <string name="local_lyrics_follow">Back to current line</string>
+    <string name="local_lyrics_temporary">Save this audio to your library before adding lyrics.</string>
+    <string name="local_lyrics_confirm_replace">Replace the saved lyrics for this track? The original file is kept.</string>
 </resources>

@@ -26,6 +26,7 @@ final class Playback: ObservableObject {
     private var parkedIDs: Set<UUID> = []
     private var restoreTicket: UUID?
     private var restoreAsset: AVURLAsset?
+    private var lyricsSelection: UUID?
 
     @Published private(set) var playlistSnapshot: PlaylistSnapshot?
     @Published private(set) var playlistLoadFailed = false
@@ -51,6 +52,7 @@ final class Playback: ObservableObject {
     @Published private(set) var remoteEnabled = false
     @Published private(set) var remoteRate: Double = 0
     @Published private(set) var elapsed: Double = 0
+    @Published private(set) var lyricPosition: Double = 0
     @Published private(set) var sleepTimer = SleepTimer()
     @Published private(set) var sleepEnded = false
     @Published private(set) var duration: Double = 0
@@ -285,6 +287,7 @@ final class Playback: ObservableObject {
         }
         pendingSeek = nil
         elapsed = target == 0 ? 0 : actual
+        lyricPosition = elapsed
         duration = length
         parkedCheckpoint = saved
         parkedIDs = Set(saved.ordered).subtracting(ids)
@@ -335,6 +338,27 @@ final class Playback: ObservableObject {
                 }
             }
         }
+    }
+
+    func readLyrics(for trackID: UUID) async throws -> LocalLyrics? {
+        try await library.lyrics(for: trackID)
+    }
+
+    func beginLyricsSelection() -> UUID {
+        let selection = UUID()
+        lyricsSelection = selection
+        return selection
+    }
+
+    func attachLyrics(_ source: URL, trackID: UUID, selection: UUID) async throws {
+        guard lyricsSelection == selection else { return }
+        lyricsSelection = nil
+        try await library.attachLyrics(source, trackID: trackID)
+    }
+
+    func removeLyrics(for trackID: UUID) async throws {
+        lyricsSelection = nil
+        try await library.removeLyrics(for: trackID)
     }
 
     func playlistTracks(_ playlist: LocalPlaylist) -> [URL] {
@@ -621,6 +645,7 @@ final class Playback: ObservableObject {
             checkpointLastTick = nil
             current = url
             elapsed = 0
+            lyricPosition = 0
             duration = 0
             player.replaceCurrentItem(with: item)
             observe(item)
@@ -759,7 +784,10 @@ final class Playback: ObservableObject {
         let length = item.duration.seconds
         let position = item.currentTime().seconds
         if length.isFinite && length > 0 { duration = length }
-        if position.isFinite { elapsed = max(0, position) }
+        if position.isFinite {
+            elapsed = max(0, position)
+            lyricPosition = elapsed
+        }
         if requestedPlayback { captureCheckpoint() }
     }
 
@@ -792,6 +820,7 @@ final class Playback: ObservableObject {
         player.replaceCurrentItem(with: nil)
         current = nil
         elapsed = 0
+        lyricPosition = 0
         duration = 0
     }
 

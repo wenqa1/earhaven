@@ -53,6 +53,7 @@ jobs:
           com.earhaven.rebuild.LocalPlaylistStoreTest
           com.earhaven.rebuild.SleepTimerReducerTest
           com.earhaven.rebuild.LocalPlaybackCheckpointTest
+          com.earhaven.rebuild.LocalLyricsTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -95,7 +96,7 @@ jobs:
           /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/03-untagged.wav" "$fixture/plain.m4a"
           python3 -B rebuild/ci/tag_probe_audio.py "$fixture"
           xcrun swiftc -swift-version 5 -parse-as-library \
-            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,AudioLibrary}.swift \
+            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,LocalLyrics,LocalLyricsStore,AudioLibrary}.swift \
             rebuild/ios/Tests/LibraryNativeTagsSanity.swift -o "$RUNNER_TEMP/eh-native-tags"
           "$RUNNER_TEMP/eh-native-tags" "$fixture/01-encoded.m4a" "$fixture/02-encoded.m4a" "$fixture/03-untagged.wav"
           echo "EARHAVEN_TAG_PROBE_FIXTURES=$fixture" >> "$GITHUB_ENV"
@@ -114,6 +115,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/QueueCheckpoint.swift \
             rebuild/ios/Tests/QueueCheckpointSanity.swift -o "$RUNNER_TEMP/eh-queue-checkpoint"
           "$RUNNER_TEMP/eh-queue-checkpoint"
+      - name: Check strict local lyric parsing and storage with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{LocalLyrics,LocalLyricsStore}.swift \
+            rebuild/ios/Tests/LocalLyricsSanity.swift -o "$RUNNER_TEMP/eh-lyrics"
+          "$RUNNER_TEMP/eh-lyrics"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios

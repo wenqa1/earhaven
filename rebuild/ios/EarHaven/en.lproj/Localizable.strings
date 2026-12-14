@@ -145,3 +145,20 @@
 "import.storage.item" = "Not enough storage to copy this audio.";
 "import.storage.stopped" = "Import stopped because storage is full. Audio already imported will be kept.";
 "import.storage.retry" = "Choose files to retry";
+
+"localLyrics.title" = "Lyrics";
+"localLyrics.close" = "Close lyrics";
+"localLyrics.empty" = "No lyrics for this track yet";
+"localLyrics.hint" = "Choose an .lrc or .txt file from your device.";
+"localLyrics.add" = "Add local lyrics";
+"localLyrics.replace" = "Replace lyrics";
+"localLyrics.remove" = "Remove lyrics";
+"localLyrics.remove_note" = "This only detaches the lyrics from this track. The original file is kept.";
+"localLyrics.failed" = "Couldn’t read the lyrics. Choose a valid lyrics file and try again.";
+"localLyrics.storage" = "Couldn’t save the lyrics. Existing lyrics were kept.";
+"localLyrics.synced" = "Synced lyrics";
+"localLyrics.plain" = "Plain-text lyrics";
+"localLyrics.current" = "Current line";
+"localLyrics.follow" = "Back to current line";
+"localLyrics.temporary" = "Save this audio to your library before adding lyrics.";
+"localLyrics.confirm_replace" = "Replace the saved lyrics for this track? The original file is kept.";

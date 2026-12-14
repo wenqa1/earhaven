@@ -36,6 +36,7 @@ data class AudioState(
     val preparing: Boolean = false,
     val generation: Long = 0,
     val resumeRejected: Boolean = false,
+    val confirmedPositionMs: Long = 0L,
 )
 
 /** Process-local playback of picker-selected content. The owner gates background use. */
@@ -178,6 +179,7 @@ class AudioController(context: Context) : Closeable {
         val plan = PlaybackPlan()
         val player = MediaPlayer()
         private var focus: AudioFocusRequest? = null
+        private var confirmedPositionMs = 0L
         private var awaitingRestore = false
         private var firstStart = true
         private var resumeRejected = false
@@ -272,6 +274,7 @@ class AudioController(context: Context) : Closeable {
                         awaitingRestore = false
                         clearRestoreTimeout()
                         plan.progress(actual)
+                        confirmedPositionMs = plan.positionMs
                         applyPlayback()
                     } else updatePosition()
                 }
@@ -283,6 +286,7 @@ class AudioController(context: Context) : Closeable {
                 worker.post {
                     handle {
                         if (awaitingRestore || resumeRejected || !plan.isPlaying || player.isPlaying || !plan.complete(revision)) return@handle
+                        confirmedPositionMs = plan.positionMs
                         abandonFocus()
                         publish()
                         if (!closed.get() && !signal.isCanceled) onCompleted?.invoke()
@@ -382,14 +386,17 @@ class AudioController(context: Context) : Closeable {
         }
 
         private fun updatePosition() {
-            plan.progress(player.currentPosition.toLong())
+            if (!plan.atEnd) {
+                plan.progress(player.currentPosition.toLong())
+                confirmedPositionMs = plan.positionMs
+            }
             publish()
         }
 
         fun publish() {
             output.value = AudioState(label, plan.isPlaying && !awaitingRestore && !resumeRejected,
                 plan.durationMs, plan.positionMs, preparing = awaitingRestore, generation = generation,
-                resumeRejected = resumeRejected)
+                resumeRejected = resumeRejected, confirmedPositionMs = confirmedPositionMs)
         }
     }
 }

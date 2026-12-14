@@ -33,6 +33,8 @@
                 812345670000000000000067,
                 812345670000000000000069,
                 812345670000000000000071,
+                812345670000000000000073,
+                812345670000000000000075,
                 812345670000000000000023,
                 812345670000000000000024,
                 812345670000000000000025,
@@ -87,6 +89,8 @@
                 812345670000000000000068,
                 812345670000000000000070,
                 812345670000000000000072,
+                812345670000000000000074,
+                812345670000000000000076,
                 812345670000000000000043,
                 812345670000000000000044,
                 812345670000000000000045,
@@ -205,6 +209,8 @@
         812345670000000000000029 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         812345670000000000000049 = { isa = PBXBuildFile; fileRef = 812345670000000000000029; };
         812345670000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarHavenApp.swift; sourceTree = "<group>"; };
+        812345670000000000000075 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLyricsStore.swift; sourceTree = "<group>"; };
+        812345670000000000000073 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLyrics.swift; sourceTree = "<group>"; };
         812345670000000000000071 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueCheckpoint.swift; sourceTree = "<group>"; };
         812345670000000000000069 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimer.swift; sourceTree = "<group>"; };
         812345670000000000000067 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlaylistsView.swift; sourceTree = "<group>"; };
@@ -237,6 +243,8 @@
         812345670000000000000033 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
         812345670000000000000034 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000041 = { isa = PBXBuildFile; fileRef = 812345670000000000000021; };
+        812345670000000000000076 = { isa = PBXBuildFile; fileRef = 812345670000000000000075; };
+        812345670000000000000074 = { isa = PBXBuildFile; fileRef = 812345670000000000000073; };
         812345670000000000000072 = { isa = PBXBuildFile; fileRef = 812345670000000000000071; };
         812345670000000000000070 = { isa = PBXBuildFile; fileRef = 812345670000000000000069; };
         812345670000000000000068 = { isa = PBXBuildFile; fileRef = 812345670000000000000067; };

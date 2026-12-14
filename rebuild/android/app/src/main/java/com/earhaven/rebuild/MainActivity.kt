@@ -2,6 +2,7 @@ package com.earhaven.rebuild
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -29,9 +30,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.earhaven.rebuild.audio.loadEmbeddedTags
 import com.earhaven.rebuild.audio.AudioController
 import com.earhaven.rebuild.audio.AudioState
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -142,6 +146,9 @@ internal class ListeningModel(private val app: Application) {
     private val preferences = app.getSharedPreferences("listening", 0)
     private val library = LocalLibraryStore(app.getSharedPreferences("local-library", 0), preferences)
     private val libraryWrites = Mutex()
+    private val lyricsStore = LocalLyricsStore(File(app.noBackupFilesDir, "lyrics-v1"))
+    private var lyricsEditEpoch = 0L
+
     private val checkpointStore = LocalPlaybackCheckpointStore(app.getSharedPreferences("local-playback", 0))
     private data class CheckpointWrite(val value: LocalPlaybackCheckpoint?)
     private val checkpointWrites = Channel<CheckpointWrite>(Channel.CONFLATED)
@@ -592,6 +599,72 @@ internal class ListeningModel(private val app: Application) {
         val order = parkedCheckpoint?.mergingParked(ids, parkedCheckpointIds) ?: ids
         val value = LocalPlaybackCheckpoint(order, current.id, state.positionMs, state.durationMs)
         if (value.valid()) checkpoint(value, force)
+    }
+
+    suspend fun readLyrics(id: LocalTrackId): LocalLyrics? {
+        if (trackFor(id)?.retained != true) return null
+        return withContext(Dispatchers.IO) {
+            lyricsStore.read(id)?.let { (parseLocalLyrics(it) as? LocalLyricParse.Ready)?.lyrics }
+        }
+    }
+
+    fun beginLyricsSelection(): Long = ++lyricsEditEpoch
+
+    /** The picker response uses the stable ID and request captured at launch. */
+    suspend fun attachLyrics(id: LocalTrackId, uri: Uri, epoch: Long): Int? {
+        if (epoch != lyricsEditEpoch) return null
+        if (trackFor(id)?.retained != true) return R.string.local_lyrics_temporary
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) {
+            return R.string.local_lyrics_failed
+        }
+        val parsed = try {
+            withContext(Dispatchers.IO) {
+                val suffix = runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0)?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)
+                        else null
+                    }
+                }.getOrNull()
+                if (suffix != null && suffix !in setOf("lrc", "txt")) return@withContext null
+                if (suffix == null && resolver.getType(uri) != "text/plain") return@withContext null
+                resolver.openInputStream(uri)?.use { stream ->
+                    parseLocalLyrics(readBoundedLyrics(stream))
+                } as? LocalLyricParse.Ready
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return R.string.local_lyrics_failed
+        return libraryWrites.withLock {
+            if (epoch != lyricsEditEpoch || trackFor(id)?.retained != true) return@withLock null
+            try {
+                withContext(Dispatchers.IO) {
+                    ensureActive()
+                    lyricsStore.write(id, parsed.normalizedText.encodeToByteArray())
+                }
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                R.string.local_lyrics_storage
+            }
+        }
+    }
+
+    suspend fun removeLyrics(id: LocalTrackId): Int? {
+        ++lyricsEditEpoch
+        return libraryWrites.withLock {
+            if (trackFor(id)?.retained != true) return@withLock null
+            try {
+                withContext(Dispatchers.IO) { lyricsStore.remove(id) }
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                R.string.local_lyrics_storage
+            }
+        }
     }
 
     fun checkpointName(value: LocalPlaybackCheckpoint): String? =
