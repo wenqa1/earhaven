@@ -65,7 +65,8 @@ jobs:
   ios:
     name: Rebuild iOS unsigned simulator build
     if: github.ref == 'refs/heads/6.3achonggou'
-    runs-on: macos-26
+    # Same Xcode/iPhone checks on a documented alternate hosted runner when ARM is queued.
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios-intel]') && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
