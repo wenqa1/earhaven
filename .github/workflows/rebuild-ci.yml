@@ -73,6 +73,7 @@ jobs:
           com.earhaven.rebuild.PlaybackQueueTest
           com.earhaven.rebuild.PlaybackModeTest
           com.earhaven.rebuild.ListeningLayoutTest
+          com.earhaven.rebuild.PortableTrackMatchingTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator
@@ -198,6 +199,14 @@ jobs:
             rebuild/ios/Tests/LibraryWorkspaceLayoutSanity.swift \
             -o "$RUNNER_TEMP/eh-library-workspace"
           "$RUNNER_TEMP/eh-library-workspace"
+
+      - name: Check portable track matching with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/PortableTrackMatching.swift \
+            rebuild/ios/Tests/PortableTrackMatchingSanity.swift \
+            -o "$RUNNER_TEMP/eh-portable-match"
+          "$RUNNER_TEMP/eh-portable-match"
 
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
