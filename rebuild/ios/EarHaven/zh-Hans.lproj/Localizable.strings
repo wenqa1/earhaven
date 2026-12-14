@@ -182,3 +182,6 @@
 "playbackMode.one_hint" = "自然播完会重播当前曲目，仍可手动切歌。";
 "playbackMode.queue_hint" = "最后一首播完回到当前队列开头。";
 "playbackMode.shuffle_hint" = "打乱待播曲目，不重启当前歌曲。";
+
+"library.playbackPreview" = "播放预览";
+"library.openPlayer" = "打开播放器";

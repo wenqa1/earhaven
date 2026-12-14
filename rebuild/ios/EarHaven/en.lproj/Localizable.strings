@@ -182,3 +182,6 @@
 "playbackMode.one_hint" = "Repeat the current track when it ends. You can still skip.";
 "playbackMode.queue_hint" = "Return to the start of this queue at the end.";
 "playbackMode.shuffle_hint" = "Shuffle upcoming tracks without restarting this one.";
+
+"library.playbackPreview" = "Playback preview";
+"library.openPlayer" = "Open player";

@@ -22,6 +22,7 @@ struct ListeningRoom: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     private enum LibraryScope: Hashable { case all, favorites, playlists }
     @State private var libraryScope: LibraryScope = .all
@@ -99,11 +100,11 @@ struct ListeningRoom: View {
                 .id(current)
             } else {
                 TabView(selection: $page) {
-                    screen(.listen) { listen }
+                    screen(.listen) { _ in listen }
                         .tabItem { Label("tab.listen", systemImage: "headphones") }.tag(Page.listen)
-                    screen(.library) { library }
+                    screen(.library) { wide in library(keepsLibraryOpen: wide) }
                         .tabItem { Label("tab.library", systemImage: "music.note.list") }.tag(Page.library)
-                    screen(.playing) { emptyPlayer }
+                    screen(.playing) { _ in emptyPlayer }
                         .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
                 }
                 // Read the window's actual appearance, including simulator or system changes.
@@ -329,35 +330,60 @@ struct ListeningRoom: View {
         }
     }
 
-    private func screen<Content: View>(_ target: Page, @ViewBuilder content: () -> Content) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
-                        Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+    private var wantsSingleColumnForText: Bool {
+        switch textSize {
+        case .xSmall, .small, .medium, .large, .xLarge: return false
+        default: return true
+        }
+    }
+
+    private func screen<Content: View>(_ target: Page, @ViewBuilder content: @escaping (Bool) -> Content) -> some View {
+        GeometryReader { bounds in
+            let wide = target == .library && LibraryWorkspaceLayout.select(
+                width: Double(bounds.size.width), height: Double(bounds.size.height),
+                regularWidth: widthClass == .regular, prefersSingleColumnForText: wantsSingleColumnForText
+            ) == .withPlaybackContext
+            HStack(alignment: .top, spacing: wide ? 4 : 0) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
+                                Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            }
+                            Spacer()
+                            Button { showingAppearance = true } label: {
+                                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                                    .foregroundStyle(.primary)
+                                    .background(.background, in: Circle())
+                            }
+                            .accessibilityLabel("settings.title")
+                        }
+                        if playback.loading {
+                            ProgressView("library.loading").surface()
+                        } else {
+                            if let status = playback.importStatus { importPanel(status) }
+                            if !playback.canEditLibrary { Text(AudioProblem.library.message).surface() }
+                            if target == .library || playback.canEditLibrary || !playback.tracks.isEmpty { content(wide) }
+                        }
                     }
-                    Spacer()
-                    Button { showingAppearance = true } label: {
-                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                            .foregroundStyle(.primary)
-                            .background(.background, in: Circle())
-                    }
-                    .accessibilityLabel("settings.title")
+                    .frame(maxWidth: wide ? .infinity : 680)
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
                 }
-                if playback.loading {
-                    ProgressView("library.loading").surface()
-                } else {
-                    if let status = playback.importStatus { importPanel(status) }
-                    if !playback.canEditLibrary { Text(AudioProblem.library.message).surface() }
-                    if target == .library || playback.canEditLibrary || !playback.tracks.isEmpty { content() }
+                .scrollDismissesKeyboard(.interactively)
+                if wide {
+                    ScrollView {
+                        libraryPlaybackContext
+                            .padding(.vertical, 20)
+                            .padding(.trailing, 20)
+                    }
+                    .frame(width: 320)
                 }
             }
-            .frame(maxWidth: 680)
-            .padding(20)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: wide ? 1080 : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(ThemeBackdrop())
     }
 
@@ -457,7 +483,7 @@ struct ListeningRoom: View {
         }
     }
 
-    @ViewBuilder private var library: some View {
+    @ViewBuilder private func library(keepsLibraryOpen: Bool) -> some View {
         let scopes = Picker("library.filter", selection: $libraryScope) {
             Text("library.all").tag(LibraryScope.all)
             Text("library.favorites").tag(LibraryScope.favorites)
@@ -472,7 +498,9 @@ struct ListeningRoom: View {
             if scope != .playlists { selectedPlaylist = nil }
         }
         if libraryScope == .playlists {
-            LocalPlaylistsView(selection: $selectedPlaylist) { file, files in start(file, in: files) }
+            LocalPlaylistsView(selection: $selectedPlaylist) { file, files in
+                start(file, in: files, openPlayer: !keepsLibraryOpen)
+            }
         } else if playback.tracks.isEmpty {
             if playback.canEditLibrary { empty }
         } else {
@@ -510,9 +538,51 @@ struct ListeningRoom: View {
                 Text("library.noResults").foregroundColor(.secondary).surface()
             }
             ForEach(results, id: \.self) { track in
-                trackRow(track, source: results, inLibrary: true)
+                trackRow(track, source: results, inLibrary: true, openPlayer: !keepsLibraryOpen)
             }
         }
+    }
+
+    private var libraryPlaybackContext: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("library.playbackPreview").font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("library.playbackPreview")
+            if playback.restoringCheckpoint {
+                ProgressView("resume.preparing")
+            } else if let track = playback.current {
+                PlayerCover(track: track).id(track)
+                    .frame(maxWidth: 220).frame(maxWidth: .infinity)
+                Text(verbatim: playback.libraryTags(for: track).displayTitle(for: track))
+                    .font(.title3.weight(.semibold)).lineLimit(3)
+                Text(playback.playing ? LocalizedStringKey("player.active") : LocalizedStringKey("player.paused"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let next = playback.upNext {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("player.upNext").font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: playback.libraryTags(for: next).displayTitle(for: next))
+                            .font(.subheadline).lineLimit(2)
+                    }.accessibilityElement(children: .combine)
+                }
+                Button { page = .playing } label: {
+                    Label("library.openPlayer", systemImage: "arrow.up.right")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(palette.accent(in: .light))
+                .accessibilityIdentifier("library.openPlayer")
+                Button { showingQueue = true } label: {
+                    Label("queue.title", systemImage: "list.bullet")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("library.previewQueue")
+            } else {
+                Text("player.empty").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface()
     }
 
     private var emptyPlayer: some View {
@@ -565,12 +635,12 @@ struct ListeningRoom: View {
         .disabled(playback.importing || !playback.canEditLibrary)
     }
 
-    private func start(_ track: URL, in source: [URL]) {
+    private func start(_ track: URL, in source: [URL], openPlayer: Bool = true) {
         playback.play(track, in: source)
-        page = .playing
+        if openPlayer { page = .playing }
     }
 
-    private func trackRow(_ track: URL, source: [URL], inLibrary: Bool) -> some View {
+    private func trackRow(_ track: URL, source: [URL], inLibrary: Bool, openPlayer: Bool = true) -> some View {
         let isCurrent = track == playback.current
         let isFavoriteRow = inLibrary && favoritesOnly
         let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : "music.note"
@@ -578,7 +648,7 @@ struct ListeningRoom: View {
         let displayTitle = tags.displayTitle(for: track)
         let subtitle = tags.subtitle(for: track)
         return HStack(spacing: 12) {
-            Button { start(track, in: source) } label: {
+            Button { start(track, in: source, openPlayer: openPlayer) } label: {
                 HStack(spacing: 14) {
                     Image(systemName: isCurrent ? "waveform" : symbol)
                         .foregroundStyle(.tint)

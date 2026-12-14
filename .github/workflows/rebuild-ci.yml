@@ -155,6 +155,14 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader}.swift \
             rebuild/ios/Tests/WebDAVDirectoryReadSanity.swift -o "$RUNNER_TEMP/eh-webdav-reads"
           "$RUNNER_TEMP/eh-webdav-reads"
+      - name: Check iPad library workspace thresholds with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/LibraryWorkspaceLayout.swift \
+            rebuild/ios/Tests/LibraryWorkspaceLayoutSanity.swift \
+            -o "$RUNNER_TEMP/eh-library-workspace"
+          "$RUNNER_TEMP/eh-library-workspace"
+
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
