@@ -137,4 +137,19 @@
     <string name="sleep_timer_remaining">剩余 %s</string>
     <string name="sleep_timer_cancel">取消定时</string>
     <string name="sleep_timer_ended">定时已结束</string>
+    <string name="resume_heading">上次收听</string>
+    <string name="resume_restore">恢复队列</string>
+    <string name="resume_paused">恢复队列不会开始播放。</string>
+    <string name="resume_ready">队列已恢复，播放保持暂停。</string>
+    <string name="resume_unavailable">上次播放的音频暂不可用，没有切换到其他歌曲。</string>
+    <string name="resume_changed">上次播放位置不能安全恢复。</string>
+    <string name="resume_storage">没能保存这次收听记录修改，音频文件未改动。</string>
+    <string name="resume_count">歌曲：%d</string>
+    <string name="resume_missing">暂不可用：%d 首</string>
+    <string name="resume_position">上次进度：%s</string>
+    <string name="resume_available">播放可用的歌曲</string>
+    <string name="resume_discard">清除收听记录</string>
+    <string name="resume_discard_note">仅清除上次队列和播放位置，音频、收藏和歌单不会删除。</string>
+    <string name="resume_beginning">从头播放</string>
+    <string name="resume_preparing">正在核对上次播放位置…</string>
 </resources>

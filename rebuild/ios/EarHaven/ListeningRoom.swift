@@ -51,6 +51,9 @@ struct ListeningRoom: View {
     @State private var openedTagPreview = false
     @State private var openedPlaylistPreview = false
     @State private var openedSleepPreview = false
+    @State private var openedResumePreview = false
+    private static let seedResume = ProcessInfo.processInfo.arguments.contains("--earhaven-seed-resume")
+    private static let previewResume = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-resume")
     private static let previewSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-sleep")
     private static let probeSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-test-sleep-track")
     private static let previewPlaylistSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists")
@@ -111,7 +114,32 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.previewSleep || Self.probeSleep {
+            if Self.seedResume || Self.previewResume {
+                guard !openedResumePreview, playback.tracks.count == 2 else { return }
+                openedResumePreview = true
+                if Self.seedResume, let first = playback.tracks.first {
+                    playback.play(first, in: playback.tracks)
+                    for _ in 0..<50 {
+                        if playback.duration > 13 { break }
+                        try? await Task.sleep(for: .milliseconds(100))
+                        if Task.isCancelled { return }
+                    }
+                    guard playback.duration > 13 else { return }
+                    playback.seek(to: 12)
+                    for _ in 0..<50 {
+                        if playback.elapsed >= 12, (playback.savedCheckpoint?.positionMilliseconds ?? 0) >= 11_500 { break }
+                        try? await Task.sleep(for: .milliseconds(100))
+                        if Task.isCancelled { return }
+                    }
+                    playback.pause()
+                } else {
+                    guard !playback.hasPlaybackForCheckpointPreview, playback.savedCheckpoint != nil else { return }
+                    playback.stageSavedCheckpoint()
+                    guard playback.stagedCheckpoint != nil, !playback.hasPlaybackForCheckpointPreview else { return }
+                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-quiet-checkpoint-verified")
+                    try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                }
+            } else if Self.previewSleep || Self.probeSleep {
                 guard !openedSleepPreview, playback.tracks.count == 2 else { return }
                 openedSleepPreview = true
                 let tracks = playback.tracks
@@ -305,13 +333,26 @@ struct ListeningRoom: View {
     private func importNumber(_ count: Int) -> String { count.formatted(.number.locale(locale)) }
 
     @ViewBuilder private var listen: some View {
+        if let saved = playback.savedCheckpoint, playback.current == nil || playback.restoringCheckpoint {
+            ResumeCheckpointCard(saved: saved) { page = .playing }
+        }
+
         if playback.tracks.isEmpty {
             empty
         } else {
             let visible = Array(playback.tracks.prefix(3))
             if let track = playback.current ?? visible.first {
                 VStack(spacing: 16) {
-                    PlayerCover(track: track).id(track).frame(maxWidth: 178)
+                    if playback.current != nil && !playback.restoringCheckpoint {
+                        PlayerCover(track: track).id(track).frame(maxWidth: 178)
+                    } else {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 36, weight: .medium))
+                            .foregroundStyle(.tint)
+                            .frame(width: 100, height: 100)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 24))
+                            .accessibilityHidden(true)
+                    }
                     Text(verbatim: track.deletingPathExtension().lastPathComponent)
                         .font(.title2.weight(.semibold)).multilineTextAlignment(.center).lineLimit(3)
                     if playback.current != nil {
@@ -319,6 +360,7 @@ struct ListeningRoom: View {
                             Label("tab.playing", systemImage: "waveform")
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(playback.restoringCheckpoint)
                     } else {
                         Button { start(track, in: visible) } label: {
                             Label("action.play", systemImage: "play.fill")
@@ -777,6 +819,69 @@ private struct PlayerFinish: ViewModifier {
                 }
             }
             .contentShape(shape)
+    }
+}
+
+@MainActor private struct ResumeCheckpointCard: View {
+    @EnvironmentObject private var playback: Playback
+    let saved: QueueCheckpoint
+    let didPlay: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("resume.heading").font(.headline).accessibilityAddTraits(.isHeader)
+            if let title = playback.checkpointTitle(saved) {
+                Text(verbatim: title).font(.title3.weight(.semibold)).lineLimit(3)
+            }
+            let cue = saved.positionMilliseconds / 1_000
+            let time = String(format: "%d:%02d", cue / 60, cue % 60)
+            Text("resume.position \(time)").font(.caption).foregroundStyle(.secondary)
+            Text("resume.count \(saved.ordered.count)").font(.caption).foregroundStyle(.secondary)
+            if playback.restoringCheckpoint {
+                ProgressView("resume.preparing")
+                Button("action.cancel") { playback.cancelCheckpointPlayback() }
+            } else if playback.stagedCheckpoint != nil {
+                let missing = playback.unavailableCheckpointCount(saved)
+                Text("resume.ready")
+                if missing > 0 { Text("resume.missing \(missing)").foregroundStyle(.secondary) }
+                if playback.checkpointTitle(saved) != nil {
+                    if playback.resumeIssue == .changedCue {
+                        Button("resume.beginning") { begin(fromBeginning: true) }.buttonStyle(.borderedProminent)
+                    } else {
+                        Button(missing > 0 ? LocalizedStringKey("resume.available") : LocalizedStringKey("action.play")) {
+                            begin()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("resume.play")
+                    }
+                }
+            } else {
+                Text("resume.paused")
+                Button("resume.restore") { playback.stageSavedCheckpoint() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("resume.restore")
+            }
+            if let issue = playback.resumeIssue {
+                switch issue {
+                case .unavailable: Text("resume.unavailable").foregroundStyle(.secondary)
+                case .changedCue: Text("resume.changed").foregroundStyle(.secondary)
+                case .storage: Text("resume.storage").foregroundStyle(.secondary)
+                }
+            }
+            Button("resume.discard") { confirming = true }
+                .disabled(playback.restoringCheckpoint)
+                .confirmationDialog("resume.discard", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("resume.discard", role: .destructive) { playback.discardSavedCheckpoint() }
+                    Button("action.cancel", role: .cancel) {}
+                } message: { Text("resume.discard_note") }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface()
+    }
+
+    private func begin(fromBeginning: Bool = false) {
+        Task { if await playback.playStagedCheckpoint(fromBeginning: fromBeginning) { didPlay() } }
     }
 }
 

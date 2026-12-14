@@ -5,6 +5,7 @@ internal class PlaybackQueue<T : Any> private constructor(
     private val order: List<T>,
     private val index: Int,
 ) {
+    val orderedIds: List<T> get() = order.toList()
     val current: T get() = order[index]
     val previous: T? get() = order.getOrNull(index - 1)
     val next: T? get() = order.getOrNull(index + 1)

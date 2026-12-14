@@ -71,7 +71,6 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val tagCandidates = when {
         section == Section.Library && model.importProgress == null -> model.tracks.toList()
         selected != null -> listOf(selected)
-        section == Section.Listen && model.importProgress == null -> model.tracks.take(3)
         else -> emptyList()
     }
     val tagRevision = model.metadataRevision
@@ -250,6 +249,9 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                         }
                     } else {
                         if (section == Section.Listen) {
+                            if (model.checkpointOffer != null || model.checkpointIssue != null) item("last-listening") {
+                                ResumeCheckpointCard(model)
+                            }
                             item("player") {
                                 EmptyPlayer(model.palette, pick)
                             }

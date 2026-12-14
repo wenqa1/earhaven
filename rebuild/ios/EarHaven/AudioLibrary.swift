@@ -59,6 +59,9 @@ actor AudioLibrary {
         } else if ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-sleep") ||
                     ProcessInfo.processInfo.arguments.contains("--earhaven-test-sleep-track") {
             name = "Audio.SleepPreview"
+        } else if ProcessInfo.processInfo.arguments.contains("--earhaven-seed-resume") ||
+                    ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-resume") {
+            name = "Audio.ResumePreview"
         }
         #endif
         let folder = base.appendingPathComponent(name, isDirectory: true)
@@ -86,6 +89,9 @@ actor AudioLibrary {
         } else if args.contains("--earhaven-screenshot-sleep") ||
                     args.contains("--earhaven-test-sleep-track") {
             name = "MediaCatalog.sleepPreview.v1.json"
+        } else if args.contains("--earhaven-seed-resume") ||
+                    args.contains("--earhaven-screenshot-resume") {
+            name = "MediaCatalog.resumePreview.v1.json"
         } else if args.contains("--earhaven-screenshot-favorites") || args.contains("--earhaven-screenshot-favorites-reopen") {
             name = "MediaCatalog.favoritePreview.v1.json"
         }
@@ -196,6 +202,28 @@ actor AudioLibrary {
         }
         if let coordinationError { throw coordinationError }
         if let copyError { throw copyError }
+    }
+
+    private func checkpointStore(create: Bool) throws -> QueueCheckpointStore {
+        let catalog = store(in: try folder()).url
+        var support = catalog.deletingLastPathComponent().appendingPathComponent("LocalPlayback", isDirectory: true)
+        if create {
+            try files.createDirectory(at: support, withIntermediateDirectories: true)
+            try checkOwnedDirectory(support)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try support.setResourceValues(values)
+        } else if files.fileExists(atPath: support.path) {
+            try checkOwnedDirectory(support)
+        }
+        let name = catalog.lastPathComponent + ".checkpoint-v1"
+        return QueueCheckpointStore(url: support.appendingPathComponent(name))
+    }
+
+    func readCheckpoint() throws -> QueueCheckpoint? { try checkpointStore(create: false).read() }
+
+    func writeCheckpoint(_ value: QueueCheckpoint?) throws {
+        try checkpointStore(create: value != nil).write(value)
     }
 
     private func playlistStore() throws -> LocalPlaylistStore {

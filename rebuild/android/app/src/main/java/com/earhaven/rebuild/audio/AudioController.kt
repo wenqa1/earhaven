@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -15,6 +16,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import com.earhaven.rebuild.LocalPlaybackCheckpoint
 import com.earhaven.rebuild.SleepPlaybackGate
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +34,8 @@ data class AudioState(
     val positionMs: Long = 0,
     val error: Boolean = false,
     val preparing: Boolean = false,
+    val generation: Long = 0,
+    val resumeRejected: Boolean = false,
 )
 
 /** Process-local playback of picker-selected content. The owner gates background use. */
@@ -61,26 +65,42 @@ class AudioController(context: Context) : Closeable {
         }
     }
 
+    private fun headphoneOutputs(): Set<Int> = runCatching {
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).asSequence().filter { device ->
+            device.type in setOf(
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+            ) || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                device.type in setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER))
+        }.map { it.id }.toSet()
+    }.getOrDefault(emptySet())
+
     /** Called on the audio worker after publishing a natural end, once per uninterrupted finish. */
-    fun open(uri: Uri, label: String, deliberateStart: Boolean = false, onCompleted: (() -> Unit)? = null) {
+    internal fun open(
+        uri: Uri, label: String, deliberateStart: Boolean = false,
+        generation: Long = 0, checkpoint: LocalPlaybackCheckpoint? = null,
+        onCompleted: (() -> Unit)? = null,
+    ) {
         if (closed.get()) return
         val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
+        val restoredOutputs = if (checkpoint != null) headphoneOutputs() else emptySet()
         val signal = CancellationSignal()
         source.getAndSet(signal)?.cancel()
         // Publish before a service can observe an old error/paused state during a retry.
-        output.value = AudioState(title = label, preparing = true)
+        output.value = AudioState(title = label, preparing = true, generation = generation)
         worker.post {
             if (closed.get() || signal.isCanceled) return@post
             release()
             token?.let(sleepGate::permitDeliberateStart)
-            output.value = AudioState(title = label, preparing = true)
+            output.value = AudioState(title = label, preparing = true, generation = generation)
             try {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
-                val next = Session(label, signal, onCompleted)
+                val next = Session(label, signal, generation, checkpoint, restoredOutputs, onCompleted)
                 session = next
                 next.prepare(uri)
             } catch (_: Exception) {
-                if (!signal.isCanceled) fail()
+                if (!signal.isCanceled) fail(label, generation)
             }
         }
     }
@@ -106,17 +126,7 @@ class AudioController(context: Context) : Closeable {
         applyPlayback()
     }
 
-    fun seekTo(positionMs: Long) = command {
-        plan.seek(positionMs)
-        if (plan.atEnd) {
-            // Do not send a seek-to-EOF to MediaPlayer: it can emit the same completion
-            // event as a natural finish. Park here until the user seeks back or replays.
-            applyPlayback()
-        } else if (plan.ready && plan.durationMs > 0) {
-            player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
-            publish()
-        }
-    }
+    fun seekTo(positionMs: Long) = command { userSeek(positionMs) }
 
     /** Release a removed source, but leave the process engine available for the next selection. */
     fun stop() {
@@ -146,24 +156,54 @@ class AudioController(context: Context) : Closeable {
     private fun release() {
         val previous = session ?: return
         session = null
+        previous.clearRestoreTimeout()
         previous.abandonFocus()
         previous.player.release()
     }
 
-    private fun fail() {
+    private fun fail(label: String, generation: Long) {
         release()
         // Never put provider URIs, file paths or decoder diagnostics into the UI.
-        output.value = AudioState(title = output.value.title, error = true)
+        output.value = AudioState(title = label, error = true, generation = generation)
     }
 
     private inner class Session(
         val label: String,
         val signal: CancellationSignal,
+        private val generation: Long,
+        private val checkpoint: LocalPlaybackCheckpoint?,
+        private val restoredOutputs: Set<Int>,
         private val onCompleted: (() -> Unit)?,
     ) {
         val plan = PlaybackPlan()
         val player = MediaPlayer()
         private var focus: AudioFocusRequest? = null
+        private var awaitingRestore = false
+        private var firstStart = true
+        private var resumeRejected = false
+        private val restoreTimeout = Runnable { handle { if (awaitingRestore) rejectResume() } }
+
+        fun clearRestoreTimeout() { worker.removeCallbacks(restoreTimeout) }
+
+        private fun rejectResume() {
+            awaitingRestore = false
+            clearRestoreTimeout()
+            resumeRejected = true
+            plan.pause()
+            plan.seek(0L)
+            publish()
+        }
+
+        fun userSeek(position: Long) {
+            if (awaitingRestore || resumeRejected || (checkpoint != null && !plan.ready)) return
+            plan.seek(position)
+            if (plan.atEnd) applyPlayback()
+            else if (plan.ready && plan.durationMs > 0) {
+                player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+                publish()
+            }
+        }
+
         private val progress = object : Runnable {
             override fun run() {
                 val tick = this
@@ -186,33 +226,63 @@ class AudioController(context: Context) : Closeable {
             try {
                 action()
             } catch (_: Exception) {
-                fail()
+                fail(label, generation)
             }
         }
 
         fun prepare(uri: Uri) {
             player.setAudioAttributes(attributes)
             player.setOnErrorListener { _, _, _ ->
-                handle { fail() }
+                handle { fail(label, generation) }
                 true
             }
             player.setOnPreparedListener {
                 handle {
-                    plan.prepared(player.duration.toLong())
-                    if (!plan.atEnd && plan.positionMs > 0) {
+                    val duration = player.duration.toLong()
+                    plan.prepared(duration)
+                    if (checkpoint != null) {
+                        val position = checkpoint.verifiedPosition(duration)
+                        if (position == null) {
+                            rejectResume()
+                            return@handle
+                        }
+                        if (position > 0L) {
+                            plan.seek(position)
+                            awaitingRestore = true
+                            player.seekTo(position, MediaPlayer.SEEK_CLOSEST)
+                            worker.postDelayed(restoreTimeout, 5_000L)
+                            return@handle
+                        }
+                    } else if (!plan.atEnd && plan.positionMs > 0) {
                         player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
                     }
                     applyPlayback()
                 }
             }
-            player.setOnSeekCompleteListener { handle { updatePosition() } }
+            player.setOnSeekCompleteListener {
+                handle {
+                    if (resumeRejected) return@handle
+                    if (awaitingRestore) {
+                        val actual = player.currentPosition.toLong()
+                        if (actual <= 0L || actual >= plan.durationMs - 1_000L ||
+                            kotlin.math.abs(actual - plan.positionMs) > 1_000L) {
+                            rejectResume()
+                            return@handle
+                        }
+                        awaitingRestore = false
+                        clearRestoreTimeout()
+                        plan.progress(actual)
+                        applyPlayback()
+                    } else updatePosition()
+                }
+            }
             player.setOnCompletionListener {
                 // Give already-queued pause, seek and error events priority. A decoder can
                 // also deliver an old EOF after a seek restarted this same player.
                 val revision = plan.revision
                 worker.post {
                     handle {
-                        if (!plan.isPlaying || player.isPlaying || !plan.complete(revision)) return@handle
+                        if (awaitingRestore || resumeRejected || !plan.isPlaying || player.isPlaying || !plan.complete(revision)) return@handle
                         abandonFocus()
                         publish()
                         if (!closed.get() && !signal.isCanceled) onCompleted?.invoke()
@@ -242,7 +312,7 @@ class AudioController(context: Context) : Closeable {
         }
 
         fun applyPlayback() {
-            if (!plan.ready) return
+            if (!plan.ready || awaitingRestore || resumeRejected) return
             if (plan.isPlaying) {
                 if (!sleepGate.permitsAudio()) {
                     pauseForSleep()
@@ -253,7 +323,13 @@ class AudioController(context: Context) : Closeable {
                         pauseForSleep()
                         return
                     }
+                    if (firstStart && restoredOutputs.isNotEmpty() && headphoneOutputs().none { it in restoredOutputs }) {
+                        abandonFocus()
+                        rejectResume()
+                        return
+                    }
                     player.start()
+                    firstStart = false
                     worker.postDelayed(progress, PROGRESS_INTERVAL_MS)
                 } else {
                     plan.pause()
@@ -311,7 +387,9 @@ class AudioController(context: Context) : Closeable {
         }
 
         fun publish() {
-            output.value = AudioState(label, plan.isPlaying, plan.durationMs, plan.positionMs)
+            output.value = AudioState(label, plan.isPlaying && !awaitingRestore && !resumeRejected,
+                plan.durationMs, plan.positionMs, preparing = awaitingRestore, generation = generation,
+                resumeRejected = resumeRejected)
         }
     }
 }

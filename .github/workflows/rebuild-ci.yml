@@ -52,6 +52,7 @@ jobs:
           com.earhaven.rebuild.LocalTrackTagsSearchTest
           com.earhaven.rebuild.LocalPlaylistStoreTest
           com.earhaven.rebuild.SleepTimerReducerTest
+          com.earhaven.rebuild.LocalPlaybackCheckpointTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -94,7 +95,7 @@ jobs:
           /usr/bin/afconvert -f m4af -d aac -b 64000 "$fixture/03-untagged.wav" "$fixture/plain.m4a"
           python3 -B rebuild/ci/tag_probe_audio.py "$fixture"
           xcrun swiftc -swift-version 5 -parse-as-library \
-            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,AudioLibrary}.swift \
+            rebuild/ios/EarHaven/{LibraryTrackTags,MediaIdentity,AudioImportBatch,LocalPlaylistStore,QueueCheckpoint,AudioLibrary}.swift \
             rebuild/ios/Tests/LibraryNativeTagsSanity.swift -o "$RUNNER_TEMP/eh-native-tags"
           "$RUNNER_TEMP/eh-native-tags" "$fixture/01-encoded.m4a" "$fixture/02-encoded.m4a" "$fixture/03-untagged.wav"
           echo "EARHAVEN_TAG_PROBE_FIXTURES=$fixture" >> "$GITHUB_ENV"
@@ -108,6 +109,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/SleepTimer.swift \
             rebuild/ios/Tests/SleepTimerSanity.swift -o "$RUNNER_TEMP/eh-sleep-timer"
           "$RUNNER_TEMP/eh-sleep-timer"
+      - name: Check bounded local playback checkpoint with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/QueueCheckpoint.swift \
+            rebuild/ios/Tests/QueueCheckpointSanity.swift -o "$RUNNER_TEMP/eh-queue-checkpoint"
+          "$RUNNER_TEMP/eh-queue-checkpoint"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
@@ -297,6 +303,28 @@ jobs:
           xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-sleep -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 6
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-sleep-timer.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          resume_library="$data/Library/Application Support/Audio.ResumePreview"
+          mkdir "$resume_library"
+          cp "$fixture/tone.wav" "$resume_library/01-夜风.wav"
+          cp "$fixture/next.wav" "$resume_library/02-雨后.wav"
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-seed-resume -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 9
+          resume_file="$data/Library/Application Support/LocalPlayback/MediaCatalog.resumePreview.v1.json.checkpoint-v1"
+          python3 - "$resume_file" <<'PY'
+          import json, sys
+          from pathlib import Path
+          document = json.loads(Path(sys.argv[1]).read_text())
+          assert 11_500 <= document["positionMilliseconds"] < 16_000
+          assert document["current"] == document["ordered"][0] and len(document["ordered"]) == 2
+          PY
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-resume -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          grep -qx passed "$data/tmp/earhaven-quiet-checkpoint-verified"
+          cmp "$fixture/tone.wav" "$resume_library/01-夜风.wav"
+          cmp "$fixture/next.wav" "$resume_library/02-雨后.wav"
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-saved-queue.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

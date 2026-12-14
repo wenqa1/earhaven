@@ -28,12 +28,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import com.earhaven.rebuild.audio.loadEmbeddedTags
 import com.earhaven.rebuild.audio.AudioController
+import com.earhaven.rebuild.audio.AudioState
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,6 +142,23 @@ internal class ListeningModel(private val app: Application) {
     private val preferences = app.getSharedPreferences("listening", 0)
     private val library = LocalLibraryStore(app.getSharedPreferences("local-library", 0), preferences)
     private val libraryWrites = Mutex()
+    private val checkpointStore = LocalPlaybackCheckpointStore(app.getSharedPreferences("local-playback", 0))
+    private data class CheckpointWrite(val value: LocalPlaybackCheckpoint?)
+    private val checkpointWrites = Channel<CheckpointWrite>(Channel.CONFLATED)
+    private val checkpointThrottle = LocalCheckpointThrottle()
+    private var selectedByUser = false
+    private var resumePendingGeneration: Long? = null
+    private var parkedCheckpoint: LocalPlaybackCheckpoint? = null
+    private var parkedCheckpointIds = emptySet<LocalTrackId>()
+    var checkpointOffer by mutableStateOf<LocalPlaybackCheckpoint?>(null)
+        private set
+    var stagedCheckpoint by mutableStateOf<LocalPlaybackCheckpoint?>(null)
+        private set
+    var checkingCheckpoint by mutableStateOf(false)
+        private set
+    var checkpointIssue by mutableStateOf<Int?>(null)
+        private set
+
     private val playlistStore = LocalPlaylistStore(app.getSharedPreferences("local-playlists", 0))
     private var playlistLoading by mutableStateOf(true)
     private var playlistBlocked by mutableStateOf(false)
@@ -239,6 +259,35 @@ internal class ListeningModel(private val app: Application) {
             frost = level("frost", defaults.frost),
             highlight = level("highlight", defaults.highlight),
         )
+    }
+
+    init {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { checkpointStore.read() }
+            if (!selectedByUser && selected == null) checkpointOffer = saved
+            for (request in checkpointWrites) {
+                if (!withContext(Dispatchers.IO) { checkpointStore.save(request.value) } && request.value == null) {
+                    checkpointIssue = R.string.resume_storage
+                }
+            }
+        }
+        scope.launch {
+            var previous = AudioState()
+            audio.state.collect { state ->
+                if (state.generation == generation && state.generation == resumePendingGeneration) {
+                    if (state.error || state.resumeRejected) {
+                        resumePendingGeneration = null
+                        checkpointIssue = if (state.resumeRejected) R.string.resume_changed else R.string.resume_unavailable
+                    } else if (state.isPlaying) {
+                        resumePendingGeneration = null
+                        checkpointOffer = null
+                        requestBackground()
+                    }
+                }
+                captureCheckpoint(state, force = previous.generation == state.generation && previous.isPlaying && !state.isPlaying)
+                previous = state
+            }
+        }
     }
 
     init {
@@ -513,12 +562,82 @@ internal class ListeningModel(private val app: Application) {
         return true
     }
 
+    private fun checkpoint(value: LocalPlaybackCheckpoint?, force: Boolean = false) {
+        if (checkpointThrottle.accept(value, SystemClock.elapsedRealtime(), force)) {
+            checkpointWrites.trySend(CheckpointWrite(value))
+        }
+    }
+
+    private fun captureCheckpoint(state: AudioState, force: Boolean = false) {
+        if (state.generation != generation || generation == 0L || state.error || state.preparing ||
+            state.resumeRejected || state.positionMs >= state.durationMs || stagedCheckpoint != null) return
+        val current = selected?.takeIf { it.retained } ?: return
+        val ids = queue?.orderedIds?.filter { trackFor(it)?.retained == true }.orEmpty()
+        val order = parkedCheckpoint?.mergingParked(ids, parkedCheckpointIds) ?: ids
+        val value = LocalPlaybackCheckpoint(order, current.id, state.positionMs, state.durationMs)
+        if (value.valid()) checkpoint(value, force)
+    }
+
+    fun checkpointName(value: LocalPlaybackCheckpoint): String? =
+        trackFor(value.currentId)?.let(::displayTitle)
+
+    fun discardCheckpointOffer() {
+        selectedByUser = true
+        checkpointOffer = null
+        stagedCheckpoint = null
+        checkpointIssue = null
+        checkpoint(null, force = true)
+    }
+
+    fun stageCheckpoint() {
+        val offer = checkpointOffer ?: return
+        if (!inForeground || checkingCheckpoint || selected != null || libraryNotice != null) return
+        val window = access.window
+        checkingCheckpoint = true
+        checkpointIssue = null
+        scope.launch {
+            try {
+                val readable = withContext(Dispatchers.IO) {
+                    runCatching { resolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }.toSet() }.getOrNull()
+                }
+                if (!inForeground || access.window != window || checkpointOffer !== offer || selected != null) return@launch
+                if (readable == null) { checkpointIssue = R.string.resume_unavailable; return@launch }
+                val allowed = tracks.filter { it.retained && it.uri.toString() in readable }.mapTo(mutableSetOf()) { it.id }
+                val staged = offer.forAvailable(allowed)
+                if (staged == null) checkpointIssue = R.string.resume_unavailable
+                stagedCheckpoint = staged
+                // Informational only: no real selection, source open, artwork, focus, or player service.
+            } finally { checkingCheckpoint = false }
+        }
+    }
+
+    fun playStagedCheckpoint(): Boolean {
+        val stage = stagedCheckpoint ?: return false
+        val offer = checkpointOffer ?: return false
+        if (!inForeground || consumeSleepTimer() || selected != null) return false
+        val ready = stage.forAvailable(tracks.filter { it.retained }.mapTo(mutableSetOf()) { it.id })
+        if (ready == null) {
+            checkpointIssue = R.string.resume_unavailable
+            return false
+        }
+        queue = PlaybackQueue.from(ready.orderedIds, ready.currentId) ?: return false
+        stagedCheckpoint = null
+        checkpointIssue = null
+        selectedByUser = true
+        parkedCheckpoint = offer
+        parkedCheckpointIds = offer.orderedIds.toSet() - ready.orderedIds.toSet()
+        activePlaylistOrigin = null
+        openCurrent(deliberateStart = true, restore = ready)
+        return true
+    }
+
     fun enterForeground() {
         access.enter()
         consumeSleepTimer()
     }
 
     fun leaveForeground() {
+        captureCheckpoint(audio.state.value, force = true)
         access.leave()
         if (!consumeSleepTimer() && !access.mayContinue) pausePlayback()
     }
@@ -555,7 +674,8 @@ internal class ListeningModel(private val app: Application) {
     // Only the already promoted service can dispatch system controls. Never start
     // one here, invent a selection, or silently reopen a failed track.
     fun systemPlay() {
-        if (access.serviceActive && !sleepRemoteBlocked && selected != null && !audio.state.value.error) resumePlayback()
+        val state = audio.state.value
+        if (access.serviceActive && !sleepRemoteBlocked && selected != null && !state.error && !state.resumeRejected) resumePlayback()
     }
 
     fun systemPause() {
@@ -563,11 +683,11 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun systemStep(direction: Int) {
-        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error) move(direction, deliberateStart = true)
+        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error && !audio.state.value.resumeRejected) move(direction, deliberateStart = true)
     }
 
     fun systemSeek(positionMs: Long) {
-        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error) seek(positionMs)
+        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error && !audio.state.value.resumeRejected) seek(positionMs)
     }
 
     /** Capture the visible order once. Search, favorites and navigation can then change freely. */
@@ -626,6 +746,12 @@ internal class ListeningModel(private val app: Application) {
         val available = tracks.mapTo(mutableSetOf()) { it.id }
         queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return false
         activePlaylistOrigin = origin
+        selectedByUser = true
+        checkpointOffer = null
+        stagedCheckpoint = null
+        checkpointIssue = null
+        parkedCheckpoint = null
+        parkedCheckpointIds = emptySet()
         sleepRemoteBlocked = false
         if (sameTrack && toggleCurrent) {
             toggle()
@@ -639,11 +765,17 @@ internal class ListeningModel(private val app: Application) {
     // Editing the tail must not restart audio or invalidate the current completion callback.
     // Both manual skips and natural completion consult the latest queue via move().
     fun moveUpcoming(track: Track, direction: Int) {
-        if (inForeground) queue = queue?.moveUpcoming(track.id, direction)
+        if (inForeground) {
+            queue = queue?.moveUpcoming(track.id, direction)
+            captureCheckpoint(audio.state.value, force = true)
+        }
     }
 
     fun removeUpcoming(track: Track) {
-        if (inForeground) queue = queue?.removeUpcoming(track.id)
+        if (inForeground) {
+            queue = queue?.removeUpcoming(track.id)
+            captureCheckpoint(audio.state.value, force = true)
+        }
     }
 
     fun step(direction: Int) {
@@ -670,7 +802,10 @@ internal class ListeningModel(private val app: Application) {
             return
         }
         sleepRemoteBlocked = false
-        if (state.error) openCurrent(deliberateStart = true) else resumePlayback()
+        if (state.error || state.resumeRejected) {
+            checkpointIssue = null
+            openCurrent(deliberateStart = true)
+        } else resumePlayback()
         requestBackground()
     }
 
@@ -680,12 +815,13 @@ internal class ListeningModel(private val app: Application) {
         audio.seekTo(positionMs)
     }
 
-    private fun openCurrent(deliberateStart: Boolean) {
+    private fun openCurrent(deliberateStart: Boolean, restore: LocalPlaybackCheckpoint? = null) {
         val track = selected ?: return
         val request = ++generation
+        resumePendingGeneration = if (restore != null) request else null
         sleepTimer = SleepTimerReducer.retarget(sleepTimer, request)
         advanceEnabled = true
-        audio.open(track.uri, track.title, deliberateStart = deliberateStart) {
+        audio.open(track.uri, track.title, deliberateStart = deliberateStart, generation = request, checkpoint = restore) {
             // The audio worker posts only natural completions. Recheck the session and
             // user intent on main: a skip, pause, seek or backgrounding may have won.
             val event = interaction
@@ -693,9 +829,12 @@ internal class ListeningModel(private val app: Application) {
                 if (request == generation && event == interaction && advanceEnabled &&
                     access.mayContinue && selected?.id == track.id && !audio.state.value.error
                 ) {
-                    if (consumeSleepTimer(naturalEof = request)) return@launch
+                    if (consumeSleepTimer(naturalEof = request)) {
+                        captureCheckpoint(audio.state.value.copy(positionMs = 0), force = true)
+                        return@launch
+                    }
                     advanceEnabled = false
-                    move(1)
+                    if (!move(1)) checkpoint(null, force = true)
                 }
             }
         }

@@ -3,6 +3,7 @@ import Foundation
 /// A local playback order, independent of later search or favorite changes.
 struct PlaybackQueue {
     private var entries: [URL] = []
+    var snapshot: [URL] { entries }
 
     init() {}
 

@@ -6,6 +6,27 @@ import UIKit
 @MainActor
 final class Playback: ObservableObject {
     @Published private var collection = AudioLibrary.ViewState()
+    enum ResumeIssue: Equatable { case unavailable, changedCue, storage }
+    @Published private(set) var savedCheckpoint: QueueCheckpoint?
+    @Published private(set) var stagedCheckpoint: QueueCheckpoint?
+    @Published private(set) var restoringCheckpoint = false
+    @Published private(set) var resumeIssue: ResumeIssue?
+    private var checkpointWritable = false
+    private var checkpointWriter: Task<Void, Never>?
+    private enum CheckpointWrite {
+        case save(QueueCheckpoint), clear
+        var value: QueueCheckpoint? {
+            if case .save(let value) = self { return value }
+            return nil
+        }
+    }
+    private var pendingCheckpoint: CheckpointWrite?
+    private var checkpointLastTick: ContinuousClock.Instant?
+    private var parkedCheckpoint: QueueCheckpoint?
+    private var parkedIDs: Set<UUID> = []
+    private var restoreTicket: UUID?
+    private var restoreAsset: AVURLAsset?
+
     @Published private(set) var playlistSnapshot: PlaylistSnapshot?
     @Published private(set) var playlistLoadFailed = false
     @Published private(set) var editingPlaylists = false
@@ -47,10 +68,12 @@ final class Playback: ObservableObject {
 
     func moveUpcoming(_ track: URL, direction: Int) {
         queue.moveUpcoming(track, after: current, direction: direction, excluding: removing)
+        captureCheckpoint(force: true)
     }
 
     func removeUpcoming(_ track: URL) {
         queue.removeUpcoming(track, after: current, excluding: removing)
+        captureCheckpoint(force: true)
     }
 
     private let library = AudioLibrary()
@@ -103,8 +126,13 @@ final class Playback: ObservableObject {
         NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification, object: session)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                guard let self, self.remoteEnabled else { return }
+                guard let self else { return }
                 let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                if self.restoringCheckpoint && reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                    self.cancelCheckpointPlayback()
+                    return
+                }
+                guard self.remoteEnabled else { return }
                 if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue ||
                     (self.requiresExternalOutput && !self.hasExternalOutput) {
                     self.endSession()
@@ -115,6 +143,13 @@ final class Playback: ObservableObject {
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in _ = self?.enforceSleepDeadline() }
+            .store(in: &sessionTokens)
+        NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.cancelCheckpointPlayback()
+                self?.captureCheckpoint(force: true)
+            }
             .store(in: &sessionTokens)
         timeToken = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
@@ -127,6 +162,7 @@ final class Playback: ObservableObject {
     deinit {
         sleepWake?.cancel()
         tagWorker?.cancel()
+        checkpointWriter?.cancel()
         if let timeToken { player.removeTimeObserver(timeToken) }
     }
 
@@ -134,6 +170,13 @@ final class Playback: ObservableObject {
         guard loading else { return }
         defer { loading = false }
         await reload()
+        do {
+            savedCheckpoint = try await library.readCheckpoint()
+            checkpointWritable = true
+        } catch {
+            // A future or damaged checkpoint does not block normal listening.
+            checkpointWritable = false
+        }
     }
 
     private func reload() async {
@@ -155,6 +198,143 @@ final class Playback: ObservableObject {
         queue.retain(state.tracks)
         if let current, !state.tracks.contains(current) { clearSelection() }
         if state.catalog == nil { problem = .library }
+    }
+
+    #if DEBUG
+    var hasPlaybackForCheckpointPreview: Bool {
+        player.currentItem != nil || current != nil || remoteEnabled || playing || requestedPlayback
+    }
+    #endif
+
+    func checkpointTitle(_ checkpoint: QueueCheckpoint) -> String? {
+        playlistFilesByID[checkpoint.current].map { libraryTags(for: $0).displayTitle(for: $0) }
+    }
+
+    func unavailableCheckpointCount(_ checkpoint: QueueCheckpoint) -> Int {
+        checkpoint.ordered.filter { playlistFilesByID[$0] == nil }.count
+    }
+
+    func stageSavedCheckpoint() {
+        guard foreground, current == nil, let savedCheckpoint else { return }
+        stagedCheckpoint = savedCheckpoint
+        resumeIssue = playlistFilesByID[savedCheckpoint.current] == nil ? .unavailable : nil
+    }
+
+    func discardSavedCheckpoint() {
+        cancelCheckpointPlayback()
+        stagedCheckpoint = nil
+        resumeIssue = nil
+        enqueueCheckpoint(.clear)
+    }
+
+    func cancelCheckpointPlayback() {
+        guard restoreTicket != nil else { return }
+        restoreTicket = nil
+        restoreAsset?.cancelLoading()
+        restoreAsset = nil
+        restoringCheckpoint = false
+        if !requestedPlayback, current != nil {
+            player.currentItem?.cancelPendingSeeks()
+            clearSelection()
+        }
+    }
+
+    func playStagedCheckpoint(fromBeginning: Bool = false) async -> Bool {
+        guard foreground, current == nil, !restoringCheckpoint, let saved = stagedCheckpoint else { return false }
+        guard let file = playlistFilesByID[saved.current] else { resumeIssue = .unavailable; return false }
+        let ticket = UUID()
+        let asset = AudioLibrary.localAsset(file)
+        restoreTicket = ticket
+        restoreAsset = asset
+        restoringCheckpoint = true
+        resumeIssue = nil
+        defer { if restoreTicket == ticket { cancelCheckpointPlayback() } }
+        let length: Double
+        do { length = try await asset.load(.duration).seconds }
+        catch {
+            if restoreTicket == ticket { resumeIssue = .unavailable }
+            return false
+        }
+        guard restoreTicket == ticket, foreground, playlistTrackID(file) == saved.current else { return false }
+        guard length.isFinite, length > 0,
+              let target = fromBeginning ? Optional(0.0) : saved.seekSeconds(duration: length) else {
+            resumeIssue = .changedCue
+            return false
+        }
+        let allowed = Set(playlistFilesByID.keys)
+        guard let ids = saved.eligibleOrder(allowed) else { resumeIssue = .unavailable; return false }
+        queue = PlaybackQueue(source: ids.compactMap { playlistFilesByID[$0] }, library: tracks)
+        guard queue.contains(file) else { return false }
+        select(file, asset: asset)
+        guard let item = player.currentItem, let generation = sleepItem else { return false }
+        pendingSeek = ticket
+        let seeked: Bool = if target == 0 { true } else {
+            await withCheckedContinuation { ready in
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 60_000),
+                            toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    ready.resume(returning: finished)
+                }
+            }
+        }
+        guard restoreTicket == ticket, foreground, pendingSeek == ticket, sleepItem == generation,
+              player.currentItem === item, playlistTrackID(file) == saved.current else { return false }
+        let actual = player.currentTime().seconds
+        guard seeked && (target == 0 || (actual.isFinite && actual > 0 && abs(actual - target) <= 0.25)) else {
+            resumeIssue = .changedCue
+            return false
+        }
+        pendingSeek = nil
+        elapsed = target == 0 ? 0 : actual
+        duration = length
+        parkedCheckpoint = saved
+        parkedIDs = Set(saved.ordered).subtracting(ids)
+        restoreTicket = nil
+        restoreAsset = nil
+        restoringCheckpoint = false
+        guard start(file, origin: .user) else {
+            resumeIssue = .unavailable
+            return false
+        }
+        stagedCheckpoint = nil
+        captureCheckpoint(force: true)
+        return true
+    }
+
+    private func captureCheckpoint(force: Bool = false) {
+        guard checkpointWritable, !restoringCheckpoint, pendingSeek == nil, duration > 0,
+              let current, let id = playlistTrackID(current) else { return }
+        let now = sleepClock.now
+        if !force, let last = checkpointLastTick, last.duration(to: now) < .seconds(15) { return }
+        let position = player.currentTime().seconds
+        let seconds = replayFromStart ? 0 : position.isFinite ? position : elapsed
+        let activeIDs = queue.snapshot.compactMap { playlistTrackID($0) }
+        let order = parkedCheckpoint?.mergingParked(into: activeIDs, parked: parkedIDs) ?? activeIDs
+        guard let value = QueueCheckpoint.capture(ordered: order, current: id, seconds: seconds, duration: duration) else { return }
+        checkpointLastTick = now
+        enqueueCheckpoint(.save(value))
+    }
+
+    private func enqueueCheckpoint(_ intent: CheckpointWrite) {
+        guard checkpointWritable else { return }
+        pendingCheckpoint = intent
+        guard checkpointWriter == nil else { return }
+        checkpointWriter = Task { @MainActor [weak self] in
+            defer { self?.checkpointWriter = nil }
+            while !Task.isCancelled, let self, let request = self.pendingCheckpoint {
+                self.pendingCheckpoint = nil
+                do {
+                    if self.savedCheckpoint != request.value {
+                        try await self.library.writeCheckpoint(request.value)
+                        self.savedCheckpoint = request.value
+                    }
+                } catch {
+                    self.checkpointWritable = false
+                    self.pendingCheckpoint = nil
+                    self.resumeIssue = .storage
+                    return
+                }
+            }
+        }
     }
 
     func playlistTracks(_ playlist: LocalPlaylist) -> [URL] {
@@ -304,6 +484,11 @@ final class Playback: ObservableObject {
         guard foreground, !removing.contains(url) else { return }
         let snapshot = PlaybackQueue(source: source, library: tracks)
         guard snapshot.contains(url) else { return }
+        cancelCheckpointPlayback()
+        stagedCheckpoint = nil
+        resumeIssue = nil
+        parkedCheckpoint = nil
+        parkedIDs = []
         queue = snapshot
         start(url, origin: .user)
     }
@@ -418,7 +603,7 @@ final class Playback: ObservableObject {
         }
     }
 
-    private func select(_ url: URL) {
+    private func select(_ url: URL, asset: AVURLAsset? = nil) {
         let alreadyEnded = pendingSeek == nil && duration > 0 && player.currentTime().seconds >= duration
         if current != url || replayFromStart || alreadyEnded {
             disarmNaturalEnd()
@@ -432,7 +617,8 @@ final class Playback: ObservableObject {
             itemTokens.removeAll()
             player.pause()
             remoteRate = 0
-            let item = AVPlayerItem(asset: AudioLibrary.localAsset(url))
+            let item = AVPlayerItem(asset: asset ?? AudioLibrary.localAsset(url))
+            checkpointLastTick = nil
             current = url
             elapsed = 0
             duration = 0
@@ -441,7 +627,8 @@ final class Playback: ObservableObject {
         }
     }
 
-    func pause() {
+    func pause(saveCheckpoint: Bool = true) {
+        if saveCheckpoint && requestedPlayback { captureCheckpoint(force: true) }
         requestedPlayback = false
         disarmNaturalEnd()
         player.pause()
@@ -450,14 +637,14 @@ final class Playback: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func endSession() {
+    private func endSession(saveCheckpoint: Bool = true) {
         remoteEnabled = false
         requiresExternalOutput = false
-        pause()
+        pause(saveCheckpoint: saveCheckpoint)
     }
 
     func toggle() {
-        guard !enforceSleepDeadline(), let current else { return }
+        guard !restoringCheckpoint, !enforceSleepDeadline(), let current else { return }
         if requestedPlayback { pause() } else { start(current, origin: .user) }
     }
 
@@ -505,12 +692,12 @@ final class Playback: ObservableObject {
     }
 
     func step(_ direction: Int) {
-        guard let next = neighbor(direction) else { return }
+        guard !restoringCheckpoint, let next = neighbor(direction) else { return }
         start(next, origin: .user)
     }
 
-    func seek(to seconds: Double) {
-        guard !enforceSleepDeadline(), seconds.isFinite, duration > 0, let item = player.currentItem else { return }
+    func seek(to seconds: Double, saveCheckpoint: Bool = true) {
+        guard !restoringCheckpoint, !enforceSleepDeadline(), seconds.isFinite, duration > 0, let item = player.currentItem else { return }
         // Seeking to EOF can emit the same notification as actual playback.
         // Disarm before seeking; only the newest completed seek can rearm it.
         disarmNaturalEnd()
@@ -529,6 +716,7 @@ final class Playback: ObservableObject {
                     self.replayFromStart = self.replayFromStart || self.elapsed >= self.duration
                     self.pause()
                 } else {
+                    if saveCheckpoint { self.captureCheckpoint(force: true) }
                     self.observeNaturalEnd()
                 }
             }
@@ -559,8 +747,9 @@ final class Playback: ObservableObject {
                 if let next = self.upNext {
                     self.start(next, origin: .naturalEnd)
                 } else {
-                    self.endSession()
-                    self.seek(to: 0)
+                    self.endSession(saveCheckpoint: false)
+                    self.seek(to: 0, saveCheckpoint: false)
+                    self.enqueueCheckpoint(.clear)
                 }
             }
     }
@@ -571,6 +760,7 @@ final class Playback: ObservableObject {
         let position = item.currentTime().seconds
         if length.isFinite && length > 0 { duration = length }
         if position.isFinite { elapsed = max(0, position) }
+        if requestedPlayback { captureCheckpoint() }
     }
 
     private func observe(_ item: AVPlayerItem) {

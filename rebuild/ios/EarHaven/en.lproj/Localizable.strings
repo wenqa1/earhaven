@@ -125,3 +125,19 @@
 "sleepTimer.remaining %@" = "%@ remaining";
 "sleepTimer.cancel" = "Turn off timer";
 "sleepTimer.ended" = "Sleep timer ended";
+
+"resume.heading" = "Last listening session";
+"resume.restore" = "Restore queue";
+"resume.paused" = "Restoring the queue won’t start playback.";
+"resume.ready" = "Queue restored. Playback is paused.";
+"resume.unavailable" = "The saved track isn’t available. No other track was started.";
+"resume.changed" = "The saved position is no longer safe to use.";
+"resume.storage" = "Couldn’t save the listening change. Your audio files weren’t changed.";
+"resume.count %lld" = "Tracks: %lld";
+"resume.missing %lld" = "Unavailable tracks: %lld";
+"resume.position %@" = "Last position: %@";
+"resume.available" = "Play available tracks";
+"resume.discard" = "Clear saved session";
+"resume.discard_note" = "Only the saved queue and position are cleared. Audio files, favorites, and playlists are kept.";
+"resume.beginning" = "Play from beginning";
+"resume.preparing" = "Checking the saved position…";

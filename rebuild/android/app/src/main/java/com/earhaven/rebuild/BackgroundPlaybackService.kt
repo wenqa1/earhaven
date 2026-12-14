@@ -138,9 +138,9 @@ class BackgroundPlaybackService : Service() {
         combine(model.audio.state, snapshotFlow { queue() }) { state, queue -> state to queue }
             .collectLatest { (state, queue) ->
                 if (!active || session !== media) return@collectLatest
-                if (!queue.selected || state.error) {
+                if (!queue.selected || state.error || state.resumeRejected) {
                     delay(250) // Let a pending retry or replacement publish its state.
-                    if (model.selected == null || model.audio.state.value.error) finish()
+                    if (model.selected == null || model.audio.state.value.error || model.audio.state.value.resumeRejected) finish()
                     return@collectLatest
                 }
                 val current = controls(state, queue)

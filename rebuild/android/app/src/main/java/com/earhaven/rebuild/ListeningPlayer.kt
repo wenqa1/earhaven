@@ -199,9 +199,10 @@ internal fun NowPlaying(
                             title = model.displayTitle(track),
                         )
                     }
-                    if (state.error) {
+                    if (state.error || state.resumeRejected) {
                         Text(
-                            stringResource(R.string.error_read), Modifier.padding(vertical = 16.dp),
+                            stringResource(if (state.resumeRejected) R.string.resume_changed else R.string.error_read),
+                            Modifier.padding(vertical = 16.dp),
                             color = Color.White, style = MaterialTheme.typography.bodyMedium,
                         )
                     } else {
@@ -352,6 +353,7 @@ private fun Transport(
     glass: Color, rim: BorderStroke,
 ) {
     val (symbol, action) = when {
+        state.resumeRejected -> Icons.Default.Refresh to R.string.resume_beginning
         state.error -> Icons.Default.Refresh to R.string.retry
         state.isPlaying -> Icons.Default.Pause to R.string.pause
         else -> Icons.Default.PlayArrow to R.string.play

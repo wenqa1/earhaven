@@ -137,4 +137,19 @@
     <string name="sleep_timer_remaining">%s remaining</string>
     <string name="sleep_timer_cancel">Turn off timer</string>
     <string name="sleep_timer_ended">Sleep timer ended</string>
+    <string name="resume_heading">Last listening session</string>
+    <string name="resume_restore">Restore queue</string>
+    <string name="resume_paused">Restoring the queue won’t start playback.</string>
+    <string name="resume_ready">Queue restored. Playback is paused.</string>
+    <string name="resume_unavailable">The saved track isn’t available. No other track was started.</string>
+    <string name="resume_changed">The saved position is no longer safe to use.</string>
+    <string name="resume_storage">Couldn’t save the listening change. Your audio files weren’t changed.</string>
+    <string name="resume_count">Tracks: %d</string>
+    <string name="resume_missing">Unavailable tracks: %d</string>
+    <string name="resume_position">Last position: %s</string>
+    <string name="resume_available">Play available tracks</string>
+    <string name="resume_discard">Clear saved session</string>
+    <string name="resume_discard_note">Only the saved queue and position are cleared. Audio files, favorites, and playlists are kept.</string>
+    <string name="resume_beginning">Play from beginning</string>
+    <string name="resume_preparing">Checking the saved position…</string>
 </resources>
