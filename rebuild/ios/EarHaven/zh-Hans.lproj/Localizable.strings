@@ -141,3 +141,7 @@
 "resume.discard_note" = "仅清除上次队列和播放位置，音频、收藏和歌单不会删除。";
 "resume.beginning" = "从头播放";
 "resume.preparing" = "正在核对上次播放位置…";
+
+"import.storage.item" = "存储空间不足，无法复制这份音频。";
+"import.storage.stopped" = "存储空间不足，已停止导入。已经导入的音频会保留。";
+"import.storage.retry" = "重新选择要重试的文件";

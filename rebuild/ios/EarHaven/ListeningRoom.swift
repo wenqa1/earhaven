@@ -317,6 +317,14 @@ struct ListeningRoom: View {
                 }
                 if status.ending == .cancelled { Text("import.batch.cancelled").foregroundStyle(.secondary) }
                 if status.ending == .libraryUnavailable { Text(AudioProblem.library.message).foregroundStyle(.secondary) }
+                if status.ending == .storageExhausted {
+                    Text("import.storage.stopped").foregroundStyle(.secondary)
+                    Button("import.storage.retry") {
+                        playback.dismissImportResult()
+                        choosingFile = true
+                    }
+                    .disabled(!playback.canEditLibrary)
+                }
                 ForEach(status.issues) { issue in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: issue.fileName).lineLimit(2)
@@ -1206,6 +1214,7 @@ private struct QueueEditor: View {
 private extension AudioProblem {
     var message: LocalizedStringKey {
         switch self {
+        case .storageFull: return "import.storage.item"
         case .access: return "error.import"
         case .duplicate: return "error.duplicate"
         case .format: return "error.format"

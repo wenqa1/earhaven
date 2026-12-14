@@ -212,6 +212,7 @@ internal fun NowPlaying(
                     Transport(model, state, toggle, glass, rim)
                     QueueEntry(model, track)
                     SleepTimerControls(model)
+                    model.importProgress?.let { ImportBatchProgress(model, it) }
                 }
             }
         }

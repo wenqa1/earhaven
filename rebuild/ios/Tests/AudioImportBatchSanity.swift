@@ -31,6 +31,23 @@ import Foundation
         try check(states.last?.imported == 1 && states.last?.failed == 1 && states.last?.unprocessed == 2 &&
                   states.last?.ending == .libraryUnavailable, "catalog failure did not preserve/stop")
 
+        states = []
+        var storageOrder: [URL] = []
+        let leaf = NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOSPC.rawValue))
+        let nested = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                             userInfo: [NSUnderlyingErrorKey: leaf])
+        await AudioImportBatch.run(urls, publish: { states.append($0) }) { url in
+            storageOrder.append(url)
+            if url == urls[1] { throw nested }
+        }
+        try check(storageOrder == Array(urls.prefix(2)) && states.last?.imported == 1 && states.last?.failed == 1 &&
+                  states.last?.unprocessed == 2 && states.last?.ending == .storageExhausted &&
+                  states.last?.issues.first?.problem == .storageFull, "disk-full incorrectly processed the suffix")
+        let exact = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteOutOfSpace.rawValue)
+        try check(ImportWriteFailure.isStorageExhaustion(exact), "confirmed write shortage ignored")
+        let mistaken = NSError(domain: "fixture.invalid.domain", code: CocoaError.fileWriteOutOfSpace.rawValue)
+        try check(!ImportWriteFailure.isStorageExhaustion(mistaken), "foreign error code mistaken for disk exhaustion")
+
         let cancellation = await Task { @MainActor in
             var report: AudioImportBatch?
             await AudioImportBatch.run(urls, publish: { report = $0 }) { url in
@@ -99,5 +116,37 @@ import Foundation
         let copied = try Data(contentsOf: audio.appendingPathComponent(next.fileName))
         try check(original == sample && copied == sample,
                   "successful import did not preserve source and copied bytes")
+
+        let exhausted = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteOutOfSpace.rawValue)
+        var afterThird = second
+        let third = try afterThird.append("低空间.wav")
+        let thirdPending = store.pendingCopies.appendingPathComponent(third.id.uuidString)
+        let thirdTarget = audio.appendingPathComponent(third.fileName)
+        let committedBytes = try Data(contentsOf: store.url)
+        try files.copyItem(at: source, to: prepared)
+        var fullRejected = false
+        do {
+            try store.commitOwnedImport(prepared, entry: third, in: audio, before: second, after: afterThird,
+                                       persistCatalog: { _ in throw exhausted })
+        } catch { fullRejected = ImportWriteFailure.isStorageExhaustion(error) }
+        let unchangedCatalog = try Data(contentsOf: store.url)
+        let unchangedSource = try Data(contentsOf: source)
+        try check(fullRejected && unchangedCatalog == committedBytes && unchangedSource == sample &&
+                  !files.fileExists(atPath: thirdPending.path) && !files.fileExists(atPath: thirdTarget.path),
+                  "failed publication destroyed the prefix/source or leaked a half-committed item")
+        try files.copyItem(at: source, to: prepared)
+        fullRejected = false
+        do {
+            try store.commitOwnedImport(prepared, entry: third, in: audio, before: second, after: afterThird,
+                                       persistCatalog: { catalog in try store.save(catalog); throw exhausted })
+        } catch { fullRejected = ImportWriteFailure.isStorageExhaustion(error) }
+        let committedAfterInterruption = try store.open(fileNames: [entry.fileName, next.fileName], legacyFavorites: [])
+        try check(fullRejected && committedAfterInterruption == afterThird && files.fileExists(atPath: thirdPending.path) &&
+                  !files.fileExists(atPath: thirdTarget.path), "ambiguous commit purged the recoverable copy")
+        try store.settlePendingCopy(thirdPending, in: audio, catalog: committedAfterInterruption)
+        let recoveredThird = try Data(contentsOf: thirdTarget)
+        let sourceAfterRecovery = try Data(contentsOf: source)
+        try check(recoveredThird == sample && sourceAfterRecovery == sample && !files.fileExists(atPath: thirdPending.path),
+                  "exact journal recovery changed bytes or left scratch")
     }
 }

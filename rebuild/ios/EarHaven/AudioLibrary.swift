@@ -108,7 +108,7 @@ actor AudioLibrary {
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    func view() throws -> ViewState {
+    func view(reportImportStorage: Bool = false) throws -> ViewState {
         let folder = try folder()
         let visible = try tracks(in: folder)
         do {
@@ -121,23 +121,33 @@ actor AudioLibrary {
             try recoverPendingRemovals(catalog, store: store, folder: folder)
             return ViewState(tracks: try tracks(in: folder), catalog: catalog)
         } catch {
+            if reportImportStorage && ImportWriteFailure.isStorageExhaustion(error) { throw AudioProblem.storageFull }
             // Preserve existing copies for playback without turning a broken catalog into a writable empty one.
             return ViewState(tracks: visible, catalog: nil)
         }
     }
 
-    private func requireWritable() throws -> ViewState {
-        let state = try view()
+    private func requireWritable(reportImportStorage: Bool = false) throws -> ViewState {
+        let state = try view(reportImportStorage: reportImportStorage)
         guard state.catalog != nil else { throw AudioProblem.library }
         return state
     }
 
     func add(_ source: URL) async throws -> ViewState {
+        do {
+            return try await addOwnedCopy(source)
+        } catch {
+            if ImportWriteFailure.isStorageExhaustion(error) { throw AudioProblem.storageFull }
+            throw error
+        }
+    }
+
+    private func addOwnedCopy(_ source: URL) async throws -> ViewState {
         try Task.checkCancellation()
         guard source.isFileURL, MediaCatalog.valid(source.lastPathComponent) else { throw AudioProblem.access }
         let folder = try folder()
         let target = folder.appendingPathComponent(source.lastPathComponent)
-        let existing = try requireWritable()
+        let existing = try requireWritable(reportImportStorage: true)
         guard !files.fileExists(atPath: target.path),
               existing.catalog?.id(for: source.lastPathComponent) == nil else { throw AudioProblem.duplicate }
 
@@ -160,7 +170,7 @@ actor AudioLibrary {
             throw AudioProblem.format
         }
         try Task.checkCancellation()
-        let state = try requireWritable()
+        let state = try requireWritable(reportImportStorage: true)
         guard var catalog = state.catalog else { throw AudioProblem.library }
         guard !files.fileExists(atPath: target.path),
               catalog.id(for: source.lastPathComponent) == nil else { throw AudioProblem.duplicate }
@@ -174,7 +184,8 @@ actor AudioLibrary {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw AudioProblem.library
+            // Journal recovery owns uncertain commits; do not delete staged or existing copies here.
+            throw ImportWriteFailure.isStorageExhaustion(error) ? AudioProblem.storageFull : AudioProblem.library
         }
         let urls = (state.tracks + [target]).sorted {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
@@ -191,17 +202,23 @@ actor AudioLibrary {
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: source, options: [],
                                        error: &coordinationError) { readable in
             do {
+                try Task.checkCancellation()
                 let metadata = try readable.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 guard metadata.isRegularFile == true, metadata.isSymbolicLink != true else {
                     throw AudioProblem.access
                 }
                 try files.copyItem(at: readable, to: destination)
+                try Task.checkCancellation()
             } catch {
                 copyError = error
             }
         }
-        if let coordinationError { throw coordinationError }
+        if copyError.map({ ImportWriteFailure.isStorageExhaustion($0) }) == true ||
+            coordinationError.map({ ImportWriteFailure.isStorageExhaustion($0) }) == true {
+            throw AudioProblem.storageFull
+        }
         if let copyError { throw copyError }
+        if let coordinationError { throw coordinationError }
     }
 
     private func checkpointStore(create: Bool) throws -> QueueCheckpointStore {

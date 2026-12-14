@@ -1,5 +1,7 @@
 package com.earhaven.rebuild
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -49,5 +51,63 @@ class LocalImportBatchTest {
         }
         assertEquals(1, attempts)
         assertEquals(LocalImportReport(notProcessed = 2, storageBlocked = true), report)
+    }
+
+    @Test fun stopDuringItemFinishesThisCommitAndKeepsThePrefix() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val seen = mutableListOf<String>()
+        val progress = mutableListOf<LocalImportProgress>()
+        var stop = false
+        val task = async {
+            runLocalImportBatch(listOf("first", "current", "last", "last"), { progress.add(it) }, { stop }) {
+                seen += it
+                if (it == "current") { entered.complete(Unit); finish.await() }
+                LocalImportOutcome.Added
+            }
+        }
+        entered.await()
+        stop = true
+        finish.complete(Unit)
+        assertEquals(LocalImportReport(added = 2, notProcessed = 1, stopped = true), task.await())
+        assertEquals(listOf("first", "current"), seen)
+        assertEquals(LocalImportProgress(2, 3), progress.last())
+    }
+
+    @Test fun stopBeforeAnItemObtainsAccessCountsItAsUntouched() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val touched = mutableListOf<String>()
+        var stop = false
+        val task = async {
+            runLocalImportBatch(listOf("one", "two"), {}, { stop }) { id ->
+                entered.complete(Unit)
+                release.await()
+                if (stop) LocalImportOutcome.StoppedBeforeStart else {
+                    touched += id
+                    LocalImportOutcome.Added
+                }
+            }
+        }
+        entered.await()
+        stop = true
+        release.complete(Unit)
+        assertEquals(LocalImportReport(notProcessed = 2, stopped = true), task.await())
+        assertEquals(emptyList<String>(), touched)
+    }
+
+    @Test fun stopOnLastCommitDoesNotMislabelCompletionOrHideDiskFailure() = runBlocking {
+        var stop = false
+        val complete = runLocalImportBatch(listOf("one"), {}, { stop }) {
+            stop = true
+            LocalImportOutcome.Added
+        }
+        assertEquals(LocalImportReport(added = 1), complete)
+        stop = false
+        val failed = runLocalImportBatch(listOf("one", "two"), {}, { stop }) {
+            stop = true
+            LocalImportOutcome.StorageFailed
+        }
+        assertEquals(LocalImportReport(failed = 1, notProcessed = 1, storageBlocked = true), failed)
     }
 }

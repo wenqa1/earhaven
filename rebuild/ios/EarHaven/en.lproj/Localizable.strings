@@ -141,3 +141,7 @@
 "resume.discard_note" = "Only the saved queue and position are cleared. Audio files, favorites, and playlists are kept.";
 "resume.beginning" = "Play from beginning";
 "resume.preparing" = "Checking the saved position…";
+
+"import.storage.item" = "Not enough storage to copy this audio.";
+"import.storage.stopped" = "Import stopped because storage is full. Audio already imported will be kept.";
+"import.storage.retry" = "Choose files to retry";

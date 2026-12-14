@@ -121,13 +121,15 @@ extension MediaIdentityStore {
     }
 
     func commitOwnedImport(_ temporary: URL, entry: MediaIdentity, in folder: URL,
-                           before: MediaCatalog, after: MediaCatalog) throws {
+                           before: MediaCatalog, after: MediaCatalog,
+                           persistCatalog: ((MediaCatalog) throws -> Void)? = nil) throws {
+        let persist: (MediaCatalog) throws -> Void = persistCatalog ?? save
         let files = FileManager.default
         let pending = pendingCopies.appendingPathComponent(entry.id.uuidString)
         try files.moveItem(at: temporary, to: pending)
         do {
             try Task.checkCancellation()
-            try save(after)
+            try persist(after)
         } catch {
             // Keep the staged copy if the attempted write changed the catalog or its
             // outcome cannot be checked; opening the committed catalog will settle it.
@@ -138,7 +140,7 @@ extension MediaIdentityStore {
             try settlePendingCopy(pending, in: folder, catalog: after)
         } catch {
             do {
-                try save(before)
+                try persist(before)
                 try? files.removeItem(at: pending)
             } catch {
                 // Preserve the staged copy for exact recovery against the durable catalog.

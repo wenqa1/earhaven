@@ -220,6 +220,16 @@ internal class ListeningModel(private val app: Application) {
     var notice by mutableStateOf<Int?>(null)
     var importProgress by mutableStateOf<LocalImportProgress?>(null)
         private set
+    var stoppingImport by mutableStateOf(false)
+        private set
+    private var requestedImportStop = false
+
+    fun stopImport() {
+        if (importProgress == null) return
+        requestedImportStop = true
+        stoppingImport = true
+    }
+
     var importReport by mutableStateOf<LocalImportReport?>(null)
         private set
 
@@ -418,12 +428,14 @@ internal class ListeningModel(private val app: Application) {
         // Importing multiple tracks does not alter the current playback or queue.
         val addedIds = mutableSetOf<LocalTrackId>()
         importReport = null
+        requestedImportStop = false
+        stoppingImport = false
         val locators = uris.map { it.toString() }.distinct()
         importProgress = LocalImportProgress(0, locators.size)
         scope.launch {
             try {
-                importReport = runLocalImportBatch(locators, { importProgress = it }) { locator ->
-                    val attempt = importOne(Uri.parse(locator), fallback, addedIds)
+                importReport = runLocalImportBatch(locators, { importProgress = it }, { requestedImportStop }) { locator ->
+                    val attempt = importOne(Uri.parse(locator), fallback, addedIds, { requestedImportStop })
                     if (attempt.outcome == LocalImportOutcome.Added ||
                         attempt.outcome == LocalImportOutcome.AddedForSession
                     ) {
@@ -434,6 +446,8 @@ internal class ListeningModel(private val app: Application) {
                 importAnnouncement = ++importSerial
             } finally {
                 importProgress = null
+                requestedImportStop = false
+                stoppingImport = false
             }
         }
     }
@@ -445,7 +459,9 @@ internal class ListeningModel(private val app: Application) {
         uri: Uri,
         fallback: String,
         batchPrefix: Set<LocalTrackId>?,
+        shouldStop: () -> Boolean = { false },
     ): ImportAttempt = libraryWrites.withLock {
+        if (shouldStop()) return@withLock ImportAttempt(LocalImportOutcome.StoppedBeforeStart)
         if (!allowLibraryEdit()) return@withLock ImportAttempt(LocalImportOutcome.StorageBlocked)
         val locator = uri.toString()
         if (!validLocalAudioReference(locator)) return@withLock ImportAttempt(LocalImportOutcome.Failed)

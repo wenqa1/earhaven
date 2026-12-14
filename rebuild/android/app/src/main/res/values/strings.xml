@@ -152,4 +152,8 @@
     <string name="resume_discard_note">Only the saved queue and position are cleared. Audio files, favorites, and playlists are kept.</string>
     <string name="resume_beginning">Play from beginning</string>
     <string name="resume_preparing">Checking the saved position…</string>
+    <string name="import_stopped">Import stopped</string>
+    <string name="import_stop">Stop importing</string>
+    <string name="import_stopping">Stopping after the current file. Imported audio will be kept.</string>
+    <string name="import_remaining">Remaining: %d</string>
 </resources>

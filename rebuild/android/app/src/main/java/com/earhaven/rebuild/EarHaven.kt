@@ -87,7 +87,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
     val notice = model.notice?.let { stringResource(it) }
     val listState = rememberLazyListState()
     val importAnnouncement = model.importAnnouncement
-    val importDone = stringResource(R.string.import_done)
+    val importDone = stringResource(if (model.importReport?.stopped == true) R.string.import_stopped else R.string.import_done)
     val importReview = stringResource(R.string.import_review)
     LaunchedEffect(importAnnouncement) {
         if (importAnnouncement != null) {
@@ -218,7 +218,7 @@ internal fun EarHaven(model: ListeningModel, pick: () -> Unit) {
                     }
                     if (section != Section.Settings) model.importProgress?.let { progress ->
                         item("import-progress") {
-                            Hint(stringResource(R.string.import_progress, progress.processed, progress.total))
+                            ImportBatchProgress(model, progress)
                         }
                     }
                     if (section == Section.Library) model.importReport?.let { report ->
@@ -344,11 +344,32 @@ private fun NavigationSurface(immersive: Boolean, content: @Composable () -> Uni
 }
 
 @Composable
+internal fun ImportBatchProgress(model: ListeningModel, progress: LocalImportProgress) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.import_progress, progress.processed, progress.total))
+            Hint(stringResource(R.string.import_remaining, progress.total - progress.processed))
+            if (progress.total > 0) {
+                LinearProgressIndicator(
+                    progress = { progress.processed.toFloat() / progress.total.toFloat() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (model.stoppingImport) Hint(stringResource(R.string.import_stopping))
+            else TextButton(onClick = model::stopImport, enabled = progress.processed < progress.total,
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.import_stop))
+            }
+        }
+    }
+}
+
+@Composable
 private fun LocalImportSummary(report: LocalImportReport, close: () -> Unit) {
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(stringResource(R.string.import_results), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (report.stopped) R.string.import_stopped else R.string.import_results),
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Hint(stringResource(R.string.import_counts, report.added, report.existing, report.failed))
             if (report.sessionOnly > 0) Hint(stringResource(R.string.import_session_count, report.sessionOnly))
             if (report.capacity > 0) Hint(stringResource(R.string.import_limit_count, report.capacity))
