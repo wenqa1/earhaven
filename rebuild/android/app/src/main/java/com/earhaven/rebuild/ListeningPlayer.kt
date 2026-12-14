@@ -250,6 +250,9 @@ private fun PlaybackMode.hintRes(): Int = when (this) {
     PlaybackMode.Shuffle -> R.string.playback_mode_shuffle_hint
 }
 
+private fun playerUtilityFill(glassEnabled: Boolean): Color =
+    if (glassEnabled) Color.Black.copy(alpha = .58f) else Color(0xFF242424)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerModeAndTimer(model: ListeningModel) {
@@ -258,7 +261,7 @@ private fun PlayerModeAndTimer(model: ListeningModel) {
     val mode = model.playbackMode
     val status = stringResource(mode.titleRes())
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-        TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp).background(Color.Black.copy(alpha = .58f), CircleShape).semantics {
+        TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp).background(playerUtilityFill(model.glass.enabled), CircleShape).semantics {
             contentDescription = label
             stateDescription = status
         }) {
@@ -321,7 +324,7 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
     val label = stringResource(R.string.sleep_timer_title)
     TextButton(
         onClick = { open = true },
-        modifier = modifier.heightIn(min = 48.dp).background(Color.Black.copy(alpha = .58f), CircleShape).semantics {
+        modifier = modifier.heightIn(min = 48.dp).background(playerUtilityFill(model.glass.enabled), CircleShape).semantics {
             contentDescription = label
             if (plan != null) stateDescription = status
         },

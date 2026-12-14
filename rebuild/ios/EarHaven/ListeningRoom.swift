@@ -1272,6 +1272,11 @@ private struct Transport: View {
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
+    private var glass = GlassOptions()
+
+    private var utilityFill: Color {
+        glass.active ? .black.opacity(0.58) : Color(red: 0.14, green: 0.14, blue: 0.14)
+    }
 
     private func time(_ seconds: Double) -> String {
         let total = Int(max(0, min(seconds, Double(Int32.max))))
@@ -1348,7 +1353,7 @@ private struct Transport: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
-                .background(.black.opacity(0.58), in: Capsule())
+                .background(utilityFill, in: Capsule())
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("playbackMode.title")
@@ -1364,7 +1369,7 @@ private struct Transport: View {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
-            .background(.black.opacity(0.58), in: Capsule())
+            .background(utilityFill, in: Capsule())
             .contentShape(Rectangle())
         }
         .accessibilityLabel("sleepTimer.title")
