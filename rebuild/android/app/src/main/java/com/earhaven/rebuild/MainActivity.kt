@@ -210,6 +210,18 @@ internal class ListeningModel(private val app: Application) {
     var checkpointIssue by mutableStateOf<Int?>(null)
         private set
 
+    private val tagsPreferences = app.getSharedPreferences("local-user-tags", 0)
+    private val userTagStore = LocalUserTagStore(
+        { tagsPreferences.getString(LOCAL_USER_TAGS_KEY, null) },
+        { encoded -> tagsPreferences.edit().putString(LOCAL_USER_TAGS_KEY, encoded).commit() },
+    )
+    var userTagSnapshot by mutableStateOf<LocalTagSnapshot?>(null)
+        private set
+    var userTagsLoading by mutableStateOf(false)
+        private set
+    var userTagsUnavailable by mutableStateOf(false)
+        private set
+
     private val playlistStore = LocalPlaylistStore(app.getSharedPreferences("local-playlists", 0))
     private var playlistLoading by mutableStateOf(true)
     private var playlistBlocked by mutableStateOf(false)
@@ -980,6 +992,40 @@ internal class ListeningModel(private val app: Application) {
         val ordered = playlistMembers(id).mapNotNull { it.track }
         val selected = (if (from == null) ordered.firstOrNull() else ordered.firstOrNull { it.id == from }) ?: return false
         return start(selected, ordered, toggleCurrent = false, origin = id)
+    }
+
+    fun loadUserTags() {
+        if (userTagSnapshot != null || userTagsLoading || userTagsUnavailable) return
+        userTagsLoading = true
+        scope.launch {
+            libraryWrites.withLock {
+                try {
+                    userTagSnapshot = withContext(Dispatchers.IO) { userTagStore.load() }
+                    userTagsUnavailable = userTagSnapshot == null
+                } finally {
+                    userTagsLoading = false
+                }
+            }
+        }
+    }
+
+    fun editUserTags(operation: LocalTagEdit, completion: (UserTagStoreResult) -> Unit) {
+        scope.launch {
+            libraryWrites.withLock {
+                if (userTagsLoading || userTagsUnavailable || libraryNotice != null) {
+                    completion(UserTagStoreResult.Unavailable)
+                    return@withLock
+                }
+                val retained = tracks.filter { it.retained }.mapTo(mutableSetOf()) { it.id }
+                val result = withContext(Dispatchers.IO) { userTagStore.edit(retained, operation) }
+                when (result) {
+                    is UserTagStoreResult.Accepted -> userTagSnapshot = result.snapshot
+                    is UserTagStoreResult.Rejected -> Unit
+                    UserTagStoreResult.Unavailable -> userTagsUnavailable = true
+                }
+                completion(result)
+            }
+        }
     }
 
     fun createPlaylist(name: String, result: (LocalPlaylistId?, LocalPlaylistIssue?) -> Unit) =

@@ -209,4 +209,17 @@
     <string name="library_playback_preview">Now playing</string>
     <string name="library_playback_empty">Choose a track to open the player.</string>
     <string name="library_open_player">Open player</string>
+    <string name="user_tags_title">Track tags</string>
+    <string name="user_tags_edit_track">Edit tags for %1$s</string>
+    <string name="user_tags_empty">No tags yet. Create one below.</string>
+    <string name="user_tags_rename">Rename</string>
+    <string name="user_tags_name">Tag name</string>
+    <string name="user_tags_create">Create tag</string>
+    <string name="user_tags_save">Save name</string>
+    <string name="user_tags_storage">Tag storage is unavailable. Your audio remains unchanged.</string>
+    <string name="user_tags_invalid_name">Use a valid tag name of up to 80 characters.</string>
+    <string name="user_tags_duplicate">A tag with that name already exists.</string>
+    <string name="user_tags_not_retained">This track is no longer in the local library.</string>
+    <string name="user_tags_capacity">The tag limit has been reached.</string>
+    <string name="user_tags_retry">Unable to change tags. Please try again.</string>
 </resources>

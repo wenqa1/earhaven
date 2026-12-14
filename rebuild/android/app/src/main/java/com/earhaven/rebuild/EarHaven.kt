@@ -66,6 +66,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
     val playlistId = playlistKey?.let { LocalPlaylistId.parse(it) }
     var playlistDialog by remember { mutableStateOf<LocalPlaylistDialog?>(null) }
     var removal by remember { mutableStateOf<Track?>(null) }
+    var tagTrack by remember { mutableStateOf<Track?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val search = remember(query) { LibrarySearch(query) }
     val state by model.audio.state.collectAsStateWithLifecycle()
@@ -326,6 +327,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     },
                                     favorite = model.isFavorite(track),
                                     onFavorite = { model.toggleFavorite(track) },
+                                    editTags = if (section == Section.Library && track.retained) ({ tagTrack = track }) else null,
                                     remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,
                                 )
                             }
@@ -348,6 +350,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             deleted = { id ->
                 if (playlistKey == id.value) { playlistKey = null; sortingPlaylist = false }
             })
+        tagTrack?.let { track -> LocalUserTagsDialog(model, track) { tagTrack = null } }
         removal?.let { track ->
             AlertDialog(
                 onDismissRequest = { removal = null },
@@ -549,7 +552,7 @@ internal fun FavoriteButton(
 @Composable
 private fun TrackRow(
     track: Track, selected: Boolean, playing: Boolean, tags: LocalTrackTags?, play: () -> Unit,
-    favorite: Boolean, onFavorite: () -> Unit, remove: (() -> Unit)?,
+    favorite: Boolean, onFavorite: () -> Unit, remove: (() -> Unit)?, editTags: (() -> Unit)?,
 ) {
     val title = audioDisplayTitle(track.title, tags)
     val largeText = LocalDensity.current.fontScale >= 1.5f
@@ -582,6 +585,12 @@ private fun TrackRow(
                 }
             }
             FavoriteButton(track, favorite, onFavorite, title = title)
+            if (editTags != null) {
+                IconButton(onClick = editTags, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Label, stringResource(R.string.user_tags_edit_track, title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (remove != null) {
                 IconButton(onClick = remove) {
                     Icon(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove))

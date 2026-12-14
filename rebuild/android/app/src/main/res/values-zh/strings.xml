@@ -209,4 +209,17 @@
     <string name="library_playback_preview">正在播放</string>
     <string name="library_playback_empty">选择一首歌曲后即可打开播放器。</string>
     <string name="library_open_player">打开播放器</string>
+    <string name="user_tags_title">曲目标签</string>
+    <string name="user_tags_edit_track">编辑 %1$s 的标签</string>
+    <string name="user_tags_empty">还没有标签，可在下方新建。</string>
+    <string name="user_tags_rename">重命名</string>
+    <string name="user_tags_name">标签名称</string>
+    <string name="user_tags_create">新建标签</string>
+    <string name="user_tags_save">保存名称</string>
+    <string name="user_tags_storage">无法打开标签，音频没有改变。</string>
+    <string name="user_tags_invalid_name">请输入不超过 80 个字符的有效标签名。</string>
+    <string name="user_tags_duplicate">已有同名标签。</string>
+    <string name="user_tags_not_retained">这首曲目已不在本地曲库。</string>
+    <string name="user_tags_capacity">已达到标签上限。</string>
+    <string name="user_tags_retry">无法修改标签，请重试。</string>
 </resources>
