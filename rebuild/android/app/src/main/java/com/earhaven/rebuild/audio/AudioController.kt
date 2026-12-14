@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
+import com.earhaven.rebuild.SleepPlaybackGate
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -43,6 +45,10 @@ class AudioController(context: Context) : Closeable {
     private val thread = HandlerThread("EarHavenAudio").apply { start() }
     private val worker = Handler(thread.looper)
     private val closed = AtomicBoolean(false)
+    private val sleepGate = SleepPlaybackGate(SystemClock::elapsedRealtime)
+
+    fun setSleepDeadline(deadline: Long?) = sleepGate.setDeadline(deadline)
+    fun consumeSleepDeadline(deadline: Long) = sleepGate.consumeDeadline(deadline)
     private val source = AtomicReference<CancellationSignal?>()
     private val output = MutableStateFlow(AudioState())
     val state: StateFlow<AudioState> = output.asStateFlow()
@@ -56,8 +62,9 @@ class AudioController(context: Context) : Closeable {
     }
 
     /** Called on the audio worker after publishing a natural end, once per uninterrupted finish. */
-    fun open(uri: Uri, label: String, onCompleted: (() -> Unit)? = null) {
+    fun open(uri: Uri, label: String, deliberateStart: Boolean = false, onCompleted: (() -> Unit)? = null) {
         if (closed.get()) return
+        val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
         val signal = CancellationSignal()
         source.getAndSet(signal)?.cancel()
         // Publish before a service can observe an old error/paused state during a retry.
@@ -65,6 +72,7 @@ class AudioController(context: Context) : Closeable {
         worker.post {
             if (closed.get() || signal.isCanceled) return@post
             release()
+            token?.let(sleepGate::permitDeliberateStart)
             output.value = AudioState(title = label, preparing = true)
             try {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
@@ -77,11 +85,19 @@ class AudioController(context: Context) : Closeable {
         }
     }
 
-    fun play() = command {
-        val previousPosition = plan.positionMs
-        if (!plan.play()) return@command
-        if (plan.positionMs != previousPosition) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
-        applyPlayback()
+    fun play(deliberateStart: Boolean = false) {
+        val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
+        command {
+            token?.let(sleepGate::permitDeliberateStart)
+            if (!sleepGate.permitsAudio()) {
+                pauseForSleep()
+                return@command
+            }
+            val previousPosition = plan.positionMs
+            if (!plan.play()) return@command
+            if (plan.positionMs != previousPosition) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+            applyPlayback()
+        }
     }
 
     /** Unlike toggle, a lifecycle pause always suppresses a pending autoplay. */
@@ -153,6 +169,10 @@ class AudioController(context: Context) : Closeable {
                 val tick = this
                 handle {
                     if (plan.isPlaying) {
+                        if (!sleepGate.permitsAudio()) {
+                            pauseForSleep()
+                            return@handle
+                        }
                         updatePosition()
                         worker.postDelayed(tick, PROGRESS_INTERVAL_MS)
                     }
@@ -212,10 +232,27 @@ class AudioController(context: Context) : Closeable {
             if (!signal.isCanceled) player.prepareAsync()
         }
 
+        fun pauseForSleep() {
+            plan.pause()
+            if (plan.ready && focus != null) {
+                if (player.isPlaying) player.pause()
+                abandonFocus()
+            }
+            if (plan.ready) publish()
+        }
+
         fun applyPlayback() {
             if (!plan.ready) return
             if (plan.isPlaying) {
+                if (!sleepGate.permitsAudio()) {
+                    pauseForSleep()
+                    return
+                }
                 if (takeFocus()) {
+                    if (!sleepGate.permitsAudio()) {
+                        pauseForSleep()
+                        return
+                    }
                     player.start()
                     worker.postDelayed(progress, PROGRESS_INTERVAL_MS)
                 } else {

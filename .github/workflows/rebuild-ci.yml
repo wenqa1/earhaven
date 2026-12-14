@@ -51,6 +51,7 @@ jobs:
           com.earhaven.rebuild.LocalImportBatchTest
           com.earhaven.rebuild.LocalTrackTagsSearchTest
           com.earhaven.rebuild.LocalPlaylistStoreTest
+          com.earhaven.rebuild.SleepTimerReducerTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -102,6 +103,11 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LocalPlaylistStore.swift \
             rebuild/ios/Tests/LocalPlaylistStoreSanity.swift -o "$RUNNER_TEMP/eh-local-playlists"
           "$RUNNER_TEMP/eh-local-playlists"
+      - name: Check monotonic sleep timer rules with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/SleepTimer.swift \
+            rebuild/ios/Tests/SleepTimerSanity.swift -o "$RUNNER_TEMP/eh-sleep-timer"
+          "$RUNNER_TEMP/eh-sleep-timer"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
@@ -273,6 +279,24 @@ jobs:
             cmp "$EARHAVEN_TAG_PROBE_FIXTURES/$track" "$playlists_library/$track"
           done
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-playlist-reopen.png"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          sleep_library="$data/Library/Application Support/Audio.SleepPreview"
+          mkdir "$sleep_library"
+          PYTHONPATH=rebuild/qa python3 -B - "$sleep_library" <<'PY'
+          from pathlib import Path
+          import sys
+          from make_fixtures import tone
+          base = Path(sys.argv[1])
+          tone(base / "01-夜风.wav", 330, 3)
+          tone(base / "02-下一首.wav", 440, 7)
+          PY
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-test-sleep-track -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 9
+          grep -qx passed "$data/tmp/earhaven-sleep-track-verified"
+          xcrun simctl terminate "$device" com.earhaven.rebuild
+          xcrun simctl launch "$device" com.earhaven.rebuild --earhaven-screenshot-sleep -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/rebuild-screenshots/earhaven-ios-sleep-timer.png"
       - name: Save simulator images (no app binary)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

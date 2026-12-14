@@ -1,5 +1,6 @@
 package com.earhaven.rebuild
 
+import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.earhaven.rebuild.audio.AudioState
 import com.earhaven.rebuild.audio.loadEmbeddedCover
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun PlayerBackdrop(track: Track, palette: Palette) {
@@ -207,9 +210,71 @@ internal fun NowPlaying(
                     Spacer(Modifier.height(20.dp))
                     Transport(model, state, toggle, glass, rim)
                     QueueEntry(model, track)
+                    SleepTimerControls(model)
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerControls(model: ListeningModel) {
+    var open by remember { mutableStateOf(false) }
+    val plan = model.sleepTimer
+    var now by remember(plan) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(plan) {
+        while (plan is SleepTimerPlan.Countdown && model.sleepTimer === plan) {
+            now = SystemClock.elapsedRealtime()
+            if (now >= plan.deadlineMs) break
+            delay(1_000)
+        }
+    }
+    val status = when (plan) {
+        is SleepTimerPlan.Countdown -> {
+            val seconds = (SleepTimerReducer.remainingMs(plan, now) + 999L) / 1_000L
+            stringResource(R.string.sleep_timer_remaining, String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60))
+        }
+        is SleepTimerPlan.FinishTrack -> stringResource(R.string.sleep_timer_end_track)
+        null -> stringResource(R.string.sleep_timer_none)
+    }
+    val label = stringResource(R.string.sleep_timer_title)
+    TextButton(
+        onClick = { open = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+            contentDescription = label
+            if (plan != null) stateDescription = status
+        },
+    ) {
+        Text(if (plan == null) label else status, color = Color.White, textAlign = TextAlign.Center)
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(status, style = MaterialTheme.typography.titleMedium)
+                    if (plan is SleepTimerPlan.Countdown) Text(stringResource(R.string.sleep_timer_countdown_hint))
+                    if (plan is SleepTimerPlan.FinishTrack) Text(stringResource(R.string.sleep_timer_end_track_hint))
+                    Text(stringResource(R.string.sleep_timer_minutes), style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (minutes in SLEEP_TIMER_PRESETS) {
+                            OutlinedButton(onClick = { model.setSleepCountdown(minutes) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.sleep_timer_preset, minutes))
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { model.setFinishThisTrack() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.sleep_timer_end_track))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.playlists_done)) } },
+            dismissButton = if (plan != null) ({
+                TextButton(onClick = { model.cancelSleepTimer() }) { Text(stringResource(R.string.sleep_timer_cancel)) }
+            }) else null,
+        )
     }
 }
 

@@ -111,3 +111,17 @@
 "playlists.busy" = "Please wait for the current save.";
 "playlists.unavailable_track" = "Unavailable track";
 "playlists.invalid_name" = "Enter a valid playlist name, up to 80 characters.";
+
+"sleepTimer.title" = "Sleep timer";
+"sleepTimer.none" = "No timer set";
+"sleepTimer.minutes" = "Minutes";
+"sleepTimer.preset %lld" = "%lld min";
+"sleepTimer.custom" = "Custom";
+"sleepTimer.custom_hint" = "Enter 1–180 minutes.";
+"sleepTimer.start" = "Start timer";
+"sleepTimer.end_track" = "End of this track";
+"sleepTimer.end_track_hint" = "Playback pauses at a natural track end. Skipping won’t turn off the timer.";
+"sleepTimer.countdown_hint" = "The countdown continues while playback is paused.";
+"sleepTimer.remaining %@" = "%@ remaining";
+"sleepTimer.cancel" = "Turn off timer";
+"sleepTimer.ended" = "Sleep timer ended";

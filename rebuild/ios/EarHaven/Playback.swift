@@ -30,6 +30,8 @@ final class Playback: ObservableObject {
     @Published private(set) var remoteEnabled = false
     @Published private(set) var remoteRate: Double = 0
     @Published private(set) var elapsed: Double = 0
+    @Published private(set) var sleepTimer = SleepTimer()
+    @Published private(set) var sleepEnded = false
     @Published private(set) var duration: Double = 0
     @Published private(set) var loading = true
     @Published private(set) var importing = false
@@ -68,6 +70,10 @@ final class Playback: ObservableObject {
     private var stateToken: AnyCancellable?
     private var itemTokens = Set<AnyCancellable>()
     private var endToken: AnyCancellable?
+    private var endObserverEpoch: UUID?
+    private var sleepItem: UUID?
+    private var sleepWake: Task<Void, Never>?
+    private let sleepClock = ContinuousClock()
     private var sessionTokens = Set<AnyCancellable>()
     private var systemControls: NowPlayingBridge?
     private var requiresExternalOutput = false
@@ -106,6 +112,10 @@ final class Playback: ObservableObject {
                     self.requiresExternalOutput = self.hasExternalOutput
                 }
             }.store(in: &sessionTokens)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in _ = self?.enforceSleepDeadline() }
+            .store(in: &sessionTokens)
         timeToken = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
         ) { [weak self] _ in
@@ -115,6 +125,7 @@ final class Playback: ObservableObject {
     }
 
     deinit {
+        sleepWake?.cancel()
         tagWorker?.cancel()
         if let timeToken { player.removeTimeObserver(timeToken) }
     }
@@ -289,6 +300,7 @@ final class Playback: ObservableObject {
     }
 
     func play(_ url: URL, in source: [URL]) {
+        guard !enforceSleepDeadline() else { return }
         guard foreground, !removing.contains(url) else { return }
         let snapshot = PlaybackQueue(source: source, library: tracks)
         guard snapshot.contains(url) else { return }
@@ -305,11 +317,69 @@ final class Playback: ObservableObject {
         }
     }
 
+    func startSleepTimer(minutes: Int) {
+        guard foreground, sleepItem != nil, !enforceSleepDeadline() else { return }
+        var next = sleepTimer
+        guard next.arm(minutes: minutes, now: sleepClock.now) else { return }
+        sleepEnded = false
+        installSleepTimer(next)
+    }
+
+    func sleepAfterCurrentTrack() {
+        guard foreground, let sleepItem, !enforceSleepDeadline(),
+              !(duration > 0 && elapsed >= duration) else { return }
+        var next = sleepTimer
+        next.armFinishCurrent(item: sleepItem)
+        sleepEnded = false
+        installSleepTimer(next)
+    }
+
+    func cancelSleepTimer() {
+        if !enforceSleepDeadline() { installSleepTimer(SleepTimer()) }
+    }
+
+    func dismissSleepResult() { sleepEnded = false }
+    func sleepSecondsRemaining() -> Int? { sleepTimer.secondsRemaining(now: sleepClock.now) }
+
+    private func installSleepTimer(_ next: SleepTimer) {
+        guard next != sleepTimer else { return }
+        sleepTimer = next
+        sleepWake?.cancel()
+        sleepWake = nil
+        guard case .countdown(let ticket, let deadline, _) = next.plan else { return }
+        let clock = sleepClock
+        sleepWake = Task { @MainActor [weak self] in
+            do { try await clock.sleep(until: deadline, tolerance: .zero) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            _ = self?.enforceSleepDeadline(ticket: ticket)
+        }
+    }
+
+    @discardableResult
+    private func enforceSleepDeadline(ticket: UUID? = nil) -> Bool {
+        var timer = sleepTimer
+        guard timer.expireCountdown(now: sleepClock.now, ticket: ticket) else { return false }
+        completeSleep(timer)
+        return true
+    }
+
+    private func completeSleep(_ next: SleepTimer) {
+        endSession()
+        installSleepTimer(next)
+        sleepEnded = true
+    }
+
+    private func disarmNaturalEnd() {
+        endObserverEpoch = nil
+        endToken = nil
+    }
+
     private enum Origin { case user, remote, naturalEnd }
 
     @discardableResult
     private func start(_ url: URL, origin: Origin) -> Bool {
-        guard tracks.contains(url), !removing.contains(url) else { return false }
+        guard !enforceSleepDeadline(), tracks.contains(url), !removing.contains(url) else { return false }
         switch origin {
         case .user:
             guard foreground else { return false }
@@ -331,6 +401,7 @@ final class Playback: ObservableObject {
                 try session.setCategory(.playback, mode: .default)
                 try session.setActive(true)
             }
+            guard !enforceSleepDeadline() else { return false }
             if origin != .user && requiresExternalOutput && !hasExternalOutput {
                 endSession()
                 return false
@@ -350,7 +421,12 @@ final class Playback: ObservableObject {
     private func select(_ url: URL) {
         let alreadyEnded = pendingSeek == nil && duration > 0 && player.currentTime().seconds >= duration
         if current != url || replayFromStart || alreadyEnded {
-            endToken = nil
+            disarmNaturalEnd()
+            let generation = UUID()
+            sleepItem = generation
+            var timer = sleepTimer
+            timer.followSelectedItem(generation)
+            installSleepTimer(timer)
             pendingSeek = nil
             replayFromStart = false
             itemTokens.removeAll()
@@ -367,7 +443,7 @@ final class Playback: ObservableObject {
 
     func pause() {
         requestedPlayback = false
-        endToken = nil
+        disarmNaturalEnd()
         player.pause()
         playing = false
         remoteRate = 0
@@ -381,31 +457,32 @@ final class Playback: ObservableObject {
     }
 
     func toggle() {
-        guard let current else { return }
+        guard !enforceSleepDeadline(), let current else { return }
         if requestedPlayback { pause() } else { start(current, origin: .user) }
     }
 
     @discardableResult
     func remotePlay() -> Bool {
-        guard remoteEnabled, let current else { return false }
+        guard !enforceSleepDeadline(), remoteEnabled, let current else { return false }
         return requestedPlayback || start(current, origin: .remote)
     }
 
     @discardableResult
     func remotePause() -> Bool {
-        guard remoteEnabled else { return false }
+        guard !enforceSleepDeadline(), remoteEnabled else { return false }
         pause()
         return true
     }
 
     @discardableResult
     func remoteToggle() -> Bool {
-        requestedPlayback ? remotePause() : remotePlay()
+        guard !enforceSleepDeadline() else { return false }
+        return requestedPlayback ? remotePause() : remotePlay()
     }
 
     @discardableResult
     func remoteStep(_ direction: Int) -> Bool {
-        guard remoteEnabled, let next = neighbor(direction) else { return false }
+        guard !enforceSleepDeadline(), remoteEnabled, let next = neighbor(direction) else { return false }
         if requestedPlayback { return start(next, origin: .remote) }
         // A remote skip while paused selects a song, not a new play intent.
         select(next)
@@ -414,7 +491,7 @@ final class Playback: ObservableObject {
 
     @discardableResult
     func remoteSeek(to seconds: Double) -> Bool {
-        guard remoteEnabled, seconds.isFinite, duration > 0, player.currentItem != nil else { return false }
+        guard !enforceSleepDeadline(), remoteEnabled, seconds.isFinite, duration > 0, player.currentItem != nil else { return false }
         seek(to: seconds)
         return true
     }
@@ -433,10 +510,10 @@ final class Playback: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        guard seconds.isFinite, duration > 0, let item = player.currentItem else { return }
+        guard !enforceSleepDeadline(), seconds.isFinite, duration > 0, let item = player.currentItem else { return }
         // Seeking to EOF can emit the same notification as actual playback.
         // Disarm before seeking; only the newest completed seek can rearm it.
-        endToken = nil
+        disarmNaturalEnd()
         let ticket = UUID()
         pendingSeek = ticket
         elapsed = min(max(0, seconds), duration)
@@ -459,14 +536,26 @@ final class Playback: ObservableObject {
     }
 
     private func observeNaturalEnd() {
-        guard requestedPlayback, pendingSeek == nil, remoteEnabled,
+        guard requestedPlayback, pendingSeek == nil, remoteEnabled, let generation = sleepItem,
               let item = player.currentItem else { return }
+        let epoch = UUID()
+        endObserverEpoch = epoch
         endToken = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] _ in
                 guard let self, let item, self.player.currentItem === item,
+                      self.endObserverEpoch == epoch, self.sleepItem == generation,
                       item.status == .readyToPlay, item.error == nil,
                       self.requestedPlayback, self.pendingSeek == nil, self.remoteEnabled else { return }
+                self.disarmNaturalEnd()
+                if self.enforceSleepDeadline() { return }
+                var timer = self.sleepTimer
+                if timer.completeNaturally(item: generation) {
+                    self.replayFromStart = true
+                    if self.duration > 0 { self.elapsed = self.duration }
+                    self.completeSleep(timer)
+                    return
+                }
                 if let next = self.upNext {
                     self.start(next, origin: .naturalEnd)
                 } else {
@@ -477,7 +566,7 @@ final class Playback: ObservableObject {
     }
 
     private func refreshClock() {
-        guard pendingSeek == nil, let item = player.currentItem else { return }
+        guard !enforceSleepDeadline(), pendingSeek == nil, let item = player.currentItem else { return }
         let length = item.duration.seconds
         let position = item.currentTime().seconds
         if length.isFinite && length > 0 { duration = length }
@@ -502,6 +591,9 @@ final class Playback: ObservableObject {
     }
 
     private func clearSelection() {
+        installSleepTimer(SleepTimer())
+        sleepItem = nil
+        sleepEnded = false
         itemTokens.removeAll()
         pendingSeek = nil
         replayFromStart = false

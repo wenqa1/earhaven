@@ -111,3 +111,17 @@
 "playlists.busy" = "请等这次保存完成。";
 "playlists.unavailable_track" = "暂不可用的歌曲";
 "playlists.invalid_name" = "请输入有效的歌单名称，最多 80 个字符。";
+
+"sleepTimer.title" = "睡眠定时";
+"sleepTimer.none" = "当前未开启定时";
+"sleepTimer.minutes" = "分钟";
+"sleepTimer.preset %lld" = "%lld 分钟";
+"sleepTimer.custom" = "自定义";
+"sleepTimer.custom_hint" = "请输入 1–180 分钟。";
+"sleepTimer.start" = "开始定时";
+"sleepTimer.end_track" = "播完这首";
+"sleepTimer.end_track_hint" = "仅在曲目自然播完时暂停。手动切歌不会取消定时。";
+"sleepTimer.countdown_hint" = "暂停播放时，倒计时仍继续。";
+"sleepTimer.remaining %@" = "剩余 %@";
+"sleepTimer.cancel" = "取消定时";
+"sleepTimer.ended" = "定时已结束";

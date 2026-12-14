@@ -124,4 +124,17 @@
     <string name="playlists_unavailable_track">暂不可用的歌曲</string>
     <string name="playlists_session_only">仅本次可用的歌曲不能加入歌单。</string>
     <string name="playlists_invalid_name">请输入有效的歌单名称，最多 80 个字符。</string>
+    <string name="sleep_timer_title">睡眠定时</string>
+    <string name="sleep_timer_none">当前未开启定时</string>
+    <string name="sleep_timer_minutes">分钟</string>
+    <string name="sleep_timer_preset">%d 分钟</string>
+    <string name="sleep_timer_custom">自定义</string>
+    <string name="sleep_timer_custom_hint">请输入 1–180 分钟。</string>
+    <string name="sleep_timer_start">开始定时</string>
+    <string name="sleep_timer_end_track">播完这首</string>
+    <string name="sleep_timer_end_track_hint">仅在曲目自然播完时暂停。手动切歌不会取消定时。</string>
+    <string name="sleep_timer_countdown_hint">暂停播放时，倒计时仍继续。</string>
+    <string name="sleep_timer_remaining">剩余 %s</string>
+    <string name="sleep_timer_cancel">取消定时</string>
+    <string name="sleep_timer_ended">定时已结束</string>
 </resources>

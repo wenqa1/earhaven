@@ -36,6 +36,7 @@ struct ListeningRoom: View {
     #endif
     @State private var choosingFile = false
     @State private var showingQueue = false
+    @State private var showingSleepTimer = false
     #if DEBUG
     @State private var showingAppearance = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-settings")
     #else
@@ -49,6 +50,9 @@ struct ListeningRoom: View {
     @State private var openedImportPreview = false
     @State private var openedTagPreview = false
     @State private var openedPlaylistPreview = false
+    @State private var openedSleepPreview = false
+    private static let previewSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-sleep")
+    private static let probeSleep = ProcessInfo.processInfo.arguments.contains("--earhaven-test-sleep-track")
     private static let previewPlaylistSeed = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists")
     private static let previewPlaylistReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-playlists-reopen")
     private static let previewTags = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-tags")
@@ -78,7 +82,8 @@ struct ListeningRoom: View {
                     backTitle: returnPage.title,
                     close: { page = returnPage },
                     settings: { showingAppearance = true },
-                    openQueue: { showingQueue = true }
+                    openQueue: { showingQueue = true },
+                    openSleepTimer: { showingSleepTimer = true }
                 )
                 .id(current)
             } else {
@@ -106,7 +111,33 @@ struct ListeningRoom: View {
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
             guard !playback.loading, scenePhase == .active else { return }
-            if Self.previewPlaylistSeed || Self.previewPlaylistReopen {
+            if Self.previewSleep || Self.probeSleep {
+                guard !openedSleepPreview, playback.tracks.count == 2 else { return }
+                openedSleepPreview = true
+                let tracks = playback.tracks
+                playback.play(tracks[0], in: tracks)
+                page = .playing
+                if Self.previewSleep {
+                    playback.pause()
+                    playback.startSleepTimer(minutes: 10)
+                    showingSleepTimer = true
+                } else {
+                    playback.sleepAfterCurrentTrack()
+                    // Wait for the real AVPlayer EOF, not an injected reducer event.
+                    for _ in 0..<100 {
+                        try? await Task.sleep(for: .milliseconds(100))
+                        if Task.isCancelled { return }
+                        if playback.sleepEnded {
+                            if playback.current == tracks[0], playback.upNext == tracks[1],
+                               !playback.playing, !playback.remoteEnabled, playback.sleepTimer.plan == .off {
+                                let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-sleep-track-verified")
+                                try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                            }
+                            break
+                        }
+                    }
+                }
+            } else if Self.previewPlaylistSeed || Self.previewPlaylistReopen {
                 guard !openedPlaylistPreview else { return }
                 openedPlaylistPreview = true
                 await playback.loadPlaylists()
@@ -171,8 +202,16 @@ struct ListeningRoom: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingSleepTimer) {
+            SleepTimerSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .onChange(of: playback.current) { track in
-            if track == nil { showingQueue = false }
+            if track == nil {
+                showingQueue = false
+                showingSleepTimer = false
+            }
         }
         .alert("error.title", isPresented: Binding(
             get: { playback.problem != nil },
@@ -588,6 +627,7 @@ private struct ImmersivePlayer: View {
     let close: () -> Void
     let settings: () -> Void
     let openQueue: () -> Void
+    let openSleepTimer: () -> Void
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -605,12 +645,12 @@ private struct ImmersivePlayer: View {
                     if wide {
                         HStack(alignment: .bottom, spacing: 32) {
                             identity
-                            Transport(openQueue: openQueue).frame(width: min(420, bounds.size.width * 0.48))
+                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer).frame(width: min(420, bounds.size.width * 0.48))
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 20) {
                             identity
-                            Transport(openQueue: openQueue)
+                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer)
                         }
                     }
                 }
@@ -740,8 +780,64 @@ private struct PlayerFinish: ViewModifier {
     }
 }
 
+private struct SleepTimerStatus: View {
+    @EnvironmentObject private var playback: Playback
+    let inactiveTitle: LocalizedStringKey
+    @State private var displayStart = Date()
+
+    var body: some View {
+        switch playback.sleepTimer.plan {
+        case .off:
+            Text(inactiveTitle)
+        case .finishCurrent:
+            Text("sleepTimer.end_track")
+        case .countdown:
+            TimelineView(.periodic(from: displayStart, by: 1)) { _ in
+                let remaining = playback.sleepSecondsRemaining() ?? 0
+                let formattedTime = String(format: "%d:%02d", remaining / 60, remaining % 60)
+                Text("sleepTimer.remaining \(formattedTime)").monospacedDigit()
+            }
+        }
+    }
+}
+
+private struct SleepTimerSheet: View {
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    SleepTimerStatus(inactiveTitle: "sleepTimer.none").font(.headline)
+                    if case .countdown = playback.sleepTimer.plan {
+                        Text("sleepTimer.countdown_hint").foregroundStyle(.secondary)
+                    }
+                    if case .finishCurrent = playback.sleepTimer.plan {
+                        Text("sleepTimer.end_track_hint").foregroundStyle(.secondary)
+                    }
+                    if playback.sleepTimer.plan != .off {
+                        Button("sleepTimer.cancel", role: .destructive) { playback.cancelSleepTimer() }
+                    }
+                }
+                Section("sleepTimer.minutes") {
+                    ForEach(SleepTimer.presetMinutes, id: \.self) { minutes in
+                        Button {
+                            playback.startSleepTimer(minutes: minutes)
+                        } label: { Text("sleepTimer.preset \(minutes)") }
+                    }
+                }
+                Button("sleepTimer.end_track") { playback.sleepAfterCurrentTrack() }
+            }
+            .navigationTitle("sleepTimer.title")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("action.done") { dismiss() } } }
+        }
+    }
+}
+
 private struct Transport: View {
     let openQueue: () -> Void
+    let openSleepTimer: () -> Void
 
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
@@ -799,7 +895,45 @@ private struct Transport: View {
                 skip(1)
             }
             .padding(.top, 18)
-            queueButton
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    queueButton.frame(minWidth: 148)
+                    sleepButton.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(spacing: 1) { queueButton; sleepButton }
+            }
+            if playback.sleepEnded {
+                Button { playback.dismissSleepResult() } label: {
+                    Label("sleepTimer.ended", systemImage: "moon.zzz").font(.caption)
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private var sleepButton: some View {
+        Button(action: openSleepTimer) {
+            Label { SleepTimerStatus(inactiveTitle: "sleepTimer.title") } icon: {
+                Image(systemName: "moon.zzz").accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("sleepTimer.title")
+        .accessibilityValue(sleepAccessibilityValue)
+        .accessibilityIdentifier("sleepTimer.open")
+    }
+
+    private var sleepAccessibilityValue: Text {
+        switch playback.sleepTimer.plan {
+        case .off: return Text("sleepTimer.none")
+        case .finishCurrent: return Text("sleepTimer.end_track")
+        case .countdown:
+            let remaining = playback.sleepSecondsRemaining() ?? 0
+            let clock = String(format: "%d:%02d", remaining / 60, remaining % 60)
+            return Text("sleepTimer.remaining \(clock)")
         }
     }
 

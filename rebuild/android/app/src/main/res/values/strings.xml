@@ -124,4 +124,17 @@
     <string name="playlists_unavailable_track">Unavailable track</string>
     <string name="playlists_session_only">Tracks available only for this session can’t be added to playlists.</string>
     <string name="playlists_invalid_name">Enter a valid playlist name, up to 80 characters.</string>
+    <string name="sleep_timer_title">Sleep timer</string>
+    <string name="sleep_timer_none">No timer set</string>
+    <string name="sleep_timer_minutes">Minutes</string>
+    <string name="sleep_timer_preset">%d min</string>
+    <string name="sleep_timer_custom">Custom</string>
+    <string name="sleep_timer_custom_hint">Enter 1–180 minutes.</string>
+    <string name="sleep_timer_start">Start timer</string>
+    <string name="sleep_timer_end_track">End of this track</string>
+    <string name="sleep_timer_end_track_hint">Playback pauses at a natural track end. Skipping won’t turn off the timer.</string>
+    <string name="sleep_timer_countdown_hint">The countdown continues while playback is paused.</string>
+    <string name="sleep_timer_remaining">%s remaining</string>
+    <string name="sleep_timer_cancel">Turn off timer</string>
+    <string name="sleep_timer_ended">Sleep timer ended</string>
 </resources>

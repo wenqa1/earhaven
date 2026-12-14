@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +32,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -452,11 +455,72 @@ internal class ListeningModel(private val app: Application) {
         ImportAttempt(outcome, track)
     }
 
-    fun enterForeground() = access.enter()
+    var sleepTimer by mutableStateOf<SleepTimerPlan?>(null)
+        private set
+    private var sleepWake: Job? = null
+    private var sleepRemoteBlocked = false
+
+    fun setSleepCountdown(minutes: Int): Boolean {
+        if (!inForeground || selected == null || consumeSleepTimer()) return false
+        val timer = SleepTimerReducer.countdown(SystemClock.elapsedRealtime(), minutes) ?: return false
+        clearSleepUi()
+        audio.setSleepDeadline(timer.deadlineMs)
+        sleepTimer = timer
+        sleepWake = scope.launch {
+            while (sleepTimer === timer) {
+                val remaining = SleepTimerReducer.remainingMs(timer, SystemClock.elapsedRealtime())
+                if (remaining <= 0L) {
+                    consumeSleepTimer()
+                    return@launch
+                }
+                delay(remaining)
+            }
+        }
+        return true
+    }
+
+    fun setFinishThisTrack(): Boolean {
+        if (!inForeground || selected == null || generation <= 0L || consumeSleepTimer()) return false
+        val state = audio.state.value
+        if (state.error || (state.durationMs > 0L && state.positionMs >= state.durationMs)) return false
+        clearSleepUi()
+        audio.setSleepDeadline(null)
+        sleepTimer = SleepTimerPlan.FinishTrack(generation)
+        return true
+    }
+
+    fun cancelSleepTimer() {
+        if (consumeSleepTimer()) return
+        clearSleepUi()
+        audio.setSleepDeadline(null)
+    }
+
+    private fun clearSleepUi() {
+        sleepTimer = null
+        sleepWake?.cancel()
+        sleepWake = null
+    }
+
+    private fun consumeSleepTimer(naturalEof: Long? = null): Boolean {
+        val old = sleepTimer
+        val decision = SleepTimerReducer.observe(old, SystemClock.elapsedRealtime(), naturalEof)
+        if (!decision.pause) return false
+        if (old is SleepTimerPlan.Countdown) audio.consumeSleepDeadline(old.deadlineMs)
+        sleepRemoteBlocked = true
+        clearSleepUi()
+        pausePlayback()
+        notice = R.string.sleep_timer_ended
+        return true
+    }
+
+    fun enterForeground() {
+        access.enter()
+        consumeSleepTimer()
+    }
 
     fun leaveForeground() {
         access.leave()
-        if (!access.mayContinue) pausePlayback()
+        if (!consumeSleepTimer() && !access.mayContinue) pausePlayback()
     }
 
     // Called on main after promotion, or when the service loses its foreground status.
@@ -464,7 +528,7 @@ internal class ListeningModel(private val app: Application) {
     fun setBackgroundServiceActive(active: Boolean) {
         if (access.serviceActive == active) return
         access.setActive(active)
-        if (!access.mayContinue) pausePlayback()
+        if (!consumeSleepTimer() && !access.mayContinue) pausePlayback()
     }
 
     private fun requestBackground() {
@@ -482,27 +546,28 @@ internal class ListeningModel(private val app: Application) {
     }
 
     private fun resumePlayback() {
+        if (consumeSleepTimer()) return
         interaction++
         advanceEnabled = true
-        audio.play()
+        audio.play(deliberateStart = true)
     }
 
     // Only the already promoted service can dispatch system controls. Never start
     // one here, invent a selection, or silently reopen a failed track.
     fun systemPlay() {
-        if (access.serviceActive && selected != null && !audio.state.value.error) resumePlayback()
+        if (access.serviceActive && !sleepRemoteBlocked && selected != null && !audio.state.value.error) resumePlayback()
     }
 
     fun systemPause() {
-        if (access.serviceActive) pausePlayback()
+        if (access.serviceActive && !consumeSleepTimer()) pausePlayback()
     }
 
     fun systemStep(direction: Int) {
-        if (access.serviceActive && !audio.state.value.error) move(direction)
+        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error) move(direction, deliberateStart = true)
     }
 
     fun systemSeek(positionMs: Long) {
-        if (access.serviceActive && !audio.state.value.error) seek(positionMs)
+        if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error) seek(positionMs)
     }
 
     /** Capture the visible order once. Search, favorites and navigation can then change freely. */
@@ -556,15 +621,16 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true, origin: LocalPlaylistId? = null): Boolean {
-        if (!inForeground) return false
+        if (!inForeground || consumeSleepTimer()) return false
         val sameTrack = selected?.id == track.id
         val available = tracks.mapTo(mutableSetOf()) { it.id }
         queue = PlaybackQueue.from(visible.map { it.id }.filter { it in available }, track.id) ?: return false
         activePlaylistOrigin = origin
+        sleepRemoteBlocked = false
         if (sameTrack && toggleCurrent) {
             toggle()
         } else {
-            openCurrent()
+            openCurrent(deliberateStart = true)
             requestBackground()
         }
         return true
@@ -581,39 +647,45 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun step(direction: Int) {
-        if (inForeground && move(direction)) requestBackground()
+        if (inForeground && move(direction, deliberateStart = true)) {
+            sleepRemoteBlocked = false
+            requestBackground()
+        }
     }
 
-    private fun move(direction: Int): Boolean {
+    private fun move(direction: Int, deliberateStart: Boolean = false): Boolean {
+        if (consumeSleepTimer()) return false
         val target = queue?.step(direction) ?: return false
         if (!access.mayContinue || trackFor(target.current) == null) return false
         queue = target
-        openCurrent()
+        openCurrent(deliberateStart)
         return true
     }
 
     fun toggle() {
-        if (!inForeground || selected == null) return
+        if (!inForeground || selected == null || consumeSleepTimer()) return
         val state = audio.state.value
         if (state.isPlaying || (state.preparing && advanceEnabled)) {
             pausePlayback()
             return
         }
-        if (state.error) openCurrent() else resumePlayback()
+        sleepRemoteBlocked = false
+        if (state.error) openCurrent(deliberateStart = true) else resumePlayback()
         requestBackground()
     }
 
     fun seek(positionMs: Long) {
-        if (!access.mayContinue || selected == null) return
+        if (!access.mayContinue || selected == null || consumeSleepTimer()) return
         interaction++
         audio.seekTo(positionMs)
     }
 
-    private fun openCurrent() {
+    private fun openCurrent(deliberateStart: Boolean) {
         val track = selected ?: return
         val request = ++generation
+        sleepTimer = SleepTimerReducer.retarget(sleepTimer, request)
         advanceEnabled = true
-        audio.open(track.uri, track.title) {
+        audio.open(track.uri, track.title, deliberateStart = deliberateStart) {
             // The audio worker posts only natural completions. Recheck the session and
             // user intent on main: a skip, pause, seek or backgrounding may have won.
             val event = interaction
@@ -621,6 +693,7 @@ internal class ListeningModel(private val app: Application) {
                 if (request == generation && event == interaction && advanceEnabled &&
                     access.mayContinue && selected?.id == track.id && !audio.state.value.error
                 ) {
+                    if (consumeSleepTimer(naturalEof = request)) return@launch
                     advanceEnabled = false
                     move(1)
                 }
@@ -637,6 +710,7 @@ internal class ListeningModel(private val app: Application) {
                 val keptFavorites = favoriteIds - current.id
                 if (current.retained && !persistLibrary(remaining, keptFavorites)) return@withLock
                 if (selected?.id == current.id) {
+                    cancelSleepTimer()
                     generation++
                     advanceEnabled = false
                     audio.stop()
