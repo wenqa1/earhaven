@@ -429,28 +429,48 @@ private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen:
         modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HorizontalDivider(color = colors.outlineVariant)
-        Text(
-            stringResource(R.string.library_playback_preview), Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium, color = colors.primary,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.GraphicEq, null, Modifier.size(18.dp), tint = colors.primary)
+            Text(
+                stringResource(R.string.library_playback_preview), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                letterSpacing = .5.sp, color = colors.primary,
+            )
+        }
         if (track == null) {
+            HorizontalDivider(color = colors.outlineVariant)
             Hint(stringResource(R.string.library_playback_empty))
         } else {
-            LibrarySleeve(
-                if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.Headphones,
-                seed = track.id.hashCode(), selected = true, large = true,
+            val sleeveRatio = if (LocalDensity.current.fontScale > 1.25f) 1.65f else 1.40f
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(sleeveRatio).clip(MaterialTheme.shapes.large)
+                    .background(colors.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Look up one selected audio cover. A private video never needs to open
+                // or decode a frame just to occupy the Library preview.
+                if (track.isLocalVideo) {
+                    Icon(Icons.Default.Movie, null, Modifier.size(36.dp), tint = colors.primary)
+                } else {
+                    PlayerArtwork(track, Modifier.matchParentSize())
+                }
+            }
+            Text(
+                model.displayTitle(track), style = MaterialTheme.typography.headlineSmall,
+                fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            Text(model.displayTitle(track), style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Default.OpenInFull, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.library_open_player))
+            }
             val upcoming = model.upcoming.firstOrNull()
             if (upcoming != null) {
+                HorizontalDivider(color = colors.outlineVariant)
                 Text(stringResource(R.string.queue_next_title, model.displayTitle(upcoming)),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-            Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.library_open_player))
             }
         }
     }

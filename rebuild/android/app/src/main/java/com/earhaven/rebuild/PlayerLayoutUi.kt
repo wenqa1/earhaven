@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -137,6 +138,10 @@ internal fun PlayerLayoutIcon(click: () -> Unit) {
     }
 }
 
+private val CinemaMatte = Brush.verticalGradient(
+    0f to PlayerInk, .28f to Color(0xFF152131), .70f to Color(0xFF111B28), 1f to PlayerInk,
+)
+
 /**
  * Shared video chrome. The picture has one stable call site and parent across presets.
  * Moving details or controls does not detach/recreate the AndroidView or its decoder.
@@ -163,7 +168,7 @@ internal fun PlayerVideoLayout(
                 }
                 if (preset == PlayerLayoutPreset.Compact) controls()
                 Box(
-                    Modifier.fillMaxWidth().height(pictureHeight).background(Color.Black),
+                    Modifier.fillMaxWidth().height(pictureHeight).background(CinemaMatte),
                     contentAlignment = Alignment.Center,
                     content = picture,
                 )
