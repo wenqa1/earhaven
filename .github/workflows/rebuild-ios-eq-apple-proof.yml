@@ -1,0 +1,28 @@
+name: EarHaven iOS EQ Apple offline proof
+
+on:
+  push:
+    branches: ['6.3achonggou']
+    paths:
+      - 'rebuild/ios/Tests/Support/**'
+      - '.github/workflows/rebuild-ios-eq-apple-proof.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    if: ${{ contains(github.event.head_commit.message, '[ios-eq-apple-proof]') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Apple SDK interfaces and offline synthetic stereo response
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          xcodebuild -version
+          bash rebuild/ios/Tests/Support/run_local_pcm_eq_apple.sh

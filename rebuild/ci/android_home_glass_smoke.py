@@ -18,7 +18,9 @@ def _clickable(nodes, label, box, width, height, *, tab=False):
             if node is None or node.get("package") != APP:
                 break
             bounds = box(node)
-            if bounds and node.get("clickable") == "true" and node.get("enabled") == "true":
+            # The active Compose tab is selected and focusable, not a redundant click target.
+            active_tab = tab and node.get("selected") == "true" and node.get("focusable") == "true"
+            if bounds and (node.get("clickable") == "true" or active_tab) and node.get("enabled") == "true":
                 l, t, r, b = bounds
                 area_ok = 0 <= l < r <= width and 0 <= t < b <= height
                 touch_ok = r - l >= 48 and b - t >= 48
@@ -48,7 +50,7 @@ def _roi(rgb, bounds):
     return [
         rgb(left + int((right - left) * x), top + int((bottom - top) * y))
         for x in (.16, .22, .28, .72, .78, .84)
-        for y in (.34, .47, .62)
+        for y in (.18, .24, .76, .82)  # Clear of centered text and icons.
     ]
 
 

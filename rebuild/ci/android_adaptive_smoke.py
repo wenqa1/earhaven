@@ -737,6 +737,13 @@ def main(serial, apk, out):
         sh("input", "keyevent", "82")
         sh("settings", "put", "system", "accelerometer_rotation", "0")
         sh("settings", "put", "system", "user_rotation", "0")
+        if os.environ.get("EARHAVEN_ANDROID_APP_VOLUME_PROOF") == "true":
+            stage = "app-volume-standalone"
+            from android_app_volume_smoke import app_volume_proof
+            app_volume_proof(out, adb=adb, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+                             find=find, box=box, resumed_package=resumed_package, appearance_frame=appearance_frame,
+                             thumb_center=thumb_center, thumb_fraction=thumb_fraction)
+            return
         if os.environ.get("EARHAVEN_ANDROID_HOME_GLASS_PROOF") == "true":
             stage = "home-glass-standalone"
             from android_home_glass_smoke import home_glass_proof

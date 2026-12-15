@@ -10,8 +10,8 @@ import sys
 import tempfile
 import time
 
-from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
-                              require_clean_app, require_clean_baseline_app, shutdown, sim)
+from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, _require_clean_listing, boot_phone, mark,
+                              require, require_clean_baseline_app, shutdown, sim)
 from ios_player_layout_smoke import WIDTH, has_content, thumbnail
 
 HERE = Path(__file__).resolve().parent
@@ -195,6 +195,28 @@ def observe(device, temporary, out, work, mode):
     return runtime
 
 
+def require_clean_native_home_app(device, out):
+    """Retry only a timed-out read, then validate one complete listing."""
+    try:
+        try:
+            listing = sim("listapps", device, timeout=45)
+        except subprocess.TimeoutExpired:
+            mark(out, "retry-listapps-timeout")
+            print("Native simulator listapps timed out; retrying the same read once (90s).", flush=True)
+            try:
+                listing = sim("listapps", device, timeout=90)
+            except subprocess.TimeoutExpired:
+                mark(out, "fail-listapps-timeout")
+                raise
+    except subprocess.CalledProcessError:
+        mark(out, "fail-listapps-command")
+        raise
+
+    # No retry, uninstall or cleanup of a dirty app slot after any completed read.
+    mark(out, "validate-clean-simulator-app-list")
+    _require_clean_listing(listing)
+
+
 def run(work, out, mode):
     project, build = work / "ios", work / "derived"
     exact_runtime = BASELINE_RUNTIME if mode == "material" else None
@@ -205,7 +227,7 @@ def run(work, out, mode):
         if exact_runtime:
             require_clean_baseline_app(device, out)
         else:
-            require_clean_app(device, timeout=45)
+            require_clean_native_home_app(device, out)
         mark(out, "build-instrumented-debug-app")
         shutil.copytree(HERE.parent / "ios", project)
         instrument(project / "EarHaven")

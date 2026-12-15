@@ -116,11 +116,19 @@ jobs:
           EARHAVEN_ANDROID_LOCALE_PROOF: ${{ contains(github.event.head_commit.message, '[android-locales]') }}
           EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF: ${{ contains(github.event.head_commit.message, '[android-layout]') }}
           EARHAVEN_ANDROID_HOME_GLASS_PROOF: ${{ contains(github.event.head_commit.message, '[android-home-glass]') }}
+          EARHAVEN_ANDROID_APP_VOLUME_PROOF: ${{ contains(github.event.head_commit.message, '[android-app-volume]') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_APP_VOLUME_PROOF" == true ]]; then
+            for flag in "$EARHAVEN_ANDROID_TAG_PROOF" "$EARHAVEN_ANDROID_APPEARANCE_PROOF" "$EARHAVEN_ANDROID_SLEEP_PROOF" \
+              "$EARHAVEN_ANDROID_VIDEO_PROOF" "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" "$EARHAVEN_ANDROID_LOCALE_PROOF" \
+              "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" "$EARHAVEN_ANDROID_HOME_GLASS_PROOF"; do
+              [[ "$flag" != true ]] || { echo 'Run the isolated app-volume proof on its own.'; exit 1; }
+            done
+          fi
           if [[ "$EARHAVEN_ANDROID_HOME_GLASS_PROOF" == true ]]; then
             for flag in "$EARHAVEN_ANDROID_TAG_PROOF" "$EARHAVEN_ANDROID_APPEARANCE_PROOF" "$EARHAVEN_ANDROID_SLEEP_PROOF" \
               "$EARHAVEN_ANDROID_VIDEO_PROOF" "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" "$EARHAVEN_ANDROID_LOCALE_PROOF" \
@@ -163,6 +171,13 @@ jobs:
           test "$(adb -s emulator-5556 shell getprop sys.boot_completed | tr -d '\r')" = 1
           printf '%s\n' "$image" > "$out/image.txt"
           python3 -B rebuild/ci/android_adaptive_smoke.py emulator-5556 rebuild/android/app/build/outputs/apk/debug/app-debug.apk "$out"
+          if [[ "$EARHAVEN_ANDROID_APP_VOLUME_PROOF" == true ]]; then
+            test -s "$out/APP-VOLUME-PASS.txt"
+            test -s "$out/app-volume-observations.json"
+            for frame in app-volume-01-upper app-volume-02-99 app-volume-03-lower app-volume-04-01 app-volume-07-cold; do
+              test -s "$out/$frame.png"
+            done
+          fi
           if [[ "$EARHAVEN_ANDROID_HOME_GLASS_PROOF" == true ]]; then
             test -s "$out/HOME-GLASS-PASS.txt"
             test -s "$out/home-glass-observations.json"
