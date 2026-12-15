@@ -332,7 +332,65 @@ def calibration_text_matches(role, text):
     return role == "player.immersiveTitle" and bool(re.fullmatch(r"QA[-‐‑–—]Audio", text.strip()))
 
 
+def calibration_crops(rects, dimensions):
+    # Vision estimates the line, not the painted glyphs. Give each label
+    # 2pt of native context on this pinned @3x device, never clip an edge.
+    pad = 6
+    crops = {role: (x - pad, y - pad, r + pad, b + pad)
+             for role, (x, y, r, b) in rects.items() if role in CAL_TEXT}
+    require(set(crops) == set(CAL_TEXT) and all(
+        0 <= x < r <= dimensions[0] and 0 <= y < b <= dimensions[1] for x, y, r, b in crops.values()),
+        "missing or clipped WAV recognition context")
+    require(crops[FORMAT_ROLE][3] <= crops["player.immersiveTitle"][1],
+            "overlapping WAV recognition contexts")
+    return crops
+
+
+def calibration_pixels(png, dimensions, rects, ocr):
+    # Independent of Vision's estimate: scan the entire context in the
+    # original PNG. No high-contrast glyph core may escape the unpadded role.
+    minimum = {"player.immersiveTitle": 161, FORMAT_ROLE: 120}  # cream title, dimmer sage format
+    ink = {role: [dimensions[0], dimensions[1], 0, 0] for role in CAL_TEXT}
+    count = {role: 0 for role in CAL_TEXT}
+
+    def observe(width, height, y, row, depth):
+        require((width, height) == dimensions, "WAV calibration PNG and native geometry differ")
+        for role, entry in ocr.items():
+            left, top, right, bottom = entry["vision_crop"]
+            if not top <= y < bottom:
+                continue
+            for x in range(left, right):
+                i = depth * x
+                require(depth == 3 or row[i + 3] == 255, "nonopaque WAV label context")
+                if min(row[i:i + 3]) >= minimum[role]:
+                    l, t, r, b = ink[role]
+                    ink[role] = [min(l, x), min(t, y), max(r, x + 1), max(b, y + 1)]
+                    count[role] += 1
+
+    thumbnail(png, observe)
+    areas = icon_areas({role: box for role, box in rects.items() if role not in CAL_TEXT})
+    for role in CAL_TEXT:
+        x, y, right, bottom = rects[role]
+        l, t, r, b = ink[role]
+        vl, vt, vr, vb = ocr[role]["vision_box"]
+        # Reject empty/sparse regions, fills, and estimates unrelated to
+        # the measured ink. Require at least 75% overlap on each axis.
+        area = (right - x) * (bottom - y)
+        if not (x <= l < r <= right and y <= t < b <= bottom and
+                area / 16 <= count[role] <= area / 2 and
+                2 * (r - l) >= right - x and 3 * (b - t) >= bottom - y and
+                min(r, vr) - max(l, vl) >= .75 * (r - l) and
+                min(b, vb) - max(t, vt) >= .75 * (b - t)):
+            raise OCRProofError(f"WAV core ink absent, outside role or mismatched: {role}; "
+                                f"element={rects[role]}; ink={ink[role]}; pixels={count[role]}")
+        ocr[role].update(ink=ink[role], core_pixels=count[role], core_min_rgb=minimum[role])
+        areas.append((role, ink[role], 4.5))
+    return measure_png(png, dimensions, areas)[1]
+
+
 def text_areas(vision, png, dimensions, rects, work, *, calibration_ocr=None):
+    if calibration_ocr is not None:
+        rects = calibration_crops(rects, dimensions)
     roles = CAL_TEXT if calibration_ocr is not None else TEXT
     data = {role: [x, y, x2 - x, y2 - y] for role, (x, y, x2, y2) in rects.items() if role in roles}
     crop_spec = work / (png.stem + "-vision.json")
@@ -361,7 +419,8 @@ def text_areas(vision, png, dimensions, rects, work, *, calibration_ocr=None):
             if len(detections) != 1 or not calibration_text_matches(role, detections[0][0]):
                 raise OCRProofError("full native calibration label not recognized: " + role)
             _, confidence, box = detections[0]
-            calibration_ocr[role] = {"text": CAL_TEXT[role], "confidence": confidence, "ink": box}
+            calibration_ocr[role] = {"text": CAL_TEXT[role], "confidence": confidence,
+                                     "vision_crop": rects[role], "vision_box": box}
             continue
         kept.sort(key=lambda line: (round(line[0][1] / 10), line[0][0]))
         recognized = [word for _, line in kept for word in line]
@@ -620,6 +679,7 @@ def run(work, out, *, calibration=False):
                 ocr = {}
                 try:
                     text_areas(vision, png, dims, rects, work, calibration_ocr=ocr)
+                    calibration_meta["contrast"] = calibration_pixels(png, dims, rects, ocr)
                 except OCRProofError:
                     require(current_stage(marker, ticket) == label and
                             fixture_digest(source) == fixture_digest(copied) == original,
