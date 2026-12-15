@@ -17,9 +17,14 @@ import sys
 import tempfile
 import time
 import uuid
+import wave
 
 HERE = Path(__file__).resolve().parent
 BUNDLE = "com.earhaven.rebuild"
+CAPTURE_BUDGET = 300
+CONTINUITY_SECONDS = CAPTURE_BUDGET + 60
+FAILURE_REASONS = {"startup", "baseline", "resources", "start", "locale", "progress", "preference",
+                   "ack", "interruption", "identity", "regression", "io"}
 
 
 def require(value, label):
@@ -40,7 +45,7 @@ def instrument(folder):
     replace("EarHavenApp.swift", [(".environmentObject(playback)",
         ".environmentObject(playback)\n                .onAppear { LocaleProbe.inherited = locale }")])
     row = ".surface()\n                }\n                .frame(maxWidth: 580)"
-    end = '.background(ThemeBackdrop())\n            .navigationTitle("settings.title")'
+    end = '.background(ThemeBackdrop())'
     replace("Appearance.swift", [
         ("struct AppearanceSheet: View {", r"""struct AppearanceSheet: View {
     @Environment(\.locale) private var qaLocale
@@ -65,9 +70,7 @@ def check_bundle(app):
     for code in ("en", "en-GB", "en-US", "zh-Hans", "ja", "ko"):
         folder = app / (code + ".lproj")
         table = folder / "Localizable.strings"
-        if code == "en-US" and not table.is_file():
-            require((folder / "InfoPlist.strings").is_file(), "missing US registration")
-            table = app / "en.lproj/Localizable.strings"
+        require(table.is_file(), "missing bundled string table: " + code)
         tables[code] = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", table],
                                                           timeout=8))
         require(tables[code].keys() == tables["en"].keys(), "incomplete bundled locale: " + code)
@@ -76,6 +79,7 @@ def check_bundle(app):
     for code, color, fav in (("en-GB", "Colour", "Favourites"), ("en-US", "Color", "Favorites")):
         require((tables[code]["settings.palette"], tables[code]["library.favorites"]) == (color, fav),
                 "regional spelling mismatch: " + code)
+    require(tables["en-US"] == tables["en"], "US and default English resources must agree")
     require(len({v["settings.language"] for v in tables.values()}) == 4, "missing localised language label")
 
 
@@ -185,7 +189,9 @@ def capture(device, data, out, fallback, deadline):
         while time.monotonic() < label_deadline:
             stage = marker.read_text() if marker.exists() else ""
             if stage.startswith("fail-"):
-                require(stage[5:] in ["system", "audio", *labels], "invalid native locale failure marker")
+                failed, sep, reason = stage[5:].partition(":")
+                require(failed in ["system", "audio", *labels] and sep and reason in FAILURE_REASONS,
+                        "invalid native locale failure marker")
                 mark(out, stage)
                 raise RuntimeError("native locale transition failed: " + stage)
             if stage == label:
@@ -200,10 +206,25 @@ def capture(device, data, out, fallback, deadline):
     within_budget("terminate", device, BUNDLE)
 
 
-def run(tmp, output):
-    mark(output, "build-instrumented-simulator-app")
+def write_continuity_fixture(tmp, target):
     sys.path.insert(0, str(HERE.parent / "qa"))
     from make_fixtures import tone
+
+    # Each launch gets more playable audio than the combined capture budget.
+    sample = tmp / "qa-tone-one-second.wav"
+    tone(sample, 330, 1)
+    with wave.open(str(sample), "rb") as source:
+        channels, width, rate, count, compression, description = source.getparams()
+        require(count == rate and compression == "NONE", "invalid PCM tone seed")
+        pcm = source.readframes(count)
+    with wave.open(str(target), "wb") as track:
+        track.setparams((channels, width, rate, count * CONTINUITY_SECONDS, compression, description))
+        for _ in range(CONTINUITY_SECONDS):
+            track.writeframesraw(pcm)
+
+
+def run(tmp, output):
+    mark(output, "build-instrumented-simulator-app")
     project = tmp / "ios"
     shutil.copytree(HERE.parent / "ios", project)
     instrument(project / "EarHaven")
@@ -227,8 +248,8 @@ def run(tmp, output):
         require(data.is_absolute() and data.is_dir(), "missing disposable container")
         library = data / "Library/Application Support/Audio"
         library.mkdir(parents=True, exist_ok=False)
-        tone(library / "QA-Locale.wav", 330, 90)
-        deadline = time.monotonic() + 300
+        write_continuity_fixture(tmp, library / "QA-Locale.wav")
+        deadline = time.monotonic() + CAPTURE_BUDGET
         for fallback in (False, True):
             capture(device, data, output, fallback, deadline)
         (output / "stage.txt").write_text(

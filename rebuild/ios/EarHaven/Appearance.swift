@@ -135,9 +135,15 @@ struct AppearanceSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .background(ThemeBackdrop())
-            .navigationTitle("settings.title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    // Keep title localization live while the sheet remains presented.
+                    Text("settings.title")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("action.done") { dismiss() }
                         .foregroundStyle(Color.primary)

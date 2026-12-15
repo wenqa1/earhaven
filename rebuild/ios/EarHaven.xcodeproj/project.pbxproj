@@ -280,10 +280,11 @@
         812345670000000000000032 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
         812345670000000000000028 = {
             isa = PBXVariantGroup;
-            children = (812345670000000000000033, 812345670000000000000034, 8123456700000000000000E6, 8123456700000000000000E7, 8123456700000000000000E8);
+            children = (812345670000000000000033, 812345670000000000000034, 8123456700000000000000E9, 8123456700000000000000E6, 8123456700000000000000E7, 8123456700000000000000E8);
             name = Localizable.strings;
             sourceTree = "<group>";
         };
+        8123456700000000000000E9 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en-US"; path = "en-US.lproj/Localizable.strings"; sourceTree = "<group>"; };
         8123456700000000000000E6 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en-GB"; path = "en-GB.lproj/Localizable.strings"; sourceTree = "<group>"; };
         8123456700000000000000E7 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
         8123456700000000000000E8 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };

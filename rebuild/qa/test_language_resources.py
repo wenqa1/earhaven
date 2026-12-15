@@ -1,4 +1,5 @@
 """Catalog and packaging contracts; device selection and audio need native tests."""
+import re
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -72,6 +73,20 @@ class LanguageResources(unittest.TestCase):
                 table = "InfoPlist.strings"
                 self.assertIn("CFBundleDisplayName", ios(language, table))
                 self.assertIn(f"{language}.lproj/{table}", project)
-                # US English uses the development-language table, not a stale copy.
-                if language != "en-US":
-                    self.assertIn(f"{language}.lproj/Localizable.strings", project)
+                self.assert_format(ios("en"), ios(language))
+                self.assertIn(f"{language}.lproj/Localizable.strings", project)
+
+    def test_ios_us_english_catalog_is_packaged_and_synced(self):
+        self.assertEqual(ios("en"), ios("en-US"))
+        project = read(PROJECT / "project.pbxproj")
+        us_reference = re.search(
+            r'([A-F0-9]{24})\s*=\s*\{[^{}]*\bname\s*=\s*"en-US";'
+            r'[^{}]*\bpath\s*=\s*"en-US\.lproj/Localizable\.strings";', project,
+        )
+        self.assertIsNotNone(us_reference)
+        catalog_group = re.search(
+            r'\bisa\s*=\s*PBXVariantGroup;\s*children\s*=\s*\(([^)]*)\);\s*name\s*=\s*Localizable\.strings;',
+            project,
+        )
+        self.assertIsNotNone(catalog_group)
+        self.assertIn(us_reference[1], re.findall(r"[A-F0-9]{24}", catalog_group[1]))
