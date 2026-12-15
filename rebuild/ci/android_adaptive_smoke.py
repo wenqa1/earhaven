@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -21,14 +22,80 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 
 def appearance_frame(raw):
-    width, height, fmt = struct.unpack_from("<III", raw)
-    offset = len(raw) - width * height * 4
-    if (width, height) != (540, 1200) or fmt not in (1, 2) or offset not in (12, 16):
-        raise RuntimeError("Appearance framebuffer is not the expected native 540x1200 RGBA/RGBX")
-    pixels = memoryview(raw)[offset:]
+    """Decode the bounded RGB/RGBA PNG returned by Android screencap -p."""
+    if not raw.startswith(PNG) or len(raw) > 6 * 1024 * 1024:
+        raise RuntimeError("Appearance capture did not return a bounded native PNG")
+    width, height, channels, offset = 0, 0, 0, len(PNG)
+    image = bytearray()
+    done = False
+    while offset + 12 <= len(raw):
+        size, kind = struct.unpack_from(">I4s", raw, offset)
+        end = offset + 8 + size
+        if end + 4 > len(raw):
+            raise RuntimeError("Appearance PNG is truncated")
+        chunk = raw[offset + 8:end]
+        crc = struct.unpack_from(">I", raw, end)[0]
+        if zlib.crc32(kind + chunk) != crc:
+            raise RuntimeError("Appearance PNG failed its chunk integrity check")
+        if kind == b"IHDR":
+            if offset != len(PNG) or size != 13:
+                raise RuntimeError("Appearance PNG header is malformed")
+            width, height, depth, color, compression, filter_kind, interlace = struct.unpack(">IIBBBBB", chunk)
+            if (width, height) != (540, 1200) or depth != 8 or color not in (2, 6) or any(
+                (compression, filter_kind, interlace)
+            ):
+                raise RuntimeError("Appearance capture is not the expected native 540x1200 RGB/RGBA PNG")
+            channels = 4 if color == 6 else 3
+        elif kind == b"IDAT":
+            image.extend(chunk)
+        elif kind == b"IEND":
+            done = size == 0 and end + 4 == len(raw)
+            break
+        offset = end + 4
+    if not channels or not image or not done:
+        raise RuntimeError("Appearance PNG has no complete pixel payload")
+
+    stride = width * channels
+    expected = height * (stride + 1)
+    inflater = zlib.decompressobj()
+    try:
+        scan = inflater.decompress(image, expected + 1)
+    except zlib.error as exc:
+        raise RuntimeError("Appearance PNG has invalid pixel compression") from exc
+    if len(scan) != expected or not inflater.eof or inflater.unused_data:
+        raise RuntimeError("Appearance PNG scanline length is invalid")
+    pixels = bytearray()
+    previous = bytearray(stride)
+    pos = 0
+    for _ in range(height):
+        kind = scan[pos]
+        line = bytearray(scan[pos + 1:pos + 1 + stride])
+        pos += stride + 1
+        if kind == 1:
+            for i in range(channels, stride):
+                line[i] = (line[i] + line[i - channels]) & 255
+        elif kind == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, previous))
+        elif kind in (3, 4):
+            for i in range(stride):
+                left = line[i - channels] if i >= channels else 0
+                up = previous[i]
+                if kind == 3:
+                    predicted = (left + up) // 2
+                else:
+                    corner = previous[i - channels] if i >= channels else 0
+                    pa, pb, pc = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
+                    predicted = left if pa <= pb and pa <= pc else up if pb <= pc else corner
+                line[i] = (line[i] + predicted) & 255
+        elif kind != 0:
+            raise RuntimeError("Appearance PNG uses an unknown scanline filter")
+        pixels.extend(line)
+        previous = line
 
     def rgb(x, y):
-        i = 4 * (y * width + x)
+        if not (0 <= x < width and 0 <= y < height):
+            raise RuntimeError("Appearance sampling is outside the captured frame")
+        i = channels * (y * width + x)
         return tuple(pixels[i:i + 3])
 
     return rgb
@@ -371,7 +438,7 @@ def main(serial, apk, out):
                  "Settings appearance controls are missing")
 
         def frame():
-            return appearance_frame(adb("exec-out", "screencap"))
+            return appearance_frame(adb("exec-out", "screencap", "-p"))
 
         def background():
             rgb = frame()
