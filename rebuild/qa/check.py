@@ -107,7 +107,7 @@ def put(catalog, key, value):
     catalog[key] = value
 
 
-def android_strings(text):
+def android_strings(text, *, allow_empty=False):
     root = ET.fromstring(text)
     if root.tag != "resources":
         raise ValueError("expected <resources>")
@@ -117,7 +117,7 @@ def android_strings(text):
         put(values, key, "".join(entry.itertext()))
         if entry.get("translatable") == "false":
             excluded.add(key)
-    if not values:
+    if not values and not allow_empty:
         raise ValueError("empty string catalog")
     return values, excluded
 
@@ -182,6 +182,26 @@ class Audit:
         self.counts.append(f"{title}: EN {len(base)}, zh {len(zh)}")
         self.failed.extend(f"{title}: {p}" for p in parity(base, zh, exempt))
 
+    def android_catalog(self, values_dir):
+        directory = ANDROID / "res" / values_dir
+        result = self.read(directory / "strings.xml", android_strings)
+        if not result:
+            return None
+        strings, excluded = result
+        for path in sorted((self.root / directory).glob("*.xml")):
+            if path.name == "strings.xml":
+                continue
+            extra = self.read(path.relative_to(self.root), lambda text: android_strings(text, allow_empty=True))
+            if not extra:
+                continue
+            for key, value in extra[0].items():
+                try:
+                    put(strings, key, value)
+                except ValueError as error:
+                    self.failed.append(f"{path.relative_to(self.root)}: {error}")
+            excluded.update(extra[1])
+        return result
+
     def android(self):
         for name in ("settings.gradle", "build.gradle", "app/build.gradle"):
             path = Path("android") / name
@@ -196,8 +216,8 @@ class Audit:
             ):
                 self.failed.append("Android: missing launcher activity with MAIN and LAUNCHER")
             self.failed.extend(media_manifest_issues(manifest))
-        base = self.read(ANDROID / "res/values/strings.xml", android_strings)
-        zh = self.read(ANDROID / "res/values-zh/strings.xml", android_strings)
+        base = self.android_catalog("values")
+        zh = self.android_catalog("values-zh")
         if base and zh:
             self.compare("Android strings", base[0], zh[0], base[1])
         entry = ANDROID / "java/com/earhaven/rebuild/MainActivity.kt"

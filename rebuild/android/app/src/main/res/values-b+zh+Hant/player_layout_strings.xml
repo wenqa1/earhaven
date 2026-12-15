@@ -1,0 +1,17 @@
+<resources>
+    <string name="player_layout_title">播放器版面</string>
+    <string name="player_layout_immersive">沉浸封面</string>
+    <string name="player_layout_compact">精簡控制</string>
+    <string name="player_layout_lyrics">歌詞優先</string>
+    <string name="player_layout_immersive_hint">以封面為主，播放控制集中在底部。</string>
+    <string name="player_layout_compact_hint">將播放控制移到前方，縮小封面。</string>
+    <string name="player_layout_lyrics_hint">凸顯本機歌詞，播放控制仍在手邊。</string>
+    <string name="player_layout_restore">預覽預設版面</string>
+    <string name="player_layout_preview">預覽版面</string>
+    <string name="player_layout_previewing">正在預覽：%1$s</string>
+    <string name="player_layout_apply">套用版面</string>
+    <string name="player_layout_temporary_lyrics">將影片儲存到資料庫後，即可加入本機歌詞。</string>
+    <string name="player_layout_waiting_lyrics">等待下一句歌詞。</string>
+    <string name="player_layout_open_lyrics">開啟歌詞</string>
+    <string name="player_layout_exit_video">返回音訊播放器</string>
+</resources>

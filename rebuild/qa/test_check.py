@@ -98,6 +98,24 @@ class ProjectTests(unittest.TestCase):
             self.write(IOS / f"{language}.lproj/InfoPlist.strings",
                        f'"CFBundleDisplayName" = "{title}";')
 
+    def test_android_checks_strings_in_additional_catalogs(self):
+        self.seed()
+        self.write(ANDROID / "java/Extra.kt", "R.string.layout_choice")
+        for directory, title in (("values", "Layout"), ("values-zh", "布局")):
+            self.write(ANDROID / f"res/{directory}/layout.xml",
+                       f'<resources><string name="layout_choice">{title}</string></resources>')
+        self.write(ANDROID / "res/values/style.xml", '<resources><style name="sample"/></resources>')
+        audit = Audit(self.root)
+        audit.android()
+        self.assertEqual(audit.failed, [])
+
+    def test_android_reports_duplicate_across_catalogs(self):
+        self.seed()
+        self.write(ANDROID / "res/values/layout.xml", '<resources><string name="title">Duplicate</string></resources>')
+        audit = Audit(self.root)
+        audit.android()
+        self.assertTrue(any("duplicate" in problem for problem in audit.failed))
+
     def test_pending_is_distinct_and_failures_take_priority(self):
         self.assertEqual(Audit(self.root).run(), 2)
         self.write(ANDROID / "AndroidManifest.xml", "<malformed")

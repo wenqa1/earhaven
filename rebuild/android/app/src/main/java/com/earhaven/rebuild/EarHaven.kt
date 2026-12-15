@@ -131,10 +131,13 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
     val pickVideo = rememberLocalVideoPicker(model)
     val addVideo = rememberSavedVideoPicker(model)
     val toggle = model::toggle
+    val playerLayout = rememberPlayerLayoutPreference()
+    val previewContext = playingPage != null || model.localVideo != null
+    LaunchedEffect(previewContext) { if (!previewContext) playerLayout.cancel() }
 
     ListeningTheme(model.palette, model.style, model.glass) {
         // Behind the transparent scaffold, including the status and navigation bars.
-        if (playingPage != null) PlayerBackdrop(playingPage, model.palette)
+        if (playingPage != null) PlayerBackdrop(playingPage, model.palette, playerLayout.visible)
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -192,7 +195,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             if (playingPage != null) {
                 NowPlaying(
                     model = model, track = playingPage, state = state, toggle = toggle, pick = pick, pickFolder = pickFolder,
-                    library = openLibrary, settings = { section = Section.Settings },
+                    library = openLibrary, settings = { section = Section.Settings }, layout = playerLayout,
                     modifier = Modifier.fillMaxSize().padding(bars),
                 )
                 return@Scaffold
@@ -392,7 +395,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
         }
 
         model.localVideo?.let { clip ->
-            key(clip) { LocalVideoDialog(model, clip, model::dismissLocalVideo) }
+            key(clip) { LocalVideoDialog(model, clip, playerLayout, model::dismissLocalVideo) }
         }
         FolderImportDialogs(model)
         LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null },

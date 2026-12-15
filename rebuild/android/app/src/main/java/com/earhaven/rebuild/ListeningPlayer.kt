@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.earhaven.rebuild.audio.AudioState
@@ -53,8 +55,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun PlayerBackdrop(track: Track, palette: Palette) {
-    val context = LocalContext.current.applicationContext
+internal fun PlayerBackdrop(track: Track, palette: Palette, preset: PlayerLayoutPreset) {
     val window = LocalActivity.current?.window
     val view = LocalView.current
     DisposableEffect(window, view) {
@@ -69,39 +70,43 @@ internal fun PlayerBackdrop(track: Track, palette: Palette) {
         }
     }
 
+    if (preset != PlayerLayoutPreset.Immersive) {
+        val tint = lerp(Color(0xFF101929), palette.seed, .15f)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint, Color(0xFF090E19)))))
+        return
+    }
+    Box(Modifier.fillMaxSize()) {
+        PlayerArtwork(track, palette, Modifier.fillMaxSize())
+        // Leave the middle of the sleeve clear. Allow the header shade to grow
+        // with the system inset and the user's text scale on short screens.
+        val header = with(LocalDensity.current) {
+            WindowInsets.safeDrawing.getTop(this) + (72.dp * fontScale.coerceAtLeast(1f)).toPx()
+        }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = .66f),
+            .6f to Color.Black.copy(alpha = .66f),
+            1f to Color.Transparent,
+            endY = header / .6f,
+        )).background(Brush.verticalGradient(
+            0f to Color.Transparent,
+            .45f to Color.Transparent,
+            .76f to Color(0x7002051A),
+            1f to Color(0xFA02040E),
+        )))
+    }
+}
+
+@Composable
+private fun PlayerArtwork(track: Track, palette: Palette, modifier: Modifier) {
+    val context = LocalContext.current.applicationContext
     // A new identity discards the previous image before the next decoder starts.
-    // There is no path-based lookup, network request or persistent image cache.
     key(track.id) {
         val cover by produceState<ImageBitmap?>(initialValue = null) {
             value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
         }
-        Box(Modifier.fillMaxSize().background(Color(0xFF080C1B))) {
-            val art = cover
-            if (art == null) {
-                Moonlight(palette, Modifier.fillMaxSize())
-            } else {
-                Image(
-                    bitmap = art, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            // Leave the middle of the sleeve clear. Allow the header shade to grow
-            // with the system inset and the user's text scale on short screens.
-            val header = with(LocalDensity.current) {
-                WindowInsets.safeDrawing.getTop(this) + (72.dp * fontScale.coerceAtLeast(1f)).toPx()
-            }
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = .66f),
-                .6f to Color.Black.copy(alpha = .66f),
-                1f to Color.Transparent,
-                endY = header / .6f,
-            )).background(Brush.verticalGradient(
-                0f to Color.Transparent,
-                .45f to Color.Transparent,
-                .76f to Color(0x7002051A),
-                1f to Color(0xFA02040E),
-            )))
-        }
+        val art = cover
+        if (art == null) Moonlight(palette, modifier)
+        else Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
     }
 }
 
@@ -174,89 +179,129 @@ internal fun NowPlaying(
     pickFolder: () -> Unit,
     library: () -> Unit,
     settings: () -> Unit,
+    layout: PlayerLayoutPreference,
     modifier: Modifier = Modifier,
 ) {
+    val preset = layout.visible
     val finish = model.glass.finish(model.style)
     val glass = lerp(Color(0xFF080C17), model.palette.seed, .16f)
-        .copy(alpha = if (model.glass.enabled) .18f + .36f * finish.opacity else 1f)
+        .copy(alpha = if (model.glass.enabled && preset != PlayerLayoutPreset.Compact) .18f + .36f * finish.opacity else 1f)
     val rim = BorderStroke(1.dp, Color.White.copy(alpha = .10f + .36f * finish.edge))
     // Never restore visible video after rotation, navigation or switching tracks.
     var watching by remember(track.id, state.generation) { mutableStateOf(false) }
+    var choosingLayout by remember { mutableStateOf(false) }
+    var showingLyrics by rememberSaveable { mutableStateOf(false) }
+    var lyricsRevision by remember(track.id) { mutableIntStateOf(0) }
+    val showLyrics: () -> Unit = { showingLyrics = true }
     val picture = state.pictureRatio?.takeIf {
         track.isLocalVideo && !state.preparing && !state.error && !state.resumeRejected &&
             model.localVideo == null && model.audio.state.value.generation == state.generation
     }
     if (picture != null && watching) {
-        SavedVideoDialog(model, track, state, picture, toggle) { watching = false }
+        SavedVideoDialog(model, track, state, picture, toggle, layout, lyricsRevision, showLyrics) { watching = false }
     }
-    var showingLyrics by rememberSaveable { mutableStateOf(false) }
     if (showingLyrics) {
-        LocalLyricsDialog(model = model, track = track, actualPositionMs = state.confirmedPositionMs, close = { showingLyrics = false })
+        LocalLyricsDialog(model = model, track = track, actualPositionMs = state.confirmedPositionMs) {
+            showingLyrics = false
+            lyricsRevision++
+        }
     }
-    BoxWithConstraints(modifier) {
-        val viewport = maxHeight
-        val short = viewport < 430.dp || LocalDensity.current.fontScale > 1.4f
-        // Fill the safe area on phones. On short screens or with large text the
-        // controls can scroll without cropping the title or reducing touch targets.
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            PlayerHeader(state, glass, rim, library, pick, settings)
-            // Tie the fade to the first line of text, not a fraction of the cover:
-            // long metadata or large type can scroll the controls over bright art.
-            val fade = if (short) 48.dp else 68.dp
-            val shade = Color(0xFF060914).copy(alpha = .72f)
+    if (choosingLayout) PlayerLayoutPicker(layout) { choosingLayout = false }
+
+    val heading: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (preset != PlayerLayoutPreset.Immersive) {
+                BoxWithConstraints {
+                    val thumb = if (maxWidth < 340.dp || LocalDensity.current.fontScale > 1.35f ||
+                        preset == PlayerLayoutPreset.LyricsFirst) 48.dp else 78.dp
+                    PlayerArtwork(track, model.palette, Modifier.size(thumb).clip(MaterialTheme.shapes.large))
+                }
+            }
+            Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track)) }
+            FavoriteButton(track, model.isFavorite(track), onToggle = { model.toggleFavorite(track) },
+                modifier = Modifier.background(glass, CircleShape).border(rim, CircleShape),
+                tint = Color.White, title = model.displayTitle(track))
+        }
+        if (picture != null) {
+            TextButton(onClick = { watching = true }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)
+                .background(glass, CircleShape).border(rim, CircleShape)) {
+                Text(stringResource(R.string.video_watch), color = Color.White)
+            }
+        }
+    }
+    val actions: @Composable () -> Unit = {
+        if (state.error || state.resumeRejected) {
+            Text(stringResource(if (state.resumeRejected) R.string.resume_changed else R.string.error_read),
+                Modifier.padding(vertical = 12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            if (state.error && track.source is LocalAudioSource.TreeChild) {
+                TextButton(onClick = pickFolder, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.folder_restore), color = Color.White)
+                }
+            }
+        }
+        if (preset != PlayerLayoutPreset.Compact && !state.error && !state.resumeRejected) SeekBar(track, state, model::seek)
+        Spacer(Modifier.height(if (preset == PlayerLayoutPreset.Immersive) 20.dp else 8.dp))
+        Transport(model, state, toggle, glass, rim)
+        if (preset == PlayerLayoutPreset.Compact && !state.error && !state.resumeRejected) SeekBar(track, state, model::seek)
+    }
+    val utilities: @Composable () -> Unit = {
+        QueueEntry(model, track)
+        PlayerUtilities(model, state, glass, rim, showLyrics)
+        model.importProgress?.let { ImportBatchProgress(model, it) }
+    }
+    val spotlight: @Composable () -> Unit = {
+        PlayerLyricsSpotlight(model, track, state.confirmedPositionMs, lyricsRevision, showLyrics)
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        PlayerHeader(state, glass, rim, library, pick, settings) { choosingLayout = true }
+        PlayerLayoutPreviewBanner(layout)
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewport = maxHeight
+            val fontScale = LocalDensity.current.fontScale
+            val wide = usePlayerLayoutColumns(maxWidth.value, maxHeight.value, fontScale,
+                LocalLayoutDirection.current == LayoutDirection.Ltr)
             Column(
-                Modifier.fillMaxWidth().background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, shade),
-                        endY = with(LocalDensity.current) { fade.toPx() },
-                    ),
-                ).padding(top = fade, bottom = 12.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (preset == PlayerLayoutPreset.Immersive) Arrangement.Bottom else Arrangement.Top,
             ) {
-                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                if (preset == PlayerLayoutPreset.Immersive) {
+                    val fade = if (viewport < 370.dp || fontScale > 1.4f) 48.dp else 68.dp
+                    val shade = Color(0xFF060914).copy(alpha = .72f)
+                    Column(
+                        Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, shade),
+                            endY = with(LocalDensity.current) { fade.toPx() },
+                        )).padding(top = fade, bottom = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track)) }
-                        FavoriteButton(
-                            track, model.isFavorite(track), onToggle = { model.toggleFavorite(track) },
-                            modifier = Modifier.background(glass, CircleShape).border(rim, CircleShape),
-                            tint = Color.White,
-                            title = model.displayTitle(track),
-                        )
-                    }
-                    if (picture != null) {
-                        TextButton(onClick = { watching = true },
-                            modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)
-                                .background(glass, CircleShape).border(rim, CircleShape)) {
-                            Text(stringResource(R.string.video_watch), color = Color.White)
+                        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
+                            heading()
+                            actions()
+                            utilities()
                         }
                     }
-                    if (state.error || state.resumeRejected) {
-                        Text(
-                            stringResource(if (state.resumeRejected) R.string.resume_changed else R.string.error_read),
-                            Modifier.padding(vertical = 16.dp),
-                            color = Color.White, style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (state.error && track.source is LocalAudioSource.TreeChild) {
-                            TextButton(onClick = pickFolder, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.folder_restore), color = Color.White)
-                            }
+                } else if (wide) {
+                    Row(Modifier.widthIn(max = 1_100.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                        Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            heading()
+                            if (preset == PlayerLayoutPreset.LyricsFirst) spotlight() else actions()
                         }
-                    } else {
-                        SeekBar(track, state, model::seek)
+                        Column(Modifier.weight(.9f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (preset == PlayerLayoutPreset.LyricsFirst) actions()
+                            utilities()
+                        }
                     }
-                    Spacer(Modifier.height(20.dp))
-                    Transport(model, state, toggle, glass, rim)
-                    QueueEntry(model, track)
-                    PlayerUtilities(model, state, glass, rim) { showingLyrics = true }
-                    model.importProgress?.let { ImportBatchProgress(model, it) }
+                } else {
+                    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        heading()
+                        if (preset == PlayerLayoutPreset.LyricsFirst) spotlight()
+                        actions()
+                        utilities()
+                    }
                 }
             }
         }
@@ -440,6 +485,7 @@ private fun PlayerHeader(
     library: () -> Unit,
     pick: () -> Unit,
     settings: () -> Unit,
+    chooseLayout: () -> Unit,
 ) {
     val status = when {
         state.error -> R.string.local_audio
@@ -467,6 +513,10 @@ private fun PlayerHeader(
         Box {
             GlassIcon(Icons.Default.MoreVert, R.string.player_options, glass, rim) { expanded = true }
             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.player_layout_title)) },
+                    onClick = { expanded = false; chooseLayout() },
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.add_more)) },
                     onClick = { expanded = false; pick() },

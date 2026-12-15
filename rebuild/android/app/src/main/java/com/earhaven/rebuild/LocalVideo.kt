@@ -188,71 +188,81 @@ internal fun VideoRecentsPrivacy() {
 }
 
 @Composable
-internal fun LocalVideoDialog(model: ListeningModel, clip: LocalVideoClip, close: () -> Unit) {
+internal fun LocalVideoDialog(
+    model: ListeningModel, clip: LocalVideoClip, layout: PlayerLayoutPreference, close: () -> Unit,
+) {
     VideoRecentsPrivacy()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var choosingLayout by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val decoder = clip.engine
         val state = decoder?.state?.collectAsStateWithLifecycle()?.value ?: AudioState(preparing = true)
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.video_title), modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium)
-                    AppVolumeButton(model)
-                    IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, stringResource(R.string.video_close))
+        var scrub by remember(decoder) { mutableStateOf<Float?>(null) }
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0D1421), contentColor = Color.White) {
+            PlayerVideoLayout(
+                layout,
+                header = {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.video_title), modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium)
+                        PlayerLayoutIcon { choosingLayout = true }
+                        AppVolumeButton(model, tint = Color.White)
+                        IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, stringResource(R.string.video_close))
+                        }
                     }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-                    contentAlignment = Alignment.Center) {
+                },
+                lyrics = { PlayerLyricsSpotlight(model, null, 0L, 0) },
+                picture = {
+                    // No preset key: in-place geometry changes keep this transient decoder bound.
                     AndroidView(factory = { VideoTexture(it, clip, lifecycle) },
                         update = { it.keepScreenOn = state.isPlaying && lifecycle.currentState == Lifecycle.State.RESUMED },
                         modifier = Modifier.aspectRatio(state.pictureRatio ?: (16f / 9f)))
                     if (state.preparing) CircularProgressIndicator(color = Color.White)
                     if (state.error) Text(stringResource(R.string.video_unavailable),
                         modifier = Modifier.background(Color.Black).padding(20.dp), color = Color.White)
-                }
-                if (!state.error) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val ready = decoder != null && state.pictureRatio != null && !state.preparing
-                        FilledIconButton(
-                            onClick = {
-                                if (state.isPlaying) decoder?.pause()
-                                else if (lifecycle.currentState == Lifecycle.State.RESUMED && clip.engine === decoder) {
-                                    decoder?.play(deliberateStart = true)
+                },
+                controls = {
+                    if (!state.error) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val ready = decoder != null && state.pictureRatio != null && !state.preparing
+                                FilledIconButton(
+                                    onClick = {
+                                        if (state.isPlaying) decoder?.pause()
+                                        else if (lifecycle.currentState == Lifecycle.State.RESUMED && clip.engine === decoder) {
+                                            decoder?.play(deliberateStart = true)
+                                        }
+                                    },
+                                    enabled = ready, modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        stringResource(if (state.isPlaying) R.string.pause else R.string.play))
                                 }
-                            },
-                            enabled = ready,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                stringResource(if (state.isPlaying) R.string.pause else R.string.play))
+                                val seek = stringResource(R.string.seek)
+                                val duration = state.durationMs.coerceAtLeast(1)
+                                Slider(
+                                    value = scrub ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
+                                    onValueChange = { scrub = it },
+                                    onValueChangeFinished = {
+                                        scrub?.let { decoder?.seekTo((it * duration).toLong()) }
+                                        scrub = null
+                                    },
+                                    enabled = ready,
+                                    modifier = Modifier.weight(1f).semantics { contentDescription = seek },
+                                )
+                                Text(timeLabel(scrub?.let { (it * duration).toLong() } ?: state.positionMs) +
+                                    " / " + timeLabel(state.durationMs), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(stringResource(R.string.video_hint), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .78f))
                         }
-                        val seek = stringResource(R.string.seek)
-                        var scrub by remember(decoder) { mutableStateOf<Float?>(null) }
-                        val duration = state.durationMs.coerceAtLeast(1)
-                        Slider(
-                            value = scrub ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
-                            onValueChange = { scrub = it },
-                            onValueChangeFinished = {
-                                scrub?.let { decoder?.seekTo((it * duration).toLong()) }
-                                scrub = null
-                            },
-                            enabled = ready,
-                            modifier = Modifier.weight(1f).semantics { contentDescription = seek },
-                        )
-                        Text(timeLabel(scrub?.let { (it * duration).toLong() } ?: state.positionMs) +
-                            " / " + timeLabel(state.durationMs), style = MaterialTheme.typography.labelMedium)
                     }
-                    Text(stringResource(R.string.video_hint), modifier = Modifier.align(Alignment.CenterHorizontally)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+                },
+            )
+            if (choosingLayout) PlayerLayoutPicker(layout) { choosingLayout = false }
         }
     }
 }

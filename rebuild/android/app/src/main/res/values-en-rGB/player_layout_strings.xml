@@ -1,0 +1,17 @@
+<resources>
+    <string name="player_layout_title">Player layout</string>
+    <string name="player_layout_immersive">Immersive cover</string>
+    <string name="player_layout_compact">Compact controls</string>
+    <string name="player_layout_lyrics">Lyrics first</string>
+    <string name="player_layout_immersive_hint">Keep artwork in focus, with playback controls at the bottom.</string>
+    <string name="player_layout_compact_hint">Move playback controls up and keep artwork smaller.</string>
+    <string name="player_layout_lyrics_hint">Show local lyrics prominently and keep playback controls close.</string>
+    <string name="player_layout_restore">Preview default layout</string>
+    <string name="player_layout_preview">Preview layout</string>
+    <string name="player_layout_previewing">Previewing: %1$s</string>
+    <string name="player_layout_apply">Apply layout</string>
+    <string name="player_layout_temporary_lyrics">Save the video to attach local lyrics.</string>
+    <string name="player_layout_waiting_lyrics">Waiting for the next lyric cue.</string>
+    <string name="player_layout_open_lyrics">Open lyrics</string>
+    <string name="player_layout_exit_video">Return to audio player</string>
+</resources>

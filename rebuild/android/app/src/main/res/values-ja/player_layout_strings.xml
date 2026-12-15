@@ -1,0 +1,17 @@
+<resources>
+    <string name="player_layout_title">プレーヤーのレイアウト</string>
+    <string name="player_layout_immersive">カバーに没入</string>
+    <string name="player_layout_compact">コンパクト操作</string>
+    <string name="player_layout_lyrics">歌詞を優先</string>
+    <string name="player_layout_immersive_hint">カバーを大きく表示し、再生操作を下にまとめます。</string>
+    <string name="player_layout_compact_hint">再生操作を上に移し、カバーを小さく表示します。</string>
+    <string name="player_layout_lyrics_hint">端末上の歌詞を目立たせ、再生操作もすぐに使えます。</string>
+    <string name="player_layout_restore">既定のレイアウトを確認</string>
+    <string name="player_layout_preview">プレビュー</string>
+    <string name="player_layout_previewing">プレビュー中：%1$s</string>
+    <string name="player_layout_apply">適用</string>
+    <string name="player_layout_temporary_lyrics">動画を保存すると、端末上の歌詞を追加できます。</string>
+    <string name="player_layout_waiting_lyrics">次の歌詞を待っています。</string>
+    <string name="player_layout_open_lyrics">歌詞を開く</string>
+    <string name="player_layout_exit_video">音声プレーヤーに戻る</string>
+</resources>

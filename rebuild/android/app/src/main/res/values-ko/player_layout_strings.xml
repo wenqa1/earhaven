@@ -1,0 +1,17 @@
+<resources>
+    <string name="player_layout_title">플레이어 레이아웃</string>
+    <string name="player_layout_immersive">몰입형 표지</string>
+    <string name="player_layout_compact">간편 조작</string>
+    <string name="player_layout_lyrics">가사 우선</string>
+    <string name="player_layout_immersive_hint">표지를 크게 표시하고 재생 조작은 아래에 둡니다.</string>
+    <string name="player_layout_compact_hint">재생 조작을 위로 옮기고 표지는 작게 표시합니다.</string>
+    <string name="player_layout_lyrics_hint">기기에 있는 가사를 크게 표시하고 재생 조작도 바로 사용할 수 있습니다.</string>
+    <string name="player_layout_restore">기본 레이아웃 미리보기</string>
+    <string name="player_layout_preview">레이아웃 미리보기</string>
+    <string name="player_layout_previewing">미리보기: %1$s</string>
+    <string name="player_layout_apply">레이아웃 적용</string>
+    <string name="player_layout_temporary_lyrics">동영상을 보관함에 저장한 후 가사를 추가할 수 있습니다.</string>
+    <string name="player_layout_waiting_lyrics">다음 가사를 기다리는 중입니다.</string>
+    <string name="player_layout_open_lyrics">가사 열기</string>
+    <string name="player_layout_exit_video">오디오 플레이어로 돌아가기</string>
+</resources>

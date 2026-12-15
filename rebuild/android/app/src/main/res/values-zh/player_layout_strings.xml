@@ -1,0 +1,17 @@
+<resources>
+    <string name="player_layout_title">播放器布局</string>
+    <string name="player_layout_immersive">沉浸封面</string>
+    <string name="player_layout_compact">紧凑控制</string>
+    <string name="player_layout_lyrics">歌词优先</string>
+    <string name="player_layout_immersive_hint">让封面成为主体，播放控制集中在底部。</string>
+    <string name="player_layout_compact_hint">把播放控制放到前面，缩小封面。</string>
+    <string name="player_layout_lyrics_hint">突出本地歌词，播放控制仍在手边。</string>
+    <string name="player_layout_restore">预览默认布局</string>
+    <string name="player_layout_preview">预览布局</string>
+    <string name="player_layout_previewing">正在预览：%1$s</string>
+    <string name="player_layout_apply">应用布局</string>
+    <string name="player_layout_temporary_lyrics">将视频保存到资料库后，可添加本地歌词。</string>
+    <string name="player_layout_waiting_lyrics">等待下一句歌词。</string>
+    <string name="player_layout_open_lyrics">打开歌词</string>
+    <string name="player_layout_exit_video">返回音频播放器</string>
+</resources>
