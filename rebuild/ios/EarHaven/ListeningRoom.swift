@@ -1266,6 +1266,7 @@ private struct EditorialHomeLead<Actions: View>: View {
             title
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))
                 .foregroundStyle(EditorialHomeColors.cream)
+                .padding(.horizontal, 2) // Give serif overhangs visible room inside the title's frame.
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home.featuredTitle")
                 .fixedSize(horizontal: false, vertical: true)

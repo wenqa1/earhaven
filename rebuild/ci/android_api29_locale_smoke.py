@@ -17,9 +17,11 @@ PID = rb"[1-9][0-9]{0,9}"
 PACKAGE = re.escape(APP.encode("ascii"))
 PID_WINDOW = 8.0
 PID_INTERVAL = 0.35
+FONT_CALIBRATION_WINDOW = 8.0
+PREINSTALL_PHASES = {"preinstall-locale-check", "preinstall-font-2x", "preinstall-font-1x"}
 NO_CRASH = "no-app-crash-observed"
 UNAVAILABLE = "diagnostic-unavailable"
-PHASES = {"initial-empty-state", "large-system", "large-en-GB", "restore-system"} | {
+PHASES = PREINSTALL_PHASES | {"initial-empty-state", "large-system", "large-en-GB", "restore-system"} | {
     f"{operation}-{tag or 'system'}" for operation in ("select", "cold") for tag in CHOICES
 }
 FAILURES = {
@@ -27,6 +29,10 @@ FAILURES = {
     "stale-process-after-launch", "force-stop-timeout", "process-missing",
     "launcher-command-error", "launcher-not-confirmed", "force-stop-command-error",
     "crash-buffer-unavailable", "crash-check", "ui-or-evidence-failed",
+    "locale-effective-not-en-us", "locale-system-setting-invalid", "locale-property-invalid",
+    "locale-system-setting-changed", "locale-property-changed", "locale-both-stores-changed",
+    "preinstall-app-present", "preinstall-font-unrecognized", "preinstall-font-start-not-1x",
+    "preinstall-font-not-settled", "preinstall-locale-setting-not-materialized", "preinstall-probe-error",
 }
 SHORT_CLASSES = {
     b"java.lang." + name: name.decode("ascii") for name in (
@@ -171,12 +177,92 @@ def system_locale(sh):
     # API 29 has no per-app OS locale service. Verify the effective global
     # configuration as well as the system's saved locale, never write either.
     lines = re.findall(rb"(?m)^config: ([^\r\n]+)", sh("am", "get-config"))
-    require(len(lines) == 1 and re.fullmatch(rb"(?:mcc\d+-)?(?:mnc\d+-)?en-rUS-ldltr-.+-v29", lines[0]),
-            "Expected an unambiguous en-US API 29 configuration")
+    if len(lines) != 1 or not re.fullmatch(rb"(?:mcc\d+-)?(?:mnc\d+-)?en-rUS-ldltr-.+-v29", lines[0]):
+        raise ProbeFailure("locale-effective-not-en-us")
     pref = sh("settings", "get", "system", "system_locales").strip()
     prop = sh("getprop", "persist.sys.locale").strip()
-    require(pref in (b"null", b"en-US") and prop in (b"", b"en-US"), "Unexpected saved system locale")
+    if pref not in (b"null", b"en-US"):
+        raise ProbeFailure("locale-system-setting-invalid")
+    if prop not in (b"", b"en-US"):
+        raise ProbeFailure("locale-property-invalid")
     return pref, prop
+
+
+def check_locale_unchanged(expected, observed):
+    if expected[0] != observed[0]:
+        raise ProbeFailure("locale-system-setting-changed" if expected[1] == observed[1]
+                           else "locale-both-stores-changed")
+    if expected[1] != observed[1]:
+        raise ProbeFailure("locale-property-changed")
+
+
+def effective_font_scale(probe):
+    # API 29 ActivityTaskManager dumps its actual system-wide Configuration here,
+    # not in "dumpsys activity settings" (AMS constants only) or am get-config.
+    raw = probe("dumpsys", "activity", "processes")
+    matches = re.findall(rb"(?m)^[ \t]*mGlobalConfiguration:[ \t]+\{([0-9]+\.[0-9]+)(?=[ \t}])", raw)
+    if len(matches) != 1 or matches[0] not in (b"1.0", b"2.0"):
+        raise ProbeFailure("preinstall-font-unrecognized")
+    return matches[0]
+
+
+def wait_calibrated_font(probe, expected):
+    end = time.monotonic() + FONT_CALIBRATION_WINDOW
+    previous = None
+    while True:
+        actual = system_locale(probe)
+        live_font = effective_font_scale(probe)
+        saved_font = probe("settings", "get", "system", "font_scale").strip()
+        ready = actual[0] == b"en-US" and live_font == saved_font == expected
+        # Two consecutive matching samples cover the asynchronous framework write.
+        if ready and previous == actual:
+            return actual
+        previous = actual if ready else None
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise ProbeFailure("preinstall-locale-setting-not-materialized" if actual[0] != b"en-US"
+                               else "preinstall-font-not-settled")
+        time.sleep(min(PID_INTERVAL, remaining))
+
+
+def calibrate_locale_before_install(out, probe):
+    """Initialize normal AOSP persistence without writing either locale key."""
+    status = Path(out) / "api29-status.txt"
+    phase = "preinstall-locale-check"
+
+    def require_absent():
+        if probe("pm", "list", "packages", APP).strip() or process_pid(probe) is not None:
+            raise ProbeFailure("preinstall-app-present")
+
+    try:
+        status.write_text(phase + "\n", encoding="ascii")
+        require_absent()
+        original = system_locale(probe)
+        if effective_font_scale(probe) != b"1.0":
+            raise ProbeFailure("preinstall-font-start-not-1x")
+        # Android 10's FONT_SCALE observer calls updatePersistentConfiguration,
+        # which asynchronously persists the current locale tags as well as font.
+        # Exercise it with the app ABSENT; never accommodate any later changes.
+        phase = "preinstall-font-2x"
+        status.write_text(phase + "\n", encoding="ascii")
+        probe("settings", "put", "system", "font_scale", "2.0")
+        two_x = wait_calibrated_font(probe, b"2.0")
+        require_absent()
+        if original[1] == b"en-US" and two_x[1] != b"en-US":
+            raise ProbeFailure("locale-property-changed")
+        phase = "preinstall-font-1x"
+        status.write_text(phase + "\n", encoding="ascii")
+        probe("settings", "put", "system", "font_scale", "1.0")
+        one_x = wait_calibrated_font(probe, b"1.0")
+        check_locale_unchanged(two_x, one_x)
+        require_absent()
+        status.write_text("preinstall-locale-ready\n", encoding="ascii")
+        return original, one_x
+    except (OSError, subprocess.SubprocessError, ProbeFailure) as error:
+        code = error.code if isinstance(error, ProbeFailure) else "preinstall-probe-error"
+        message = f"{phase}\nfailure={code}\n"
+        status.write_text(message, encoding="ascii")
+        raise RuntimeError("API 29 proof: " + "; ".join(message.splitlines())) from None
 
 
 def require_viewport(raw, expected):
@@ -199,8 +285,8 @@ def native_capture_size(raw, logical):
     return width, height
 
 
-def prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, snapshot, resumed_package,
-                  appearance_frame):
+def prove_locales(out, *, calibration, sh, probe, layout, wait, click, capture, find, box, snapshot,
+                  resumed_package, appearance_frame):
     out = Path(out)
     status = out / "api29-status.txt"
     phase = "initial-empty-state"
@@ -223,9 +309,9 @@ def prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, sn
         if cleared.strip():
             raise ProbeFailure("crash-buffer-unavailable")
         ready = True
-        _prove_locales(out, sh=sh, probe=probe, layout=layout, wait=wait, click=click, capture=capture, find=find,
-                       box=box, snapshot=snapshot, resumed_package=resumed_package, appearance_frame=appearance_frame,
-                       mark=mark)
+        _prove_locales(out, calibration=calibration, sh=sh, probe=probe, layout=layout, wait=wait, click=click,
+                       capture=capture, find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
+                       appearance_frame=appearance_frame, mark=mark)
     except Exception as error:
         code = error.code if isinstance(error, ProbeFailure) else "ui-or-evidence-failed"
         cached = error.crash if isinstance(error, ProbeFailure) else None
@@ -237,8 +323,8 @@ def prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, sn
         raise
 
 
-def _prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, snapshot, resumed_package,
-                   appearance_frame, mark):
+def _prove_locales(out, *, calibration, sh, probe, layout, wait, click, capture, find, box, snapshot,
+                   resumed_package, appearance_frame, mark):
     checked = {}
     delayed_phases = []
     pid = None
@@ -255,12 +341,15 @@ def _prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, s
         require(density.get(b"Override", density.get(b"Physical")) == b"160", "Unexpected test density")
         require(float(sh("settings", "get", "system", "font_scale")) == scale, "Unexpected font scale")
 
-    sh("settings", "put", "system", "screen_off_timeout", "600000")
-    viewport(NORMAL, 1.0)
-    before = system_locale(sh)
+    original, baseline = calibration
 
     def unchanged():
-        require(system_locale(sh) == before, "System locale preference changed")
+        check_locale_unchanged(baseline, system_locale(sh))
+
+    unchanged()  # Compare to the pre-install baseline, not a new post-install read.
+    sh("settings", "put", "system", "screen_off_timeout", "600000")
+    viewport(NORMAL, 1.0)
+    unchanged()
 
     def settings(tag, large=False):
         nonlocal pid
@@ -335,6 +424,7 @@ def _prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, s
 
     mark("large-system")
     viewport(LARGE, 2.0)
+    unchanged()
     settings("", large=True)
     for _ in range(12):
         _, nodes = wait(lambda n: find(n, "Settings", area=lambda b: b[1] > 900), "Large settings missing")
@@ -366,7 +456,10 @@ def _prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, s
     receipt = {"api": 29, "abi": "x86_64", "apk_sha256": apk, "cold_choices": list(CHOICES[:-1]) + ["system"],
                "system_locale": "en-US", "system_locale_unchanged": True, "large_font_scale": 2,
                "media_opened": False, "png_sha256": checked, "release_decision": "NO-GO",
-               "cold_launch_pid_delayed": delayed_phases}
+               "cold_launch_pid_delayed": delayed_phases,
+               "preinstall_font_cycle": [2, 1],
+               "preinstall_setting_materialized": original[0] == b"null" and baseline[0] == b"en-US",
+               "preinstall_property_materialized": original[1] == b"" and baseline[1] == b"en-US"}
     (verified / "api29-locales.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
     (out / "api29-status.txt").write_text(
         "pass: API 29 emulator, empty-state six language choices plus System, cold persistence, "

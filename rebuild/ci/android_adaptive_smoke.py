@@ -180,8 +180,11 @@ def main(serial, apk, out):
     if adb("emu", "avd", "name").decode().splitlines()[0].strip() != expected_avd:
         raise SystemExit("Refusing unexpected AVD")
     if api29:
-        from android_api29_locale_smoke import check_target, prove_locales
+        from android_api29_locale_smoke import calibrate_locale_before_install, check_target, prove_locales
         check_target(serial, sh)
+
+        def locale_probe(*args):
+            return adb("shell", *args, timeout=3)
     packages = sh("pm", "list", "packages", APP).strip()
     if b"package:" in packages or (api29 and packages):
         raise SystemExit("Refusing non-clean installation")
@@ -770,13 +773,16 @@ def main(serial, apk, out):
     try:
         (out / "target.txt").write_bytes(sh("getprop", "ro.build.version.sdk") + sh("getprop", "ro.build.id"))
         (out / "apk-sha256.txt").write_text(hashlib.sha256(apk.read_bytes()).hexdigest() + "\n")
+        if api29:
+            stage = "api29-preinstall-calibration"
+            calibration = calibrate_locale_before_install(out, locale_probe)
         adb("install", "-t", str(apk.resolve()))
         sh("input", "keyevent", "82")
         sh("settings", "put", "system", "accelerometer_rotation", "0")
         sh("settings", "put", "system", "user_rotation", "0")
         if api29:
             stage = "api29-locales-standalone"
-            prove_locales(out, sh=sh, probe=lambda *args: adb("shell", *args, timeout=3),
+            prove_locales(out, calibration=calibration, sh=sh, probe=locale_probe,
                           layout=layout, wait=wait, click=click, capture=capture,
                           find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
                           appearance_frame=appearance_frame)

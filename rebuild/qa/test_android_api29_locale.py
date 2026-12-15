@@ -43,7 +43,7 @@ class TestAPI29(unittest.TestCase):
         if args == ("getprop", "persist.sys.locale"):
             return b"en-US"
         if args == ("settings", "get", "system", "system_locales"):
-            return b"null"
+            return b"en-US"
         if args[:3] == ("settings", "put", "system") and args[3] == "screen_off_timeout":
             return b""
         if args == ("wm", "size"):
@@ -125,7 +125,8 @@ class TestAPI29(unittest.TestCase):
         (self.out / (name + ".png")).write_bytes(self.stub_header(size) + name.encode())  # test double, no pixels
 
     def run_proof(self, **updates):
-        opts = dict(sh=self.sh, probe=updates.get("sh", self.sh), layout=lambda w, h, scale: setattr(self, "scale", scale),
+        opts = dict(calibration=((b"null", b"en-US"), (b"en-US", b"en-US")), sh=self.sh,
+                    probe=updates.get("sh", self.sh), layout=lambda w, h, scale: setattr(self, "scale", scale),
                     wait=self.wait, click=self.choose, capture=self.capture, find=self.find, box=self.box,
                     snapshot=lambda: (None, self.nodes()), resumed_package=lambda: "earhaven",
                     appearance_frame=lambda raw, dimensions: lambda x, y: (x % 256, y % 256, 0))
@@ -137,6 +138,9 @@ class TestAPI29(unittest.TestCase):
         self.assertEqual(report["cold_choices"], ["zh-Hans", "zh-Hant", "en-GB", "en-US", "ja", "ko", "system"])
         self.assertEqual(self.pid, 9)
         self.assertEqual(report["cold_launch_pid_delayed"], [])
+        self.assertEqual(report["preinstall_font_cycle"], [2, 1])
+        self.assertTrue(report["preinstall_setting_materialized"])
+        self.assertFalse(report["preinstall_property_materialized"])
         self.assertEqual(self.commands.count(("logcat", "-b", "crash", "-c")), 1)
         self.assertEqual(self.commands.count(("am", "force-stop", APP)), 8)
         self.assertEqual(self.tag, "")
@@ -178,9 +182,9 @@ class TestAPI29(unittest.TestCase):
     def test_changed_os_locale_preference_even_if_ui_matches(self):
         def modified(*args):
             if self.tag and args[-1] == "system_locales":
-                return b"en-US"
+                return b"null"
             return self.sh(*args)
-        with self.assertRaisesRegex(RuntimeError, "preference changed"):
+        with self.assertRaisesRegex(RuntimeError, "locale-system-setting-changed"):
             self.run_proof(sh=modified)
         self.assertFalse((self.out / "verified").exists())
 
@@ -372,6 +376,166 @@ class TestAPI29(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Repeated"):
             self.run_proof(capture=same)
         self.assertFalse((self.out / "verified").exists())
+
+
+    def calibration_probe(self, *, materialize=True, occupied=False, property_rebases=False):
+        state = {"font": b"1.0", "setting": b"null", "property": b"", "changes": [], "reads": 0}
+
+        def probe(*args):
+            self.commands.append(args)
+            if args == ("pm", "list", "packages", APP):
+                return b"package:com.earhaven.rebuild\n" if occupied else b""
+            if args == ("pidof", APP):
+                raise self.missing()
+            if args == ("am", "get-config"):
+                return CONFIG
+            if args == ("getprop", "persist.sys.locale"):
+                return state["property"]
+            if args == ("dumpsys", "activity", "processes"):
+                return b"  mGlobalConfiguration: {" + state["font"] + b" 310mcc260mnc [en_US] ldltr}\n"
+            if args == ("settings", "get", "system", "font_scale"):
+                return state["font"]
+            if args == ("settings", "get", "system", "system_locales"):
+                state["reads"] += 1
+                if materialize and state["changes"] and state["reads"] >= 2:
+                    state["setting"] = b"en-US"
+                return state["setting"]
+            if args[:4] == ("settings", "put", "system", "font_scale"):
+                self.assertIn(args[4], ("2.0", "1.0"))
+                state["font"] = args[4].encode()
+                state["changes"].append(args[4])
+                state["reads"] = 0
+                if property_rebases and args[4] == "1.0":
+                    state["property"] = b"en-US"
+                return b""
+            self.fail("Unexpected calibration command: " + repr(args))
+
+        return state, probe
+
+    def test_preinstall_font_cycle_waits_for_android_locale_persistence(self):
+        state, probe = self.calibration_probe()
+        with patch.object(proof.time, "sleep") as wait:
+            self.assertEqual(proof.calibrate_locale_before_install(self.out, probe),
+                             ((b"null", b""), (b"en-US", b"")))
+        self.assertEqual(wait.call_count, 3)  # two 2x samples after the null read, then two 1x samples
+        self.assertEqual(state["changes"], ["2.0", "1.0"])
+        self.assertEqual((self.out / "api29-status.txt").read_text(), "preinstall-locale-ready\n")
+        mutations = [args for args in self.commands if args[:2] == ("settings", "put")]
+        self.assertEqual(mutations, [("settings", "put", "system", "font_scale", val) for val in ("2.0", "1.0")])
+
+    def test_preinstall_font_cycle_refuses_an_installed_app(self):
+        state, probe = self.calibration_probe(occupied=True)
+        with self.assertRaisesRegex(RuntimeError, "preinstall-app-present"):
+            proof.calibrate_locale_before_install(self.out, probe)
+        self.assertEqual(state["changes"], [])
+        self.assertEqual(self.commands, [("pm", "list", "packages", APP)])
+
+    def test_preinstall_unmaterialized_system_locale_is_not_a_baseline(self):
+        state, probe = self.calibration_probe(materialize=False)
+        with patch.object(proof, "FONT_CALIBRATION_WINDOW", 0):
+            with self.assertRaisesRegex(RuntimeError, "preinstall-locale-setting-not-materialized"):
+                proof.calibrate_locale_before_install(self.out, probe)
+        self.assertEqual(state["changes"], ["2.0"])
+        self.assertEqual((self.out / "api29-status.txt").read_text(),
+                         "preinstall-font-2x\nfailure=preinstall-locale-setting-not-materialized\n")
+
+    def test_preinstall_does_not_rebase_property_after_restoring_font(self):
+        state, probe = self.calibration_probe(property_rebases=True)
+        with patch.object(proof.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "preinstall-font-1x.*locale-property-changed"):
+                proof.calibrate_locale_before_install(self.out, probe)
+        self.assertEqual(state["changes"], ["2.0", "1.0"])
+
+    def test_ready_setting_without_effective_global_font_cannot_calibrate(self):
+        state, probe = self.calibration_probe()
+
+        def unset_font(*args):
+            if args == ("dumpsys", "activity", "processes"):
+                return b"  mGlobalConfiguration: {1.0 [en_US] ldltr}\n"
+            if args == ("settings", "get", "system", "system_locales"):
+                return b"en-US"
+            return probe(*args)
+
+        with patch.object(proof, "FONT_CALIBRATION_WINDOW", 0):
+            with self.assertRaisesRegex(RuntimeError, "preinstall-font-not-settled"):
+                proof.calibrate_locale_before_install(self.out, unset_font)
+        self.assertEqual(state["changes"], ["2.0"])
+
+    def test_cannot_rebase_after_install_or_entering_large_system(self):
+        def after_install(*args):
+            return b"null" if args[-1] == "system_locales" else self.sh(*args)
+
+        with self.assertRaisesRegex(RuntimeError, "initial-empty-state.*locale-system-setting-changed"):
+            self.run_proof(sh=after_install)
+        self.assertFalse(any(args[:2] == ("am", "start") for args in self.commands))
+
+        def at_large_viewport(*args):
+            if self.scale == 2 and args == ("getprop", "persist.sys.locale"):
+                return b""
+            return self.sh(*args)
+
+        with self.assertRaisesRegex(RuntimeError, "large-system.*locale-property-changed"):
+            self.run_proof(sh=at_large_viewport)
+        self.assertFalse((self.out / "verified").exists())
+
+
+    def test_shared_driver_passes_frozen_calibration_with_no_postinstall_rebase(self):
+        apk = self.out / "disposable.apk"
+        apk.write_bytes(b"synthetic")
+        props = {"ro.build.version.sdk": b"29", "ro.product.cpu.abi": b"x86_64",
+                 "ro.kernel.qemu": b"1", "ro.build.id": b"Q-test"}
+        original = ((b"null", b""), (b"en-US", b""))
+        operations = []
+
+        def adb(args, **kwargs):
+            command = tuple(args[3:])
+            if command == ("emu", "avd", "name"):
+                return b"eh-locales-api29"
+            if command[:2] == ("shell", "getprop"):
+                return props[command[2]]
+            if command[0] == "install":
+                operations.append("install")
+            return b""
+
+        def calibrate(out, probe):
+            operations.append("calibrate")
+            self.assertEqual(probe("pm", "list", "packages", APP), b"")
+            return original
+
+        def prove(out, **options):
+            operations.append("prove")
+            self.assertIs(options["calibration"], original)
+
+        with patch.dict(os.environ, {"EARHAVEN_ANDROID_API29_LOCALE_PROOF": "true"}, clear=True), \
+                patch.object(adaptive.subprocess, "check_output", side_effect=adb), \
+                patch.object(proof, "calibrate_locale_before_install", side_effect=calibrate), \
+                patch.object(proof, "prove_locales", side_effect=prove):
+            adaptive.main("emulator-5558", apk, self.out)
+        self.assertEqual(operations, ["calibrate", "install", "prove"])
+
+    def test_preinstall_failure_stops_shared_driver_before_install(self):
+        apk = self.out / "disposable.apk"
+        apk.write_bytes(b"synthetic")
+        props = {"ro.build.version.sdk": b"29", "ro.product.cpu.abi": b"x86_64",
+                 "ro.kernel.qemu": b"1", "ro.build.id": b"Q-test"}
+
+        def adb(args, **kwargs):
+            command = tuple(args[3:])
+            self.commands.append(command)
+            if command == ("emu", "avd", "name"):
+                return b"eh-locales-api29"
+            if command[:2] == ("shell", "getprop"):
+                return props[command[2]]
+            return b""
+
+        with patch.dict(os.environ, {"EARHAVEN_ANDROID_API29_LOCALE_PROOF": "true"}, clear=True), \
+                patch.object(adaptive.subprocess, "check_output", side_effect=adb), \
+                patch.object(proof, "calibrate_locale_before_install", side_effect=RuntimeError("blocked")), \
+                patch.object(proof, "prove_locales") as verified:
+            with self.assertRaisesRegex(RuntimeError, "blocked"):
+                adaptive.main("emulator-5558", apk, self.out)
+        self.assertFalse(any(args[0] == "install" for args in self.commands))
+        verified.assert_not_called()
 
 
 if __name__ == "__main__":
