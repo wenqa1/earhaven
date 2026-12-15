@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webdav_check_open">WebDAV アドレスの確認 · デバッグ</string>
+    <string name="webdav_check_close">アドレスの確認を閉じる</string>
+    <string name="webdav_check_notice">アドレスの形式のみ確認します。サーバーへの接続や情報の保存は行いません。アカウント情報、パスワード、アクセストークンは入力しないでください。</string>
+    <string name="webdav_check_field">HTTPS サーバーとフォルダー</string>
+    <string name="webdav_check_run">形式を確認</string>
+    <string name="webdav_check_valid">アドレスの形式は正しいです。サーバーには接続していません。</string>
+    <string name="webdav_check_missing">まず、サーバーとフォルダーのアドレスを入力してください。</string>
+    <string name="webdav_check_too_long">アドレスが長すぎます。より短いアドレスを入力してください。</string>
+    <string name="webdav_check_https">https:// で始まる完全なアドレスを入力してください。暗号化されていない HTTP には対応していません。</string>
+    <string name="webdav_check_extras">サーバーとフォルダーのみを指定してください。ログイン情報、クエリパラメータ、フラグメントは削除してください。</string>
+    <string name="webdav_check_invalid">ホスト、ポート、フォルダーを確認してください。ホストには ASCII 文字のホスト名または IP アドレスを使用してください。</string>
+</resources>

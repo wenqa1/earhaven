@@ -45,6 +45,17 @@ class LanguageResources(unittest.TestCase):
         self.assertEqual((base["settings.palette"], uk["settings.palette"]), ("Color", "Colour"))
         self.assertEqual((base["library.favorites"], uk["library.favorites"]), ("Favorites", "Favourites"))
 
+    def test_android_debug_webdav_catalogs(self):
+        resources = ANDROID.with_name("debug") / "res"
+        default = android_strings(read(resources / "values/webdav_check.xml"))[0]
+        for folder in ("values-zh", "values-en-rGB", "values-ja", "values-ko"):
+            with self.subTest(folder=folder):
+                translated = android_strings(read(resources / folder / "webdav_check.xml"))[0]
+                self.assert_format(default, translated)
+        for folder in ("values", "values-zh", "values-en-rGB", "values-ja", "values-ko"):
+            with self.subTest(release_folder=folder):
+                self.assertFalse(default.keys() & android(folder).keys())
+
     def test_android_app_languages(self):
         manifest = ET.fromstring(read(ANDROID / "AndroidManifest.xml"))
         self.assertEqual(manifest.find("application").get(ANDROID_NS + "localeConfig"), "@xml/locale_config")

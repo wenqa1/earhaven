@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webdav_check_open">WebDAV address check · Debug</string>
+    <string name="webdav_check_close">Close address check</string>
+    <string name="webdav_check_notice">Format check only. Nothing is connected or saved. Do not enter accounts, passwords or access tokens.</string>
+    <string name="webdav_check_field">HTTPS server and folder</string>
+    <string name="webdav_check_run">Check format</string>
+    <string name="webdav_check_valid">The address format is valid. No connection was made.</string>
+    <string name="webdav_check_missing">Enter the server and folder address first.</string>
+    <string name="webdav_check_too_long">This address is too long. Enter a shorter address.</string>
+    <string name="webdav_check_https">Enter the full address starting with https://. Plain HTTP is not supported.</string>
+    <string name="webdav_check_extras">Use only the server and folder. Remove sign-in details, parameters and fragments.</string>
+    <string name="webdav_check_invalid">Check the host, port and folder. Use an ASCII host name or IP address.</string>
+</resources>
