@@ -69,6 +69,10 @@ jobs:
           export PATH="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator:$PATH"
           mkdir "$ANDROID_AVD_HOME"
           avdmanager create avd -n eh-locales-api29 -k 'system-images;android-29;google_apis;x86_64' <<< no
+          config="$ANDROID_AVD_HOME/eh-locales-api29.avd/config.ini"
+          test -f "$config" && test ! -L "$config"
+          sed -i -e '/^hw\.lcd\.width[[:space:]]*=/d' -e '/^hw\.lcd\.height[[:space:]]*=/d' "$config"
+          printf '\nhw.lcd.width=540\nhw.lcd.height=1440\n' >> "$config"
           devices="$(adb devices)"
           if grep -q '^emulator-5558[[:space:]]' <<< "$devices"; then
             echo 'BLOCKED: API 29 serial already in use' > "$out/api29-status.txt"; exit 1

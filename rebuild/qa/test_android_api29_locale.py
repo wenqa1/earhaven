@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -42,6 +43,9 @@ class TestAPI29(unittest.TestCase):
             return b"null"
         if args[:3] == ("settings", "put", "system") and args[3] == "screen_off_timeout":
             return b""
+        if args == ("wm", "size"):
+            width, height = proof.LARGE if self.scale == 2 else proof.NORMAL
+            return f"Physical size: 540x1440\nOverride size: {width}x{height}\n".encode()
         if args == ("wm", "density"):
             return b"Physical density: 440\nOverride density: 160\n"
         if args == ("settings", "get", "system", "font_scale"):
@@ -100,9 +104,14 @@ class TestAPI29(unittest.TestCase):
             raise RuntimeError(message)
         return None, nodes
 
+    @staticmethod
+    def stub_header(size, color=6):
+        return b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">IIBBBBB", *size, 8, color, 0, 0, 0) + b"CRC!"
+
     def capture(self, name, matches):
         self.wait(matches, "Wrong capture state")
-        (self.out / (name + ".png")).write_bytes(name.encode())  # stub, not PNG evidence
+        size = proof.LARGE if self.scale == 2 else proof.NORMAL
+        (self.out / (name + ".png")).write_bytes(self.stub_header(size) + name.encode())  # test double, no pixels
 
     def run_proof(self, **updates):
         opts = dict(sh=self.sh, layout=lambda w, h, scale: setattr(self, "scale", scale),
@@ -192,10 +201,21 @@ class TestAPI29(unittest.TestCase):
             self.run_proof(appearance_frame=lambda raw, dimensions: lambda x, y: (0, 0, 0))
         self.assertFalse((self.out / "verified").exists())
 
+    def test_wrong_physical_or_logical_dimensions_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "physical panel"):
+            proof.require_viewport(b"Physical size: 1080x1920\nOverride size: 420x1200\n", proof.LARGE)
+        with self.assertRaisesRegex(RuntimeError, "physical panel"):
+            proof.require_viewport(b"Physical size: 540x1440\nOverride size: 540x1200\n", proof.LARGE)
+        self.assertEqual(proof.native_capture_size(self.stub_header(proof.NORMAL), proof.LARGE), proof.NORMAL)
+        self.assertEqual(proof.native_capture_size(self.stub_header(proof.LARGE), proof.LARGE), proof.LARGE)
+        for bad in (self.stub_header((540, 1200)), self.stub_header(proof.LARGE, 3), b"not PNG"):
+            with self.assertRaises(RuntimeError):
+                proof.native_capture_size(bad, proof.LARGE)
+
     def test_reused_native_evidence_rejected(self):
         def same(name, matches):
             self.capture(name, matches)
-            (self.out / (name + ".png")).write_bytes(b"repeated")
+            (self.out / (name + ".png")).write_bytes(self.stub_header(proof.NORMAL))
         with self.assertRaisesRegex(RuntimeError, "Repeated"):
             self.run_proof(capture=same)
         self.assertFalse((self.out / "verified").exists())

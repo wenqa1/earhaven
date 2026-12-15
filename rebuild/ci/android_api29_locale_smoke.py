@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 
 from android_locale_smoke import APP, EXPECTED, radio_group
 
@@ -41,6 +42,26 @@ def system_locale(sh):
     return pref, prop
 
 
+def require_viewport(raw, expected):
+    matches = re.findall(rb"(?m)^(Physical|Override) size: (\d{2,4})x(\d{2,4})[ \r]*$", raw)
+    sizes = {kind: (int(width), int(height)) for kind, width, height in matches}
+    require(len(matches) == len(sizes) and b"Physical" in sizes and sizes[b"Physical"] == NORMAL
+            and sizes.get(b"Override", sizes[b"Physical"]) == expected,
+            "API 29 physical panel or logical viewport differs from the pinned size")
+
+
+def native_capture_size(raw, logical):
+    require(len(raw) >= 33 and raw[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR",
+            "API 29 capture is missing a PNG header")
+    width, height, depth, color, comp, filt, interlaced = struct.unpack_from(">IIBBBBB", raw, 16)
+    # Android 10 surface capture may use its separately pinned physical
+    # panel even when wm applies a logical override for the 2x-size proof.
+    require((width, height) in (logical, NORMAL) and depth == 8 and color in (2, 6)
+            and not (comp or filt or interlaced),
+            f"API 29 PNG {width}x{height} depth={depth} color={color}; expected {logical} or {NORMAL}")
+    return width, height
+
+
 def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot, resumed_package, appearance_frame):
     out = Path(out)
     status = out / "api29-status.txt"
@@ -52,6 +73,7 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
 
     def viewport(size, scale):
         layout(*size, scale)
+        require_viewport(sh("wm", "size"), size)
         density = dict(re.findall(rb"(?m)^(Physical|Override) density: (\d+)[ \r]*$", sh("wm", "density")))
         require(density.get(b"Override", density.get(b"Physical")) == b"160", "Unexpected test density")
         require(float(sh("settings", "get", "system", "font_scale")) == scale, "Unexpected font scale")
@@ -94,7 +116,9 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
         require(matches(snapshot()[1]) and resumed_package() == "earhaven" and sh("pidof", APP).strip() == pid,
                 "State or process changed during capture")
         raw = (out / (name + ".png")).read_bytes()
-        width, height = size = LARGE if large else NORMAL
+        logical = LARGE if large else NORMAL
+        require_viewport(sh("wm", "size"), logical)
+        width, height = size = native_capture_size(raw, logical)
         pixel = appearance_frame(raw, dimensions=size)
         samples = [sum(pixel(x, y)) for y in range(50, height - 100, 6) for x in range(20, width - 20, 6)]
         require(max(samples) - min(samples) >= 90, "Blank settings capture")
