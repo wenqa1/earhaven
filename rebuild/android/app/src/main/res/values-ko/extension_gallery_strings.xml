@@ -1,0 +1,17 @@
+<resources>
+    <string name="extension_gallery_title">내장 확장 기능</string>
+    <string name="extension_gallery_entry_hint">EarHaven에 포함된 플레이어 레이아웃을 미리 볼 수 있습니다.</string>
+    <string name="extension_gallery_scope">EarHaven과 함께 제공되는 레이아웃으로 오프라인에서도 사용할 수 있습니다. 화면 모양만 바꾸며 파일에 접근하지 않습니다.</string>
+    <string name="extension_gallery_built_in">내장됨</string>
+    <string name="extension_gallery_applied">현재 적용 중</string>
+    <string name="extension_gallery_not_applied">적용 안 됨</string>
+    <string name="extension_gallery_preview_hint">미리보기 전용 예시입니다. 보관함을 읽거나 미디어를 재생하지 않으며, 현재 레이아웃도 바꾸지 않습니다.</string>
+    <string name="extension_gallery_audio">오디오 예시</string>
+    <string name="extension_gallery_video">동영상 예시</string>
+    <string name="extension_gallery_close">확장 기능 닫기</string>
+    <string name="extension_gallery_back">확장 기능 목록으로 돌아가기</string>
+    <string name="extension_gallery_restore">기본 레이아웃으로 되돌리기</string>
+    <string name="extension_gallery_disable">이 레이아웃 끄기</string>
+    <string name="extension_gallery_default_hint">오디오와 동영상 화면을 기본 레이아웃으로 되돌립니다. 모든 레이아웃은 여기에서 계속 사용할 수 있습니다.</string>
+    <string name="extension_gallery_preview_stale">현재 적용된 레이아웃이 변경되었습니다. 목록으로 돌아가 다시 미리 보세요.</string>
+</resources>

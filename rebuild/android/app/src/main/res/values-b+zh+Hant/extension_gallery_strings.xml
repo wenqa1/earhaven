@@ -1,0 +1,17 @@
+<resources>
+    <string name="extension_gallery_title">內建擴充功能</string>
+    <string name="extension_gallery_entry_hint">預覽 EarHaven 隨附的播放器版面。</string>
+    <string name="extension_gallery_scope">這些版面隨 EarHaven 提供，可離線使用。只變更外觀，不會存取你的檔案。</string>
+    <string name="extension_gallery_built_in">已內建</string>
+    <string name="extension_gallery_applied">已套用</string>
+    <string name="extension_gallery_not_applied">未套用</string>
+    <string name="extension_gallery_preview_hint">這是專為預覽製作的範例，不會讀取資料庫、播放媒體或變更目前的版面。</string>
+    <string name="extension_gallery_audio">音訊範例</string>
+    <string name="extension_gallery_video">影片範例</string>
+    <string name="extension_gallery_close">關閉擴充功能</string>
+    <string name="extension_gallery_back">返回擴充功能目錄</string>
+    <string name="extension_gallery_restore">還原預設版面</string>
+    <string name="extension_gallery_disable">停用此版面</string>
+    <string name="extension_gallery_default_hint">音訊和影片都會還原為預設版面。所有版面仍可在此使用。</string>
+    <string name="extension_gallery_preview_stale">目前套用的版面已變更。請返回後重新預覽。</string>
+</resources>

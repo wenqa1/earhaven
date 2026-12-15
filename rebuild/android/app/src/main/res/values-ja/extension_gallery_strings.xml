@@ -1,0 +1,17 @@
+<resources>
+    <string name="extension_gallery_title">内蔵拡張機能</string>
+    <string name="extension_gallery_entry_hint">EarHaven に付属するプレーヤーのレイアウトを確認できます。</string>
+    <string name="extension_gallery_scope">EarHaven に付属するレイアウトはオフラインで使えます。表示だけを変更し、ファイルにはアクセスしません。</string>
+    <string name="extension_gallery_built_in">内蔵</string>
+    <string name="extension_gallery_applied">現在適用中</string>
+    <string name="extension_gallery_not_applied">未適用</string>
+    <string name="extension_gallery_preview_hint">プレビュー用の見本です。ライブラリの読み込みや再生は行わず、現在のレイアウトも変更しません。</string>
+    <string name="extension_gallery_audio">音声の見本</string>
+    <string name="extension_gallery_video">動画の見本</string>
+    <string name="extension_gallery_close">拡張機能を閉じる</string>
+    <string name="extension_gallery_back">拡張機能一覧に戻る</string>
+    <string name="extension_gallery_restore">既定のレイアウトに戻す</string>
+    <string name="extension_gallery_disable">このレイアウトを無効にする</string>
+    <string name="extension_gallery_default_hint">音声と動画のレイアウトが既定に戻ります。どのレイアウトも引き続きここから選べます。</string>
+    <string name="extension_gallery_preview_stale">適用中のレイアウトが変わりました。一覧に戻って、もう一度プレビューしてください。</string>
+</resources>

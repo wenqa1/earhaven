@@ -1,0 +1,17 @@
+<resources>
+    <string name="extension_gallery_title">内置扩展</string>
+    <string name="extension_gallery_entry_hint">预览 EarHaven 随附的播放器布局。</string>
+    <string name="extension_gallery_scope">这些布局随 EarHaven 提供，可离线使用。只改变外观，不读取你的文件。</string>
+    <string name="extension_gallery_built_in">已内置</string>
+    <string name="extension_gallery_applied">当前应用</string>
+    <string name="extension_gallery_not_applied">未应用</string>
+    <string name="extension_gallery_preview_hint">这是专为预览制作的示例，不读取资料库、不播放媒体，也不改变当前布局。</string>
+    <string name="extension_gallery_audio">音频示例</string>
+    <string name="extension_gallery_video">视频示例</string>
+    <string name="extension_gallery_close">关闭扩展</string>
+    <string name="extension_gallery_back">返回扩展目录</string>
+    <string name="extension_gallery_restore">恢复默认布局</string>
+    <string name="extension_gallery_disable">停用此布局</string>
+    <string name="extension_gallery_default_hint">音频和视频将恢复默认布局。所有布局仍可在这里使用。</string>
+    <string name="extension_gallery_preview_stale">当前布局已更改。请返回后重新预览。</string>
+</resources>

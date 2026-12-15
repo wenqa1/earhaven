@@ -282,7 +282,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                             }
                         }
                         if (section == Section.Settings) {
-                            item("settings") { Preferences(model) }
+                            item("settings") { Preferences(model, playerLayout) }
                         } else if (browsingPlaylists) {
                             localPlaylistItems(
                                 model, playlistId, sortingPlaylist,
@@ -758,7 +758,7 @@ internal fun timeLabel(ms: Long): String {
 }
 
 @Composable
-private fun Preferences(model: ListeningModel) {
+private fun Preferences(model: ListeningModel, playerLayout: PlayerLayoutPreference) {
     val compactLabels = LocalConfiguration.current.locales[0].language == "zh"
     DisposableEffect(model) {
         onDispose { model.saveGlass() }
@@ -865,6 +865,7 @@ private fun Preferences(model: ListeningModel) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) { AppVolumeControl(model) }
         }
         Hint(stringResource(R.string.playback_hint))
+        BuiltInExtensionsSetting(playerLayout)
         WebDavAddressPreview()
         SettingTitle(stringResource(R.string.backup_preview_title))
         PortableBackupPreviewCard()

@@ -1,0 +1,17 @@
+<resources>
+    <string name="extension_gallery_title">Built-in extensions</string>
+    <string name="extension_gallery_entry_hint">Preview the player layouts that come with EarHaven.</string>
+    <string name="extension_gallery_scope">These layouts come with EarHaven and work offline. They only change appearance and never access your files.</string>
+    <string name="extension_gallery_built_in">Built in</string>
+    <string name="extension_gallery_applied">Currently applied</string>
+    <string name="extension_gallery_not_applied">Not applied</string>
+    <string name="extension_gallery_preview_hint">An example made just for preview. It won’t read your library, play media, or change your current layout.</string>
+    <string name="extension_gallery_audio">Audio example</string>
+    <string name="extension_gallery_video">Video example</string>
+    <string name="extension_gallery_close">Close extensions</string>
+    <string name="extension_gallery_back">Back to extensions</string>
+    <string name="extension_gallery_restore">Restore default layout</string>
+    <string name="extension_gallery_disable">Disable this layout</string>
+    <string name="extension_gallery_default_hint">This returns audio and video to the default layout. All layouts will still be available here.</string>
+    <string name="extension_gallery_preview_stale">The applied layout changed. Go back and preview it again.</string>
+</resources>
