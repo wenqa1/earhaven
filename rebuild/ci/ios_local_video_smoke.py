@@ -146,7 +146,7 @@ def screen_matches(png, expected, label, *, read_rgb=None):
             and count(12, 148, 0.52, 0.94, bright) > 48)
 
 
-def observe(device, data, output, scratch, *, read_rgb=None):
+def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=None):
     marker = data / "tmp" / "qa-stage"
     for label, expected in SHOTS + [("pass", None)]:
         (output / "stage.txt").write_text("awaiting-" + label + "\n", encoding="utf-8")
@@ -176,6 +176,11 @@ def observe(device, data, output, scratch, *, read_rgb=None):
                 break
         else:
             (output / "stage.txt").write_text("fail-frame-" + label + "\n", encoding="utf-8")
+            if label == "audio" and on_rejected_audio is not None:
+                try:
+                    on_rejected_audio(png)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    print("Could not preserve the rejected audio diagnostic: " + type(error).__name__, flush=True)
             raise RuntimeError("visible frame did not match marker")
 
 

@@ -48,6 +48,8 @@ jobs:
     outputs:
       id: ${{ steps.candidate.outputs.artifact-id }}
       manifest: ${{ steps.capture.outputs.manifest_sha256 }}
+      rejected_id: ${{ steps.rejected.outputs.artifact-id }}
+      rejected_manifest: ${{ steps.capture.outputs.rejected_manifest_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,13 +94,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
+      - name: Save the exact rejected audio frame for diagnosis only
+        id: rejected
+        if: ${{ !cancelled() && steps.capture.outcome == 'failure' && steps.capture.outputs.rejected_manifest_sha256 != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eh-ios-video-intel-rejected-audio-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-rejected-audio/
+          if-no-files-found: error
+          retention-days: 1
+
   pixels:
     needs: [fixtures, native]
+    if: ${{ !cancelled() && needs.fixtures.result == 'success' && (needs.native.result == 'success' || (needs.native.result == 'failure' && needs.native.outputs.rejected_id != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
       EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
-      EXPECTED_CAPTURE_MANIFEST: ${{ needs.native.outputs.manifest }}
+      EXPECTED_CAPTURE_MANIFEST: ${{ needs.native.result == 'success' && needs.native.outputs.manifest || needs.native.outputs.rejected_manifest }}
+      PIXEL_PHASE: ${{ needs.native.result == 'success' && 'verify' || 'diagnose' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,20 +120,23 @@ jobs:
       - name: Require the same workflow native artifact identity
         shell: bash
         env:
-          CAPTURE_ARTIFACT_ID: ${{ needs.native.outputs.id }}
+          CAPTURE_ARTIFACT_ID: ${{ needs.native.result == 'success' && needs.native.outputs.id || needs.native.outputs.rejected_id }}
         run: |
           set -euo pipefail
           [[ "$CAPTURE_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_CAPTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
           [[ "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
           test ! -e "$RUNNER_TEMP/eh-ios-video-intel-candidate"
           test ! -L "$RUNNER_TEMP/eh-ios-video-intel-candidate"
+          test ! -e "$RUNNER_TEMP/eh-ios-video-intel-rejected-audio"
+          test ! -L "$RUNNER_TEMP/eh-ios-video-intel-rejected-audio"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.native.outputs.id }}
+          artifact-ids: ${{ needs.native.result == 'success' && needs.native.outputs.id || needs.native.outputs.rejected_id }}
           digest-mismatch: error
           merge-multiple: true
-          path: ${{ runner.temp }}/eh-ios-video-intel-candidate
-      - name: Independently run the original FFmpeg pixel checks on the exact native PNGs
+          path: ${{ runner.temp }}/${{ needs.native.result == 'success' && 'eh-ios-video-intel-candidate' || 'eh-ios-video-intel-rejected-audio' }}
+      - name: Independently run the original FFmpeg pixel checks or explain the rejected audio frame
+        id: evaluate
         shell: bash
         run: |
           set -euo pipefail
@@ -127,10 +144,22 @@ jobs:
             sudo apt-get -q update
             sudo apt-get -q install --yes --no-install-recommends ffmpeg
           fi
-          python3 -B rebuild/ci/ios_video_intel.py verify
+          case "$PIXEL_PHASE" in
+            verify|diagnose) python3 -B rebuild/ci/ios_video_intel.py "$PIXEL_PHASE" ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() && needs.native.result == 'success' && steps.evaluate.outcome == 'success' }}
         with:
           name: earhaven-ios-video-ios18-5-intel-verified-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/eh-ios-video-intel-verified/
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save both rejected-audio decoder evaluations, never pass evidence
+        if: ${{ !cancelled() && needs.native.result == 'failure' && steps.evaluate.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eh-ios-video-intel-audio-decoder-diagnosis-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-failed-audio-decoder-comparison.json
           if-no-files-found: error
           retention-days: 2
