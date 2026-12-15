@@ -1,6 +1,7 @@
 package com.earhaven.rebuild
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -8,16 +9,18 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -30,19 +33,29 @@ import androidx.compose.ui.window.DialogProperties
 internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference, theme: MoonlitCovePreference) {
     var open by remember { mutableStateOf(false) }
     val title = stringResource(R.string.extension_gallery_title)
-    OutlinedCard(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+    val applied = layout.selection.saved
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = colors.onSurface.copy(alpha = .16f))
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+                .clickable(role = Role.Button) { open = true }
+                .heightIn(min = 76.dp).padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ViewQuilt, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+            GalleryLayoutSketch(applied, video = false, modifier = Modifier.size(width = 48.dp, height = 58.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(galleryTitle(applied)), style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary)
                 Text(stringResource(R.string.extension_gallery_entry_hint),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                modifier = Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         }
+        HorizontalDivider(color = colors.onSurface.copy(alpha = .16f))
     }
     if (open) BuiltInExtensionGallery(layout, theme, close = { open = false })
 }
@@ -241,14 +254,16 @@ private fun gallerySummary(preset: PlayerLayoutPreset): Int = when (preset) {
 }
 
 @Composable
-private fun GalleryLayoutSketch(preset: PlayerLayoutPreset, video: Boolean) {
+private fun GalleryLayoutSketch(
+    preset: PlayerLayoutPreset, video: Boolean, modifier: Modifier = Modifier.fillMaxWidth().height(164.dp),
+) {
     val scheme = MaterialTheme.colorScheme
     val shell = scheme.surfaceVariant
     val ink = scheme.onSurfaceVariant
     val accent = scheme.primary
     val glow = scheme.primaryContainer
     // Decorative, intentionally not a live player: no artwork lookup, media view or gestures.
-    Canvas(Modifier.fillMaxWidth().height(164.dp)) {
+    Canvas(modifier) {
         val w = size.width
         val h = size.height
         fun slab(x: Float, y: Float, width: Float, height: Float, opacity: Float) {

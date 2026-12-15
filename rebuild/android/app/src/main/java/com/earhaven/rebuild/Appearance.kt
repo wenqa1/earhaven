@@ -78,6 +78,7 @@ internal fun ListeningTheme(
     glass: GlassTuning,
     moonlitCove: Boolean = false,
     editorial: Boolean = false,
+    workshop: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -132,29 +133,43 @@ internal fun ListeningTheme(
     val moonlit = if (moonlitCove) MoonlitCove.colors(dark, highContrast) else null
     val appliedScheme = when {
         moonlit != null -> scheme.withMoonlitCove(moonlit)
-        editorial -> listeningRoomColors(palette, style, highContrast)
+        editorial || workshop -> listeningRoomColors(palette, style, highContrast)
         else -> scheme
     }
-    if (editorial && moonlit == null) ListeningRoomBars()
+    if ((editorial || workshop) && moonlit == null) ListeningRoomBars()
     MaterialTheme(colorScheme = appliedScheme, shapes = shapes) {
         CompositionLocalProvider(
             LocalStyle provides style,
-            LocalFinish provides finish,
+            LocalFinish provides if (workshop && highContrast) GlassFinish(1f, 0f, 0f) else finish,
             LocalHomeGlass provides HomeGlassStyle(glass.enabled && !highContrast && style != ThemeStyle.Minimal, finish),
             LocalContentColor provides appliedScheme.onSurface,
         ) {
-            val backdrop = if (!editorial && moonlit == null) Brush.linearGradient(wash)
-            else Brush.linearGradient(listOf(appliedScheme.background, appliedScheme.background))
-            Box(Modifier.fillMaxSize().background(backdrop)) {
-                if (!editorial && moonlit == null) AmbientLight(palette, style, dark, finish.blurDp)
+            val canvas = appliedScheme.background
+            val backdrop = when {
+                workshop && moonlit == null && !highContrast -> workshopLight(canvas, palette, style)
+                !editorial && !workshop && moonlit == null -> Brush.linearGradient(wash)
+                else -> null
+            }
+            Box(Modifier.fillMaxSize().then(
+                if (backdrop == null) Modifier.background(canvas) else Modifier.background(backdrop),
+            )) {
+                if (!editorial && !workshop && moonlit == null) AmbientLight(palette, style, dark, finish.blurDp)
                 content()
             }
         }
     }
 }
 
-// Keep the library, dock and featured artwork on one dark canvas. Settings and the
-// built-in theme still own their system light/dark choices and semantic colour pairs.
+private fun workshopLight(canvas: Color, palette: Palette, style: ThemeStyle): Brush {
+    val light = when (style) {
+        ThemeStyle.Mist -> lerp(canvas, palette.seed, .32f)
+        ThemeStyle.RecordRoom -> lerp(lerp(canvas, palette.haze, .13f), palette.seed, .19f)
+        ThemeStyle.Minimal -> lerp(canvas, palette.seed, .17f)
+    }
+    return Brush.verticalGradient(0f to light, .66f to lerp(canvas, light, .44f), 1f to canvas)
+}
+
+// The built-in theme can still override these semantic colour pairs.
 private fun listeningRoomColors(
     palette: Palette, style: ThemeStyle, highContrast: Boolean,
 ): androidx.compose.material3.ColorScheme {

@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -208,6 +209,7 @@ internal fun PlayerLyricsSpotlight(
         lines.forEachIndexed { index, line ->
             Text(line, style = if (index == 0) MaterialTheme.typography.headlineMedium
                 else MaterialTheme.typography.bodyLarge,
+                fontFamily = if (index == 0) FontFamily.Serif else FontFamily.Default,
                 fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (index == 0) PlayerIvory else PlayerMuted,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)

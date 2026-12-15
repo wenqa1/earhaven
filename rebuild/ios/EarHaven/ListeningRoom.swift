@@ -136,12 +136,13 @@ struct ListeningRoom: View {
                     screen(.listen) { _ in listen }
                         .tabItem { Label("tab.listen", systemImage: "headphones") }.tag(Page.listen)
                     screen(.library) { wide in library(keepsLibraryOpen: wide) }
+                        .environment(\.colorScheme, .dark)
                         .tabItem { Label("tab.library", systemImage: "music.note.list") }.tag(Page.library)
                     screen(.playing) { _ in emptyPlayer }
                         .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
                 }
                 // Read the window's actual appearance, including simulator or system changes.
-                .tint(page == .listen ? EditorialHomeColors.gold : palette.accent(in: scheme))
+                .tint(page == .listen || page == .library ? EditorialHomeColors.gold : palette.accent(in: scheme))
             }
         }
     }
@@ -528,24 +529,28 @@ struct ListeningRoom: View {
             ) == .withPlaybackContext
             HStack(alignment: .top, spacing: wide ? 4 : 0) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 20) {
-                        HStack {
-                            if target == .listen {
-                                EditorialHomeWordmark()
-                            } else {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
-                                    Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    LazyVStack(alignment: .leading, spacing: target == .library ? 12 : 20) {
+                        if target == .library {
+                            libraryHeader
+                        } else {
+                            HStack {
+                                if target == .listen {
+                                    EditorialHomeWordmark()
+                                } else {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
+                                        Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                                    }
                                 }
+                                Spacer(minLength: 10)
+                                Button { showingAppearance = true } label: {
+                                    Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(HomeGlassButtonStyle(.icon))
+                                .accessibilityLabel("settings.title")
                             }
-                            Spacer(minLength: 10)
-                            Button { showingAppearance = true } label: {
-                                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(HomeGlassButtonStyle(.icon))
-                            .accessibilityLabel("settings.title")
+                            .padding(.horizontal, target == .listen ? 24 : 0)
                         }
-                        .padding(.horizontal, target == .listen ? 24 : 0)
                         if playback.loading {
                             homepageStatus(target) { ProgressView("library.loading").surface() }
                         } else {
@@ -577,14 +582,14 @@ struct ListeningRoom: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background {
-            if target == .listen {
+            if target == .listen || target == .library {
                 EditorialHomeCanvas()
             } else {
                 ThemeBackdrop()
             }
         }
         .modifier(HomeGlassTabSurface())
-        .environment(\.editorialHome, target == .listen)
+        .environment(\.editorialHome, target == .listen || target == .library)
         .environment(\.activeHomeTab, target == page)
     }
 
@@ -766,6 +771,123 @@ struct ListeningRoom: View {
         .accessibilityIdentifier("home.track.\(order)")
     }
 
+    private var libraryHeader: some View {
+        let layout = wantsSingleColumnForText
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("brand").font(.caption.bold()).tracking(1.8).textCase(.uppercase)
+                    .foregroundStyle(EditorialHomeColors.gold)
+                Text("tab.library").font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .foregroundStyle(EditorialHomeColors.cream)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                Button { choosingFile = true } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(EditorialHomeColors.ink)
+                        .frame(width: 44, height: 44)
+                        .background(EditorialHomeColors.gold, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("action.import")
+                .disabled(playback.loading || playback.importing || !playback.canEditLibrary)
+                .opacity(playback.loading || playback.importing || !playback.canEditLibrary ? 0.55 : 1)
+                Button { showingAppearance = true } label: {
+                    Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                }
+                .buttonStyle(HomeGlassButtonStyle(.icon))
+                .accessibilityLabel("settings.title")
+            }
+        }
+    }
+
+    private func libraryTab(_ scope: LibraryScope, title: LocalizedStringKey, stacked: Bool) -> some View {
+        let active = libraryScope == scope
+        return Button { libraryScope = scope } label: {
+            Text(title)
+                .font(.subheadline.weight(active ? .bold : .medium))
+                .foregroundStyle(active ? EditorialHomeColors.gold : EditorialHomeColors.soft)
+                .fixedSize(horizontal: !stacked, vertical: true)
+                .padding(.horizontal, stacked ? 14 : 6)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: stacked ? .leading : .center)
+                .contentShape(Rectangle())
+                .overlay(alignment: stacked ? .leading : .bottom) {
+                    if active {
+                        Capsule().fill(EditorialHomeColors.gold)
+                            .frame(width: stacked ? 3 : 36, height: stacked ? 26 : 3)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private func libraryTabs(stacked: Bool) -> some View {
+        libraryTab(.all, title: "library.all", stacked: stacked)
+        libraryTab(.favorites, title: "library.favorites", stacked: stacked)
+        libraryTab(.playlists, title: "playlists.heading", stacked: stacked)
+    }
+
+    private var libraryScopeBar: some View {
+        Group {
+            if wantsSingleColumnForText {
+                VStack(alignment: .leading, spacing: 0) { libraryTabs(stacked: true) }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) { libraryTabs(stacked: false) }
+                        .background(alignment: .bottom) {
+                            Rectangle().fill(EditorialHomeColors.rule).frame(height: 1)
+                                .accessibilityHidden(true)
+                        }
+                    VStack(alignment: .leading, spacing: 0) { libraryTabs(stacked: true) }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("library.filter")
+        .onChange(of: libraryScope) { scope in
+            query = ""
+            if scope != .playlists { selectedPlaylist = nil }
+        }
+    }
+
+    private var librarySearch: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(EditorialHomeColors.soft).accessibilityHidden(true)
+            TextField("library.search", text: $query, prompt: Text("library.search").foregroundColor(EditorialHomeColors.soft))
+                .textFieldStyle(.plain)
+                .font(.body)
+                .foregroundStyle(EditorialHomeColors.cream)
+                .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("library.searchField")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(EditorialHomeColors.soft)
+                .accessibilityLabel("action.clear")
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, query.isEmpty ? 14 : 2)
+        .padding(.vertical, 3)
+        .background(EditorialHomeColors.chrome, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(EditorialHomeColors.rule, lineWidth: 1).allowsHitTesting(false)
+        }
+    }
+
     @ViewBuilder private func library(keepsLibraryOpen: Bool) -> some View {
         #if DEBUG && targetEnvironment(simulator)
         if SourcesFixtureSheet.enabled {
@@ -775,24 +897,12 @@ struct ListeningRoom: View {
             .buttonStyle(.bordered)
         }
         #endif
-        let scopes = Picker("library.filter", selection: $libraryScope) {
-            Text("library.all").tag(LibraryScope.all)
-            Text("library.favorites").tag(LibraryScope.favorites)
-            Text("playlists.heading").tag(LibraryScope.playlists)
-        }
-        Group {
-            if textSize.isAccessibilitySize { scopes.pickerStyle(.menu) }
-            else { scopes.pickerStyle(.segmented) }
-        }
-        .onChange(of: libraryScope) { scope in
-            query = ""
-            if scope != .playlists { selectedPlaylist = nil }
-        }
+        libraryScopeBar
         if libraryScope == .playlists {
             LocalPlaylistsView(selection: $selectedPlaylist) { file, files in
                 start(file, in: files, openPlayer: !keepsLibraryOpen)
             }
-        } else if playback.tracks.isEmpty {
+        } else if playback.tracks.isEmpty && !favoritesOnly {
             if playback.canEditLibrary { empty }
         } else {
             let tracks = favoritesOnly ? playback.tracks.filter { playback.isFavorite($0) } : playback.tracks
@@ -801,39 +911,36 @@ struct ListeningRoom: View {
             let results = search.isEmpty ? visible : visible.filter { file in
                 playback.libraryTags(for: file).matches(search, filename: file.lastPathComponent, locale: locale)
             }
-            importButton
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                TextField("library.search", text: $query, prompt: Text("library.search").foregroundColor(.secondary))
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .accessibilityIdentifier("library.searchField")
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("action.clear")
-                }
-            }
-            .surface()
-            libraryTagFilter
             if favoritesOnly && tracks.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "heart").font(.title2).foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                    Text("favorites.empty").font(.headline)
-                    Text("favorites.hint").foregroundColor(.secondary)
-                    Button("action.showAll") { showAll() }.buttonStyle(.bordered)
+                EditorialLibraryBlank("heart", "favorites.empty", detail: "favorites.hint") {
+                    Button("action.showAll") { showAll() }.buttonStyle(HomeGlassButtonStyle())
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .surface()
-            } else if visible.isEmpty && selectedUserTag != nil {
-                Text("library.tagFilterNoResults").foregroundColor(.secondary).surface()
-            } else if !search.isEmpty && playback.libraryTagsPending {
-                ProgressView("library.readingTags").surface()
-            } else if results.isEmpty {
-                Text("library.noResults").foregroundColor(.secondary).surface()
-            }
-            ForEach(results, id: \.self) { track in
-                trackRow(track, source: results, inLibrary: true, openPlayer: !keepsLibraryOpen)
+            } else {
+                librarySearch
+                libraryTagFilter
+                if visible.isEmpty && selectedUserTag != nil {
+                    // A failed read keeps its last confirmed filter. Only report an
+                    // empty result once a snapshot exists; the warning above owns errors.
+                    if !playback.userTagFilterFailed {
+                        if playback.userTagFilterSnapshot == nil {
+                            ProgressView("library.readingTags")
+                        } else {
+                            EditorialLibraryBlank("tag", "library.tagFilterNoResults") {
+                                Button("library.tagFilterClear") { selectedUserTag = nil }
+                                    .buttonStyle(HomeGlassButtonStyle())
+                            }
+                        }
+                    }
+                } else if !search.isEmpty && playback.libraryTagsPending {
+                    ProgressView("library.readingTags")
+                } else if results.isEmpty {
+                    EditorialLibraryBlank("magnifyingglass", "library.noResults") {
+                        Button("action.clear") { query = "" }.buttonStyle(HomeGlassButtonStyle())
+                    }
+                }
+                ForEach(results, id: \.self) { track in
+                    libraryTrackRow(track, source: results, openPlayer: !keepsLibraryOpen)
+                }
             }
         }
     }
@@ -860,7 +967,7 @@ struct ListeningRoom: View {
                         .frame(minHeight: 44).buttonStyle(.bordered)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).surface()
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if let snapshot, !snapshot.tags.isEmpty || selectedUserTag != nil {
             Menu {
                 Picker("library.tagFilter", selection: $selectedUserTag) {
@@ -878,7 +985,8 @@ struct ListeningRoom: View {
                 }
                 .frame(minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
+            .foregroundStyle(selectedUserTag == nil ? EditorialHomeColors.soft : EditorialHomeColors.gold)
             .accessibilityLabel("library.tagFilter")
             .accessibilityValue(tag.map { Text(verbatim: $0.name) } ?? Text("library.tagFilterAll"))
             .accessibilityIdentifier("library.tagFilter")
@@ -887,7 +995,9 @@ struct ListeningRoom: View {
 
     private var libraryPlaybackContext: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Rectangle().fill(EditorialHomeColors.rule).frame(height: 1).accessibilityHidden(true)
             Text("library.playbackPreview").font(.headline)
+                .foregroundStyle(EditorialHomeColors.gold)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("library.playbackPreview")
             if playback.restoringCheckpoint {
@@ -934,7 +1044,7 @@ struct ListeningRoom: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
+        .padding(.leading, 16)
     }
 
     private var emptyPlayer: some View {
@@ -960,19 +1070,9 @@ struct ListeningRoom: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "waveform")
-                .font(.title.weight(.medium))
-                .foregroundStyle(.tint)
-                .frame(width: 76, height: 76)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
-                .accessibilityHidden(true)
-            Text("library.empty").font(.title2.bold())
-            Text("library.hint").foregroundColor(.secondary)
-            importButton
+        EditorialLibraryBlank("waveform", "library.empty", detail: "library.hint") {
+            importButton.frame(maxWidth: 300)
         }
-        .multilineTextAlignment(.center)
-        .surface()
     }
 
     private var importButton: some View {
@@ -988,67 +1088,81 @@ struct ListeningRoom: View {
         if openPlayer || AudioLibrary.isMovieCandidate(track) { page = .playing }
     }
 
-    private func trackRow(_ track: URL, source: [URL], inLibrary: Bool, openPlayer: Bool = true) -> some View {
-        let isCurrent = track == playback.current
-        let isFavoriteRow = inLibrary && favoritesOnly
-        let kind = AudioLibrary.isMovieCandidate(track) ? "film" : "music.note"
-        let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : kind
-        let tags = inLibrary ? playback.libraryTags(for: track) : LibraryTrackTags()
-        let displayTitle = tags.displayTitle(for: track)
+    private func libraryTrackRow(_ track: URL, source: [URL], openPlayer: Bool) -> some View {
+        let current = playback.current == track
+        let tags = playback.libraryTags(for: track)
+        let title = tags.displayTitle(for: track)
         let subtitle = tags.subtitle(for: track)
-        return HStack(spacing: 12) {
+        let symbol = AudioLibrary.isMovieCandidate(track) ? "film" : "play.fill"
+        let layout = wantsSingleColumnForText
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Button { start(track, in: source, openPlayer: openPlayer) } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: isCurrent ? "waveform" : symbol)
-                        .foregroundStyle(.tint)
-                        .frame(width: 36, height: 36)
-                        .background(Color.secondary.opacity(0.1), in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: displayTitle)
-                            .font(.headline).lineLimit(textSize.isAccessibilitySize ? 4 : 2)
-                            .multilineTextAlignment(.leading)
+                HStack(spacing: 12) {
+                    EditorialLibrarySleeve(symbol: current && playback.playing ? "waveform" : symbol,
+                                           active: current)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: title)
+                            .font(.body.weight(current ? .semibold : .medium))
+                            .foregroundStyle(current ? EditorialHomeColors.gold : EditorialHomeColors.cream)
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                         if !subtitle.isEmpty {
                             Text(verbatim: subtitle)
-                                .font(.caption).foregroundColor(.secondary)
-                                .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                                .multilineTextAlignment(.leading)
+                                .font(.subheadline).foregroundStyle(EditorialHomeColors.soft)
+                                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                         }
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: isCurrent && playback.playing ? "speaker.wave.2.fill" : "play.fill")
-                        .foregroundStyle(.tint)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint("action.play")
-            if inLibrary {
-                Menu {
-                    if let id = playback.playlistTrackID(track) {
-                        Button { editingUserTags = LocalUserTagTarget(id: id, title: displayTitle) } label: {
-                            Label("localUserTags.title", systemImage: "tag")
-                        }
-                    }
-                    if isFavoriteRow {
-                        Button { Task { await playback.toggleFavorite(track) } } label: {
-                            Label("favorites.remove", systemImage: "heart.slash")
-                        }
-                    } else {
-                        Button(role: .destructive) { removal = track } label: {
-                            Label("action.remove", systemImage: "trash")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.title3)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("localUserTags.track_actions")
-                .accessibilityValue(Text(verbatim: displayTitle))
-                .disabled(!playback.canEditLibrary)
-            }
+            .accessibilityAddTraits(current ? .isSelected : [])
+            libraryTrackActions(track, title: title)
         }
-        .surface()
+        .editorialLibraryRule()
+    }
+
+    private func libraryTrackActions(_ track: URL, title: String) -> some View {
+        let favorite = playback.isFavorite(track)
+        return HStack(spacing: 0) {
+            Button { Task { await playback.toggleFavorite(track) } } label: {
+                Image(systemName: favorite ? "heart.fill" : "heart")
+                    .foregroundStyle(favorite ? EditorialHomeColors.gold : EditorialHomeColors.soft)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(favorite ? Text("favorites.remove") : Text("favorites.add"))
+            .accessibilityValue(Text(verbatim: title))
+            .accessibilityAddTraits(favorite ? .isSelected : [])
+            Menu {
+                if let id = playback.playlistTrackID(track) {
+                    Button { editingUserTags = LocalUserTagTarget(id: id, title: title) } label: {
+                        Label("localUserTags.title", systemImage: "tag")
+                    }
+                }
+                if favoritesOnly {
+                    Button { Task { await playback.toggleFavorite(track) } } label: {
+                        Label("favorites.remove", systemImage: "heart.slash")
+                    }
+                } else {
+                    Button(role: .destructive) { removal = track } label: {
+                        Label("action.remove", systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.headline)
+                    .foregroundStyle(EditorialHomeColors.soft)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("localUserTags.track_actions")
+            .accessibilityValue(Text(verbatim: title))
+        }
+        .disabled(!playback.canEditLibrary)
     }
 }
 

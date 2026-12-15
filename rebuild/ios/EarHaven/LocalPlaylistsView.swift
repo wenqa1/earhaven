@@ -17,8 +17,17 @@ import SwiftUI
 
     private var canEdit: Bool { !playback.editingPlaylists && !playback.playlistLoadFailed }
 
+    private var newPlaylistButton: some View {
+        Button { naming = PlaylistNameRequest(list: nil) } label: {
+            Label("playlists.new", systemImage: "plus")
+        }
+        .buttonStyle(HomeGlassButtonStyle(.primary))
+        .accessibilityIdentifier("playlists.new")
+        .disabled(!canEdit)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if playback.playlistLoadFailed {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(playback.playlistSnapshot == nil
@@ -31,33 +40,34 @@ import SwiftUI
                 if let selected = snapshot.playlists.first(where: { $0.id == selection }) {
                     detail(selected)
                 } else {
-                    Button { naming = PlaylistNameRequest(list: nil) } label: {
-                        Label("playlists.new", systemImage: "plus.circle.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("playlists.new")
-                    .disabled(!canEdit)
                     if snapshot.playlists.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("playlists.empty").font(.headline)
-                            Text("playlists.empty_hint").foregroundStyle(.secondary)
+                        EditorialLibraryBlank("music.note.list", "playlists.empty", detail: "playlists.empty_hint") {
+                            newPlaylistButton
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading).surface()
+                    } else {
+                        newPlaylistButton
                     }
                     ForEach(snapshot.playlists) { list in
                         Button { selection = list.id } label: {
-                            HStack {
-                                Image(systemName: "music.note.list").foregroundStyle(.tint).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: list.name).font(.headline)
-                                    Text("playlists.count \(list.members.count)").font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                EditorialLibrarySleeve(symbol: "music.note.list")
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: list.name)
+                                        .font(.body.weight(.medium)).foregroundStyle(EditorialHomeColors.cream)
+                                    Text("playlists.count \(list.members.count)")
+                                        .font(.subheadline).foregroundStyle(EditorialHomeColors.soft)
                                 }
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.forward").accessibilityHidden(true)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.bold()).foregroundStyle(EditorialHomeColors.soft)
+                                    .accessibilityHidden(true)
                             }
-                            .frame(minHeight: 44).contentShape(Rectangle())
+                            .frame(minHeight: 64).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).surface()
+                        .buttonStyle(.plain)
+                        .editorialLibraryRule()
                     }
                 }
             } else if !playback.playlistLoadFailed {
@@ -97,10 +107,13 @@ import SwiftUI
         }, uniquingKeysWith: { first, _ in first })
         let missing = list.members.count - byID.count
         let sorting = reorderingPlaylist == list.id
-        Button { selection = nil } label: { Label("playlists.back", systemImage: "chevron.backward") }
-        Text(verbatim: list.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
+        Button { selection = nil } label: {
+            Label("playlists.back", systemImage: "chevron.backward").frame(minHeight: 44)
+        }
+        Text(verbatim: list.name).font(.title.weight(.semibold)).foregroundStyle(EditorialHomeColors.cream)
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if sorting {
-            Button("action.done") { reorderingPlaylist = nil }.buttonStyle(.borderedProminent)
+            Button("action.done") { reorderingPlaylist = nil }.buttonStyle(HomeGlassButtonStyle(.primary))
             Text("playlists.reorder_hint").foregroundStyle(.secondary)
         } else {
             ViewThatFits(in: .horizontal) {
@@ -108,7 +121,10 @@ import SwiftUI
                 VStack(alignment: .leading) { actions(list, tracks: tracks) }
             }
         }
-        if list.members.isEmpty { Text("playlists.empty_detail").foregroundStyle(.secondary).surface() }
+        if list.members.isEmpty {
+            Text("playlists.empty_detail").font(.body).foregroundStyle(EditorialHomeColors.soft)
+                .frame(maxWidth: .infinity, minHeight: 64)
+        }
         if missing > 0 { Text("playlists.unavailable_count \(missing)").font(.subheadline).foregroundStyle(.secondary) }
         ForEach(list.members, id: \.self) { member in
             let file = byID[member]
@@ -118,13 +134,21 @@ import SwiftUI
                     moveButton(member, from: list, direction: .up, file: file)
                     moveButton(member, from: list, direction: .down, file: file)
                 }
-                .surface()
+                .frame(minHeight: 64)
+                .editorialLibraryRule(inset: 0)
             } else {
-                HStack {
+                HStack(spacing: 4) {
                     if let file {
                         Button { play(file, tracks) } label: {
-                            PlaylistTrackLabel(file: file).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
+                            HStack(spacing: 12) {
+                                EditorialLibrarySleeve(symbol: AudioLibrary.isMovieCandidate(file) ? "film" : "play.fill",
+                                                       active: playback.current == file)
+                                PlaylistTrackLabel(file: file)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityHint("action.play")
                     } else {
@@ -136,7 +160,8 @@ import SwiftUI
                     .buttonStyle(.plain).disabled(!canEdit)
                     .accessibilityLabel(Text("playlists.remove") + Text(verbatim: ", ") + trackName(file))
                 }
-                .surface()
+                .frame(minHeight: 64)
+                .editorialLibraryRule(inset: file == nil ? 0 : 60)
             }
         }
     }
@@ -163,20 +188,28 @@ import SwiftUI
     @ViewBuilder private func actions(_ list: LocalPlaylist, tracks: [URL]) -> some View {
         if let first = tracks.first {
             Button { play(first, tracks) } label: { Label("action.play", systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(HomeGlassButtonStyle(.primary))
         }
         Button("playlists.add", action: { choosingTracks = true })
-            .buttonStyle(.bordered).disabled(!canEdit || !playback.canEditLibrary)
+            .buttonStyle(HomeGlassButtonStyle()).disabled(!canEdit || !playback.canEditLibrary)
             .accessibilityIdentifier("playlists.add")
-        Button("playlists.reorder") { reorderingPlaylist = list.id }
-            .buttonStyle(.bordered).disabled(!canEdit || list.members.count < 2)
+        HStack(spacing: 8) {
+            Button { reorderingPlaylist = list.id } label: {
+                Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
+            }
+            .buttonStyle(HomeGlassButtonStyle(.icon)).disabled(!canEdit || list.members.count < 2)
+            .accessibilityLabel("playlists.reorder")
             .accessibilityIdentifier("playlists.reorder")
-        Menu {
-            Button("playlists.rename") { naming = PlaylistNameRequest(list: list) }
-            Button("playlists.delete", role: .destructive) { pendingDelete = list }
-                .accessibilityIdentifier("playlists.delete")
-        } label: { Label("playlists.more", systemImage: "ellipsis.circle") }
-        .buttonStyle(.bordered).disabled(!canEdit)
+            Menu {
+                Button("playlists.rename") { naming = PlaylistNameRequest(list: list) }
+                Button("playlists.delete", role: .destructive) { pendingDelete = list }
+                    .accessibilityIdentifier("playlists.delete")
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(HomeGlassButtonStyle(.icon)).disabled(!canEdit)
+            .accessibilityLabel("playlists.more")
+        }
     }
 }
 
@@ -301,6 +334,77 @@ private extension PlaylistProblem {
         case .storage: return "playlists.cannot_save"
         case .busy: return "playlists.busy"
         case .changed: return "playlists.changed"
+        }
+    }
+}
+
+/// Shared between the library and playlist browsers. The linework is decorative;
+/// a row never opens a file or decodes a cover just to draw its leading symbol.
+struct EditorialLibrarySleeve: View {
+    let symbol: String
+    var active = false
+    var large = false
+
+    var body: some View {
+        let edge: CGFloat = large ? 72 : 48
+        let ink = active ? EditorialHomeColors.ink : EditorialHomeColors.cream
+        ZStack {
+            ForEach(0..<4, id: \.self) { index in
+                let side = edge * (0.72 + CGFloat(index) * 0.136)
+                Circle().stroke(ink.opacity(index == 1 ? 0.20 : 0.10), lineWidth: 1)
+                    .frame(width: side, height: side)
+                    .offset(x: -edge * 0.04, y: edge * 0.02)
+            }
+            Image(systemName: symbol)
+                .font(.system(size: large ? 26 : 17, weight: .semibold))
+                .foregroundStyle(ink)
+        }
+        .frame(width: edge, height: edge)
+        .background(active ? EditorialHomeColors.gold : EditorialHomeColors.sky)
+        .clipShape(RoundedRectangle(cornerRadius: large ? 18 : 12, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+struct EditorialLibraryBlank<Actions: View>: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey?
+    let actions: Actions
+
+    init(_ symbol: String, _ title: LocalizedStringKey, detail: LocalizedStringKey? = nil,
+         @ViewBuilder actions: () -> Actions) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            EditorialLibrarySleeve(symbol: symbol, large: true)
+            Text(title).font(.title2.weight(.semibold))
+                .foregroundStyle(EditorialHomeColors.cream)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail).font(.body).foregroundStyle(EditorialHomeColors.soft)
+                    .frame(maxWidth: 340)
+            }
+            actions
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 24).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+extension View {
+    func editorialLibraryRule(inset: CGFloat = 60) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle().fill(EditorialHomeColors.rule)
+                .frame(height: 1).padding(.leading, inset)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }

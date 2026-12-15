@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -268,7 +269,11 @@ internal fun NowPlaying(
                 else -> 32.dp
             }
             val scroll = key(preset, track.id) { rememberScrollState() }
-            val coverSide = minOf(maxWidth * .60f, viewport * .31f, 252.dp).coerceAtLeast(64.dp)
+            val linerNotes = preset == PlayerLayoutPreset.LyricsFirst && !wide &&
+                viewport >= 640.dp && fontScale <= 1.35f
+            val roomyCover = compact && maxWidth >= 400.dp && viewport >= 680.dp && fontScale <= 1.35f
+            val coverSide = (if (roomyCover) minOf(maxWidth * .64f, viewport * .37f, 304.dp)
+                else minOf(maxWidth * .60f, viewport * .31f, 252.dp)).coerceAtLeast(64.dp)
             Column(
                 Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = viewport),
                 horizontalAlignment = if (split) Alignment.End else Alignment.CenterHorizontally,
@@ -308,6 +313,18 @@ internal fun NowPlaying(
                             if (compact) heading()
                             controls()
                         }
+                    }
+                } else if (linerNotes) {
+                    // A short file should look like liner notes, not a group of controls
+                    // floating in the centre. Taller text still scrolls at natural height.
+                    Column(
+                        Modifier.widthIn(max = 568.dp).fillMaxWidth().heightIn(min = viewport)
+                            .padding(start = gutter, end = gutter, top = 24.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.fillMaxWidth()) { heading() }
+                        Box(Modifier.fillMaxWidth().padding(vertical = 20.dp)) { spotlight() }
+                        Column(Modifier.fillMaxWidth()) { controls() }
                     }
                 } else {
                     Column(
@@ -368,22 +385,24 @@ private fun PlayerUtilities(
         val icons = if (equalizer) 192.dp else 144.dp
         val tight = maxWidth < icons + 164.dp * LocalDensity.current.fontScale
         val wrap = tight && (model.sleepTimer != null || maxWidth < icons + 48.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { open = true }, modifier = button.semantics {
-                    contentDescription = label
-                    stateDescription = status
-                }) {
-                    Icon(icon, null, tint = if (mode == PlaybackMode.InOrder) PlayerMuted else PlayerAmber)
-                }
-                IconButton(onClick = showLyrics, modifier = button) {
-                    Icon(Icons.Default.Lyrics, stringResource(R.string.local_lyrics_title), tint = PlayerMuted)
-                }
-                if (!wrap) SleepTimerControls(model, state, Modifier.heightIn(min = 48.dp), iconOnly = tight)
-                AppVolumeButton(model, button, PlayerMuted)
-                if (equalizer) PlayerEqualizerButton(model.audio, state.generation, button, PlayerMuted)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            IconButton(onClick = { open = true }, modifier = button.semantics {
+                contentDescription = label
+                stateDescription = status
+            }) {
+                Icon(icon, null, tint = if (mode == PlaybackMode.InOrder) PlayerMuted else PlayerAmber)
             }
-            if (wrap) SleepTimerControls(model, state, Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp))
+            IconButton(onClick = showLyrics, modifier = button) {
+                Icon(Icons.Default.Lyrics, stringResource(R.string.local_lyrics_title), tint = PlayerMuted)
+            }
+            AppVolumeButton(model, button, PlayerMuted)
+            if (equalizer) PlayerEqualizerButton(model.audio, state.generation, button, PlayerMuted)
+            // Keep the timer at one composition site. Expiry or choosing a preset
+            // must not drop an open dialog or its draft when this wraps.
+            SleepTimerControls(
+                model, state, (if (wrap) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
+                iconOnly = tight && !wrap,
+            )
         }
     }
     if (open) {
@@ -591,7 +610,7 @@ private fun TrackHeading(track: Track, tags: LocalTrackTags?, immersive: Boolean
     )
     Text(
         audioDisplayTitle(track.title, tags), Modifier.padding(top = 5.dp).semantics { heading() },
-        color = PlayerIvory, fontWeight = FontWeight.SemiBold,
+        color = PlayerIvory, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
         style = if (immersive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
         maxLines = 3, overflow = TextOverflow.Ellipsis,
     )
@@ -679,7 +698,7 @@ internal fun PlayerScrubber(
                 val from = if (rtl) size.width else 0f
                 val to = if (rtl) 0f else size.width
                 val end = from + (to - from) * slider.value.coerceIn(0f, 1f)
-                drawLine(Color(0xFF69798F), Offset(from, center.y), Offset(to, center.y), size.height, StrokeCap.Round)
+                drawLine(Color(0xFF73849B), Offset(from, center.y), Offset(to, center.y), size.height, StrokeCap.Round)
                 if (enabled) drawLine(PlayerAmber, Offset(from, center.y), Offset(end, center.y),
                     size.height, StrokeCap.Round)
             }
