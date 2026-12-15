@@ -85,12 +85,20 @@ internal fun PlayerBackdrop(track: Track, palette: Palette) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            // Keep the controls legible even over a white album sleeve.
+            // Leave the middle of the sleeve clear. Allow the header shade to grow
+            // with the system inset and the user's text scale on short screens.
+            val header = with(LocalDensity.current) {
+                WindowInsets.safeDrawing.getTop(this) + (72.dp * fontScale.coerceAtLeast(1f)).toPx()
+            }
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = .66f),
-                .19f to Color.Transparent,
-                .36f to Color.Transparent,
-                .62f to Color(0xAE02051A),
+                .6f to Color.Black.copy(alpha = .66f),
+                1f to Color.Transparent,
+                endY = header / .6f,
+            )).background(Brush.verticalGradient(
+                0f to Color.Transparent,
+                .45f to Color.Transparent,
+                .76f to Color(0x7002051A),
                 1f to Color(0xFA02040E),
             )))
         }
@@ -187,14 +195,17 @@ internal fun NowPlaying(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             PlayerHeader(state, glass, rim, library, pick, settings)
+            // Tie the fade to the first line of text, not a fraction of the cover:
+            // long metadata or large type can scroll the controls over bright art.
+            val fade = if (short) 48.dp else 68.dp
+            val shade = Color(0xFF060914).copy(alpha = .72f)
             Column(
                 Modifier.fillMaxWidth().background(
                     Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        .23f to Color.Black.copy(alpha = if (short) .72f else .40f),
-                        1f to Color.Transparent,
+                        colors = listOf(Color.Transparent, shade),
+                        endY = with(LocalDensity.current) { fade.toPx() },
                     ),
-                ).padding(top = if (short) 48.dp else 68.dp, bottom = 12.dp),
+                ).padding(top = fade, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
@@ -211,9 +222,6 @@ internal fun NowPlaying(
                             title = model.displayTitle(track),
                         )
                     }
-                    TextButton(onClick = { showingLyrics = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.local_lyrics_title), color = Color.White)
-                    }
                     if (state.error || state.resumeRejected) {
                         Text(
                             stringResource(if (state.resumeRejected) R.string.resume_changed else R.string.error_read),
@@ -222,7 +230,7 @@ internal fun NowPlaying(
                         )
                         if (state.error && track.source is LocalAudioSource.TreeChild) {
                             TextButton(onClick = pickFolder, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.folder_restore))
+                                Text(stringResource(R.string.folder_restore), color = Color.White)
                             }
                         }
                     } else {
@@ -231,7 +239,7 @@ internal fun NowPlaying(
                     Spacer(Modifier.height(20.dp))
                     Transport(model, state, toggle, glass, rim)
                     QueueEntry(model, track)
-                    PlayerModeAndTimer(model, state)
+                    PlayerUtilities(model, state, glass, rim) { showingLyrics = true }
                     model.importProgress?.let { ImportBatchProgress(model, it) }
                 }
             }
@@ -253,24 +261,32 @@ private fun PlaybackMode.hintRes(): Int = when (this) {
     PlaybackMode.Shuffle -> R.string.playback_mode_shuffle_hint
 }
 
-private fun playerUtilityFill(glassEnabled: Boolean): Color =
-    if (glassEnabled) Color.Black.copy(alpha = .58f) else Color(0xFF242424)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerModeAndTimer(model: ListeningModel, state: AudioState) {
+private fun PlayerUtilities(
+    model: ListeningModel, state: AudioState, glass: Color, rim: BorderStroke,
+    showLyrics: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.playback_mode_title)
     val mode = model.playbackMode
     val status = stringResource(mode.titleRes())
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-        TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp).background(playerUtilityFill(model.glass.enabled), CircleShape).semantics {
+    val chip = Modifier.heightIn(min = 48.dp).background(glass, CircleShape).border(rim, CircleShape)
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextButton(onClick = showLyrics, modifier = chip) {
+            Text(stringResource(R.string.local_lyrics_title), color = Color.White)
+        }
+        TextButton(onClick = { open = true }, modifier = chip.semantics {
             contentDescription = label
             stateDescription = status
         }) {
             Text(status, color = Color.White)
         }
-        SleepTimerControls(model, state, Modifier)
+        SleepTimerControls(model, state, chip)
     }
     if (open) {
         AlertDialog(
@@ -328,7 +344,7 @@ private fun SleepTimerControls(model: ListeningModel, state: AudioState, modifie
     val label = stringResource(R.string.sleep_timer_title)
     TextButton(
         onClick = { open = true },
-        modifier = modifier.heightIn(min = 48.dp).background(playerUtilityFill(model.glass.enabled), CircleShape).semantics {
+        modifier = modifier.semantics {
             contentDescription = label
             if (plan != null) stateDescription = status
         },
@@ -490,7 +506,10 @@ private fun Transport(
             }
             Button(
                 onClick = toggle, modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = glass, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = lerp(model.palette.haze, Color.White, .72f),
+                    contentColor = Color(0xFF101521),
+                ),
                 shape = CircleShape, border = rim, contentPadding = PaddingValues(horizontal = 8.dp),
             ) {
                 Icon(symbol, if (roomForLabel) null else stringResource(action), Modifier.size(27.dp))

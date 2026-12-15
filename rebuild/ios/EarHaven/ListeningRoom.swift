@@ -973,36 +973,44 @@ private struct ImmersivePlayer: View {
             let wide = bounds.size.width >= 720 && bounds.size.width > bounds.size.height
                 && !typeSize.isAccessibilitySize
             let compact = bounds.size.height < 560 || typeSize.isAccessibilitySize
+            let inset: CGFloat = bounds.size.width < 380 ? 18 : 24
+            let contentWidth: CGFloat = wide ? 980 : 660
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 0) {
                     header
+                        .padding(.horizontal, inset)
+                        .padding(.top, 10)
+                        .frame(maxWidth: contentWidth)
                     Spacer(minLength: compact ? 18 : 84)
-                    if wide {
-                        HStack(alignment: .bottom, spacing: 32) {
-                            identity
-                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode).frame(width: min(420, bounds.size.width * 0.48))
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: 20) {
-                            identity
-                            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode)
+                    Group {
+                        if wide {
+                            HStack(alignment: .bottom, spacing: 32) {
+                                identity
+                                transport.frame(width: min(420, bounds.size.width * 0.48))
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 12) {
+                                identity
+                                transport
+                            }
                         }
                     }
+                    .padding(.horizontal, inset)
+                    .padding(.bottom, compact ? 14 : 36)
+                    .frame(maxWidth: contentWidth)
+                    .frame(maxWidth: .infinity)
+                    .background { controlShade }
                 }
-                .padding(.horizontal, bounds.size.width < 380 ? 18 : 24)
-                .padding(.top, 10)
-                .padding(.bottom, compact ? 14 : 36)
-                .frame(maxWidth: wide ? 980 : 660, minHeight: bounds.size.height)
-                .frame(maxWidth: .infinity)
+                .frame(minHeight: bounds.size.height)
             }
             .background {
                 CoverBackdrop(artwork: info.artwork)
                     .overlay {
                         LinearGradient(stops: [
-                            .init(color: .black.opacity(0.60), location: 0),
-                            .init(color: .black.opacity(compact ? 0.56 : 0.05), location: 0.22),
-                            .init(color: .black.opacity(compact ? 0.65 : 0.14), location: 0.38),
-                            .init(color: .black.opacity(0.74), location: 0.62),
+                            .init(color: .black.opacity(0.72), location: 0),
+                            .init(color: .black.opacity(0.64), location: compact ? 0.24 : 0.13),
+                            .init(color: .clear, location: compact ? 0.45 : 0.31),
+                            .init(color: .clear, location: 0.70),
                             .init(color: .black.opacity(0.95), location: 1)
                         ], startPoint: .top, endPoint: .bottom)
                     }
@@ -1019,6 +1027,24 @@ private struct ImmersivePlayer: View {
             guard !Task.isCancelled, playback.current == track else { return }
             info = loaded
         }
+    }
+
+    private var transport: some View {
+        Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode)
+    }
+
+    // Anchor the fade to the actual controls, not a percentage of the cover.
+    // A wrapped title or larger type moves the fade up along with the text.
+    private var controlShade: some View {
+        let shade = Color.black.opacity(0.68)
+        return VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, shade], startPoint: .top, endPoint: .bottom)
+                .frame(height: 84)
+            LinearGradient(colors: [shade, .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+        }
+        .padding(.top, -84)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var header: some View {
@@ -1052,11 +1078,19 @@ private struct ImmersivePlayer: View {
     private var identity: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .center, spacing: 12) {
-                Text(verbatim: info.title ?? track.deletingPathExtension().lastPathComponent)
-                    .font(.title.bold())
-                    .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: info.title ?? track.deletingPathExtension().lastPathComponent)
+                        .font(.title.bold())
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
+                        .accessibilityAddTraits(.isHeader)
+                    if let artist = info.artist {
+                        Text(verbatim: artist)
+                            .font(.body.weight(.medium))
+                            .foregroundColor(.white.opacity(0.88))
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: toggleFavorite) {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
                         .font(.system(size: 20, weight: .semibold))
@@ -1067,28 +1101,27 @@ private struct ImmersivePlayer: View {
                 .accessibilityAddTraits(isFavorite ? .isSelected : [])
                 .disabled(!playback.canEditLibrary)
             }
-            Button(action: openLyrics) {
-                Label("localLyrics.title", systemImage: "quote.bubble")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .modifier(PlayerFinish())
-            }
-            .accessibilityIdentifier("localLyrics.open")
-            if let artist = info.artist {
-                Text(verbatim: artist)
-                    .font(.body.weight(.medium))
+            HStack(spacing: 12) {
+                if !track.pathExtension.isEmpty {
+                    Label {
+                        Text(verbatim: track.pathExtension.uppercased())
+                    } icon: {
+                        Image(systemName: "waveform")
+                    }
+                    .font(.caption.weight(.semibold))
                     .foregroundColor(.white.opacity(0.84))
-                    .lineLimit(2)
-            }
-            if !track.pathExtension.isEmpty {
-                Label {
-                    Text(verbatim: track.pathExtension.uppercased())
-                } icon: {
-                    Image(systemName: "waveform")
+                    .lineLimit(1)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.white.opacity(0.80))
+                Spacer(minLength: 0)
+                Button(action: openLyrics) {
+                    Label("localLyrics.title", systemImage: "quote.bubble")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .modifier(PlayerFinish())
+                }
+                .layoutPriority(1)
+                .accessibilityIdentifier("localLyrics.open")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1108,15 +1141,20 @@ private struct PlayerFinish: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: style.radius * 1.25, style: .continuous)
+        let accent = palette.accent(in: .dark)
         return content
+            .foregroundColor(prominent ? .black : .white)
             .background {
                 if glass.active {
                     if glass.frost > 0 { shape.fill(glass.material) }
-                    shape.fill(Color.black.opacity(0.44 + 0.18 * glass.frost))
-                    if prominent { shape.fill(palette.accent(in: .light).opacity(0.34)) }
+                    if prominent {
+                        shape.fill(accent.opacity(0.90))
+                    } else {
+                        shape.fill(Color.black.opacity(0.44 + 0.18 * glass.frost))
+                    }
                     shape.strokeBorder(Color.white.opacity(glass.edge * 0.72), lineWidth: 1)
                 } else {
-                    shape.fill(prominent ? palette.accent(in: .light) : Color(white: 0.14))
+                    shape.fill(prominent ? accent : Color(white: 0.14))
                 }
             }
             .contentShape(shape)
