@@ -43,6 +43,7 @@
                 812345670000000000000087,
                 812345670000000000000089,
                 8123456700000000000000A4,
+                8123456700000000000000D6,
                 812345670000000000000023,
                 8123456700000000000000A2,
                 8123456700000000000000C4,
@@ -110,6 +111,7 @@
                 812345670000000000000088,
                 812345670000000000000092,
                 8123456700000000000000A5,
+                8123456700000000000000D7,
                 812345670000000000000043,
                 8123456700000000000000A3,
                 8123456700000000000000C5,
@@ -236,6 +238,7 @@
         812345670000000000000087 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalUserTagStore.swift; sourceTree = "<group>"; };
         812345670000000000000089 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalUserTagsView.swift; sourceTree = "<group>"; };
         8123456700000000000000A4 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesFixtureSheet.swift; sourceTree = "<group>"; };
+        8123456700000000000000D6 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnonymousWebDAVSession.swift; sourceTree = "<group>"; };
         812345670000000000000081 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesDirectoryState.swift; sourceTree = "<group>"; };
         812345670000000000000079 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVMultistatus.swift; sourceTree = "<group>"; };
         812345670000000000000077 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVEndpoint.swift; sourceTree = "<group>"; };
@@ -281,6 +284,7 @@
         812345670000000000000088 = { isa = PBXBuildFile; fileRef = 812345670000000000000087; };
         812345670000000000000092 = { isa = PBXBuildFile; fileRef = 812345670000000000000089; };
         8123456700000000000000A5 = { isa = PBXBuildFile; fileRef = 8123456700000000000000A4; };
+        8123456700000000000000D7 = { isa = PBXBuildFile; fileRef = 8123456700000000000000D6; };
         812345670000000000000082 = { isa = PBXBuildFile; fileRef = 812345670000000000000081; };
         812345670000000000000080 = { isa = PBXBuildFile; fileRef = 812345670000000000000079; };
         812345670000000000000078 = { isa = PBXBuildFile; fileRef = 812345670000000000000077; };

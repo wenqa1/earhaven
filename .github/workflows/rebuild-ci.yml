@@ -222,6 +222,12 @@ jobs:
             rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader,SourcesFixtureSheet}.swift \
             rebuild/ios/Tests/SourcesFixtureSanity.swift -o "$RUNNER_TEMP/eh-sources-fixture"
           "$RUNNER_TEMP/eh-sources-fixture"
+      - name: Check anonymous WebDAV connection lifecycle with synthetic transport
+        run: |
+          xcrun swiftc -D WEBDAV_ANONYMOUS_SESSION_TEST -swift-version 5 -parse-as-library \
+            rebuild/ios/EarHaven/{WebDAVEndpoint,WebDAVMultistatus,SourcesDirectoryState,WebDAVDirectoryReader,AnonymousWebDAVSession}.swift \
+            rebuild/ios/Tests/AnonymousWebDAVSessionSanity.swift -o "$RUNNER_TEMP/eh-webdav-session"
+          "$RUNNER_TEMP/eh-webdav-session"
       - name: Check iPad library workspace thresholds with native Swift
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library \

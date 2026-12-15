@@ -18,6 +18,7 @@ struct WebDAVPayloadLimit: Error {}
 /// and cancel it when the navigation/source changes. There is no app wiring or login in this slice.
 struct WebDAVDirectoryReader {
     static let byteLimit = 512 * 1024
+    fileprivate static let directoryBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>".utf8)
     private let scope: WebDAVEndpoint
     private let sourceID: UUID
     private let sessionID: UUID
@@ -40,7 +41,8 @@ struct WebDAVDirectoryReader {
             request.setValue("1", forHTTPHeaderField: "Depth")
             request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-            request.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>".utf8)
+            request.httpShouldHandleCookies = false
+            request.httpBody = Self.directoryBody
             let reply = try await loader.fetch(request, limit: Self.byteLimit)
             try Task.checkCancellation()
             switch reply.status {
@@ -92,9 +94,15 @@ enum WebDAVReadLimit {
 struct WebDAVURLSessionLoader: WebDAVBodyLoader {
     func fetch(_ request: URLRequest, limit: Int) async throws -> WebDAVWireReply {
         try Task.checkCancellation()
+        let allowedHeaders: Set<String> = ["depth", "content-type", "accept-encoding"]
         guard request.httpMethod == "PROPFIND", let target = request.url, target.scheme == "https",
               target.user == nil, target.password == nil, target.query == nil, target.fragment == nil,
-              request.value(forHTTPHeaderField: "Authorization") == nil,
+              !request.httpShouldHandleCookies,
+              (request.allHTTPHeaderFields ?? [:]).keys.allSatisfy({ allowedHeaders.contains($0.lowercased()) }),
+              request.value(forHTTPHeaderField: "Depth") == "1",
+              request.value(forHTTPHeaderField: "Content-Type") == "application/xml; charset=utf-8",
+              request.value(forHTTPHeaderField: "Accept-Encoding") == "identity",
+              request.httpBody == WebDAVDirectoryReader.directoryBody,
               (1...WebDAVDirectoryReader.byteLimit).contains(limit) else { throw WebDAVParseError.address }
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
