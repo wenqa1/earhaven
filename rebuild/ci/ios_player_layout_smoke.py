@@ -26,7 +26,8 @@ SHOTS = ("01-immersive", "02-compact", "03-lyrics-first")
 STEPS = {"cold", "import", "attach-lyrics", "start", "immersive", "preview-cancel", "preview-exit",
          "compact", "lyrics-first", "reset"}
 REASONS = {"ack", "startup", "state", "import", "lyrics", "playing", "identity", "paused",
-           "render", "settings", "preference", "operation"}
+           "render", "settings", "preference", "operation", "action-snapshot",
+           "rendered-preference", "persisted-preference"}
 WIDTH, HEIGHT = 72, 156
 
 
@@ -55,16 +56,23 @@ def instrument(folder):
     edit("ListeningRoom.swift", [
         (root, """    var body: some View {
         #if DEBUG && targetEnvironment(simulator)
-        presentedContent.task { await runNativeLayoutProof() }
+        qaObservedLayout.task { await runNativeLayoutProof() }
         #else
         presentedContent
         #endif
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private var qaObservedLayout: some View {
+        // Snapshot the AppStorage-derived value from the current SwiftUI body,
+        // not a root view struct captured when the first task started.
+        let applied = appliedLayout
+        return presentedContent.task(id: applied) { PlayerLayoutProbe.noteApplied(applied) }
+    }
+
     private func runNativeLayoutProof() async {
         let current: () -> PlayerLayoutProbe.State = {
-            PlayerLayoutProbe.State(applied: appliedLayout, pending: layoutPreview.candidate,
+            PlayerLayoutProbe.State(pending: layoutPreview.candidate,
                                     playerVisible: playerVisible, settingsVisible: showingAppearance)
         }
         let showPlayer: () -> Void = { page = .playing }
@@ -109,7 +117,8 @@ def instrument(folder):
     selection = """            Picker("playerLayout.title", selection: Binding(
                 get: { selection }, set: { draft = $0 }
             )) {"""
-    menu_button = "    private func layoutButton("
+    menu_button = """    private func layoutButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {"""
     action = "        .accessibilityIdentifier(id)"
     banner = '        .accessibilityIdentifier("playerLayout.livePreview")'
     cue = '                    Text(verbatim: lines.prefix(3).joined(separator: "\\n"))'
@@ -121,9 +130,17 @@ def instrument(folder):
         (selection, '            Picker("playerLayout.title", selection: layoutBinding) {'),
         (picker, mods(picker, """.onAppear { PlayerLayoutProbe.notePicker(layoutBinding) }
 .onDisappear { PlayerLayoutProbe.notePicker(nil) }""")),
-        (menu_button, "    @MainActor\n" + menu_button),
-        (action, mods(action, """.onAppear { PlayerLayoutProbe.noteButton(id, action) }
-.onDisappear { PlayerLayoutProbe.noteButton(id, nil) }""")),
+        (menu_button, """    @MainActor
+    private func layoutButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let receipt = PlayerLayoutProbe.ActionReceipt(selection: selection, applied: applied)
+        #endif
+        return Button(action: action) {"""),
+        (action, mods(action, """.task(id: receipt) {
+    guard !Task.isCancelled else { return }
+    PlayerLayoutProbe.noteButton(id, receipt: receipt, action: action)
+}
+.onDisappear { PlayerLayoutProbe.removeButton(id, receipt: receipt) }""")),
         (banner, mods(banner, """.onAppear { PlayerLayoutProbe.noteBanner(layout, apply: apply, cancel: cancel) }
 .onChange(of: layout) { PlayerLayoutProbe.noteBanner($0, apply: apply, cancel: cancel) }
 .onDisappear { PlayerLayoutProbe.removeBanner(layout) }""")),

@@ -5,7 +5,6 @@ import Combine
 @MainActor
 enum PlayerLayoutProbe {
     struct State {
-        let applied: PlayerLayout
         let pending: PlayerLayout?
         let playerVisible: Bool
         let settingsVisible: Bool
@@ -30,6 +29,16 @@ enum PlayerLayoutProbe {
         let cancel: () -> Void
     }
 
+    struct ActionReceipt: Hashable {
+        let selection: PlayerLayout
+        let applied: PlayerLayout
+    }
+
+    private struct Control {
+        let receipt: ActionReceipt
+        let action: () -> Void
+    }
+
     private struct Failure: Error { let reason: String }
     static let enabled = ProcessInfo.processInfo.arguments.contains("--qa-player-layout")
     private static let tmp = FileManager.default.temporaryDirectory
@@ -43,7 +52,8 @@ enum PlayerLayoutProbe {
     private static var compactArt: URL?
     private static var lyric: (URL, String)?
     private static var picker: Binding<PlayerLayout>?
-    private static var controls: [String: () -> Void] = [:]
+    private static var controls: [String: Control] = [:]
+    private static var reportedApplied: PlayerLayout?
     private static var banner: Banner?
 
     static func noteAudio(_ track: URL, _ layout: PlayerLayout, close: @escaping () -> Void) {
@@ -75,8 +85,16 @@ enum PlayerLayoutProbe {
         if enabled { picker = binding }
     }
 
-    static func noteButton(_ id: String, _ action: (() -> Void)?) {
-        if enabled { controls[id] = action }
+    static func noteApplied(_ layout: PlayerLayout) {
+        if enabled { reportedApplied = layout }
+    }
+
+    static func noteButton(_ id: String, receipt: ActionReceipt, action: @escaping () -> Void) {
+        if enabled { controls[id] = Control(receipt: receipt, action: action) }
+    }
+
+    static func removeButton(_ id: String, receipt: ActionReceipt) {
+        if controls[id]?.receipt == receipt { controls[id] = nil }
     }
 
     static func noteBanner(_ layout: PlayerLayout, apply: @escaping () -> Void, cancel: @escaping () -> Void) {
@@ -91,12 +109,13 @@ enum PlayerLayoutProbe {
         guard condition else { throw Failure(reason: reason) }
     }
 
-    private static func wait(_ reason: String, ticks: Int = 250, _ condition: () -> Bool) async throws {
+    private static func wait(_ reason: @autoclosure () -> String, ticks: Int = 250,
+                             _ condition: () -> Bool) async throws {
         for _ in 0..<ticks {
             if condition() { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw Failure(reason: reason)
+        throw Failure(reason: reason())
     }
 
     private static func write(_ stage: String) throws {
@@ -126,9 +145,25 @@ enum PlayerLayoutProbe {
         try await wait("settings") { picker.wrappedValue == layout }
     }
 
-    private static func tapAction(_ id: String) throws {
-        guard let action = controls[id] else { throw Failure(reason: "settings") }
-        action()
+    private static func tapAction(_ id: String, selection: PlayerLayout) async throws {
+        guard let applied = reportedApplied else { throw Failure(reason: "rendered-preference") }
+        let receipt = ActionReceipt(selection: selection, applied: applied)
+        try await wait("action-snapshot") { controls[id]?.receipt == receipt }
+        guard let control = controls[id], control.receipt == receipt
+        else { throw Failure(reason: "action-snapshot") }
+        control.action()
+    }
+
+    private static func saved() -> String? {
+        UserDefaults.standard.string(forKey: PlayerLayout.preferenceKey)
+    }
+
+    private static func waitPreference(_ expected: PlayerLayout) async throws {
+        // The timeout stays the same, but disambiguate defaults from the
+        // applied value reported by a fresh render of the production root.
+        try await wait(saved() == expected.rawValue ? "rendered-preference" : "persisted-preference") {
+            saved() == expected.rawValue && reportedApplied == expected
+        }
     }
 
     static func run(_ playback: Playback, host: Host) async {
@@ -138,15 +173,15 @@ enum PlayerLayoutProbe {
         var stage = "cold"
         do {
             try await wait("startup") {
-                !playback.loading && UIApplication.shared.applicationState == .active && playback.canEditLibrary
+                !playback.loading && UIApplication.shared.applicationState == .active && playback.canEditLibrary &&
+                    reportedApplied != nil
             }
             let idle = {
                 playback.current == nil && playback.qaLayoutQueue.isEmpty && player.currentItem == nil &&
                     player.rate == 0 && !playback.playing && !playback.qaLayoutRequested
             }
             try require(playback.tracks.isEmpty && idle() && !host.state().playerVisible &&
-                        host.state().applied == .immersive && host.state().pending == nil, "state")
-            let saved = { UserDefaults.standard.string(forKey: PlayerLayout.preferenceKey) }
+                        reportedApplied == .immersive && host.state().pending == nil, "state")
             let themeKeys = ["appearance.palette", "appearance.style", "appearance.language",
                              "appearance.glass", "appearance.frost", "appearance.edge"]
             let appearance = themeKeys.map { UserDefaults.standard.string(forKey: $0) }
@@ -201,7 +236,7 @@ enum PlayerLayoutProbe {
             }
             let waitClean = { (layout: PlayerLayout) async throws in
                 try await wait("render") {
-                    guard rendered(layout, nil) && host.state().applied == layout else { return false }
+                    guard rendered(layout, nil) && reportedApplied == layout else { return false }
                     switch layout {
                     case .immersive: return immersiveArt == first && compactArt == nil && lyric == nil
                     case .compact: return compactArt == first && immersiveArt == nil && lyric == nil
@@ -225,9 +260,9 @@ enum PlayerLayoutProbe {
             try require(initialPreference == nil || initialPreference == PlayerLayout.immersive.rawValue, "preference")
             try await openSettings(host)
             try await choose(.compact)
-            try tapAction("playerLayout.preview")
+            try await tapAction("playerLayout.preview", selection: .compact)
             try await wait("render") { rendered(.compact, .compact) && compactArt == first }
-            try require(host.state().applied == .immersive && saved() == initialPreference && quiet(1), "paused")
+            try require(reportedApplied == .immersive && saved() == initialPreference && quiet(1), "paused")
             guard let cancel = banner?.cancel else { throw Failure(reason: "render") }
             cancel()
             try await waitClean(.immersive)
@@ -236,7 +271,7 @@ enum PlayerLayoutProbe {
             stage = "preview-exit"
             try await openSettings(host)
             try await choose(.lyricsFirst)
-            try tapAction("playerLayout.preview")
+            try await tapAction("playerLayout.preview", selection: .lyricsFirst)
             try await wait("lyrics") { rendered(.lyricsFirst, .lyricsFirst) && lyric?.0 == first && lyric?.1 == firstLine }
             guard let close = audio?.close else { throw Failure(reason: "render") }
             close()
@@ -248,8 +283,8 @@ enum PlayerLayoutProbe {
             stage = "compact"
             try await openSettings(host)
             try await choose(.compact)
-            try tapAction("playerLayout.apply")
-            try await wait("preference") { host.state().applied == .compact && saved() == PlayerLayout.compact.rawValue }
+            try await tapAction("playerLayout.apply", selection: .compact)
+            try await waitPreference(.compact)
             host.closeSettings()
             try await waitClean(.compact)
             try require(compactArt == first && immersiveArt == nil && lyric == nil && quiet(1), "render")
@@ -265,11 +300,12 @@ enum PlayerLayoutProbe {
             defer { playObserver.cancel() }
             try await openSettings(host)
             try await choose(.lyricsFirst)
-            try tapAction("playerLayout.preview")
+            try await tapAction("playerLayout.preview", selection: .lyricsFirst)
             try await wait("render") { rendered(.lyricsFirst, .lyricsFirst) }
             try require(saved() == PlayerLayout.compact.rawValue, "preference")
             guard let apply = banner?.apply else { throw Failure(reason: "render") }
             apply()
+            try await waitPreference(.lyricsFirst)
             try await waitClean(.lyricsFirst)
             try await wait("lyrics") {
                 lyric?.0 == first && lyric?.1 == secondLine && item.currentTime().seconds >= 3.15
@@ -289,8 +325,8 @@ enum PlayerLayoutProbe {
             let resetObserver = playback.$playing.sink { if $0 { unexpectedPlay = true } }
             defer { resetObserver.cancel() }
             try await openSettings(host)
-            try tapAction("playerLayout.reset")
-            try await wait("preference") { host.state().applied == .immersive && saved() == PlayerLayout.immersive.rawValue }
+            try await tapAction("playerLayout.reset", selection: .lyricsFirst)
+            try await waitPreference(.immersive)
             host.closeSettings()
             try await waitClean(.immersive)
             try require(immersiveArt == first && compactArt == nil && lyric == nil && quiet(parked) &&
