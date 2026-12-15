@@ -1,0 +1,22 @@
+<resources>
+    <string name="eq_title">イコライザー</string>
+    <string name="eq_original">原音</string>
+    <string name="eq_asmr">ASMR 耳元のディテール</string>
+    <string name="eq_soft_sibilance">歯擦音をやわらげる</string>
+    <string name="eq_night_bass">深夜のあたたかい低音</string>
+    <string name="eq_vocal">明瞭な声</string>
+    <string name="eq_manual">手動</string>
+    <string name="eq_apply">イコライザーを適用</string>
+    <string name="eq_bypassed">原音のまま再生します。イコライザーはオフです。</string>
+    <string name="eq_waiting">この音声の再生時に、適用できるかどうかを確認します。</string>
+    <string name="eq_applied">この音声にイコライザーを適用しました。</string>
+    <string name="eq_unavailable">この再生ではイコライザーを使用できません。フィルターは適用していません。</string>
+    <string name="eq_hint">端末内の音声専用です。各帯域の音量を下げることができ、効果は端末によって異なります。端末の音量は変わらず、EarHaven を再起動すると原音に戻ります。</string>
+    <string name="eq_bass">低音域</string>
+    <string name="eq_low_mid">低い中音域</string>
+    <string name="eq_mid">中音域</string>
+    <string name="eq_high_mid">高い中音域</string>
+    <string name="eq_treble">高音域</string>
+    <string name="eq_db">%1$d dB</string>
+    <string name="eq_current">再生用に選択済み：%1$s</string>
+</resources>

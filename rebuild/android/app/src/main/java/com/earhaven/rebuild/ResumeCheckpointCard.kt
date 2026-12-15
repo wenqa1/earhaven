@@ -29,7 +29,7 @@ internal fun ResumeCheckpointCard(model: ListeningModel) {
                     style = MaterialTheme.typography.bodySmall)
                 if (staged == null) {
                     Text(stringResource(R.string.resume_paused))
-                    Button(onClick = model::stageCheckpoint, enabled = !model.checkingCheckpoint,
+                    HomeGlassAction(onClick = model::stageCheckpoint, primary = true, enabled = !model.checkingCheckpoint,
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (model.checkingCheckpoint) R.string.loading else R.string.resume_restore))
                     }
@@ -37,7 +37,7 @@ internal fun ResumeCheckpointCard(model: ListeningModel) {
                     val missing = saved.orderedIds.size - staged.orderedIds.size
                     Text(stringResource(R.string.resume_ready))
                     if (missing > 0) Text(stringResource(R.string.resume_missing, missing))
-                    Button(onClick = { model.playStagedCheckpoint() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    HomeGlassAction(onClick = { model.playStagedCheckpoint() }, primary = true, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (missing > 0) R.string.resume_available else R.string.play))
                     }
                 }

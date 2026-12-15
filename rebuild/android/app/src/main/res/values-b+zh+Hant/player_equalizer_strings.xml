@@ -1,0 +1,22 @@
+<resources>
+    <string name="eq_title">等化器</string>
+    <string name="eq_original">原音</string>
+    <string name="eq_asmr">ASMR 近耳細節</string>
+    <string name="eq_soft_sibilance">柔化齒音</string>
+    <string name="eq_night_bass">深夜暖低音</string>
+    <string name="eq_vocal">清晰人聲</string>
+    <string name="eq_manual">手動</string>
+    <string name="eq_apply">套用等化器</string>
+    <string name="eq_bypassed">以原音播放，未啟用等化器。</string>
+    <string name="eq_waiting">播放這段音訊時，會檢查能否套用。</string>
+    <string name="eq_applied">等化器已套用至這段音訊。</string>
+    <string name="eq_unavailable">本次播放無法使用等化器，未套用濾波。</string>
+    <string name="eq_hint">僅限本機音訊。各頻段只能降低，效果因裝置而異，不會變更系統音量。重新啟動 EarHaven 後恢復原音。</string>
+    <string name="eq_bass">低頻</string>
+    <string name="eq_low_mid">中低頻</string>
+    <string name="eq_mid">中頻</string>
+    <string name="eq_high_mid">中高頻</string>
+    <string name="eq_treble">高頻</string>
+    <string name="eq_db">%1$d dB</string>
+    <string name="eq_current">已選用於播放：%1$s</string>
+</resources>

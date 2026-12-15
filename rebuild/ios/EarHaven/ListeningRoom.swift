@@ -537,9 +537,8 @@ struct ListeningRoom: View {
                             Spacer()
                             Button { showingAppearance = true } label: {
                                 Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                                    .foregroundStyle(.primary)
-                                    .background(.background, in: Circle())
                             }
+                            .buttonStyle(HomeGlassButtonStyle(.icon))
                             .accessibilityLabel("settings.title")
                         }
                         if playback.loading {
@@ -568,6 +567,7 @@ struct ListeningRoom: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(ThemeBackdrop())
+        .modifier(HomeGlassTabSurface())
     }
 
     private func importPanel(_ status: AudioImportBatch) -> some View {
@@ -643,13 +643,13 @@ struct ListeningRoom: View {
                         Button { page = .playing } label: {
                             Label("tab.playing", systemImage: "waveform")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(HomeGlassButtonStyle(.primary))
                         .disabled(playback.restoringCheckpoint)
                     } else {
                         Button { start(track, in: visible) } label: {
                             Label("action.play", systemImage: "play.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(HomeGlassButtonStyle(.primary))
                     }
                 }
                 .tint(palette.accent(in: .light))
@@ -659,6 +659,7 @@ struct ListeningRoom: View {
                 Text("library.title").font(.headline)
                 Spacer()
                 Button("action.showAll") { showAll() }
+                    .buttonStyle(HomeGlassButtonStyle())
             }
             ForEach(visible, id: \.self) { track in
                 trackRow(track, source: visible, inLibrary: false)
@@ -821,14 +822,13 @@ struct ListeningRoom: View {
                     Label("library.openPlayer", systemImage: "arrow.up.right")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accent(in: .light))
+                .buttonStyle(HomeGlassButtonStyle(.primary))
                 .accessibilityIdentifier("library.openPlayer")
                 Button { showingQueue = true } label: {
                     Label("queue.title", systemImage: "list.bullet")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(HomeGlassButtonStyle())
                 .accessibilityIdentifier("library.previewQueue")
             } else {
                 Text("player.empty").font(.subheadline).foregroundStyle(.secondary)
@@ -851,9 +851,7 @@ struct ListeningRoom: View {
                 importButton
             } else {
                 Button("tab.library") { page = .library }
-                    .buttonStyle(.borderedProminent)
-                    .tint(palette.accent(in: .light))
-                    .controlSize(.large)
+                    .buttonStyle(HomeGlassButtonStyle(.primary))
             }
         }
         .frame(maxWidth: 340)
@@ -882,9 +880,7 @@ struct ListeningRoom: View {
         Button { choosingFile = true } label: {
             Label("action.import", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(palette.accent(in: .light))
-        .controlSize(.large)
+        .buttonStyle(HomeGlassButtonStyle(.primary))
         .disabled(playback.importing || !playback.canEditLibrary)
     }
 
@@ -923,6 +919,7 @@ struct ListeningRoom: View {
                     Image(systemName: isCurrent && playback.playing ? "speaker.wave.2.fill" : "play.fill")
                         .foregroundStyle(.tint)
                 }
+                .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1318,25 +1315,27 @@ private struct PlayerFinish: ViewModifier {
             if playback.restoringCheckpoint {
                 ProgressView("resume.preparing")
                 Button("action.cancel") { playback.cancelCheckpointPlayback() }
+                    .buttonStyle(HomeGlassButtonStyle())
             } else if playback.stagedCheckpoint != nil {
                 let missing = playback.unavailableCheckpointCount(saved)
                 Text("resume.ready")
                 if missing > 0 { Text("resume.missing \(missing)").foregroundStyle(.secondary) }
                 if playback.checkpointTitle(saved) != nil {
                     if playback.resumeIssue == .changedCue {
-                        Button("resume.beginning") { begin(fromBeginning: true) }.buttonStyle(.borderedProminent)
+                        Button("resume.beginning") { begin(fromBeginning: true) }
+                            .buttonStyle(HomeGlassButtonStyle(.primary))
                     } else {
                         Button(missing > 0 ? LocalizedStringKey("resume.available") : LocalizedStringKey("action.play")) {
                             begin()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(HomeGlassButtonStyle(.primary))
                         .accessibilityIdentifier("resume.play")
                     }
                 }
             } else {
                 Text("resume.paused")
                 Button("resume.restore") { playback.stageSavedCheckpoint() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(HomeGlassButtonStyle(.primary))
                     .accessibilityIdentifier("resume.restore")
             }
             if let issue = playback.resumeIssue {
@@ -1347,6 +1346,7 @@ private struct PlayerFinish: ViewModifier {
                 }
             }
             Button("resume.discard") { confirming = true }
+                .buttonStyle(HomeGlassButtonStyle())
                 .disabled(playback.restoringCheckpoint)
                 .confirmationDialog("resume.discard", isPresented: $confirming, titleVisibility: .visible) {
                     Button("resume.discard", role: .destructive) { playback.discardSavedCheckpoint() }

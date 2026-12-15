@@ -1,0 +1,22 @@
+<resources>
+    <string name="eq_title">이퀄라이저</string>
+    <string name="eq_original">원래 소리</string>
+    <string name="eq_asmr">ASMR 귀 가까이의 세밀한 소리</string>
+    <string name="eq_soft_sibilance">치찰음 부드럽게</string>
+    <string name="eq_night_bass">늦은 밤의 따뜻한 저음</string>
+    <string name="eq_vocal">또렷한 목소리</string>
+    <string name="eq_manual">수동</string>
+    <string name="eq_apply">이퀄라이저 적용</string>
+    <string name="eq_bypassed">이퀄라이저를 끈 상태로 원래 소리를 재생합니다.</string>
+    <string name="eq_waiting">이 오디오를 재생할 때 적용할 수 있는지 확인합니다.</string>
+    <string name="eq_applied">이 오디오에 이퀄라이저를 적용했습니다.</string>
+    <string name="eq_unavailable">이번 재생에는 이퀄라이저를 사용할 수 없습니다. 필터는 적용되지 않았습니다.</string>
+    <string name="eq_hint">기기에 있는 오디오에만 적용됩니다. 주파수 대역의 소리는 줄일 수만 있고 효과는 기기에 따라 다릅니다. 시스템 음량은 그대로이며 EarHaven을 다시 시작하면 원래 소리로 돌아갑니다.</string>
+    <string name="eq_bass">저음</string>
+    <string name="eq_low_mid">중저음</string>
+    <string name="eq_mid">중음</string>
+    <string name="eq_high_mid">중고음</string>
+    <string name="eq_treble">고음</string>
+    <string name="eq_db">%1$d dB</string>
+    <string name="eq_current">재생에 선택한 설정: %1$s</string>
+</resources>

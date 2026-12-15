@@ -1,0 +1,22 @@
+<resources>
+    <string name="eq_title">Equaliser</string>
+    <string name="eq_original">Original sound</string>
+    <string name="eq_asmr">ASMR Near-ear Detail</string>
+    <string name="eq_soft_sibilance">Soft Sibilance</string>
+    <string name="eq_night_bass">Late-night Warm Bass</string>
+    <string name="eq_vocal">Vocal Clarity</string>
+    <string name="eq_manual">Manual</string>
+    <string name="eq_apply">Apply equaliser</string>
+    <string name="eq_bypassed">Original sound. Equaliser bypassed.</string>
+    <string name="eq_waiting">The selected equaliser will be checked when this audio plays.</string>
+    <string name="eq_applied">Equaliser applied to this audio.</string>
+    <string name="eq_unavailable">Equaliser unavailable for this playback. No filter is applied.</string>
+    <string name="eq_hint">For local audio only. Bands can only be lowered, and the result depends on the device. This does not change device volume. The original sound returns when EarHaven restarts.</string>
+    <string name="eq_bass">Low bass</string>
+    <string name="eq_low_mid">Low mids</string>
+    <string name="eq_mid">Mids</string>
+    <string name="eq_high_mid">Upper mids</string>
+    <string name="eq_treble">Treble</string>
+    <string name="eq_db">%1$d dB</string>
+    <string name="eq_current">Selected for playback: %1$s</string>
+</resources>

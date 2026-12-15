@@ -76,6 +76,13 @@ class AudioController internal constructor(
     private val output = MutableStateFlow(AudioState())
     val state: StateFlow<AudioState> = output.asStateFlow()
 
+    private var requestedEq = EqSelection.preset(EqPreset.Original)
+    private val eqOutput = MutableStateFlow(EqReading())
+    internal val equalizerState: StateFlow<EqReading> = eqOutput.asStateFlow()
+
+    internal fun selectEqualizer(expectedGeneration: Long, selection: EqSelection) =
+        command { chooseEqualizer(expectedGeneration, selection) }
+
     // MediaPlayer, its listeners, provider I/O and all mutable session data live on one looper.
     private var session: Session? = null
     private val unplugged = object : BroadcastReceiver() {
@@ -122,6 +129,7 @@ class AudioController internal constructor(
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
                 val next = Session(label, signal, generation, checkpoint, restoredOutputs, savedVideo, onCompleted)
                 session = next
+                next.publishEqualizerStandby()
                 next.prepare(uri)
             } catch (_: Exception) {
                 if (!signal.isCanceled) fail(label, generation)
@@ -214,6 +222,8 @@ class AudioController internal constructor(
         previous.clearRestoreTimeout()
         previous.abandonFocus()
         previous.player.release()
+        eqOutput.value = EqReading(selection = requestedEq, availability = if (requestedEq.bypass)
+            EqAvailability.Bypassed else EqAvailability.WaitingForPlay)
     }
 
     private fun fail(label: String, generation: Long) {
@@ -234,6 +244,8 @@ class AudioController internal constructor(
         // A new video surface is not a play request, even after rotation.
         val plan = PlaybackPlan(initiallyRequested = picture == null)
         val player = MediaPlayer()
+        private val equalizer = SessionEqualizer(::AndroidEqualizerBackend)
+        private val localAudioForEq: Boolean get() = generation > 0L && picture == null && !savedVideo
         private var focus: AudioFocusRequest? = null
         private var confirmedPositionMs = 0L
         private var awaitingRestore = false
@@ -297,6 +309,9 @@ class AudioController internal constructor(
                             return@handle
                         }
                         // Handler delays use uptime; catch up after suspension using elapsed time.
+                        if (equalizer.lostControl()) {
+                            eqOutput.value = EqReading(generation, requestedEq, EqAvailability.Unavailable)
+                        }
                         if (fade.isDue(SystemClock.elapsedRealtime())) applyGain()
                         updatePosition()
                         worker.postDelayed(tick, PROGRESS_INTERVAL_MS)
@@ -422,11 +437,45 @@ class AudioController internal constructor(
             if (plan.ready) publish()
         }
 
-        fun applyGain() {
+        fun publishEqualizerStandby() {
+            val status = when {
+                requestedEq.bypass -> EqAvailability.Bypassed
+                !localAudioForEq -> EqAvailability.Unavailable
+                else -> EqAvailability.WaitingForPlay
+            }
+            eqOutput.value = EqReading(generation, requestedEq, status)
+        }
+
+        fun chooseEqualizer(expectedGeneration: Long, selection: EqSelection) {
+            if (expectedGeneration != generation || !localAudioForEq || resumeRejected) return
+            requestedEq = selection
+            if (plan.isPlaying && focus != null && sleepGate.permitsAudio()) configureEqualizer()
+            else publishEqualizerStandby()
+        }
+
+        private fun configureEqualizer() {
+            val selection = requestedEq
+            if (!localAudioForEq || selection.bypass || !sleepGate.permitsAudio()) {
+                equalizer.close()
+                publishEqualizerStandby()
+                applyGain()
+                return
+            }
+            // If there is already audio, turn it down before attaching the cut-only effect.
+            // MediaPlayer's output volume is not a digital preamp inside the OEM processor.
+            applyGain(EQ_OUTPUT_CUSHION)
+            val id = try { player.audioSessionId } catch (_: RuntimeException) { 0 }
+            val status = equalizer.configure(id, selection)
+            eqOutput.value = EqReading(generation, selection, status)
+            if (status != EqAvailability.Applied) applyGain()
+        }
+
+        fun applyGain(cushion: Float = 1f) {
             worker.removeCallbacks(fadeTick)
             gain.apply(plan.isPlaying && focus != null, sleepGate.permitsAudio()) { left, right ->
                 val frame = fade.sample(SystemClock.elapsedRealtime(), sleepGate.gainDeadline)
-                player.setVolume(left * frame.factor, right * frame.factor)
+                val scale = frame.factor * minOf(cushion, equalizer.outputCushion)
+                player.setVolume(left * scale, right * scale)
                 frame.delayMs?.let { worker.postDelayed(fadeTick, it) }
             }
         }
@@ -439,9 +488,9 @@ class AudioController internal constructor(
                     return
                 }
                 if (takeFocus()) {
-                    // New decoders default to unity. Apply the current level before the first frame,
-                    // then recheck the sleep and output-route guards immediately before start.
-                    applyGain()
+                    // Apply session EQ and current gain before the first frame, then recheck
+                    // the existing sleep and output-route guards immediately before start.
+                    configureEqualizer()
                     if (!sleepGate.permitsAudio()) {
                         pauseForSleep()
                         return
@@ -510,6 +559,8 @@ class AudioController internal constructor(
             worker.removeCallbacks(progress)
             worker.removeCallbacks(fadeTick)
             fade.reset()
+            equalizer.close()
+            publishEqualizerStandby()
             val request = focus ?: return
             focus = null
             try {

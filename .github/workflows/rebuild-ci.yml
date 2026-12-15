@@ -99,6 +99,7 @@ jobs:
           com.earhaven.rebuild.PlayerLayoutPresetTest
           com.earhaven.rebuild.BuiltInLayoutDraftTest
           com.earhaven.rebuild.MoonlitCoveTokensTest
+          com.earhaven.rebuild.audio.SessionEqualizerTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator
@@ -321,6 +322,11 @@ jobs:
             rebuild/ios/Tests/MoonlitCoveThemeSanity.swift -o "$RUNNER_TEMP/eh-moonlit-cove-sanity"
           cmp rebuild/plugins/theme/moonlit-cove.json rebuild/ios/EarHaven/moonlit-cove.json
           "$RUNNER_TEMP/eh-moonlit-cove-sanity" rebuild/plugins/theme/moonlit-cove.json
+      - name: Test the isolated iOS local PCM equalizer reference
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LocalPCMEqualizer.swift \
+            rebuild/ios/Tests/LocalPCMEqualizerSanity.swift -o "$RUNNER_TEMP/earhaven-pcm-eq-reference"
+          "$RUNNER_TEMP/earhaven-pcm-eq-reference"
       - name: Verify resolved iOS 16.0 Debug and Release settings
         run: |
           set -euo pipefail

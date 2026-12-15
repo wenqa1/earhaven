@@ -56,6 +56,7 @@
                 8123456700000000000000F4,
                 8123456700000000000000F6,
                 8123456700000000000000F8,
+                812345670000000000000100,
                 8123456700000000000000FA,
                 8123456700000000000000FC,
                 8123456700000000000000FE,
@@ -133,6 +134,7 @@
                 8123456700000000000000F5,
                 8123456700000000000000F7,
                 8123456700000000000000F9,
+                812345670000000000000101,
                 8123456700000000000000FB,
                 8123456700000000000000FD,
                 812345670000000000000050, 812345670000000000000091,
@@ -285,6 +287,8 @@
         8123456700000000000000F7 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F6; };
         8123456700000000000000F8 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuiltInExtensionsGallery.swift; sourceTree = "<group>"; };
         8123456700000000000000F9 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F8; };
+        812345670000000000000100 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGlassControls.swift; sourceTree = "<group>"; };
+        812345670000000000000101 = { isa = PBXBuildFile; fileRef = 812345670000000000000100; };
         8123456700000000000000FA = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlitCoveTheme.swift; sourceTree = "<group>"; };
         8123456700000000000000FB = { isa = PBXBuildFile; fileRef = 8123456700000000000000FA; };
         8123456700000000000000FC = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlitCovePreview.swift; sourceTree = "<group>"; };

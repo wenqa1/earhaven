@@ -174,11 +174,14 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                 Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
                                     Section.entries.forEach { tab ->
                                         val active = section == tab
-                                        val color = if (active) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                        val colors = MaterialTheme.colorScheme
+                                        val color = when {
+                                            active && !LocalHomeGlass.current.translucent -> colors.onSecondaryContainer
+                                            active -> colors.primary
+                                            else -> colors.onSurfaceVariant
+                                        }
                                         Column(
-                                            modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.extraLarge)
-                                                .background(if (active) color.copy(alpha = .12f) else Color.Transparent)
+                                            modifier = Modifier.weight(1f).homeGlassTab(active)
                                                 .selectable(active, role = Role.Tab, onClick = { section = tab })
                                                 .heightIn(min = 58.dp).padding(vertical = 7.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -307,7 +310,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     EmptyPlayer(model.palette, pick)
                                 }
                                 item("open-video") {
-                                    OutlinedButton(onClick = pickVideo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                    HomeGlassAction(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
                                         Icon(Icons.Default.Movie, contentDescription = null)
                                         Spacer(Modifier.width(8.dp))
                                         Text(stringResource(R.string.video_open))
@@ -356,7 +359,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                                         )
                                         if (section == Section.Listen) {
-                                            TextButton(onClick = {
+                                            HomeGlassAction(onClick = {
                                                 libraryView = LibraryView.All
                                                 query = ""
                                                 tagFilterKey = null

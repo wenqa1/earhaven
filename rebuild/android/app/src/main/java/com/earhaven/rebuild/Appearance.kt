@@ -123,12 +123,14 @@ internal fun ListeningTheme(
         )
         ThemeStyle.Minimal -> listOf(background, background)
     }
-    val moonlit = if (moonlitCove) MoonlitCove.colors(dark, moonlitSystemHighContrast()) else null
+    val highContrast = moonlitSystemHighContrast()
+    val moonlit = if (moonlitCove) MoonlitCove.colors(dark, highContrast) else null
     val appliedScheme = moonlit?.let(scheme::withMoonlitCove) ?: scheme
     MaterialTheme(colorScheme = appliedScheme, shapes = shapes) {
         CompositionLocalProvider(
             LocalStyle provides style,
             LocalFinish provides finish,
+            LocalHomeGlass provides HomeGlassStyle(glass.enabled && !highContrast && style != ThemeStyle.Minimal, finish),
             LocalContentColor provides appliedScheme.onSurface,
         ) {
             val backdrop = if (moonlit == null) Brush.linearGradient(wash)

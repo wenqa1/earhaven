@@ -209,7 +209,7 @@ internal fun EmptyPlayer(palette: Palette, pick: () -> Unit) {
             stringResource(R.string.open_hint), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = pick, modifier = Modifier.heightIn(min = 50.dp)) {
+        HomeGlassAction(onClick = pick, primary = true, modifier = Modifier.heightIn(min = 50.dp)) {
             Icon(Icons.Default.Add, null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.add_file))
@@ -303,7 +303,7 @@ internal fun NowPlaying(
     }
     val utilities: @Composable () -> Unit = {
         QueueEntry(model, track)
-        PlayerUtilities(model, state, glass, rim, showLyrics)
+        PlayerUtilities(model, state, glass, rim, !track.isLocalVideo && model.localVideo == null, showLyrics)
         model.importProgress?.let { ImportBatchProgress(model, it) }
     }
     val spotlight: @Composable () -> Unit = {
@@ -401,7 +401,7 @@ private fun PlaybackMode.hintRes(): Int = when (this) {
 @Composable
 private fun PlayerUtilities(
     model: ListeningModel, state: AudioState, glass: Color, rim: BorderStroke,
-    showLyrics: () -> Unit,
+    allowEqualizer: Boolean, showLyrics: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.playback_mode_title)
@@ -424,6 +424,9 @@ private fun PlayerUtilities(
         }
         SleepTimerControls(model, state, chip)
         AppVolumeButton(model, chip, Color.White)
+        if (allowEqualizer && state.generation > 0L && !state.error && !state.resumeRejected) {
+            PlayerEqualizerButton(model.audio, state.generation, chip, Color.White)
+        }
     }
     if (open) {
         AlertDialog(
