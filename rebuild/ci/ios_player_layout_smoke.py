@@ -194,7 +194,7 @@ def paeth(a, b, c):
     return b if db <= dc else c
 
 
-def thumbnail(path):
+def thumbnail(path, observe_row=None):
     """Bounded decoder for simctl's standard non-interlaced 8-bit RGB/RGBA PNG."""
     require(32 < path.stat().st_size <= 16 * 1024 * 1024, "unexpected PNG size")
     data = path.read_bytes()
@@ -251,6 +251,8 @@ def thumbnail(path):
             require(mode == 0, "unknown PNG row filter")
         if y in py:
             small.extend((2 * row[x] + 5 * row[x + 1] + row[x + 2]) // 8 for x in px)
+        if observe_row is not None:
+            observe_row(width, height, y, row, depth)
         previous = row
     return bytes(small)
 

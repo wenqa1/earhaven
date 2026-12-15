@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Readable home controls: an accent tint on the surface, not on the label.
 struct HomeGlassButtonStyle: ButtonStyle {
@@ -106,6 +107,58 @@ struct HomeGlassTabSurface: ViewModifier {
             content
                 .toolbarBackground(backing, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
+                .background {
+                    if #unavailable(iOS 26.0) {
+                        LegacyHomeTabContrast()
+                            .frame(width: 0, height: 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+}
+
+/// Adjust only the native tab bar that contains this screen. A global appearance
+/// proxy would also affect tab bars EarHaven does not own.
+private struct LegacyHomeTabContrast: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.updateTint()
+    }
+
+    final class Controller: UIViewController {
+        private static let inactiveTint = UIColor { traits in
+            if traits.accessibilityContrast == .high {
+                return UIColor.label.resolvedColor(with: traits)
+            }
+            let gray: CGFloat = traits.userInterfaceStyle == .dark ? 0.82 : 0.30
+            return UIColor(red: gray, green: gray, blue: gray, alpha: 1)
+        }
+
+        override func loadView() {
+            let anchor = UIView(frame: .zero)
+            anchor.isUserInteractionEnabled = false
+            anchor.accessibilityElementsHidden = true
+            view = anchor
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            if parent != nil { updateTint() }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            updateTint()
+        }
+
+        func updateTint() {
+            guard let bar = tabBarController?.tabBar,
+                  bar.unselectedItemTintColor != Self.inactiveTint else { return }
+            // Leave selected tint and both standard/scroll-edge backgrounds alone.
+            bar.unselectedItemTintColor = Self.inactiveTint
         }
     }
 }

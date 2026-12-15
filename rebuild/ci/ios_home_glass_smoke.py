@@ -146,6 +146,52 @@ def instrument(folder):
     ])
 
 
+# Exact iPhone 16 Pro Max/iOS 18.5 light portrait geometry proved by the
+# baseline. An unknown layout is not a passing accessibility measurement.
+LEGACY_FRAME = (1320, 2868)
+TAB_ROLES = {"library-icon": (600, 717, 2633, 2713, 3.0),
+             "library-label": (600, 717, 2730, 2760, 4.5),
+             "playing-icon": (1028, 1168, 2633, 2713, 3.0),
+             "playing-label": (1028, 1168, 2730, 2760, 4.5)}
+SRGB = tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+             for v in (code / 255 for code in range(256)))
+
+
+class LegacyTabContrast:
+    def __init__(self):
+        self.regions = {name: ([], []) for name in TAB_ROLES}
+
+    def observe_row(self, width, height, y, row, depth):
+        require((width, height) == LEGACY_FRAME, "unsupported legacy tab contrast geometry")
+
+        def luminance(x):
+            index = x * depth
+            r, g, b = row[index:index + 3]
+            return (0.2126 * SRGB[r]) + (0.7152 * SRGB[g]) + (0.0722 * SRGB[b])
+
+        for name, (left, right, top, bottom, _) in TAB_ROLES.items():
+            if top <= y < bottom:
+                foreground, background = self.regions[name]
+                foreground.extend(luminance(x) for x in range(left, right))
+                background.extend(luminance(x) for x in range(left - 20, left - 5))
+                background.extend(luminance(x) for x in range(right + 5, right + 20))
+
+    def ratios(self):
+        values = {}
+        for name, (foreground, background) in self.regions.items():
+            require(len(foreground) >= 1000 and len(background) >= 500, "legacy tab pixels missing")
+            # Use the darkest 1% as a core-stroke sample, excluding most anti-
+            # aliasing, versus the median of flank pixels alongside each glyph.
+            text = sorted(foreground)[len(foreground) // 100]
+            backing = sorted(background)[len(background) // 2]
+            values[name] = (backing + 0.05) / (text + 0.05)
+        return values
+
+    @staticmethod
+    def passes(values):
+        return all(values[name] >= minimum for name, (*_, minimum) in TAB_ROLES.items())
+
+
 def changed_body(a, b):
     # Ignore clock, Dynamic Island and home indicator. The real branch and
     # mounted quick actions are the assertions; this just rejects stale images.
@@ -163,6 +209,7 @@ def read_signal(path):
 def observe(device, temporary, out, work, mode):
     stage = temporary / "qa-home-glass-stage"
     before = None
+    contrast = []
     deadline = time.monotonic() + 170
     for label in (*SHOTS, "pass"):
         mark(out, "waiting-" + label)
@@ -182,17 +229,26 @@ def observe(device, temporary, out, work, mode):
             break
         path = work / (label + ".png")
         sim("io", device, "screenshot", path, timeout=28)
-        pixels = thumbnail(path)
+        legacy = LegacyTabContrast() if mode == "material" else None
+        pixels = thumbnail(path, legacy.observe_row if legacy else None)
         if not has_content(pixels) or (before is not None and not changed_body(before, pixels)):
             mark(out, "fail-visible-" + label)
             raise RuntimeError("home glass frame is blank or stale")
+        if legacy:
+            ratios = legacy.ratios()
+            summary = label + ": " + ", ".join(f"{key}={value:.2f}:1" for key, value in ratios.items())
+            print("Legacy tab contrast: " + summary, flush=True)
+            if not legacy.passes(ratios):
+                mark(out, "fail-legacy-tab-contrast: " + summary)
+                raise RuntimeError("native legacy tab contrast below required minimum")
+            contrast.append(summary)
         before = pixels
         (temporary / ("qa-home-glass-ack-" + label)).touch(exist_ok=False)
 
     runtime = read_signal(temporary / "qa-home-glass-runtime")
     require((mode == "native" and re.fullmatch(r"26\.\d+(?:\.\d+)?", runtime)) or
             (mode == "material" and runtime == "18.5"), "unexpected simulator runtime receipt")
-    return runtime
+    return runtime, contrast
 
 
 def require_clean_native_home_app(device, out):
@@ -268,7 +324,7 @@ def run(work, out, mode):
             if value not in {"started", SHOTS[0], *FAILURES}:
                 mark(out, "fail-launch-unconfirmed")
                 raise
-        runtime = observe(device, temporary, out, work, mode)
+        runtime, contrast = observe(device, temporary, out, work, mode)
         require(hashlib.sha256(source.read_bytes()).digest() == expected_hash and
                 hashlib.sha256((library / FIXTURE).read_bytes()).digest() == expected_hash,
                 "synthetic fixture bytes changed")
@@ -277,7 +333,8 @@ def run(work, out, mode):
             shutil.copyfile(work / (label + ".png"), out / (label + ".png"))
         mark(out, f"pass: iOS {runtime} simulator {mode} default and opaque off, same mounted Listen "
                   "quick actions, native TabView routes, real settings binding persisted with no playback; "
-                  "not taps, physical hardware, VoiceOver or OS accessibility preference coverage.")
+                  "not taps, physical hardware, VoiceOver or OS accessibility preference coverage." +
+                  ("\n" + "\n".join(contrast) if contrast else ""))
     finally:
         if installed:
             try:
