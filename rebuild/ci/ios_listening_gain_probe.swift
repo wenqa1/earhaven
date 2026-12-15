@@ -1,0 +1,243 @@
+// Appended to the disposable Debug simulator copy of ListeningRoom.swift only.
+#if DEBUG && targetEnvironment(simulator)
+enum GainProofOrigin: String, Hashable { case settings, player }
+
+private struct GainProofOriginKey: EnvironmentKey {
+    static let defaultValue: GainProofOrigin = .player
+}
+
+extension EnvironmentValues {
+    var gainProofOrigin: GainProofOrigin {
+        get { self[GainProofOriginKey.self] }
+        set { self[GainProofOriginKey.self] = newValue }
+    }
+}
+
+@MainActor
+enum GainProbe {
+    struct Host {
+        let inSettings: () -> Bool
+        let showSettings: () -> Void
+        let hideSettings: () -> Void
+        let showPlayer: () -> Void
+    }
+
+    struct Editor {
+        let owner: UUID
+        let slider: Binding<Double>
+        let controlsAllow: (Int) -> Bool
+        let step: (Int) -> Void
+        let apply: () -> Void
+        let cancel: () -> Void
+    }
+
+    private struct Opener {
+        let id: UUID
+        let action: () -> Void
+    }
+
+    private struct Failure: Error { let reason: String }
+    static let phase: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--qa-ios-gain-edit") { return "edit" }
+        if arguments.contains("--qa-ios-gain-reopen") { return "reopen" }
+        return nil
+    }()
+
+    private static let scratch = FileManager.default.temporaryDirectory
+    private static let silentName = "QA-Gain-Silence.wav"
+    private static var launched = false
+    private static var openers: [GainProofOrigin: Opener] = [:]
+    private static var editor: Editor?
+    private static var steps = Set<Int>()
+    private static var stepOwner: UUID?
+    private static var sliderOwner: UUID?
+
+    static func noteOpener(_ origin: GainProofOrigin, id: UUID, action: @escaping () -> Void) {
+        if phase != nil { openers[origin] = Opener(id: id, action: action) }
+    }
+
+    static func removeOpener(_ origin: GainProofOrigin, id: UUID) {
+        if openers[origin]?.id == id { openers[origin] = nil }
+    }
+
+    static func noteEditor(_ value: Editor) {
+        if phase != nil { editor = value }
+    }
+
+    static func removeEditor(_ owner: UUID) {
+        if editor?.owner == owner { editor = nil }
+        if stepOwner == owner { steps = []; stepOwner = nil }
+        if sliderOwner == owner { sliderOwner = nil }
+    }
+
+    static func noteStep(_ delta: Int, owner: UUID) {
+        guard phase != nil else { return }
+        if stepOwner != owner { steps = []; stepOwner = owner }
+        steps.insert(delta)
+    }
+
+    static func noteSlider(_ owner: UUID) {
+        if phase != nil { sliderOwner = owner }
+    }
+
+    private static func require(_ valid: Bool, _ reason: String) throws {
+        guard valid else { throw Failure(reason: reason) }
+    }
+
+    private static func wait(_ reason: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<250 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw Failure(reason: reason)
+    }
+
+    private static func open(_ origin: GainProofOrigin, playback: Playback) async throws -> Editor {
+        try await wait("opener") { editor == nil && openers[origin] != nil }
+        guard let button = openers[origin] else { throw Failure(reason: "opener") }
+        button.action()
+        try await wait("editor") {
+            guard let editor else { return false }
+            return stepOwner == editor.owner && sliderOwner == editor.owner && steps == [-1, 1] &&
+                playback.listeningGain.isEditing(editor.owner)
+        }
+        guard let editor else { throw Failure(reason: "editor") }
+        return editor
+    }
+
+    private static func stored() -> Int? {
+        let raw = UserDefaults.standard.object(forKey: ListeningGain.preferenceKey)
+        return raw.flatMap { ($0 as? NSNumber)?.intValue }
+    }
+
+    static func run(_ playback: Playback, host: Host) async {
+        guard let phase, !launched else { return }
+        launched = true
+        let marker = scratch.appendingPathComponent("qa-gain-" + phase)
+        let player = playback.qaGainPlayer
+
+        // Read-only, observational simulator evidence, not a hardware audit.
+        let system = AVAudioSession.sharedInstance().outputVolume
+        let systemStayed = {
+            let observed = AVAudioSession.sharedInstance().outputVolume
+            return system.isFinite && observed.isFinite && (0...1).contains(system) &&
+                (0...1).contains(observed) && abs(observed - system) < 0.0001
+        }
+        let quiet = { player.rate == 0 && !playback.qaGainRequested && !playback.playing && playback.remoteRate == 0 }
+        let noItem = { quiet() && player.currentItem == nil && playback.current == nil }
+        let gainIs = { (percent: Int) -> Bool in
+            playback.listeningGain.percent == percent && abs(player.volume - Float(percent) / 100) < 0.0001
+        }
+        let check = { (percent: Int, safe: Bool) throws in
+            try require(gainIs(percent), "app-gain")
+            try require(systemStayed(), "system-sample")
+            try require(safe, "unexpected-playback")
+        }
+
+        var checkpoint = "startup"
+        do {
+            try await wait("startup") {
+                !playback.loading && playback.canEditLibrary &&
+                    UIApplication.shared.applicationState == .active
+            }
+            try require(noItem(), "unexpected-playback")
+            if phase == "reopen" {
+                checkpoint = "reopen"
+                try require(stored() == 37 && playback.listeningGain.savedPercent == 37, "persist")
+                try check(37, noItem())
+                host.showSettings()
+                let shown = try await open(.settings, playback: playback)
+                try require(shown.slider.wrappedValue == 37, "editor")
+                shown.cancel()
+                try await wait("editor") { editor == nil }
+                try check(37, noItem())
+            } else {
+                checkpoint = "settings-upper"
+                try require(stored() == nil && playback.tracks.isEmpty, "unclean")
+                try check(100, noItem())
+                host.showSettings()
+                let shown = try await open(.settings, playback: playback)
+                try require(shown.slider.wrappedValue == 100 && shown.controlsAllow(-1) &&
+                            !shown.controlsAllow(1), "boundary")
+                shown.step(1) // The real handler/model must not exceed its disabled boundary.
+                try check(100, noItem())
+                shown.step(-1)
+                try check(99, noItem())
+                try require(shown.slider.wrappedValue == 99 && shown.controlsAllow(1), "step")
+                shown.step(1)
+                try check(100, noItem())
+
+                checkpoint = "settings-lower"
+                shown.slider.wrappedValue = 1
+                try check(1, noItem())
+                shown.step(-1)
+                try check(0, noItem())
+                try require(shown.slider.wrappedValue == 0 && !shown.controlsAllow(-1) &&
+                            shown.controlsAllow(1), "boundary")
+                shown.step(-1)
+                try check(0, noItem())
+                shown.step(1)
+                try check(1, noItem())
+
+                checkpoint = "settings-cancel"
+                try require(stored() == nil && playback.listeningGain.savedPercent == 100, "persist")
+                shown.cancel()
+                try await wait("editor") { editor == nil && !playback.listeningGain.isEditing(shown.owner) }
+                try check(100, noItem())
+                try require(stored() == nil, "persist")
+
+                checkpoint = "settings-apply"
+                let commit = try await open(.settings, playback: playback)
+                try require(commit.owner != shown.owner && commit.slider.wrappedValue == 100, "editor")
+                commit.slider.wrappedValue = 39
+                commit.step(-1)
+                try check(38, noItem())
+                try require(stored() == nil, "persist")
+                commit.apply()
+                try await wait("persist") { editor == nil && stored() == 38 && playback.listeningGain.savedPercent == 38 }
+                try check(38, noItem())
+                host.hideSettings()
+                try await wait("opener") { !host.inSettings() && openers[.settings] == nil }
+
+                checkpoint = "park-silence"
+                playback.beginImport([scratch.appendingPathComponent(silentName)])
+                try await wait("import") { !playback.importing || !quiet() }
+                guard noItem(), !playback.importing, playback.importStatus?.imported == 1,
+                      playback.tracks.count == 1, let track = playback.tracks.first,
+                      track.lastPathComponent == silentName else { throw Failure(reason: "import") }
+                playback.dismissImportResult()
+                playback.qaParkGainFixture(track)
+                host.showPlayer()
+                try await wait("park") { playback.current == track && player.currentItem?.status == .readyToPlay }
+                guard let item = player.currentItem, let generation = playback.movieSurfaceID
+                else { throw Failure(reason: "park") }
+                let parked = {
+                    quiet() && player.currentItem === item && playback.movieSurfaceID == generation &&
+                        playback.current == track && playback.upcoming.isEmpty &&
+                        abs(item.currentTime().seconds) < 0.02
+                }
+                try check(38, parked())
+
+                checkpoint = "hud-apply"
+                let hud = try await open(.player, playback: playback)
+                try require(hud.slider.wrappedValue == 38 && hud.owner != commit.owner, "editor")
+                hud.step(1)
+                try check(39, parked())
+                hud.step(-1)
+                try check(38, parked())
+                hud.step(-1)
+                try check(37, parked())
+                try require(stored() == 38, "persist")
+                hud.apply()
+                try await wait("persist") { editor == nil && stored() == 37 && playback.listeningGain.savedPercent == 37 }
+                try check(37, parked())
+            }
+            try Data(("pass-" + phase).utf8).write(to: marker, options: .atomic)
+        } catch {
+            let reason = (error as? Failure)?.reason ?? "operation"
+            try? Data(("fail-" + checkpoint + ":" + reason).utf8).write(to: marker, options: .atomic)
+        }
+    }
+}
+#endif
