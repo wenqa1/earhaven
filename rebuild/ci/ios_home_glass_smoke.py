@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, _require_clean_listing, boot_phone, mark,
-                              require, require_clean_baseline_app, shutdown, sim)
+                              require, shutdown, sim)
 from ios_player_layout_smoke import WIDTH, has_content, thumbnail
 
 HERE = Path(__file__).resolve().parent
@@ -265,14 +265,14 @@ def observe(device, temporary, out, work, mode):
     return runtime, contrast
 
 
-def require_clean_native_home_app(device, out):
+def require_clean_home_app(device, out):
     """Retry only a timed-out read, then validate one complete listing."""
     try:
         try:
             listing = sim("listapps", device, timeout=45)
         except subprocess.TimeoutExpired:
             mark(out, "retry-listapps-timeout")
-            print("Native simulator listapps timed out; retrying the same read once (90s).", flush=True)
+            print("Simulator app listing timed out; retrying the same read once (90s).", flush=True)
             try:
                 listing = sim("listapps", device, timeout=90)
             except subprocess.TimeoutExpired:
@@ -351,6 +351,20 @@ def build_home_probe(work, out, mode):
     return app
 
 
+def install_home_app(device, app, out, *, legacy):
+    mark(out, "install-simulator-app")
+    try:
+        # The slow, exact Intel baseline gets one bounded attempt. A timeout
+        # is ambiguous; never issue another install or continue to launch.
+        sim("install", device, app, timeout=90 if legacy else 45)
+    except subprocess.TimeoutExpired:
+        mark(out, "fail-install-timeout")
+        raise
+    except (OSError, subprocess.CalledProcessError):
+        mark(out, "fail-install-command")
+        raise
+
+
 def run(work, out, mode):
     exact_runtime = BASELINE_RUNTIME if mode == "material" else None
     # Keep the Intel legacy compile and the simulator from competing for CPU.
@@ -360,13 +374,10 @@ def run(work, out, mode):
     installed = False
     try:
         mark(out, "clean-simulator")
-        if exact_runtime:
-            require_clean_baseline_app(device, out)
-        else:
-            require_clean_native_home_app(device, out)
+        require_clean_home_app(device, out)
+        if not exact_runtime:
             app = build_home_probe(work, out, mode)
-        mark(out, "install-simulator-app")
-        sim("install", device, app, timeout=45)
+        install_home_app(device, app, out, legacy=bool(exact_runtime))
         installed = True
         data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=25))
         require(data.is_absolute() and (data / "tmp").is_dir(), "missing disposable app container")
