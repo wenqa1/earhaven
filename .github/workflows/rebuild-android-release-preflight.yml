@@ -1,0 +1,57 @@
+name: EarHaven Android unsigned release preflight
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned-release:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[android-release-preflight]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+      - name: Require clean unsigned-only defaults and test the offline gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          python3 -B -m unittest discover -s rebuild/qa -p test_android_release_preflight.py
+          python3 -B rebuild/ci/android_release_preflight.py "$GITHUB_SHA"
+      - name: Assemble the unsigned variant and require release tests and lint
+        working-directory: rebuild/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain \
+            :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          python3 -B ../ci/check_migration_junit.py app/build/test-results/testReleaseUnitTest \
+            com.earhaven.rebuild.LocalLibraryStoreTest com.earhaven.rebuild.LanguageTest
+      - name: Verify the packaged manifest without installing or signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/earhaven-unsigned-preflight"
+          python3 -B rebuild/ci/android_release_preflight.py "$GITHUB_SHA" "$out"
+          test -s "$out/unsigned-release.json"
+          test "$(wc -c < "$out/unsigned-release.json")" -le 2048
+      - name: Keep only the unsigned preflight receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-unsigned-preflight-${{ github.sha }}
+          path: ${{ runner.temp }}/earhaven-unsigned-preflight/unsigned-release.json
+          if-no-files-found: error
+          retention-days: 2
