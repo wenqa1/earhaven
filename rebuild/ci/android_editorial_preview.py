@@ -105,8 +105,13 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
 
     def home(nodes):
         return (idle(nodes) and tabs(nodes, "Listen") and has(nodes, "EarHaven", "Choose folder", "Open audio")
-                and featured(nodes) and touch(nodes, "Play") and touch(nodes, "Choose folder"))
+                and featured(nodes) and touch(nodes, "Play") and touch(nodes, "Choose folder")
+                and not any(find(nodes, label) for label in ("Audio import finished.", "See results")))
 
+    # Keep both the genuine import and the native dismissal animation. Wait for
+    # the notice to clear, rather than capturing a faint frame during its fade.
+    stage("wait-for-import-notice-to-clear")
+    wait(home, "Content-backed Listen did not settle after the import notice")
     stage("capture-idle-real-content-home")
     home_nodes = capture(PREVIEWS[0], home)
     first_title = featured(home_nodes)[1]

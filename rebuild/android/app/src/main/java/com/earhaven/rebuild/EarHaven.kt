@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -157,7 +159,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                 if (playingPage != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                 else WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
             ),
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = { SnackbarHost(snack) { data -> ListeningSnackbar(data) } },
             bottomBar = {
                 if (playingPage == null) {
                     Column(
@@ -452,6 +454,27 @@ private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen:
             }
         }
     }
+}
+
+@Composable
+private fun ListeningSnackbar(data: SnackbarData) {
+    val scheme = MaterialTheme.colorScheme
+    val container = scheme.inverseSurface
+    val foreground = scheme.inverseOnSurface
+    // Screen accents are paired with the normal surface, not the inverse notice.
+    val tintedAction = lerp(foreground, scheme.primary, .42f)
+    val a = tintedAction.luminance() + .05f
+    val b = container.luminance() + .05f
+    val action = if (maxOf(a, b) / minOf(a, b) >= 4.5f) tintedAction else foreground
+    Snackbar(
+        snackbarData = data,
+        actionOnNewLine = data.visuals.actionLabel != null && LocalDensity.current.fontScale >= 1.35f,
+        containerColor = container,
+        contentColor = foreground,
+        actionColor = action,
+        actionContentColor = action,
+        dismissActionContentColor = foreground,
+    )
 }
 
 @Composable
