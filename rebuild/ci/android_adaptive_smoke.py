@@ -150,11 +150,11 @@ def video_seconds(nodes):
     return int(times[0][1]) if len(times) == 1 else -1
 
 
-def video_scene(png):
+def video_scene(png, rows=(486, 500, 514)):
     # Inside the upper half of the 16:9 texture at the fixed 540x1200 size.
     # The status bar, progress control and text cannot satisfy this condition.
     sample = appearance_frame(png)
-    pixels = [sample(x, y) for y in (486, 500, 514) for x in range(60, 480, 6)]
+    pixels = [sample(x, y) for y in rows for x in range(60, 480, 6)]
     for label, expected in (("cyan", (19, 181, 199)), ("orange", (239, 116, 56))):
         hits = sum(max(abs(a - b) for a, b in zip(p, expected)) < 48 for p in pixels)
         if hits >= .90 * len(pixels):
@@ -253,10 +253,12 @@ def main(serial, apk, out):
     def picker(nodes):
         return next((n.get("package") for n in nodes if "documentsui" in n.get("package", "").lower()), None)
 
-    def choose(filename, video=False):
+    def choose(filename, video=False, *, saved=False):
+        if saved and not video:
+            raise ValueError("The saved picker is only for MP4")
         click("Add audio")
-        click("Open MP4 video" if video else "Choose files")
-        if video:
+        click("Add MP4 to library" if saved else "Open MP4 video" if video else "Choose files")
+        if video and not saved:
             # Some Android versions route GET_CONTENT to the system photo picker.
             # Only take its Browse path; never select an unnamed thumbnail.
             def photos(n):
@@ -274,6 +276,10 @@ def main(serial, apk, out):
                 click(browse(tree), package)
         _, nodes = wait(picker, "The DocumentsUI activity did not appear")
         pkg = picker(nodes)
+        if saved:
+            from android_saved_video_smoke import require_document_picker
+            require_document_picker(sh("dumpsys", "activity", "activities"), pkg)
+
         def open_root(label):
             _, tree = snapshot()
             if not find(tree, "Open from", pkg):
@@ -327,6 +333,11 @@ def main(serial, apk, out):
                         "Selecting the file did not finish or display Open")
         if picker(nodes):
             click("Open", pkg)
+        if saved:
+            if not find(nodes, "Add audio"):
+                _, nodes = wait(lambda n: not picker(n) and find(n, "Add audio"),
+                                "Persistent video selection did not return to Library")
+            return nodes
         expected = "Local video" if video else filename.removesuffix(".wav")
         wait(lambda n: not picker(n) and find(n, expected), "Selected file did not open")
 
@@ -456,7 +467,7 @@ def main(serial, apk, out):
             f"Countdown {clock(armed, suffix=' remaining')}s -> {clock(near, suffix=' remaining')}s -> off. "
             "Foreground emulator UI only; no sound or lock-screen assertion.\n")
 
-    def video_proof(title, upcoming):
+    def stage_video_fixtures():
         from video_fixtures import make_video_fixtures
         nonlocal stage
         stage = "video-fixtures"
@@ -470,6 +481,10 @@ def main(serial, apk, out):
                 sh("am", "broadcast", "--user", "current", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
                    "-d", "file:///storage/emulated/0/Download/" + FIXTURE + "/" + name)
 
+        return remote, digests
+
+    def video_proof(title, upcoming, remote, digests):
+        nonlocal stage
         stage = "video-audio-baseline"
         # Restart the music queue normally in case a preceding timer proof
         # left little time on the original 120-second WAV.
@@ -797,8 +812,25 @@ def main(serial, apk, out):
         capture("05-wide-large-text", narrow)
         layout(1280, 900, 1.0)
         capture("06-wide-returned", wide)
-        if os.environ.get("EARHAVEN_ANDROID_VIDEO_PROOF") == "true":
-            video_proof(first, second)
+        temporary_video = os.environ.get("EARHAVEN_ANDROID_VIDEO_PROOF") == "true"
+        saved_video = os.environ.get("EARHAVEN_ANDROID_SAVED_VIDEO_PROOF") == "true"
+        if temporary_video or saved_video:
+            remote, digests = stage_video_fixtures()
+        if temporary_video:
+            video_proof(first, second, remote, digests)
+        if saved_video:
+            stage = "saved-video"
+            from android_saved_video_smoke import saved_video_proof
+            saved_video_proof(first, second, out, adb=adb, sh=sh, layout=layout, wait=wait,
+                              click=click, capture=capture, find=find, choose=choose, wide=wide,
+                              video_scene=video_scene)
+            for name, digest in digests.items():
+                if sh("sha256sum", remote + name).decode().split()[0] != digest:
+                    raise RuntimeError("Library video proof changed a synthetic input")
+            (out / "SAVED-VIDEO-PASS.txt").write_text(
+                "System document picker, retained MP4, Watch/Listen, cold reopen and negative control "
+                f"verified by foreground UI, clock and native pixels. Public inputs unchanged: {digests}.\n"
+                "No audible output, UUID inspection, reboot, revocation, background or physical-device proof.\n")
         if os.environ.get("EARHAVEN_ANDROID_LOCALE_PROOF") == "true":
             stage = "language-picker"
             from android_locale_smoke import locale_proof

@@ -101,15 +101,16 @@ jobs:
           EARHAVEN_ANDROID_APPEARANCE_PROOF: ${{ contains(github.event.head_commit.message, '[android-appearance]') }}
           EARHAVEN_ANDROID_SLEEP_PROOF: ${{ contains(github.event.head_commit.message, '[android-sleep]') }}
           EARHAVEN_ANDROID_VIDEO_PROOF: ${{ contains(github.event.head_commit.message, '[android-video]') }}
+          EARHAVEN_ANDROID_SAVED_VIDEO_PROOF: ${{ contains(github.event.head_commit.message, '[android-saved-video]') }}
           EARHAVEN_ANDROID_LOCALE_PROOF: ${{ contains(github.event.head_commit.message, '[android-locales]') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
-          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true ]]; then
+          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true ]]; then
             if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-              # Only the synthetic video proof needs the Ubuntu runner's FFmpeg.
+              # Only the synthetic video proofs need the Ubuntu runner's FFmpeg.
               sudo apt-get -q update
               sudo apt-get -q install --yes --no-install-recommends ffmpeg
             fi
@@ -136,6 +137,10 @@ jobs:
           test "$(adb -s emulator-5556 shell getprop sys.boot_completed | tr -d '\r')" = 1
           printf '%s\n' "$image" > "$out/image.txt"
           python3 -B rebuild/ci/android_adaptive_smoke.py emulator-5556 rebuild/android/app/build/outputs/apk/debug/app-debug.apk "$out"
+          if [[ "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true ]]; then
+            test -s "$out/SAVED-VIDEO-PASS.txt"
+            test -s "$out/saved-video-observations.txt"
+          fi
       - name: Save isolated Android emulator evidence (no app binary)
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
