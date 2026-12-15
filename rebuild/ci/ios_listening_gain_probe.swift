@@ -42,6 +42,7 @@ enum GainProbe {
         let control: Editor
         let openerID: UUID
         let priorDismissal: UUID?
+        let host: [ObjectIdentifier]
     }
 
     private struct Opener {
@@ -131,9 +132,37 @@ enum GainProbe {
         throw Failure(reason: reason)
     }
 
+    // SwiftUI onAppear runs before the first frame. A mounted button can receive
+    // our command while UIKit is still presenting its sheet and cannot dismiss it.
+    // Observe only; don't change animations, bindings or presentation controllers.
+    private static func settledStack() -> [ObjectIdentifier]? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .compactMap { $0.keyWindow }
+        guard windows.count == 1, let window = windows.first,
+              var current = window.rootViewController else { return nil }
+        var stack: [ObjectIdentifier] = []
+        while true {
+            guard !current.isBeingPresented, !current.isBeingDismissed,
+                  current.transitionCoordinator == nil else { return nil }
+            stack.append(ObjectIdentifier(current))
+            guard let next = current.presentedViewController else { break }
+            current = next
+        }
+        guard current.viewIfLoaded?.window === window else { return nil }
+        return stack
+    }
+
     private static func open(_ origin: GainProofOrigin, playback: Playback) async throws -> OpenedEditor {
         try await wait("opener") { editor == nil && openers[origin] != nil }
-        guard let button = openers[origin] else { throw Failure(reason: "opener") }
+        try await wait("host-not-ready") {
+            guard let stack = settledStack() else { return false }
+            // Settings is itself a sheet. The audio player is on the root page.
+            return origin == .settings ? stack.count > 1 : stack.count == 1
+        }
+        guard let button = openers[origin], let host = settledStack(), editor == nil
+        else { throw Failure(reason: "opener") }
         let priorDismissal = dismissals[button.id]
         button.action()
         try await wait("editor") {
@@ -141,8 +170,13 @@ enum GainProbe {
             return stepOwner == editor.owner && sliderOwner == editor.owner && steps == [-1, 1] &&
                 playback.listeningGain.isEditing(editor.owner)
         }
-        guard let editor else { throw Failure(reason: "editor") }
-        return OpenedEditor(control: editor, openerID: button.id, priorDismissal: priorDismissal)
+        try await wait("sheet-not-ready") {
+            guard let stack = settledStack() else { return false }
+            return stack.count == host.count + 1 && stack.starts(with: host)
+        }
+        guard let editor, playback.listeningGain.isEditing(editor.owner)
+        else { throw Failure(reason: "editor") }
+        return OpenedEditor(control: editor, openerID: button.id, priorDismissal: priorDismissal, host: host)
     }
 
     private static func close(_ opened: OpenedEditor, by action: EditorAction, playback: Playback,
@@ -159,8 +193,15 @@ enum GainProbe {
         try require(receivedAction == true, "inactive-sheet")
         try require(!playback.listeningGain.isEditing(owner), "draft-open")
         try checkResult()
-        try await wait("sheet-not-dismissed") { dismissals[opened.openerID] != opened.priorDismissal }
+        do {
+            try await wait("sheet-not-dismissed") { dismissals[opened.openerID] != opened.priorDismissal }
+        } catch let failure as Failure {
+            // A missing callback is still a failure even if the actual sheet went away.
+            if settledStack() == opened.host { throw Failure(reason: "dismiss-signal-missing") }
+            throw failure
+        }
         try await wait("editor-not-unmounted") { editor == nil }
+        try await wait("host-not-restored") { settledStack() == opened.host }
     }
 
     private static func stored() -> Int? {

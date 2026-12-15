@@ -24,7 +24,8 @@ STEPS = {"startup", "settings-upper", "settings-lower", "settings-cancel", "sett
          "park-silence", "hud-apply", "reopen"}
 REASONS = {"startup", "opener", "editor", "app-gain", "system-sample", "unexpected-playback",
            "persist", "unclean", "boundary", "step", "import", "park", "operation",
-           "action-not-received", "inactive-sheet", "draft-open", "sheet-not-dismissed", "editor-not-unmounted"}
+           "action-not-received", "inactive-sheet", "draft-open", "sheet-not-dismissed", "editor-not-unmounted",
+           "host-not-ready", "sheet-not-ready", "dismiss-signal-missing", "host-not-restored"}
 
 
 def instrument(folder):

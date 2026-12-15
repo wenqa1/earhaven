@@ -50,6 +50,7 @@
 | **主页玻璃、音量微调与 EQ** · [bce7cf2 / 标准双端检查](https://github.com/wenqa1/earhaven/actions/runs/49512913179) | 双端编译和检查成功。应用音量可每次增减 1 个百分点；其增益与睡眠淡出相乘，不写系统音量。Android 已接本地音频会话 EQ，iOS EQ 仍是测试目录的 PCM 参考。 | 这条普通检查不证明首页画面、最小音量能听见、真机 EQ、外放/蓝牙路线、或可将原声 PCM 与滤波输出混同。 |
 | **Android 首页玻璃** · [3f3f981 / API 35](https://github.com/wenqa1/earhaven/actions/runs/49515784334/job/152441949266) | 制品 `16867391091` 标记 `HOME-GLASS-PASS.txt`：真实页面开关玻璃、保留按钮可点区域和当前标签语义；2× 字体下仍可到达两个入口。两张 540×1200 原图及像素对照达到脚本断言。 | 不是物理折射、TalkBack 语音、真机或 iOS 结果；测试未开文件或播放。 |
 | **iOS 原生液态玻璃** · [6a568bc / iOS 26.5](https://github.com/wenqa1/earhaven/actions/runs/49520428129/job/152458176298) | 同一原生模拟器主页上确认三个快捷操作、系统底栏切换、默认原生玻璃和关闭后的不透明显示，两张 1320×2868 原始截图，制品 `16870315601` 的 `stage.txt` 通过。 | 不是直接触摸、真机或 VoiceOver 证据，也不证明 iOS 18.5 的颜色对比度已通过。 |
+| **Android 应用内音量** · [0195a07 / API 35](https://github.com/wenqa1/earhaven/actions/runs/49529709200/job/152490515596) | 在设置页通过原生触摸精确达到 0%/100%，逐百分点增减及边界禁用；测试音量 48% 在重进设置与应用冷开后保持，系统媒体音量索引和范围不变。制品 `16871739715` 中 `APP-VOLUME-PASS.txt`、界面记录和原始 PNG 一致。 | 未播放媒体，不代表实时增益、播放器浮层、听感或有线/蓝牙路线已经验证。 |
 | **iOS EQ 离线采样** · [3f3f981 / Apple SDK](https://github.com/wenqa1/earhaven/actions/runs/49515784438/job/152441948898) | Xcode 26.6 / iOS Simulator SDK 26.5 对 16.0 部署目标类型检查成功；macOS 原生 AVAssetReader 的 12,000 帧、48 kHz 双声道合成样本中，tap 改变信号并与内核结果一致，测试未见右声道提前串音。 | 无 iPhone 或模拟器播放、声音路线、AirPlay、视频同步、实时性能；测试代码没有接入正式播放器。 |
 
 音效包声明只描述预设参数，不代表下载安装或实时执行。[动态处理参考](../plugins/audio-dynamics/README.md)的离线合成采样上限不等于 True Peak，也不能承诺耳机安全。

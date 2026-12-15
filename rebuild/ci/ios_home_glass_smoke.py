@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -286,9 +287,75 @@ def require_clean_native_home_app(device, out):
     _require_clean_listing(listing)
 
 
+def stop_build_group(process):
+    """Stop only the session created for this build, including its children."""
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, signum)
+        except ProcessLookupError:
+            break
+        if signum == signal.SIGTERM:
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                pass
+    try:
+        process.wait(timeout=4)
+    except subprocess.TimeoutExpired:
+        print("Xcode build process did not exit after group cleanup.", flush=True)
+
+
+def build_home_probe(work, out, mode):
+    project, derived = work / "ios", work / "derived"
+    mark(out, "instrument-home-glass-debug-app")
+    shutil.copytree(HERE.parent / "ios", project)
+    instrument(project / "EarHaven")
+
+    command = ["xcodebuild", "-hideShellScriptEnvironment",
+               "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
+               "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+               "-derivedDataPath", str(derived)]
+    timeout = 540 if mode == "material" else 420
+    if mode == "material":
+        # This lane verifies x86_64 before launch. Don't build an unused
+        # arm64 slice or overcommit the Intel VM to parallel compiler jobs.
+        command.extend(["-jobs", "2", "ARCHS=x86_64"])
+    command.extend(["CODE_SIGNING_ALLOWED=NO", "build"])
+    log = work / "home-glass-xcodebuild.log"
+    mark(out, "build-instrumented-debug-app")
+    print(f"Building disposable {mode} home glass app; budget {timeout}s.", flush=True)
+    try:
+        with log.open("wb") as output:
+            process = subprocess.Popen(command, cwd=project, stdout=output, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+            try:
+                code = process.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+                mark(out, "fail-build-timeout" if isinstance(error, subprocess.TimeoutExpired)
+                     else "fail-build-interrupted")
+                stop_build_group(process)
+                raise
+            if code:
+                mark(out, "fail-build-exit")
+                stop_build_group(process)
+                raise subprocess.CalledProcessError(code, command)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        if log.is_file():
+            with log.open("rb") as source:
+                source.seek(max(0, source.seek(0, os.SEEK_END) - 12_000))
+                for line in source.read(12_000).decode("utf-8", errors="replace").splitlines()[-45:]:
+                    print("xcodebuild: " + line, flush=True)
+        raise
+    app = derived / "Build/Products/Debug-iphonesimulator/EarHaven.app"
+    require(app.is_dir(), "instrumented simulator app missing after build")
+    return app
+
+
 def run(work, out, mode):
-    project, build = work / "ios", work / "derived"
     exact_runtime = BASELINE_RUNTIME if mode == "material" else None
+    # Keep the Intel legacy compile and the simulator from competing for CPU.
+    # The matching phone's clean-app gate still runs before any install.
+    app = build_home_probe(work, out, mode) if exact_runtime else None
     device = boot_phone(out, exact_runtime=exact_runtime)
     installed = False
     try:
@@ -297,15 +364,9 @@ def run(work, out, mode):
             require_clean_baseline_app(device, out)
         else:
             require_clean_native_home_app(device, out)
-        mark(out, "build-instrumented-debug-app")
-        shutil.copytree(HERE.parent / "ios", project)
-        instrument(project / "EarHaven")
-        subprocess.run(["xcodebuild", "-quiet", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
-                        "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
-                        "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
-                       cwd=project, check=True, timeout=420)
+            app = build_home_probe(work, out, mode)
         mark(out, "install-simulator-app")
-        sim("install", device, build / "Build/Products/Debug-iphonesimulator/EarHaven.app", timeout=45)
+        sim("install", device, app, timeout=45)
         installed = True
         data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=25))
         require(data.is_absolute() and (data / "tmp").is_dir(), "missing disposable app container")
@@ -366,5 +427,6 @@ if __name__ == "__main__":
     out = Path(sys.argv[1]).resolve()
     require(out.parent == temp, "use a new output directory immediately under RUNNER_TEMP")
     out.mkdir(exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="earhaven-home-glass-", dir=temp) as work:
+    # Preserve the real stage if a detached Xcode service races DerivedData cleanup.
+    with tempfile.TemporaryDirectory(prefix="earhaven-home-glass-", dir=temp, ignore_cleanup_errors=True) as work:
         run(Path(work), out, sys.argv[2])
