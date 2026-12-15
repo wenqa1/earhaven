@@ -469,9 +469,30 @@ def main(serial, apk, out):
 
         def move(nodes, label, to_end):
             left, top, right, bottom = box(slider(nodes, label))
-            sh("input", "tap", str(right - 2 if to_end else left + 2), str((top + bottom) // 2))
-            _, updated = wait(lambda n: glass(n, True), "Glass sliders disappeared after touch")
-            return updated
+            # Slider semantics include an outer touch region. A tap at the
+            # edge needn't hit the track; drag from the actual native thumb.
+            before = thumb_fraction(frame(), (left, top, right, bottom))
+            start = round(left + before * (right - left))
+            y = (top + bottom) // 2
+            end = min(538, right + 14) if to_end else max(1, left - 14)
+            sh("input", "swipe", str(start), str(y), str(end), str(y), "650")
+            want = 1.0 if to_end else 0.0
+            last = before
+
+            def reached(tree):
+                nonlocal last
+                if not glass(tree, True):
+                    return False
+                bounds = box(slider(tree, label))
+                last = thumb_fraction(frame(), bounds)
+                return abs(last - want) < .024
+
+            try:
+                return wait(reached, "Glass slider did not settle at its endpoint", seconds=13)[1]
+            except RuntimeError as exc:
+                raise RuntimeError(
+                    f"{label} gesture {start},{y} to {end},{y}: expected {want:.2f}, observed {last:.3f}"
+                ) from exc
 
         stage = "appearance-settings"
         layout(540, 1200, 1.0)
