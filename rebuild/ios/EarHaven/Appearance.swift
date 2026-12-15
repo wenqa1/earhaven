@@ -479,6 +479,12 @@ private struct StyleSwatch: View {
     @Environment(\.colorSchemeContrast) private var contrast
     private var glass = GlassOptions()
 
+    init(style: ThemeStyle, accent: Color, selected: Bool) {
+        self.style = style
+        self.accent = accent
+        self.selected = selected
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(style.radius, 15), style: .continuous)
         let base = Color(uiColor: .secondarySystemGroupedBackground)
