@@ -98,7 +98,7 @@ jobs:
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator
         if: contains(github.event.head_commit.message, '[android-adaptive]')
-        timeout-minutes: 19
+        timeout-minutes: ${{ contains(github.event.head_commit.message, '[android-layout]') && 26 || 19 }}
         env:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
           EARHAVEN_ANDROID_APPEARANCE_PROOF: ${{ contains(github.event.head_commit.message, '[android-appearance]') }}
@@ -106,12 +106,19 @@ jobs:
           EARHAVEN_ANDROID_VIDEO_PROOF: ${{ contains(github.event.head_commit.message, '[android-video]') }}
           EARHAVEN_ANDROID_SAVED_VIDEO_PROOF: ${{ contains(github.event.head_commit.message, '[android-saved-video]') }}
           EARHAVEN_ANDROID_LOCALE_PROOF: ${{ contains(github.event.head_commit.message, '[android-locales]') }}
+          EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF: ${{ contains(github.event.head_commit.message, '[android-layout]') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
-          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true ]]; then
+          if [[ "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" == true ]]; then
+            for flag in "$EARHAVEN_ANDROID_TAG_PROOF" "$EARHAVEN_ANDROID_APPEARANCE_PROOF" "$EARHAVEN_ANDROID_SLEEP_PROOF" \
+              "$EARHAVEN_ANDROID_VIDEO_PROOF" "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" "$EARHAVEN_ANDROID_LOCALE_PROOF"; do
+              [[ "$flag" != true ]] || { echo 'Run the player layout proof on its own.'; exit 1; }
+            done
+          fi
+          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" == true ]]; then
             if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
               # Only the synthetic video proofs need the Ubuntu runner's FFmpeg.
               sudo apt-get -q update
@@ -143,6 +150,12 @@ jobs:
           if [[ "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true ]]; then
             test -s "$out/SAVED-VIDEO-PASS.txt"
             test -s "$out/saved-video-observations.txt"
+          fi
+          if [[ "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" == true ]]; then
+            test -s "$out/PLAYER-LAYOUT-PASS.txt"
+            for frame in layout-01-immersive-applied layout-02-compact-applied layout-03-lyrics-applied; do
+              test -s "$out/$frame.png"
+            done
           fi
       - name: Save isolated Android emulator evidence (no app binary)
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') }}

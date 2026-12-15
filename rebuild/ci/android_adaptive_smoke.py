@@ -812,6 +812,19 @@ def main(serial, apk, out):
         capture("05-wide-large-text", narrow)
         layout(1280, 900, 1.0)
         capture("06-wide-returned", wide)
+        if os.environ.get("EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF") == "true":
+            stage = "player-layouts"
+            remote, digests = stage_video_fixtures()
+            from android_player_layout_smoke import player_layout_proof
+            player_layout_proof(first, second, out, adb=adb, sh=sh, layout=layout, wait=wait,
+                                click=click, capture=capture, find=find, box=box, choose=choose,
+                                tag_checked=tag_checked, video_seconds=video_seconds,
+                                appearance_frame=appearance_frame, thumb_fraction=thumb_fraction,
+                                fixture_folder=FIXTURE)
+            for name, digest in digests.items():
+                if sh("sha256sum", remote + name).decode().split()[0] != digest:
+                    raise RuntimeError("Player layout proof changed a synthetic video input")
+
         temporary_video = os.environ.get("EARHAVEN_ANDROID_VIDEO_PROOF") == "true"
         saved_video = os.environ.get("EARHAVEN_ANDROID_SAVED_VIDEO_PROOF") == "true"
         if temporary_video or saved_video:
@@ -862,4 +875,3 @@ if __name__ == "__main__":
     if len(sys.argv) != 4:
         raise SystemExit("usage: android_adaptive_smoke.py emulator-NNNN app-debug.apk output-dir")
     main(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]))
-
