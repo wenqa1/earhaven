@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earhaven.rebuild.audio.AudioState
 import com.earhaven.rebuild.audio.loadEmbeddedCover
 import java.util.Locale
@@ -193,9 +194,10 @@ internal fun NowPlaying(
     var showingLyrics by rememberSaveable { mutableStateOf(false) }
     var lyricsRevision by remember(track.id) { mutableIntStateOf(0) }
     val showLyrics: () -> Unit = { showingLyrics = true }
+    val observedState by model.audio.state.collectAsStateWithLifecycle()
     val picture = state.pictureRatio?.takeIf {
         track.isLocalVideo && !state.preparing && !state.error && !state.resumeRejected &&
-            model.localVideo == null && model.audio.state.value.generation == state.generation
+            model.localVideo == null && observedState.generation == state.generation
     }
     if (picture != null && watching) {
         SavedVideoDialog(model, track, state, picture, toggle, layout, lyricsRevision, showLyrics) { watching = false }
