@@ -1,18 +1,6 @@
 import Foundation
 import SwiftUI
 
-enum InterfaceLanguage: String {
-    case system, english, simplifiedChinese
-
-    func resolved(fallback: Locale) -> Locale {
-        switch self {
-        case .system: return fallback
-        case .english: return Locale(identifier: "en")
-        case .simplifiedChinese: return Locale(identifier: "zh-Hans")
-        }
-    }
-}
-
 enum Palette: String, CaseIterable {
     case pine, tide, amber, iris, graphite, coral
 
@@ -97,6 +85,7 @@ struct GlassOptions: DynamicProperty {
 struct AppearanceSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @AppStorage("appearance.language") private var language: InterfaceLanguage = .system
@@ -120,13 +109,21 @@ struct AppearanceSheet: View {
                     choices
                     glassControls
 
-                    HStack {
+                    let stacked = dynamicTypeSize >= .xxLarge
+                    let layout = stacked
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        : AnyLayout(HStackLayout(spacing: 4))
+                    layout {
                         Text("settings.language")
-                        Spacer(minLength: 4)
+                        if !stacked { Spacer(minLength: 4) }
                         Picker("settings.language", selection: $language) {
-                            Text("settings.system").tag(InterfaceLanguage.system)
-                            Text("settings.zh").tag(InterfaceLanguage.simplifiedChinese)
-                            Text("settings.en").tag(InterfaceLanguage.english)
+                            ForEach(InterfaceLanguage.allCases, id: \.self) { choice in
+                                if let name = choice.autonym {
+                                    Text(verbatim: name).tag(choice)
+                                } else {
+                                    Text("settings.system").tag(choice)
+                                }
+                            }
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)

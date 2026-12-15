@@ -18,6 +18,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // Every in-app language must remain available without a Play download.
+    bundle { language { enableSplit = false } }
 }
 
 dependencies {

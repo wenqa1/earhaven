@@ -799,6 +799,11 @@ def main(serial, apk, out):
         capture("06-wide-returned", wide)
         if os.environ.get("EARHAVEN_ANDROID_VIDEO_PROOF") == "true":
             video_proof(first, second)
+        if os.environ.get("EARHAVEN_ANDROID_LOCALE_PROOF") == "true":
+            stage = "language-picker"
+            from android_locale_smoke import locale_proof
+            locale_proof(first, second, out, sh=sh, layout=layout, wait=wait,
+                         click=click, capture=capture, find=find, box=box)
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
         (out / "FAIL.txt").write_text(f"{stage}: {exc}\n", encoding="utf-8")

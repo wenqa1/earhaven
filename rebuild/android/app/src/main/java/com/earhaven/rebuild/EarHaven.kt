@@ -817,7 +817,8 @@ private fun Preferences(model: ListeningModel) {
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.selectableGroup().padding(8.dp)) {
                 Language.entries.forEach { option ->
-                    Choice(stringResource(option.label), option == model.language, { model.choose(option) })
+                    val name = option.autonym ?: stringResource(R.string.system_language)
+                    Choice(name, option == model.language, { model.choose(option) })
                 }
             }
         }

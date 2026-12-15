@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="palette">Colour palette</string>
+    <string name="favorites">Favourites</string>
+    <string name="favorite_add">Add %1$s to Favourites</string>
+    <string name="favorite_remove">Remove %1$s from Favourites</string>
+    <string name="empty_favorites">No favourites yet</string>
+    <string name="favorites_hint">Tap the heart beside a track to find it here. Removing a favourite keeps the track in your library.</string>
+    <string name="favorite_session">This favourite is available for this session only.</string>
+    <string name="queue_hint">Changing this queue leaves your library and favourites untouched.</string>
+    <string name="resume_discard_note">Only the saved queue and position are cleared. Audio files, favourites, and playlists are kept.</string>
+    <string name="playlists_delete_message">Only “%s” is removed. Your tracks, favourites, and current queue stay as they are.</string>
+    <string name="backup_preview_favorites">Favourite tracks: %1$d</string>
+    <string name="backup_preview_favorites_not_supplied">Favourite tracks: not supplied</string>
+</resources>

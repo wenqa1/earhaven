@@ -4,6 +4,7 @@ import kotlin.random.Random
 
 import android.app.Activity
 import android.app.Application
+import android.app.LocaleManager
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContextWrapper
@@ -12,7 +13,9 @@ import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.DocumentsContract
@@ -109,6 +112,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        player.syncAppLanguage()
         player.enterForeground()
     }
 
@@ -122,18 +126,17 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        player.syncAppLanguage()
+    }
+
     override fun onStop() {
         // A rotation or a background transition can interrupt an in-progress drag.
         player.saveGlass()
         player.leaveForeground()
         super.onStop()
     }
-}
-
-internal enum class Language(val label: Int, val tag: String?) {
-    System(R.string.system_language, null),
-    Chinese(R.string.lang_zh, "zh-Hans"),
-    English(R.string.lang_en, "en"),
 }
 
 // A scoped configuration keeps the system picker and other applications unchanged.
@@ -348,9 +351,7 @@ internal class ListeningModel(private val app: Application) {
         it.name == preferences.getString("palette", null)
     } ?: Palette.Pine)
         private set
-    var language by mutableStateOf(Language.entries.firstOrNull {
-        it.name == preferences.getString("language", null)
-    } ?: Language.System)
+    var language by mutableStateOf(Language.restore(preferences.getString("language", null)))
         private set
     var style by mutableStateOf(ThemeStyle.entries.firstOrNull {
         it.name == preferences.getString("style", null)
@@ -601,7 +602,29 @@ internal class ListeningModel(private val app: Application) {
         preferences.edit().putString("palette", value.name).apply()
     }
 
+    fun syncAppLanguage() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val manager = app.getSystemService(LocaleManager::class.java) ?: return
+        val locales = manager.applicationLocales
+        val legacy = preferences.getString("language", null)
+        val choice = Language.platformChoice(if (locales.isEmpty) null else locales[0], legacy)
+        if (locales.isEmpty && choice.tag != null) {
+            manager.applicationLocales = LocaleList.forLanguageTags(choice.tag)
+        }
+        // Android now owns persistence. A later system reset must not resurrect the old choice.
+        if (legacy != null) preferences.edit().remove("language").apply()
+        language = choice
+    }
+
     fun choose(value: Language) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.getSystemService(LocaleManager::class.java)?.let { manager ->
+                val locales = value.tag?.let { LocaleList.forLanguageTags(it) } ?: LocaleList.getEmptyLocaleList()
+                if (manager.applicationLocales != locales) manager.applicationLocales = locales
+                syncAppLanguage()
+                return
+            }
+        }
         language = value
         preferences.edit().putString("language", value.name).apply()
     }
