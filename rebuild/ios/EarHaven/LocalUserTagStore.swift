@@ -136,6 +136,19 @@ final class LocalUserTagStore {
         }
     }
 
+    func loadVerified() throws -> LocalTagSnapshot {
+        let wasLoaded = confirmed != nil
+        let state = try load()
+        guard wasLoaded else { return state }
+        do {
+            guard try readEncoded() == confirmedBytes else { throw LocalTagIssue.storage }
+            return state
+        } catch {
+            blocked = true
+            throw LocalTagIssue.storage
+        }
+    }
+
     func edit(_ edit: LocalTagEdit, retained: Set<UUID>) throws -> LocalTagChange {
         let before = try load()
         let result = try LocalUserTagEdits.apply(edit, to: before, retained: retained)

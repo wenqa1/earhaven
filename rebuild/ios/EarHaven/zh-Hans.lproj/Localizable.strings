@@ -229,3 +229,11 @@
 "localUserTags.track_missing" = "这首曲目已无法编辑。关闭此页面后，重新选择曲目。";
 "localUserTags.changed" = "这个标签已发生变化。请关闭并重新打开标签页面。";
 "localUserTags.storage" = "标签读取或保存失败。暂不可编辑，应用不会自动重置标签。重启应用后可再试。";
+
+"library.tagFilter" = "按标签筛选";
+"library.tagFilterAll" = "不限标签";
+"library.tagFilterSelected" = "标签：%@";
+"library.tagFilterClear" = "清除标签筛选";
+"library.tagFilterNoResults" = "当前列表里没有带此标签的曲目。";
+"library.tagFilterUnavailable" = "暂时读不到标签，仍可正常播放。重启 EarHaven 后可再试。";
+"library.tagFilterPrevious" = "暂时读不到标签，仍按上一次确认的结果筛选。可清除筛选，或重启 EarHaven 后再试。";

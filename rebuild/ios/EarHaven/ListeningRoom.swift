@@ -27,6 +27,10 @@ struct ListeningRoom: View {
     private enum LibraryScope: Hashable { case all, favorites, playlists }
     @State private var libraryScope: LibraryScope = .all
     @State private var selectedPlaylist: UUID?
+    @State private var selectedUserTag: LocalUserTagID?
+    private var canLoadUserTagFilter: Bool {
+        page == .library && libraryScope != .playlists && playback.canEditLibrary
+    }
     private var favoritesOnly: Bool { libraryScope == .favorites }
     @State private var returnPage: Page = .listen
     #if DEBUG
@@ -89,6 +93,7 @@ struct ListeningRoom: View {
     private func showAll() {
         libraryScope = .all
         query = ""
+        selectedUserTag = nil
         page = .library
     }
 
@@ -131,6 +136,9 @@ struct ListeningRoom: View {
         }
         .task(id: page == .library) {
             if page == .library { playback.startLibraryTags() }
+        }
+        .task(id: canLoadUserTagFilter) {
+            if canLoadUserTagFilter { await playback.loadUserTagFilter() }
         }
         #if DEBUG
         .task(id: !playback.loading && scenePhase == .active) {
@@ -573,7 +581,8 @@ struct ListeningRoom: View {
         } else {
             let tracks = favoritesOnly ? playback.tracks.filter { playback.isFavorite($0) } : playback.tracks
             let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let results = search.isEmpty ? tracks : tracks.filter { file in
+            let visible = libraryTagMatches(in: tracks)
+            let results = search.isEmpty ? visible : visible.filter { file in
                 playback.libraryTags(for: file).matches(search, filename: file.lastPathComponent, locale: locale)
             }
             importButton
@@ -588,6 +597,7 @@ struct ListeningRoom: View {
                 }
             }
             .surface()
+            libraryTagFilter
             if favoritesOnly && tracks.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "heart").font(.title2).foregroundStyle(.tint)
@@ -599,6 +609,8 @@ struct ListeningRoom: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .surface()
+            } else if visible.isEmpty && selectedUserTag != nil {
+                Text("library.tagFilterNoResults").foregroundColor(.secondary).surface()
             } else if !search.isEmpty && playback.libraryTagsPending {
                 ProgressView("library.readingTags").surface()
             } else if results.isEmpty {
@@ -607,6 +619,53 @@ struct ListeningRoom: View {
             ForEach(results, id: \.self) { track in
                 trackRow(track, source: results, inLibrary: true, openPlayer: !keepsLibraryOpen)
             }
+        }
+    }
+
+    private func libraryTagMatches(in tracks: [URL]) -> [URL] {
+        guard let selectedUserTag else { return tracks }
+        guard let snapshot = playback.userTagFilterSnapshot else { return [] }
+        return tracks.filter { file in
+            snapshot.matchesLibraryFilter(selectedUserTag, trackID: playback.playlistTrackID(file))
+        }
+    }
+
+    @ViewBuilder private var libraryTagFilter: some View {
+        let snapshot = playback.userTagFilterSnapshot
+        let tag = snapshot?.tags.first { $0.id == selectedUserTag }
+        if playback.userTagFilterFailed {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(selectedUserTag == nil ? LocalizedStringKey("library.tagFilterUnavailable")
+                      : LocalizedStringKey("library.tagFilterPrevious"),
+                      systemImage: "exclamationmark.triangle")
+                if let tag { Text(verbatim: tag.name).font(.headline) }
+                if selectedUserTag != nil {
+                    Button("library.tagFilterClear") { selectedUserTag = nil }
+                        .frame(minHeight: 44).buttonStyle(.bordered)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).surface()
+        } else if let snapshot, !snapshot.tags.isEmpty || selectedUserTag != nil {
+            Menu {
+                Picker("library.tagFilter", selection: $selectedUserTag) {
+                    Text("library.tagFilterClear").tag(nil as LocalUserTagID?)
+                    ForEach(snapshot.tags) { option in
+                        Text(verbatim: option.name).tag(Optional(option.id))
+                    }
+                }
+            } label: {
+                Label {
+                    if let tag { Text("library.tagFilterSelected \(tag.name)").lineLimit(2) }
+                    else { Text("library.tagFilter") }
+                } icon: {
+                    Image(systemName: selectedUserTag == nil ? "tag" : "tag.fill")
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("library.tagFilter")
+            .accessibilityValue(tag.map { Text(verbatim: $0.name) } ?? Text("library.tagFilterAll"))
+            .accessibilityIdentifier("library.tagFilter")
         }
     }
 

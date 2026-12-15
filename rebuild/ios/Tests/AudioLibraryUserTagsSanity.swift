@@ -45,7 +45,10 @@ enum AudioLibraryUserTagsSanity {
         }
         let renamed = try await actor.editUserTags(.rename(id: tagID, name: "夜航"), for: a.id)
         let reopened = AudioLibrary(applicationSupport: root)
-        let actual = try await reopened.readUserTags(for: b.id)
+        let actual = try await reopened.readUserTagsForFilter()
+        let secondTrack = try await reopened.readUserTags(for: b.id)
+        precondition(secondTrack == actual && actual.matchesLibraryFilter(tagID, trackID: a.id) &&
+                     !actual.matchesLibraryFilter(tagID, trackID: b.id))
         precondition(actual == renamed.snapshot && actual.tracks[a.id]?.tagIDs == [tagID] &&
                      actual.tracks[b.id] == nil && actual.tags[0].id == tagID && actual.tags[0].name == "夜航")
         // Availability does not define identity. A parked ID is still in the durable catalog.
@@ -70,6 +73,7 @@ enum AudioLibraryUserTagsSanity {
         // A failed commit may not silently clear an unreadable file, or resume writes in this actor.
         let future = Data(#"{"version":2,"tags":[],"tracks":[]}"#.utf8)
         try future.write(to: tagsURL, options: .atomic)
+        await reject(.storage) { _ = try await reopened.readUserTagsForFilter() }
         await reject(.storage) { _ = try await reopened.editUserTags(.rename(id: tagID, name: "Other"), for: b.id) }
         let protected = try Data(contentsOf: tagsURL)
         precondition(protected == future)

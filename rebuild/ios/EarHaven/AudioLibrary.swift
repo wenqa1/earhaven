@@ -338,18 +338,25 @@ actor AudioLibrary {
         guard let catalog, catalog.entries.contains(where: { $0.id == trackID }) else {
             throw LocalTagIssue.trackNotRetained
         }
-        let tags: LocalUserTagStore
-        if let existing = userTagStores[catalogStore.url] { tags = existing }
-        else {
-            tags = LocalUserTagStore(catalogURL: catalogStore.url)
-            userTagStores[catalogStore.url] = tags
-        }
-        return (tags, Set(catalog.entries.map(\.id)))
+        return (userTags(for: catalogStore.url), Set(catalog.entries.map(\.id)))
+    }
+
+    private func userTags(for catalogURL: URL) -> LocalUserTagStore {
+        if let existing = userTagStores[catalogURL] { return existing }
+        let tags = LocalUserTagStore(catalogURL: catalogURL)
+        userTagStores[catalogURL] = tags
+        return tags
     }
 
     func readUserTags(for trackID: UUID) throws -> LocalTagSnapshot {
         let (tags, _) = try userTagContext(for: trackID)
-        return try tags.load()
+        return try tags.loadVerified()
+    }
+
+    func readUserTagsForFilter() throws -> LocalTagSnapshot {
+        let catalog = store(in: try folder())
+        guard try catalog.read() != nil else { throw LocalTagIssue.storage }
+        return try userTags(for: catalog.url).loadVerified()
     }
 
     /// This UI's authority is one retained UUID. It cannot reuse another sheet's selection.

@@ -229,3 +229,11 @@
 "localUserTags.track_missing" = "This track is no longer available for editing. Close this sheet and select a track again.";
 "localUserTags.changed" = "This tag has changed. Close this sheet and open it again.";
 "localUserTags.storage" = "Tags couldn’t be saved or loaded. Editing is disabled. EarHaven won’t reset tags automatically. Restart the app before trying again.";
+
+"library.tagFilter" = "Filter by tag";
+"library.tagFilterAll" = "All tags";
+"library.tagFilterSelected" = "Tag: %@";
+"library.tagFilterClear" = "Clear tag filter";
+"library.tagFilterNoResults" = "No tracks with this tag in this view.";
+"library.tagFilterUnavailable" = "Tags are unavailable. You can still play music. Restart EarHaven to try tags again.";
+"library.tagFilterPrevious" = "Tags are unavailable. Showing the last confirmed filter. Clear it or restart EarHaven to try again.";

@@ -28,6 +28,13 @@ struct LocalTagSnapshot: Equatable {
     var version = LocalTagSnapshot.schema
     var tags: [LocalUserTag] = []
     var tracks: [UUID: LocalTrackOrganization] = [:]
+
+    // A selected tag matches only an exact retained identifier, never a filename.
+    func matchesLibraryFilter(_ selection: LocalUserTagID?, trackID: UUID?) -> Bool {
+        guard let selection else { return true }
+        guard let trackID else { return false }
+        return tracks[trackID]?.tagIDs.contains(selection) == true
+    }
 }
 
 enum LocalTagEdit {

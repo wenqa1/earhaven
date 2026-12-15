@@ -32,6 +32,9 @@ final class Playback: ObservableObject {
     @Published private(set) var playlistLoadFailed = false
     @Published private(set) var editingPlaylists = false
     private var readingPlaylists = false
+    @Published private(set) var userTagFilterSnapshot: LocalTagSnapshot?
+    @Published private(set) var userTagFilterFailed = false
+    private var userTagFilterRevision = 0
     private var playlistFilesByID: [UUID: URL] = [:]
     private var playlistIDsByName: [Data: UUID] = [:]
 
@@ -426,13 +429,51 @@ final class Playback: ObservableObject {
         }
     }
 
+    func loadUserTagFilter() async {
+        let revision = userTagFilterRevision
+        do {
+            let value = try await library.readUserTagsForFilter()
+            guard !Task.isCancelled, revision == userTagFilterRevision else { return }
+            userTagFilterSnapshot = value
+            userTagFilterFailed = false
+        } catch {
+            guard !Task.isCancelled, revision == userTagFilterRevision else { return }
+            userTagFilterFailed = true
+        }
+    }
+
     func readUserTags(for trackID: UUID) async throws -> LocalTagSnapshot {
-        try await library.readUserTags(for: trackID)
+        let revision = userTagFilterRevision
+        do {
+            let value = try await library.readUserTags(for: trackID)
+            if !Task.isCancelled && revision == userTagFilterRevision {
+                userTagFilterSnapshot = value
+                userTagFilterFailed = false
+            }
+            return value
+        } catch {
+            if !Task.isCancelled && revision == userTagFilterRevision && (error as? LocalTagIssue) != .trackNotRetained {
+                userTagFilterFailed = true
+            }
+            throw error
+        }
     }
 
     func editUserTags(_ edit: LocalTagEdit, for trackID: UUID) async throws -> LocalTagChange {
-        // No collection refresh, AVPlayer update or queue/checkpoint side effect.
-        try await library.editUserTags(edit, for: trackID)
+        // Publishing the confirmed tag snapshot must not refresh the library or playback.
+        do {
+            let change = try await library.editUserTags(edit, for: trackID)
+            userTagFilterRevision &+= 1
+            userTagFilterSnapshot = change.snapshot
+            userTagFilterFailed = false
+            return change
+        } catch {
+            if (error as? LocalTagIssue ?? .storage) == .storage {
+                userTagFilterRevision &+= 1
+                userTagFilterFailed = true
+            }
+            throw error
+        }
     }
 
     func startLibraryTags() {

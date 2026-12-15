@@ -205,8 +205,42 @@ enum LocalUserTagStoreSanity {
         precondition(savedCatalog == original && savedAudio == original)
     }
 
+    static func libraryFilter() throws {
+        let selected = LocalTagEdit.setMembership(id: dream, trackIDs: [a, b], present: true)
+        let members = try apply(selected).snapshot
+        let replacement = UUID()
+        let visible = [replacement, b, a]
+        precondition(visible.filter { members.matchesLibraryFilter(dream, trackID: $0) } == [b, a])
+        precondition(visible.filter { members.matchesLibraryFilter(nil, trackID: $0) } == visible)
+        precondition(!members.matchesLibraryFilter(dream, trackID: nil))
+        precondition(!members.matchesLibraryFilter(extra, trackID: b))
+        // Upstream scope and downstream text matching are independent intersections.
+        let favorites: Set<UUID> = [a, replacement]
+        let textHits: Set<UUID> = [a, replacement]
+        let scoped = visible.filter { favorites.contains($0) }
+        precondition(scoped.filter { members.matchesLibraryFilter(dream, trackID: $0) && textHits.contains($0) } == [a])
+        let renamed = try apply(.rename(id: dream, name: "夜航"), to: members).snapshot
+        precondition(renamed.matchesLibraryFilter(dream, trackID: a))
+        let removed = try apply(.setMembership(id: dream, trackIDs: [a], present: false), to: renamed).snapshot
+        precondition(!removed.matchesLibraryFilter(dream, trackID: a) && removed.matchesLibraryFilter(dream, trackID: b))
+
+        var disk = try LocalUserTagCodec.encode(members)
+        let tags = LocalUserTagStore(readEncoded: { disk }, commitEncoded: { _ in
+            preconditionFailure("A read-only filter must not write")
+        })
+        let confirmed = try tags.loadVerified()
+        precondition(confirmed == members)
+        let original = disk
+        disk = Data(#"{"version":2,"tags":[],"tracks":[]}"#.utf8)
+        reject(.storage) { _ = try tags.loadVerified() }
+        precondition(confirmed.matchesLibraryFilter(dream, trackID: a))
+        disk = original
+        reject(.storage) { _ = try tags.loadVerified() }
+    }
+
     static func main() throws {
         try names()
+        try libraryFilter()
         try membersAndBounds()
         try wire()
         try acknowledgements()
