@@ -244,3 +244,16 @@
 "video.listen" = "소리만 듣기";
 "video.expand" = "전체 화면으로 보기";
 "video.collapse" = "전체 화면 종료";
+
+"playerLayout.title" = "플레이어 레이아웃";
+"playerLayout.immersive" = "몰입형 표지";
+"playerLayout.compact" = "간결한 재생 제어";
+"playerLayout.lyricsFirst" = "가사 우선";
+"playerLayout.immersiveDetail" = "앨범 아트 또는 동영상을 크게 표시하고 재생 제어는 아래에 배치합니다.";
+"playerLayout.compactDetail" = "앨범 아트 또는 동영상을 작게 표시해 재생 제어를 쉽게 사용할 수 있습니다.";
+"playerLayout.lyricsDetail" = "저장한 가사를 먼저 보여 주면서 동영상과 재생 제어는 그대로 사용할 수 있습니다.";
+"playerLayout.preview" = "플레이어에서 미리 보기";
+"playerLayout.apply" = "레이아웃 적용";
+"playerLayout.reset" = "기본 레이아웃으로 복원";
+"playerLayout.previewTitle" = "레이아웃 미리 보기";
+"playerLayout.waitingLyrics" = "다음 가사를 기다리는 중입니다.";

@@ -91,6 +91,24 @@ struct ListeningRoom: View {
     private static let previewReopen = ProcessInfo.processInfo.arguments.contains("--earhaven-screenshot-favorites-reopen")
     #endif
 
+    @AppStorage(PlayerLayout.preferenceKey) private var savedLayout = PlayerLayout.immersive.rawValue
+    @State private var layoutPreview = PlayerLayoutPreview()
+    @State private var playerLyricsRevision = 0
+
+    private var appliedLayout: PlayerLayout { PlayerLayout.saved(savedLayout) }
+    private var playerVisible: Bool { page == .playing && playback.current != nil }
+
+    private func applyLayout(_ layout: PlayerLayout) {
+        layoutPreview.discard()
+        savedLayout = layout.rawValue
+    }
+
+    private func previewLayout(_ layout: PlayerLayout) {
+        guard playerVisible else { return }
+        layoutPreview.show(layout, applied: appliedLayout)
+        showingAppearance = false
+    }
+
     private func showAll() {
         libraryScope = .all
         query = ""
@@ -135,6 +153,15 @@ struct ListeningRoom: View {
                 .tint(palette.accent(in: scheme))
             }
         }
+        .environment(\.playerLayout, layoutPreview.effective(applied: appliedLayout))
+        .environment(\.playerLyricsRevision, playerLyricsRevision)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if playerVisible, let candidate = layoutPreview.candidate {
+                PlayerLayoutPreviewBanner(layout: candidate,
+                                          apply: { applyLayout(candidate) },
+                                          cancel: { layoutPreview.discard() })
+            }
+        }
         .background {
             MovieSnapshotGuard(hasMovie: playback.current.map { AudioLibrary.isMovieCandidate($0) } ?? false)
                 .allowsHitTesting(false)
@@ -144,7 +171,10 @@ struct ListeningRoom: View {
             if !allowed && favoritesOnly { libraryScope = .all }
         }
         .onChange(of: page) { selected in
-            if selected != .playing { returnPage = selected }
+            if selected != .playing {
+                layoutPreview.discard()
+                returnPage = selected
+            }
         }
         .task(id: page == .library) {
             if page == .library { playback.startLibraryTags() }
@@ -351,7 +381,10 @@ struct ListeningRoom: View {
                 if (error as? CocoaError)?.code != .userCancelled { playback.problem = .access }
             }
         }
-        .sheet(isPresented: $showingAppearance) { AppearanceSheet() }
+        .sheet(isPresented: $showingAppearance) {
+            AppearanceSheet(playerLayout: appliedLayout, applyPlayerLayout: applyLayout,
+                            previewPlayerLayout: playerVisible ? previewLayout : nil)
+        }
         #if DEBUG && targetEnvironment(simulator)
         .sheet(isPresented: $showingSourcesFixture) { SourcesFixtureSheet() }
         #endif
@@ -375,6 +408,9 @@ struct ListeningRoom: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .onChange(of: showingLyrics) { showing in
+            if !showing { playerLyricsRevision &+= 1 }
+        }
         .sheet(item: $editingUserTags) { target in
             LocalUserTagsView(target: target)
                 .presentationDetents([.large])
@@ -382,6 +418,7 @@ struct ListeningRoom: View {
         }
         .onChange(of: playback.current) { track in
             if track == nil {
+                layoutPreview.discard()
                 showingQueue = false
                 showingSleepTimer = false
                 showingPlaybackMode = false
@@ -979,61 +1016,76 @@ private struct ImmersivePlayer: View {
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.playerLayout) private var playerLayout
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var info = TrackInfo()
 
     var body: some View {
         GeometryReader { bounds in
-            let wide = bounds.size.width >= 720 && bounds.size.width > bounds.size.height
-                && !typeSize.isAccessibilitySize
-            let compact = bounds.size.height < 560 || typeSize.isAccessibilitySize
+            let immersive = playerLayout == .immersive
+            let metrics = PlayerLayoutMetrics(width: bounds.size.width, height: bounds.size.height,
+                                              accessibilitySize: typeSize.isAccessibilitySize,
+                                              leftToRight: layoutDirection == .leftToRight)
+            let wide = immersive && metrics.sideBySide
+            let arrangement = wide
+                ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 32))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             let inset: CGFloat = bounds.size.width < 380 ? 18 : 24
             let contentWidth: CGFloat = wide ? 980 : 660
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 0) {
-                    header
-                        .padding(.horizontal, inset)
-                        .padding(.top, 10)
-                        .frame(maxWidth: contentWidth)
-                    Spacer(minLength: compact ? 18 : 84)
-                    Group {
-                        if wide {
-                            HStack(alignment: .bottom, spacing: 32) {
+                VStack(spacing: immersive ? 0 : 16) {
+                    header.padding(.horizontal, inset).padding(.top, 10).frame(maxWidth: contentWidth)
+                    if immersive { Spacer(minLength: metrics.controlsFirst ? 18 : 84) }
+                    if playerLayout == .lyricsFirst && !metrics.controlsFirst {
+                        inlineLyrics.padding(.horizontal, inset)
+                    }
+                    arrangement {
+                        if playerLayout == .compact && !typeSize.isAccessibilitySize {
+                            HStack(alignment: .top, spacing: 12) {
+                                PlayerCover(track: track).frame(width: 64, height: 64).accessibilityHidden(true)
                                 identity
-                                transport.frame(width: min(420, bounds.size.width * 0.48))
                             }
                         } else {
-                            VStack(alignment: .leading, spacing: 12) {
-                                identity
-                                transport
-                            }
+                            identity
                         }
+                        transport.frame(maxWidth: wide ? min(420, bounds.size.width * 0.48) : .infinity)
                     }
                     .padding(.horizontal, inset)
-                    .padding(.bottom, compact ? 14 : 36)
+                    .padding(.bottom, immersive && !metrics.controlsFirst ? 36 : 14)
                     .frame(maxWidth: contentWidth)
                     .frame(maxWidth: .infinity)
-                    .background { controlShade }
+                    .background { if immersive { controlShade } }
+                    if playerLayout == .lyricsFirst && metrics.controlsFirst {
+                        inlineLyrics.padding(.horizontal, inset).padding(.bottom, 14)
+                    }
                 }
-                .frame(minHeight: bounds.size.height)
+                .frame(minHeight: immersive ? bounds.size.height : 0, alignment: .top)
             }
             .background {
-                CoverBackdrop(artwork: info.artwork)
-                    .overlay {
-                        LinearGradient(stops: [
-                            .init(color: .black.opacity(0.72), location: 0),
-                            .init(color: .black.opacity(0.64), location: compact ? 0.24 : 0.13),
-                            .init(color: .clear, location: compact ? 0.45 : 0.31),
-                            .init(color: .clear, location: 0.70),
-                            .init(color: .black.opacity(0.95), location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
+                Group {
+                    if immersive {
+                        CoverBackdrop(artwork: info.artwork)
+                            .overlay {
+                                LinearGradient(stops: [
+                                    .init(color: .black.opacity(0.72), location: 0),
+                                    .init(color: .black.opacity(0.64), location: metrics.controlsFirst ? 0.24 : 0.13),
+                                    .init(color: .clear, location: metrics.controlsFirst ? 0.45 : 0.31),
+                                    .init(color: .clear, location: 0.70),
+                                    .init(color: .black.opacity(0.95), location: 1)
+                                ], startPoint: .top, endPoint: .bottom)
+                            }
+                    } else {
+                        ThemeBackdrop().overlay(Color.black.opacity(0.42))
                     }
-                    .ignoresSafeArea()
+                }
+                .ignoresSafeArea()
             }
         }
         .foregroundColor(.white)
         .environment(\.colorScheme, .dark)
         .buttonStyle(.plain)
         .accessibilityAction(.escape) { close() }
+        .modifier(PlayerLayoutMotion())
         .task(id: track) {
             info = TrackInfo()
             let loaded = await TrackInfo.read(track, maxPixels: 1600)
@@ -1044,6 +1096,10 @@ private struct ImmersivePlayer: View {
 
     private var transport: some View {
         Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode)
+    }
+
+    private var inlineLyrics: some View {
+        PlayerInlineLyrics(track: track, openLyrics: openLyrics).frame(maxWidth: 660)
     }
 
     // Anchor the fade to the actual controls, not a percentage of the cover.
@@ -1126,15 +1182,17 @@ private struct ImmersivePlayer: View {
                     .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Button(action: openLyrics) {
-                    Label("localLyrics.title", systemImage: "quote.bubble")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .modifier(PlayerFinish())
+                if playerLayout != .lyricsFirst {
+                    Button(action: openLyrics) {
+                        Label("localLyrics.title", systemImage: "quote.bubble")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .modifier(PlayerFinish())
+                    }
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("localLyrics.open")
                 }
-                .layoutPriority(1)
-                .accessibilityIdentifier("localLyrics.open")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1608,8 +1666,6 @@ private struct Transport: View {
     let openMode: () -> Void
 
     @EnvironmentObject private var playback: Playback
-    @AppStorage("appearance.palette") private var palette: Palette = .pine
-    @State private var draft: Double?
     private var glass = GlassOptions()
 
     init(openQueue: @escaping () -> Void, openSleepTimer: @escaping () -> Void, openMode: @escaping () -> Void) {
@@ -1622,40 +1678,9 @@ private struct Transport: View {
         glass.active ? .black.opacity(0.58) : Color(red: 0.14, green: 0.14, blue: 0.14)
     }
 
-    private func time(_ seconds: Double) -> String {
-        let total = Int(max(0, min(seconds, Double(Int32.max))))
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
-
     var body: some View {
-        let limit = max(playback.duration, 0.01)
-        let position = min(draft ?? playback.elapsed, limit)
         VStack(spacing: 6) {
-            Slider(value: Binding(
-                get: { position },
-                set: { value in
-                    if draft == nil { playback.seek(to: value) }
-                    else { draft = value }
-                }
-            ), in: 0...limit, onEditingChanged: { editing in
-                if editing {
-                    draft = playback.elapsed
-                } else if let value = draft {
-                    playback.seek(to: value)
-                    draft = nil
-                }
-            })
-            .tint(palette.accent(in: .dark))
-            .disabled(playback.duration <= 0)
-            .accessibilityLabel("player.progress")
-            .accessibilityValue(Text(verbatim: time(position)))
-            HStack {
-                Text(verbatim: time(position))
-                Spacer(minLength: 8)
-                Text(verbatim: "−" + time(playback.duration - position))
-            }
-            .font(.subheadline.monospacedDigit()).foregroundColor(.white.opacity(0.88))
-            .lineLimit(1).minimumScaleFactor(0.72)
+            PlayerSeekControl()
             HStack(spacing: 14) {
                 skip(-1)
                 Button { playback.toggle() } label: {
@@ -2012,6 +2037,8 @@ private struct LocalMoviePane: View {
 
     @EnvironmentObject private var playback: Playback
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.playerLayout) private var playerLayout
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var expanded = false
     @State private var audioOnly = false
 
@@ -2020,8 +2047,10 @@ private struct LocalMoviePane: View {
             if expanded {
                 picture
                     .frame(width: bounds.size.width, height: bounds.size.height)
-                    .overlay(alignment: .topTrailing) {
+                    .overlay(alignment: .top) {
                         HStack(spacing: 8) {
+                            exitButton
+                            Spacer()
                             Button { playback.toggle() } label: {
                                 Image(systemName: playback.playing ? "pause.fill" : "play.fill")
                                     .frame(width: 46, height: 46)
@@ -2032,27 +2061,41 @@ private struct LocalMoviePane: View {
                         }
                         .padding(8)
                     }
+                    .overlay(alignment: .bottom) {
+                        PlayerSeekControl(showsTimes: false)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: 600)
+                            .background(Color.black.opacity(0.72), in: Capsule())
+                            .padding(8)
+                    }
             } else {
-                let wide = bounds.size.width >= 720 && bounds.size.width > bounds.size.height
-                    && !textSize.isAccessibilitySize
+                let metrics = PlayerLayoutMetrics(width: bounds.size.width, height: bounds.size.height,
+                                                  accessibilitySize: textSize.isAccessibilitySize,
+                                                  leftToRight: layoutDirection == .leftToRight)
+                let sideBySide = metrics.sideBySide && playerLayout != .lyricsFirst
+                let arrangement = sideBySide
+                    ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                    : AnyLayout(VStackLayout(alignment: .center, spacing: 18))
+                let size = playback.movieSize
+                let aspect = size.width / max(1, size.height)
                 ScrollView {
                     VStack(spacing: 18) {
                         header
-                        if wide {
-                            HStack(alignment: .top, spacing: 20) {
-                                viewport(height: max(200, bounds.size.height - 130))
-                                controls.frame(width: min(380, bounds.size.width * 0.44))
-                            }
-                        } else {
-                            let size = playback.movieSize
-                            let natural = (bounds.size.width - 36) * size.height / max(size.width, 1)
-                            viewport(height: max(156, min(natural, bounds.size.height * 0.47)))
-                            controls
+                        if playerLayout == .lyricsFirst && !metrics.controlsFirst {
+                            PlayerInlineLyrics(track: track, openLyrics: openLyrics)
+                        }
+                        // Keep the same media surface while changing its arrangement or height.
+                        arrangement {
+                            viewport(height: metrics.pictureHeight(for: playerLayout, aspect: aspect))
+                            controls.frame(maxWidth: sideBySide ? min(380, bounds.size.width * 0.44) : .infinity)
+                        }
+                        if playerLayout == .lyricsFirst && metrics.controlsFirst {
+                            PlayerInlineLyrics(track: track, openLyrics: openLyrics)
                         }
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
-                    .frame(maxWidth: wide ? 1160 : 700)
+                    .frame(maxWidth: sideBySide ? 1160 : 700)
                     .frame(maxWidth: .infinity)
                 }
             }
@@ -2064,14 +2107,19 @@ private struct LocalMoviePane: View {
         .accessibilityAction(.escape) {
             if expanded { expanded = false } else { close() }
         }
+        .modifier(PlayerLayoutMotion())
+    }
+
+    private var exitButton: some View {
+        Button(action: close) {
+            Image(systemName: "chevron.down").frame(width: 46, height: 46).modifier(PlayerFinish())
+        }
+        .accessibilityLabel(Text(backTitle))
     }
 
     private var header: some View {
         HStack(spacing: 12) {
-            Button(action: close) {
-                Image(systemName: "chevron.down").frame(width: 46, height: 46).modifier(PlayerFinish())
-            }
-            .accessibilityLabel(Text(backTitle))
+            exitButton
             Text(verbatim: playback.libraryTags(for: track).displayTitle(for: track))
                 .font(.headline).multilineTextAlignment(.center)
                 .lineLimit(textSize.isAccessibilitySize ? 4 : 2)

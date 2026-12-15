@@ -244,3 +244,16 @@
 "video.listen" = "音声のみで聴く";
 "video.expand" = "全画面で表示";
 "video.collapse" = "全画面表示を終了";
+
+"playerLayout.title" = "プレーヤーのレイアウト";
+"playerLayout.immersive" = "カバーに没入";
+"playerLayout.compact" = "コンパクト操作";
+"playerLayout.lyricsFirst" = "歌詞を優先";
+"playerLayout.immersiveDetail" = "アートワークや動画を大きく表示し、操作ボタンを下に配置します。";
+"playerLayout.compactDetail" = "アートワークや動画を小さくして、再生ボタンを操作しやすくします。";
+"playerLayout.lyricsDetail" = "保存した歌詞を優先して表示し、動画や再生ボタンはそのまま使えます。";
+"playerLayout.preview" = "プレーヤーで試す";
+"playerLayout.apply" = "レイアウトを適用";
+"playerLayout.reset" = "標準レイアウトに戻す";
+"playerLayout.previewTitle" = "レイアウトのプレビュー";
+"playerLayout.waitingLyrics" = "次の歌詞を待っています。";

@@ -302,6 +302,11 @@ jobs:
             rebuild/ios/EarHaven/InterfaceLanguage.swift \
             rebuild/ios/Tests/LanguagePreferenceSanity.swift -o "$RUNNER_TEMP/eh-language-sanity"
           "$RUNNER_TEMP/eh-language-sanity"
+      - name: Check built-in player layout persistence and preview selection
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/PlayerLayout.swift \
+            rebuild/ios/Tests/PlayerLayoutSanity.swift -o "$RUNNER_TEMP/eh-player-layout-sanity"
+          "$RUNNER_TEMP/eh-player-layout-sanity"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios

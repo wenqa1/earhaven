@@ -244,3 +244,16 @@
 "video.listen" = "只听声音";
 "video.expand" = "全屏观看";
 "video.collapse" = "退出全屏";
+
+"playerLayout.title" = "播放器布局";
+"playerLayout.immersive" = "沉浸封面";
+"playerLayout.compact" = "紧凑控件";
+"playerLayout.lyricsFirst" = "歌词优先";
+"playerLayout.immersiveDetail" = "展开封面或视频，控件放在下方。";
+"playerLayout.compactDetail" = "缩小封面或视频，把播放控件放近一些。";
+"playerLayout.lyricsDetail" = "优先显示已保存的歌词，仍保留画面和播放控件。";
+"playerLayout.preview" = "到播放器试用";
+"playerLayout.apply" = "应用布局";
+"playerLayout.reset" = "恢复默认布局";
+"playerLayout.previewTitle" = "布局预览";
+"playerLayout.waitingLyrics" = "等待下一句歌词。";

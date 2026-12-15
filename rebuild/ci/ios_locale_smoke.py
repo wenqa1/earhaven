@@ -46,7 +46,7 @@ def instrument(folder):
     # Observe the receiving sheet's locale and the root's pre-override fallback independently.
     replace("EarHavenApp.swift", [(".environmentObject(playback)",
         ".environmentObject(playback)\n                .onAppear { LocaleProbe.inherited = locale }")])
-    row = ".surface()\n                }\n                .frame(maxWidth: 580)"
+    row = ".pickerStyle(.menu)\n                    }\n                    .surface()"
     end = '.background(ThemeBackdrop())'
     replace("Appearance.swift", [
         ("struct AppearanceSheet: View {", r"""struct AppearanceSheet: View {

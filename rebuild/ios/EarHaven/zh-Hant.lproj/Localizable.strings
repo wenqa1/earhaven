@@ -244,3 +244,16 @@
 "video.listen" = "只聽聲音";
 "video.expand" = "全螢幕觀看";
 "video.collapse" = "離開全螢幕";
+
+"playerLayout.title" = "播放器版面";
+"playerLayout.immersive" = "沉浸封面";
+"playerLayout.compact" = "緊湊控制";
+"playerLayout.lyricsFirst" = "歌詞優先";
+"playerLayout.immersiveDetail" = "展開封面或影片，播放控制位於下方。";
+"playerLayout.compactDetail" = "縮小封面或影片，讓播放控制更容易操作。";
+"playerLayout.lyricsDetail" = "優先顯示已儲存的歌詞，仍保留影片畫面與播放控制。";
+"playerLayout.preview" = "在播放器試用";
+"playerLayout.apply" = "套用版面";
+"playerLayout.reset" = "回復預設版面";
+"playerLayout.previewTitle" = "版面預覽";
+"playerLayout.waitingLyrics" = "等待下一句歌詞。";

@@ -244,3 +244,16 @@
 "video.listen" = "Listen only";
 "video.expand" = "Expand video";
 "video.collapse" = "Exit full screen";
+
+"playerLayout.title" = "Player layout";
+"playerLayout.immersive" = "Immersive cover";
+"playerLayout.compact" = "Compact controls";
+"playerLayout.lyricsFirst" = "Lyrics first";
+"playerLayout.immersiveDetail" = "Full artwork or video with the controls below.";
+"playerLayout.compactDetail" = "Keep playback controls within reach with a smaller cover or video.";
+"playerLayout.lyricsDetail" = "Lead with saved lyrics without hiding video or playback controls.";
+"playerLayout.preview" = "Try on the player";
+"playerLayout.apply" = "Apply layout";
+"playerLayout.reset" = "Restore default layout";
+"playerLayout.previewTitle" = "Layout preview";
+"playerLayout.waitingLyrics" = "Waiting for the next lyric cue.";

@@ -51,6 +51,8 @@
                 812345670000000000000024,
                 812345670000000000000025,
                 8123456700000000000000E0,
+                8123456700000000000000F0,
+                8123456700000000000000F2,
                 812345670000000000000030, 812345670000000000000090,
                 812345670000000000000035,
                 812345670000000000000036,
@@ -120,6 +122,8 @@
                 812345670000000000000044,
                 812345670000000000000045,
                 8123456700000000000000E1,
+                8123456700000000000000F1,
+                8123456700000000000000F3,
                 812345670000000000000050, 812345670000000000000091,
                 812345670000000000000051,
                 812345670000000000000052,
@@ -259,6 +263,10 @@
         812345670000000000000024 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningRoom.swift; sourceTree = "<group>"; };
         8123456700000000000000E0 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceLanguage.swift; sourceTree = "<group>"; };
         8123456700000000000000E1 = { isa = PBXBuildFile; fileRef = 8123456700000000000000E0; };
+        8123456700000000000000F0 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayout.swift; sourceTree = "<group>"; };
+        8123456700000000000000F1 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F0; };
+        8123456700000000000000F2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayoutViews.swift; sourceTree = "<group>"; };
+        8123456700000000000000F3 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F2; };
         812345670000000000000025 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
         812345670000000000000030 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaIdentity.swift; sourceTree = "<group>"; };
         812345670000000000000090 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportBatch.swift; sourceTree = "<group>"; };

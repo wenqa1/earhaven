@@ -83,6 +83,10 @@ struct GlassOptions: DynamicProperty {
 }
 
 struct AppearanceSheet: View {
+    let playerLayout: PlayerLayout
+    let applyPlayerLayout: (PlayerLayout) -> Void
+    let previewPlayerLayout: ((PlayerLayout) -> Void)?
+
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -90,6 +94,13 @@ struct AppearanceSheet: View {
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @AppStorage("appearance.language") private var language: InterfaceLanguage = .system
     private var glass = GlassOptions()
+
+    init(playerLayout: PlayerLayout, applyPlayerLayout: @escaping (PlayerLayout) -> Void,
+         previewPlayerLayout: ((PlayerLayout) -> Void)?) {
+        self.playerLayout = playerLayout
+        self.applyPlayerLayout = applyPlayerLayout
+        self.previewPlayerLayout = previewPlayerLayout
+    }
 
     var body: some View {
         NavigationStack {
@@ -129,6 +140,9 @@ struct AppearanceSheet: View {
                         .pickerStyle(.menu)
                     }
                     .surface()
+
+                    PlayerLayoutSettingsSection(applied: playerLayout, apply: applyPlayerLayout,
+                                                previewOnPlayer: previewPlayerLayout)
                 }
                 .frame(maxWidth: 580)
                 .padding(18)
