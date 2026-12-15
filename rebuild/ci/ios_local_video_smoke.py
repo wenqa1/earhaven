@@ -2,16 +2,22 @@
 """Opt-in native smoke for a GitHub-hosted macOS runner with Xcode + FFmpeg/libx264.
 
     python3 -B rebuild/ci/ios_local_video_smoke.py "$RUNNER_TEMP/ios-local-video"
+    python3 -B rebuild/ci/ios_local_video_smoke.py --ios-18-baseline "$RUNNER_TEMP/ios-video-18"
+
+The opt-in baseline uses Xcode 16.4 and an idle, runner-provisioned iOS 18.5
+iPhone Pro Max. It does not create or fall back to a different simulator.
 
 Builds a temporary Debug simulator copy only, never the distribution app. UI state
 transitions use SwiftUI bindings, not user taps. Does not exercise the Files picker,
 physical audio output, app switcher/lock-screen privacy, interruptions or route changes.
 Only the six approved synthetic views and stage.txt are evidence; never upload scratch.
 """
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -20,6 +26,7 @@ import time
 import uuid
 
 from check_video_fixtures import CYAN, ORANGE, check_inputs, decode, require
+from ios_locale_smoke import BASELINE_RUNTIME, boot_phone, mark, require_clean_app, shutdown
 from video_fixtures import make_video_fixtures
 
 HERE = Path(__file__).resolve().parent
@@ -172,7 +179,34 @@ def observe(device, data, output, scratch):
             raise RuntimeError("visible frame did not match marker")
 
 
-def run(scratch, output):
+@contextmanager
+def preflight_ios_18_phone(output):
+    """Reuse the same empty runner simulator for preflight, build, and capture."""
+    device = boot_phone(output, exact_runtime=BASELINE_RUNTIME)
+    try:
+        mark(output, "verify-clean-ios-18-5-simulator")
+        try:
+            require_clean_app(device, timeout=30)
+        except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException,
+                subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            mark(output, "fail-ios-18-5-clean-preflight")
+            raise
+        print("iOS 18.5 clean preflight passed; building the disposable video probe.", flush=True)
+        yield device
+    finally:
+        if not shutdown(device):
+            print("Simulator shutdown could not be confirmed after baseline capture.", flush=True)
+
+
+def run(scratch, output, *, ios_18_baseline=False):
+    if ios_18_baseline:
+        with preflight_ios_18_phone(output) as device:
+            prove(scratch, output, existing_phone=device)
+    else:
+        prove(scratch, output)
+
+
+def prove(scratch, output, *, existing_phone=None):
     (output / "stage.txt").write_text("verify-synthetic-inputs\n", encoding="utf-8")
     sys.path.insert(0, str(HERE.parent / "qa"))
     from make_fixtures import tone
@@ -191,13 +225,17 @@ def run(scratch, output):
                     "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
                    cwd=project, check=True, timeout=420)
     app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
-    device = str(uuid.UUID(phone())).upper()
+    device = existing_phone if existing_phone is not None else str(uuid.UUID(phone())).upper()
+    installed = False
     try:
-        (output / "stage.txt").write_text("boot-new-simulator\n", encoding="utf-8")
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=180)
-        sim("install", device, app)
-        data = Path(sim("get_app_container", device, APP_ID, "data"))
+        if existing_phone is None:
+            (output / "stage.txt").write_text("boot-new-simulator\n", encoding="utf-8")
+            sim("boot", device)
+            sim("bootstatus", device, "-b", timeout=180)
+        mark(output, "install-disposable-video-probe")
+        sim("install", device, app, timeout=45)
+        installed = True
+        data = Path(sim("get_app_container", device, APP_ID, "data", timeout=20))
         require(data.is_absolute() and data.is_dir(), "missing disposable app container")
         for name in hashes:
             shutil.copyfile(scratch / name, data / "tmp" / name)
@@ -212,22 +250,44 @@ def run(scratch, output):
             else:
                 require(hashlib.sha256((library / name).read_bytes()).hexdigest() == digest, "copy changed")
         (output / "stage.txt").write_text(
-            "pass: instrumented Simulator; import-idle samples, silent rejection, frame cut, seek, "
+            ("pass: iOS 18.5 baseline; " if existing_phone is not None else "pass: instrumented Simulator; ")
+            + "import-idle samples, silent rejection, frame cut, seek, "
             "expanded viewport, listen-only, same item/queue, WAV and bytes; "
             "not taps, Files, audible output or hardware.\n",
             encoding="utf-8")
     finally:
-        # Only the simulator created by this invocation. Never select existing devices.
-        subprocess.run(["xcrun", "simctl", "shutdown", device], check=False, timeout=45)
-        sim("delete", device)
+        if existing_phone is None:
+            # Delete only the new simulator created by this invocation.
+            subprocess.run(["xcrun", "simctl", "shutdown", device], check=False, timeout=45)
+            sim("delete", device)
+        elif installed:
+            # Never delete a runner-provisioned device; the outer preflight shuts it down.
+            try:
+                sim("uninstall", device, APP_ID, timeout=25)
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Could not uninstall the temporary simulator video probe.", flush=True)
+
+
+def main(argv):
+    baseline = len(argv) == 2 and argv[0] == "--ios-18-baseline"
+    require((len(argv) == 1 or baseline) and sys.platform == "darwin"
+            and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "requires disposable hosted macOS: [--ios-18-baseline] output")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    output = Path(argv[-1]).resolve()
+    require(output.parent == temp, "use a new directory immediately under RUNNER_TEMP")
+    output.mkdir(exist_ok=False)
+    if baseline:
+        mark(output, "verify-arm64-xcode-16-4-sdk-18-5")
+        xcode = subprocess.check_output(["xcodebuild", "-version"], text=True, timeout=30)
+        sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+                                      text=True, timeout=30)
+        require(os.uname().machine == "arm64" and xcode.splitlines()[:1] == ["Xcode 16.4"]
+                and sdk.strip() == "18.5", "baseline requires arm64, Xcode 16.4 and the iOS 18.5 simulator SDK")
+    with tempfile.TemporaryDirectory(prefix="earhaven-video-", dir=temp) as tmp:
+        run(Path(tmp), output, ios_18_baseline=baseline)
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
-            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "requires disposable hosted macOS")
-    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
-    out = Path(sys.argv[1]).resolve()
-    require(out.parent == temp, "use a new directory immediately under RUNNER_TEMP")
-    out.mkdir(exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="earhaven-video-", dir=temp) as tmp:
-        run(Path(tmp), out)
+    main(sys.argv[1:])

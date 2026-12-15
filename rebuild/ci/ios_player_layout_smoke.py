@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Three actual SwiftUI audio layouts from one clean hosted iOS 18.5 simulator.
+
+The disposable Debug app exposes the real setting/action closures, mounted views,
+and the owned AVPlayer. This is not taps, screen-reader navigation, audible
+output, video layout coverage, iPad, or iOS 26 evidence.
+"""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
+                              require_clean_app, shutdown, sim, write_continuity_fixture)
+
+HERE = Path(__file__).resolve().parent
+TRACKS = ("夜灯来信.wav", "暮潮余响.wav")
+LRC = "QA-Layouts.lrc"
+SHOTS = ("01-immersive", "02-compact", "03-lyrics-first")
+STEPS = {"cold", "import", "attach-lyrics", "start", "immersive", "preview-cancel", "preview-exit",
+         "compact", "lyrics-first", "reset"}
+REASONS = {"ack", "startup", "state", "import", "lyrics", "playing", "identity", "paused",
+           "render", "settings", "preference", "operation"}
+WIDTH, HEIGHT = 72, 156
+
+
+def instrument(folder):
+    """Patch anchors only in the temporary project; fail if production shapes drift."""
+    def edit(name, edits, appendix=""):
+        p = folder / name
+        source = p.read_text(encoding="utf-8")
+        for before, after in edits:
+            require(source.count(before) == 1, "layout proof anchor drift: " + name)
+            source = source.replace(before, after)
+        p.write_text(source + appendix, encoding="utf-8")
+
+    def mods(anchor, lines):
+        whitespace = anchor[:len(anchor) - len(anchor.lstrip())]
+        return (anchor + "\n" + whitespace + "#if DEBUG && targetEnvironment(simulator)\n" +
+                "\n".join(whitespace + line for line in lines.splitlines()) +
+                "\n" + whitespace + "#endif")
+
+    root = "        .onChange(of: playback.canEditLibrary) { allowed in"
+    audio_tail = "        .modifier(PlayerLayoutMotion())\n        .task(id: track) {"
+    full_cover = "                        CoverBackdrop(artwork: info.artwork)"
+    compact_cover = "                                PlayerCover(track: track).frame(width: 64, height: 64).accessibilityHidden(true)"
+    edit("ListeningRoom.swift", [
+        (root, """        #if DEBUG && targetEnvironment(simulator)
+        .task {
+            await PlayerLayoutProbe.run(playback, host: .init(
+                state: { .init(applied: appliedLayout, pending: layoutPreview.candidate,
+                               playerVisible: playerVisible, settingsVisible: showingAppearance) },
+                openPlayer: { page = .playing },
+                openSettings: { showingAppearance = true },
+                closeSettings: { showingAppearance = false }))
+        }
+        #endif
+""" + root),
+        (audio_tail, mods("        .modifier(PlayerLayoutMotion())",
+                         """.onAppear { PlayerLayoutProbe.noteAudio(track, playerLayout, close: close) }
+.onChange(of: playerLayout) { PlayerLayoutProbe.noteAudio(track, $0, close: close) }
+.onDisappear { PlayerLayoutProbe.removeAudio(track) }""")
+         + "\n        .task(id: track) {"),
+        (full_cover, mods(full_cover, """.onAppear { PlayerLayoutProbe.noteArt(track, layout: .immersive, visible: true) }
+.onDisappear { PlayerLayoutProbe.noteArt(track, layout: .immersive, visible: false) }""")),
+        (compact_cover, mods(compact_cover, """.onAppear { PlayerLayoutProbe.noteArt(track, layout: .compact, visible: true) }
+.onDisappear { PlayerLayoutProbe.noteArt(track, layout: .compact, visible: false) }""")),
+    ], "\n" + (HERE / "ios_player_layout_probe.swift").read_text(encoding="utf-8"))
+
+    layout_control = """                    PlayerLayoutSettingsSection(applied: playerLayout, apply: applyPlayerLayout,
+                                                previewOnPlayer: previewPlayerLayout)"""
+    scroller = "        NavigationStack {\n            ScrollView {"
+    backdrop = "            .background(ThemeBackdrop())"
+    edit("Appearance.swift", [
+        (scroller, "        NavigationStack {\n            ScrollViewReader { layoutScroll in\n            ScrollView {"),
+        (layout_control, mods(layout_control, '.id("qa-native-layout-settings")')),
+        (backdrop, """            #if DEBUG && targetEnvironment(simulator)
+            .task {
+                guard PlayerLayoutProbe.enabled else { return }
+                await Task.yield()
+                layoutScroll.scrollTo("qa-native-layout-settings", anchor: .bottom)
+            }
+            #endif
+            }
+""" + backdrop),
+    ])
+    picker = '            .accessibilityIdentifier("playerLayout.picker")'
+    state = "    private var selection: PlayerLayout { draft ?? applied }"
+    selection = """            Picker("playerLayout.title", selection: Binding(
+                get: { selection }, set: { draft = $0 }
+            )) {"""
+    menu_button = "    private func layoutButton("
+    action = "        .accessibilityIdentifier(id)"
+    banner = '        .accessibilityIdentifier("playerLayout.livePreview")'
+    cue = '                    Text(verbatim: lines.prefix(3).joined(separator: "\\n"))'
+    edit("PlayerLayoutViews.swift", [
+        (state, state + """
+    private var layoutBinding: Binding<PlayerLayout> {
+        Binding(get: { selection }, set: { draft = $0 })
+    }"""),
+        (selection, '            Picker("playerLayout.title", selection: layoutBinding) {'),
+        (picker, mods(picker, """.onAppear { PlayerLayoutProbe.notePicker(layoutBinding) }
+.onDisappear { PlayerLayoutProbe.notePicker(nil) }""")),
+        (menu_button, "    @MainActor\n" + menu_button),
+        (action, mods(action, """.onAppear { PlayerLayoutProbe.noteButton(id, action) }
+.onDisappear { PlayerLayoutProbe.noteButton(id, nil) }""")),
+        (banner, mods(banner, """.onAppear { PlayerLayoutProbe.noteBanner(layout, apply: apply, cancel: cancel) }
+.onChange(of: layout) { PlayerLayoutProbe.noteBanner($0, apply: apply, cancel: cancel) }
+.onDisappear { PlayerLayoutProbe.removeBanner(layout) }""")),
+        (cue, mods(cue, """.onAppear { PlayerLayoutProbe.noteLyric(track, lines.first, visible: true) }
+.onChange(of: lines.first) { PlayerLayoutProbe.noteLyric(track, $0, visible: true) }
+.onDisappear { PlayerLayoutProbe.noteLyric(track, lines.first, visible: false) }""")),
+    ])
+    with (folder / "Playback.swift").open("a", encoding="utf-8") as output:
+        output.write("""
+#if DEBUG && targetEnvironment(simulator)
+extension Playback {
+    var qaLayoutPlayer: AVPlayer { player }
+    var qaLayoutQueue: [URL] { queue.snapshot }
+    var qaLayoutRequested: Bool { requestedPlayback }
+}
+#endif
+""")
+
+
+def paeth(a, b, c):
+    guess = a + b - c
+    da, db, dc = abs(guess - a), abs(guess - b), abs(guess - c)
+    if da <= db and da <= dc:
+        return a
+    return b if db <= dc else c
+
+
+def thumbnail(path):
+    """Bounded decoder for simctl's standard non-interlaced 8-bit RGB/RGBA PNG."""
+    require(32 < path.stat().st_size <= 16 * 1024 * 1024, "unexpected PNG size")
+    data = path.read_bytes()
+    require(data[:8] == b"\x89PNG\r\n\x1a\n", "unexpected PNG signature")
+    offset, frame, idat = 8, None, bytearray()
+    finished = False
+    while offset + 12 <= len(data):
+        size, tag = struct.unpack_from(">I4s", data, offset)
+        end = offset + 8 + size
+        require(end + 4 <= len(data), "short PNG chunk")
+        chunk = data[offset + 8:end]
+        actual = zlib.crc32(chunk, zlib.crc32(tag))
+        require(actual == struct.unpack_from(">I", data, end)[0], "invalid PNG CRC")
+        offset = end + 4
+        if tag == b"IHDR":
+            require(frame is None and size == 13, "unexpected PNG header")
+            frame = struct.unpack(">IIBBBBB", chunk)
+        elif tag == b"IDAT":
+            idat.extend(chunk)
+        elif tag == b"IEND":
+            finished = size == 0 and offset == len(data)
+            break
+    require(frame is not None and finished and len(idat) > 0, "incomplete PNG")
+    width, height, bits, mode, compression, filters, interlace = frame
+    require(320 <= width <= 1800 and 640 <= height <= 4200 and 1.90 < height / width < 2.40 and
+            bits == 8 and mode in (2, 6) and not (compression or filters or interlace), "not a supported portrait PNG")
+    depth = 3 if mode == 2 else 4
+    stride = width * depth
+    size = height * (stride + 1)
+    decoder = zlib.decompressobj()
+    pixels = decoder.decompress(idat, size + 1)
+    require(len(pixels) == size and decoder.eof and not decoder.unused_data, "wrong PNG decoded size")
+    px = [int((x + 0.5) * width / WIDTH) * depth for x in range(WIDTH)]
+    py = {int((y + 0.5) * height / HEIGHT) for y in range(HEIGHT)}
+    previous = bytearray(stride)
+    small = bytearray()
+    for y in range(height):
+        start = y * (stride + 1)
+        mode = pixels[start]
+        row = bytearray(pixels[start + 1:start + 1 + stride])
+        if mode == 1:
+            for x in range(depth, stride):
+                row[x] = (row[x] + row[x - depth]) & 255
+        elif mode == 2:
+            for x in range(stride):
+                row[x] = (row[x] + previous[x]) & 255
+        elif mode in (3, 4):
+            for x in range(stride):
+                left = row[x - depth] if x >= depth else 0
+                corner = previous[x - depth] if x >= depth else 0
+                hint = (left + previous[x]) // 2 if mode == 3 else paeth(left, previous[x], corner)
+                row[x] = (row[x] + hint) & 255
+        else:
+            require(mode == 0, "unknown PNG row filter")
+        if y in py:
+            small.extend((2 * row[x] + 5 * row[x + 1] + row[x + 2]) // 8 for x in px)
+        previous = row
+    return bytes(small)
+
+
+def has_content(frame):
+    # Exclude the OS status area, home indicator and most peripheral glow. An
+    # actual player has both tonal range and sharp interior text/control edges.
+    main = frame[16 * WIDTH:137 * WIDTH]
+    if len(main) != 121 * WIDTH or max(main) - min(main) < 72:
+        return False
+    return sum(abs(frame[y * WIDTH + x] - frame[y * WIDTH + x + 1]) >= 34
+               for y in range(18, 137) for x in range(5, WIDTH - 6)) >= 20
+
+
+def distinct(frame, earlier):
+    # Compare the player body, not clock or home indicator. The mounted native
+    # layout/cover/cue checks are the semantic evidence; this rejects stale PNGs.
+    first, end = 19 * WIDTH, 112 * WIDTH
+    return sum(abs(a - b) >= 25 for a, b in zip(frame[first:end], earlier[first:end])) >= (end - first) * 0.035
+
+
+def observe(device, data, output, scratch):
+    marker = data / "tmp" / "qa-layout-stage"
+    total_deadline = time.monotonic() + 300
+    seen = []
+    for label in (*SHOTS, "pass"):
+        mark(output, "waiting-" + label)
+        deadline = min(total_deadline, time.monotonic() + 100)
+        while time.monotonic() < deadline:
+            value = marker.read_text(encoding="utf-8") if marker.is_file() else ""
+            if value.startswith("fail-"):
+                step, sep, reason = value[5:].partition(":")
+                require(sep and step in STEPS and reason in REASONS, "invalid native layout failure marker")
+                mark(output, value)
+                raise RuntimeError("native layout transition failed: " + value)
+            if value == label:
+                break
+            time.sleep(0.2)
+        else:
+            mark(output, "fail-wait-" + label)
+            raise RuntimeError("missing layout marker: " + label)
+        if label == "pass":
+            return
+
+        png = scratch / (label + ".png")
+        mark(output, "capture-" + label)
+        remaining = total_deadline - time.monotonic()
+        require(remaining > 0, "layout capture exceeded budget")
+        sim("io", device, "screenshot", png, timeout=min(28, remaining))
+        frame = thumbnail(png)
+        if not has_content(frame) or any(not distinct(frame, old) for old in seen):
+            mark(output, "fail-visible-" + label)
+            raise RuntimeError("native frame is blank or resembles an earlier layout")
+        seen.append(frame)
+        shutil.copyfile(png, output / png.name)
+        (data / "tmp" / ("qa-layout-ack-" + label)).touch(exist_ok=False)
+
+
+def make_inputs(scratch):
+    write_continuity_fixture(scratch, scratch / TRACKS[0])
+    from make_fixtures import tone
+    tone(scratch / TRACKS[1], 440, 8)
+    (scratch / LRC).write_text("[00:00.00]潮声停在窗外\n[00:03.00]灯影落入深蓝\n", encoding="utf-8")
+    return {name: hashlib.sha256((scratch / name).read_bytes()).hexdigest() for name in (*TRACKS, LRC)}
+
+
+def run(scratch, output):
+    # Standalone earlier-OS lane, builds only after the same clean simulator can
+    # report its installed apps. No release target can see the QA sidecar.
+    device = boot_phone(output, exact_runtime=BASELINE_RUNTIME)
+    installed = False
+    try:
+        mark(output, "verify-clean-simulator-container")
+        require_clean_app(device, timeout=30)
+        mark(output, "verify-instrumented-build")
+        project = scratch / "ios"
+        shutil.copytree(HERE.parent / "ios", project)
+        instrument(project / "EarHaven")
+        build = scratch / "derived"
+        subprocess.run(["xcodebuild", "-quiet", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
+                        "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+                        "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
+                       cwd=project, check=True, timeout=420)
+        mark(output, "install-simulator-app")
+        app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
+        sim("install", device, app, timeout=45)
+        installed = True
+        data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=20))
+        require(data.is_absolute() and (data / "tmp").is_dir(), "missing disposable app container")
+        hashes = make_inputs(scratch)
+        for name in hashes:
+            shutil.copyfile(scratch / name, data / "tmp" / name)
+        sim("ui", device, "content_size", "large", timeout=30)
+        sim("launch", device, BUNDLE, "--qa-player-layout", "-AppleLanguages", '("zh-Hans")',
+            "-AppleLocale", "zh_CN", timeout=30)
+        observe(device, data, output, scratch)
+
+        mark(output, "verify-original-and-copy-bytes")
+        library = data / "Library/Application Support/Audio"
+        for name, digest in hashes.items():
+            require(hashlib.sha256((data / "tmp" / name).read_bytes()).hexdigest() == digest,
+                    "original fixture changed")
+            if name in TRACKS:
+                require(hashlib.sha256((library / name).read_bytes()).hexdigest() == digest,
+                        "managed audio copy changed")
+        mark(output, "pass: iOS 18.5 baseline; three applied native audio layouts, private LRC cue changes, "
+                     "preview cancel/exit/commit, reset, stable AVPlayer item and queue, no autoplay; "
+                     "not taps, screen readers, audible output, MP4 or hardware.")
+    finally:
+        if installed:
+            try:
+                sim("uninstall", device, BUNDLE, timeout=25)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Could not uninstall the temporary layout proof app.", flush=True)
+        if not shutdown(device):
+            print("Could not confirm simulator shutdown.", flush=True)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 2 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("DEVELOPER_DIR") == "/Applications/Xcode_16.4.app/Contents/Developer",
+            "requires dedicated hosted iOS 18.5 lane")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    out = Path(sys.argv[1]).resolve()
+    require(out.parent == temp, "use a new output directory immediately under RUNNER_TEMP")
+    out.mkdir(exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="earhaven-layout-", dir=temp) as work:
+        run(Path(work), out)
