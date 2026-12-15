@@ -1,4 +1,5 @@
 name: EarHaven editorial visuals (iOS 18.5)
+run-name: ${{ contains(github.event.head_commit.message, '[ios-audio-calibration-26]') && 'EarHaven native WAV calibration (iOS 26.5; not video)' || 'EarHaven editorial visuals (iOS 18.5)' }}
 
 on:
   push:
@@ -77,4 +78,31 @@ jobs:
             ${{ runner.temp }}/earhaven-editorial-visual/ocr-failure-diagnostic/failed-native-frame.png
             ${{ runner.temp }}/earhaven-editorial-visual/ocr-failure-diagnostic/receipt.json
           if-no-files-found: error
+          retention-days: 2
+
+  wav-calibration-26:
+    if: ${{ contains(github.event.head_commit.message, '[ios-audio-calibration-26]') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Capture the iOS 26.5 native WAV calibration (not video evidence)
+        shell: bash
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          python3 -B rebuild/ci/ios_editorial_visual_smoke.py "$RUNNER_TEMP/earhaven-audio-calibration-26" --wav-calibration-26
+      - name: Save only original synthetic calibration pixels and receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-qa-wav-calibration-ios-26-5-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/earhaven-audio-calibration-26/stage.txt
+            ${{ runner.temp }}/earhaven-audio-calibration-26/qa-audio-native.png
+            ${{ runner.temp }}/earhaven-audio-calibration-26/qa-audio-ocr-unconfirmed.png
+            ${{ runner.temp }}/earhaven-audio-calibration-26/calibration.json
+          if-no-files-found: warn
           retention-days: 2

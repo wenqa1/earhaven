@@ -1,10 +1,12 @@
 #if DEBUG && targetEnvironment(simulator)
+import AVFoundation
 import Combine
 
 /// App-side measurements only. The host independently checks the recorded PNG pixels.
 @MainActor
 enum EditorialVisualProbe {
-    static let title = "Night Rain over Cedar Woods and an Open Window"
+    static let calibration = ProcessInfo.processInfo.arguments.contains("--qa-audio-calibration-26")
+    static let title = calibration ? "QA-Audio" : "Night Rain over Cedar Woods and an Open Window"
     static let fileName = title + ".wav"
     static let tmp = FileManager.default.temporaryDirectory
     static let stageFile = tmp.appendingPathComponent("qa-editorial-stage")
@@ -23,6 +25,7 @@ enum EditorialVisualProbe {
     struct Host {
         let currentRoute: () -> String
         let openPausedPlayer: () -> Void
+        let usesSimplifiedChinese: () -> Bool
     }
 
     struct Frame: Codable {
@@ -98,8 +101,10 @@ enum EditorialVisualProbe {
             try await wait("host-ready", ticks: 1050) { signal("ready", ticket) }
             try await wait("startup") { !playback.loading && playback.canEditLibrary &&
                 UIApplication.shared.applicationState == .active && host.currentRoute() == "home" }
-            guard UIDevice.current.systemVersion == "18.5", playback.tracks.isEmpty,
+            let runtime = calibration ? "26.5" : "18.5"
+            guard UIDevice.current.systemVersion == runtime, playback.tracks.isEmpty,
                   playback.current == nil, quiet() else { throw Failure(reason: "clean-home") }
+            if calibration, !host.usesSimplifiedChinese() { throw Failure(reason: "calibration-locale") }
 
             let original = tmp.appendingPathComponent(fileName)
             playback.beginImport([original])
@@ -110,9 +115,11 @@ enum EditorialVisualProbe {
                   track.lastPathComponent == fileName else { throw Failure(reason: "one-real-import") }
             playback.dismissImportResult()
 
-            try await wait("home-mount") { host.currentRoute() == "home" && homeRoles.allSatisfy { views(for: $0).count == 1 } }
-            try await capture("01-home", roles: homeRoles, ticket: ticket) {
-                host.currentRoute() == "home" && playback.current == nil && quiet()
+            if !calibration {
+                try await wait("home-mount") { host.currentRoute() == "home" && homeRoles.allSatisfy { views(for: $0).count == 1 } }
+                try await capture("01-home", roles: homeRoles, ticket: ticket) {
+                    host.currentRoute() == "home" && playback.current == nil && quiet()
+                }
             }
 
             guard playback.editorialVisualPark(track), let item = playback.editorialVisualItem else {
@@ -124,6 +131,21 @@ enum EditorialVisualProbe {
             func samePausedItem() -> Bool {
                 quiet() && playback.current == track && playback.editorialVisualItem === item &&
                     playback.editorialVisualQueue == [track] && playback.hasPausedLyricPosition(4)
+            }
+            if calibration {
+                let roles = playerRoles + ["player.mediaFormat"]
+                func calibrationState() -> Bool {
+                    host.currentRoute() == "immersive" && host.usesSimplifiedChinese() &&
+                        UIApplication.shared.applicationState == .active && samePausedItem() &&
+                        playback.editorialVisualNoMovie &&
+                        (item.asset as? AVURLAsset)?.url.standardizedFileURL == track.standardizedFileURL
+                }
+                try await wait("calibration-mount") {
+                    calibrationState() && roles.allSatisfy { views(for: $0).count == 1 }
+                }
+                try await capture("qa-audio", roles: roles, ticket: ticket, stillExpected: calibrationState)
+                try write("pass", ticket) // App-state acknowledgement, not a video proof.
+                return
             }
             try await wait("immersive-mount") { host.currentRoute() == "immersive" && samePausedItem() &&
                 playerRoles.allSatisfy { views(for: $0).count == 1 } }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent iOS 18.5 editorial redesign gate: real app frames, not a mockup."""
+"""Native editorial evidence and separate iOS 26.5 synthetic WAV calibration."""
 from collections import deque
 import hashlib
 import json
@@ -28,17 +28,22 @@ SHOTS = {
 }
 TEXT = {"home.featuredTitle", "home.primaryAction", "player.immersiveTitle"}
 TITLES = {"home.featuredTitle", "player.immersiveTitle"}
+FORMAT_ROLE = "player.mediaFormat"
+CAL_FRAME = "qa-audio"
+CAL_FIXTURE = "QA-Audio.wav"
+CAL_RUNTIME, CAL_MODEL = "26-5", "iPhone 17 Pro Max"
+CAL_TEXT = {"player.immersiveTitle": "QA-Audio", FORMAT_ROLE: "WAV"}
 SRGB = tuple(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
              for v in (i / 255 for i in range(256)))
 
 
-def instrument(root):
+def instrument(root, *, calibration=False):
     """Exact selectors on product views; only temporary Debug Swift gets altered."""
     source = root / "ListeningRoom.swift"
     body = source.read_text(encoding="utf-8")
     anchor = "    var body: some View {\n        presentedContent\n    }"
     require(body.count(anchor) == 1, "editorial visual root anchor drift")
-    replacement = '''    var body: some View {
+    replacement = '''__CAL_LOCALE__    var body: some View {
         #if DEBUG && targetEnvironment(simulator)
         presentedContent.task { await editorialVisualRun() }
         #else
@@ -53,10 +58,21 @@ def instrument(root):
             if playerVisible && layoutPreview.effective(applied: appliedLayout) == .immersive &&
                 playback.movieSize == .zero { return "immersive" }
             return "other"
-        }, openPausedPlayer: { page = .playing })
+        }, openPausedPlayer: { page = .playing }, usesSimplifiedChinese: { __CAL_CHINESE__ })
         await EditorialVisualProbe.run(playback, host: host)
     }
     #endif'''
+    locale = r'    @Environment(\.locale) private var qaEditorialLocale' + "\n\n" if calibration else ""
+    is_chinese = "qaEditorialLocale.identifier.replacingOccurrences(of: \"_\", with: \"-\").lowercased() == \"zh-hans\""
+    replacement = replacement.replace("__CAL_LOCALE__", locale).replace(
+        "__CAL_CHINESE__", is_chinese if calibration else "false")
+    if calibration:
+        format_anchor = '                        Text(verbatim: track.pathExtension.uppercased()).tracking(1.5)'
+        require(body.count(format_anchor) == 1, "ordinary WAV media-format view drift")
+        body = body.replace(format_anchor, format_anchor + '''
+                            #if DEBUG && targetEnvironment(simulator)
+                            .background { EditorialVisualBounds(role: "player.mediaFormat") }
+                            #endif''')
     source.write_text(body.replace(anchor, replacement) + "\n" +
                       (HERE / "ios_editorial_visual_probe.swift").read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -86,6 +102,7 @@ def instrument(root):
 extension Playback {
     var editorialVisualItem: AVPlayerItem? { player.currentItem }
     var editorialVisualQueue: [URL] { queue.snapshot }
+    var editorialVisualNoMovie: Bool { movieSize == .zero && movieLayer == nil }
 
     var editorialVisualQuiet: Bool {
         !requestedPlayback && !playing && !remoteEnabled && remoteRate == 0 &&
@@ -196,11 +213,11 @@ def build_vision(work, out):
     return vision
 
 
-def build(work, out):
+def build(work, out, *, calibration=False):
     project, derived = work / "ios", work / "derived"
     mark(out, "instrument-editorial-debug")
     shutil.copytree(HERE.parent / "ios", project)
-    instrument(project / "EarHaven")
+    instrument(project / "EarHaven", calibration=calibration)
     cmd = ["xcodebuild", "-hideShellScriptEnvironment", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
            "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator", "-jobs", "2",
            "-derivedDataPath", str(derived), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"]
@@ -240,8 +257,9 @@ def signal(path, ticket):
 
 def geometry(temporary, label, ticket):
     receipt = json.loads(bounded(temporary / ("qa-editorial-" + label + ".json"), 4096))
+    roles = SHOTS["02-immersive"] + (FORMAT_ROLE,) if label == CAL_FRAME else SHOTS[label]
     require(receipt["ticket"] == ticket and receipt["frame"] == label and
-            set(receipt["roles"]) == set(SHOTS[label]), "wrong editorial frame/role receipt")
+            set(receipt["roles"]) == set(roles), "wrong editorial frame/role receipt")
     rects, dimensions = {}, None
     for role, item in receipt["roles"].items():
         x, y, width, height, scale, screen_w, screen_h = (item[key] for key in
@@ -251,7 +269,7 @@ def geometry(temporary, label, ticket):
         require(2 <= scale <= 3 and 350 <= screen_w <= 480 and 650 <= screen_h <= 1050 and
                 0 < width and 0 < height and -1 <= x and -1 <= y and
                 x + width <= screen_w + 1 and y + height <= screen_h + 1, "clipped or nonportrait editorial element")
-        if role not in TITLES:
+        if role not in TITLES and role != FORMAT_ROLE:
             require(width >= 44 and height >= 44, "editorial touch geometry smaller than 44pt: " + role)
         dims = (round(screen_w * scale), round(screen_h * scale))
         require(dimensions is None or dimensions == dims, "editorial elements from different windows")
@@ -259,10 +277,13 @@ def geometry(temporary, label, ticket):
         rects[role] = (max(0, math.floor(x * scale)), max(0, math.floor(y * scale)),
                        min(dims[0], math.ceil((x + width) * scale)),
                        min(dims[1], math.ceil((y + height) * scale)))
-    if label == "02-immersive":
-        controls = [rects[r] for r in SHOTS[label] if r not in TITLES]
+    if label in ("02-immersive", CAL_FRAME):
+        controls = [rects[r] for r in SHOTS["02-immersive"] if r not in TITLES]
         require(all(min(a[2], b[2]) <= max(a[0], b[0]) or min(a[3], b[3]) <= max(a[1], b[1])
                     for i, a in enumerate(controls) for b in controls[:i]), "overlapping immersive controls")
+    if label == CAL_FRAME:
+        title, chip = (rects[role] for role in CAL_TEXT)
+        require(chip[3] <= title[1], "overlapping WAV format and title crops")
     return dimensions, rects
 
 
@@ -305,8 +326,15 @@ def half_open_ink(edges, element, dimensions, role, index):
     return pixels
 
 
-def text_areas(vision, png, dimensions, rects, work):
-    data = {role: [x, y, x2 - x, y2 - y] for role, (x, y, x2, y2) in rects.items() if role in TEXT}
+def calibration_text_matches(role, text):
+    if role == FORMAT_ROLE:
+        return "".join(text.split()) == "WAV"
+    return role == "player.immersiveTitle" and bool(re.fullmatch(r"QA[-‐‑–—]Audio", text.strip()))
+
+
+def text_areas(vision, png, dimensions, rects, work, *, calibration_ocr=None):
+    roles = CAL_TEXT if calibration_ocr is not None else TEXT
+    data = {role: [x, y, x2 - x, y2 - y] for role, (x, y, x2, y2) in rects.items() if role in roles}
     crop_spec = work / (png.stem + "-vision.json")
     crop_spec.write_text(json.dumps(data), encoding="ascii")
     result = subprocess.check_output([vision, png, crop_spec], timeout=35)
@@ -319,7 +347,7 @@ def text_areas(vision, png, dimensions, rects, work):
     areas = []
     for role, lines in found.items():
         require(type(lines) is list and len(lines) <= 12, "unexpected OCR line count")
-        kept = []
+        kept, detections = [], []
         for index, line in enumerate(lines, 1):
             require(type(line) is dict and set(line) == {"text", "confidence", "edges"} and
                     type(line["confidence"]) in (float, int) and 0 <= line["confidence"] <= 1 and
@@ -327,6 +355,14 @@ def text_areas(vision, png, dimensions, rects, work):
             if line["confidence"] >= .40 and words(line["text"]):
                 box = half_open_ink(line["edges"], rects[role], dimensions, role, index)
                 kept.append((box, words(line["text"])))
+                if calibration_ocr is not None:
+                    detections.append((line["text"], line["confidence"], box))
+        if calibration_ocr is not None:
+            if len(detections) != 1 or not calibration_text_matches(role, detections[0][0]):
+                raise OCRProofError("full native calibration label not recognized: " + role)
+            _, confidence, box = detections[0]
+            calibration_ocr[role] = {"text": CAL_TEXT[role], "confidence": confidence, "ink": box}
+            continue
         kept.sort(key=lambda line: (round(line[0][1] / 10), line[0][0]))
         recognized = [word for _, line in kept for word in line]
         if role in TITLES and recognized != words(TITLE):
@@ -454,44 +490,108 @@ def read_editorial_container(device, out):
     raise RuntimeError("editorial container lookup did not finish")
 
 
-def run(work, out):
+def calibration_runner():
+    version = subprocess.check_output(["xcodebuild", "-version"], text=True, timeout=25).splitlines()
+    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+                                  text=True, timeout=25).strip()
+    run = {key.lower(): os.environ.get("GITHUB_" + key, "") for key in ("SHA", "RUN_ID", "RUN_ATTEMPT")}
+    require(os.uname().machine == "x86_64" and version[:1] == ["Xcode 26.6"] and
+            re.fullmatch(r"26\.[0-9]+(?:\.[0-9]+)?", sdk), "requires the proven iOS 26 Intel toolchain")
+    require(re.fullmatch(r"[0-9a-f]{40}", run["sha"]) and
+            all(re.fullmatch(r"[1-9][0-9]*", run[k]) for k in ("run_id", "run_attempt")),
+            "missing exact calibration workflow identity")
+    require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE.parents[1], text=True,
+                                    timeout=10).strip() == run["sha"], "calibration checkout SHA differs")
+    return {"run": run, "device": CAL_MODEL, "runtime": CAL_RUNTIME.replace("-", "."),
+            "xcode": version, "simulator_sdk": sdk, "locale": "zh-Hans",
+            "appearance": "light", "dynamic_type": "large", "paused_cue_seconds": 4}
+
+
+def fixture_digest(path):
+    raw = bounded(path, 1 << 20)
+    require(raw.startswith(b"RIFF") and raw[8:12] == b"WAVE", "missing original private calibration WAV")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def calibration_frame(png, dimensions):
+    def dimensions_match(width, height, _y, _row, _depth):
+        require((width, height) == dimensions, "WAV calibration PNG and native geometry differ")
+    raw = bounded(png, 16 << 20)
+    require(raw.startswith(b"\x89PNG\r\n\x1a\n") and has_content(thumbnail(png, dimensions_match)),
+            "missing or blank native WAV calibration frame")
+    require(bounded(png, 16 << 20) == raw, "calibration source PNG changed during inspection")
+    return raw
+
+
+def save_calibration(out, png, raw, dims, rects, ocr, meta, original, *, confirmed):
+    require(not confirmed or set(ocr) == set(CAL_TEXT), "incomplete native WAV OCR receipt")
+    require(bounded(png, 16 << 20) == raw, "calibration source PNG changed before saving")
+    name = "qa-audio-native.png" if confirmed else "qa-audio-ocr-unconfirmed.png"
+    with (out / name).open("xb") as image:
+        image.write(raw)
+    with (out / "calibration.json").open("x", encoding="ascii") as receipt:
+        json.dump({**meta, "status": "calibration-only",
+                   "pixel_labels": "confirmed" if confirmed else "unconfirmed",
+                   "post_ack_paused_state": confirmed, "frame": name, "dimensions": dims,
+                   "png_sha256": hashlib.sha256(raw).hexdigest(), "source_and_imported_wav_sha256": original,
+                   "geometry_px": rects, "native_vision": ocr}, receipt, sort_keys=True)
+
+
+def run(work, out, *, calibration=False):
+    fixture = CAL_FIXTURE if calibration else FIXTURE
+    labels = (CAL_FRAME,) if calibration else tuple(SHOTS)
+    if calibration:
+        mark(out, "prepare-ios-26-5-wav-calibration")
+        calibration_meta = calibration_runner()
+        sys.path.insert(0, str(HERE.parent / "qa"))
+        from make_fixtures import tone
+        tone(work / fixture, 330, 12)  # Same ordinary WAV recipe as the separate video lane.
+        prepared = fixture_digest(work / fixture)
     vision = build_vision(work, out)
-    device = boot_phone(out, exact_runtime=BASELINE_RUNTIME)
+    device = boot_phone(out, exact_runtime=CAL_RUNTIME if calibration else BASELINE_RUNTIME,
+                        exact_model=CAL_MODEL if calibration else None)
     installed = False
     try:
-        # Match the green 18.5 settings/locale order: inspect the clean
-        # simulator first, compile second, then install once. A successful
-        # app-list query is phase two after bootstatus; no fixed sleep or
-        # substitute app data is used to infer Simulator readiness.
+        # Same proven order in each mode: clean catalog after bootstatus,
+        # then compile and install exactly once.
         require_clean_home_app(device, out)
-        app = build(work, out)
+        app = build(work, out, calibration=calibration)
         install_home_app(device, app, out, legacy=True)
         installed = True
         data = read_editorial_container(device, out)
         temporary = data / "tmp"
-        source = temporary / FIXTURE
+        source = temporary / fixture
         require(not source.exists() and not source.is_symlink(), "stale editorial WAV")
         marker = temporary / "qa-editorial-stage"
         require(not any(path.name.startswith("qa-editorial-") for path in temporary.iterdir()), "stale editorial evidence")
-        with wave.open(str(source), "wb") as audio:
-            audio.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
-            audio.writeframes(bytes(22050 * 12 * 2))
-        original = hashlib.sha256(source.read_bytes()).hexdigest()
+        if calibration:
+            with source.open("xb") as dest:
+                dest.write(bounded(work / fixture, 1 << 20))
+            original = fixture_digest(source)
+            require(original == prepared, "calibration WAV changed on staging")
+        else:
+            with wave.open(str(source), "wb") as audio:
+                audio.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
+                audio.writeframes(bytes(22050 * 12 * 2))
+            original = hashlib.sha256(source.read_bytes()).hexdigest()
+        copied = data / "Library/Application Support/Audio" / fixture
         ticket = secrets.token_hex(16)
         sim("ui", device, "appearance", "light", timeout=25)
         sim("ui", device, "content_size", "large", timeout=25)
         sim("status_bar", device, "override", "--time", "9:41", "--dataNetwork", "wifi", timeout=25)
         mark(out, "launch-editorial-probe")
+        locale_args = (("--qa-audio-calibration-26", "-AppleLanguages", '("zh-Hans")', "-AppleLocale", "zh_CN",
+                        "-appearance.language", "simplifiedChinese") if calibration else
+                       ("-AppleLanguages", '("en-US")', "-AppleLocale", "en_US"))
         try:
-            sim("launch", device, BUNDLE, "--qa-editorial-visual", ticket,
-                "-AppleLanguages", '("en-US")', "-AppleLocale", "en_US", timeout=75)
+            sim("launch", device, BUNDLE, "--qa-editorial-visual", ticket, *locale_args, timeout=75)
         except subprocess.TimeoutExpired:
             require(current_stage(marker, ticket) == "started", "editorial launch timeout without fresh app receipt")
         signal(temporary / "qa-editorial-ready", ticket)
 
         summary, previous = {}, None
         deadline = time.monotonic() + 225
-        for label in (*SHOTS, "pass"):
+        for label in (*labels, "pass"):
             mark(out, "waiting-" + label)
             while time.monotonic() < deadline:
                 stage = current_stage(marker, ticket)
@@ -509,14 +609,32 @@ def run(work, out):
             dims, rects = geometry(temporary, label, ticket)
             png = work / (label + ".png")
             mark(out, "native-capture-" + label)
+            if calibration:
+                require(current_stage(marker, ticket) == label and not png.exists() and not png.is_symlink(),
+                        "stale native WAV calibration capture")
             sim("io", device, "screenshot", png, timeout=28)
             require(current_stage(marker, ticket) == label, "editorial app moved before screenshot acknowledgement")
             mark(out, "pixel-check-" + label)
+            if calibration:
+                raw = calibration_frame(png, dims)
+                ocr = {}
+                try:
+                    text_areas(vision, png, dims, rects, work, calibration_ocr=ocr)
+                except OCRProofError:
+                    require(current_stage(marker, ticket) == label and
+                            fixture_digest(source) == fixture_digest(copied) == original,
+                            "WAV calibration state or bytes changed before diagnosis")
+                    save_calibration(out, png, raw, dims, rects, ocr, calibration_meta, original, confirmed=False)
+                    mark(out, "calibration-ocr-unconfirmed-not-video")
+                    raise
+                require(current_stage(marker, ticket) == label and bounded(png, 16 << 20) == raw,
+                        "WAV calibration state or native PNG changed during OCR")
+                signal(temporary / ("qa-editorial-ack-" + label), ticket)
+                continue
             try:
                 samples = text_areas(vision, png, dims, rects, work) + icon_areas(rects)
             except OCRProofError:
                 mark(out, "fail-editorial-ocr-" + label)
-                copied = data / "Library/Application Support/Audio" / FIXTURE
                 try:
                     retain_failed_ocr_original(out, png, dims, label, marker, ticket, source,
                                                copied, original, previous)
@@ -529,7 +647,13 @@ def run(work, out):
             summary[label] = ratios
             signal(temporary / ("qa-editorial-ack-" + label), ticket)
 
-        copied = data / "Library/Application Support/Audio" / FIXTURE
+        if calibration:
+            require(fixture_digest(source) == fixture_digest(copied) == prepared == original,
+                    "synthetic WAV calibration bytes changed")
+            save_calibration(out, png, raw, dims, rects, ocr, calibration_meta, original, confirmed=True)
+            mark(out, "calibration-only: iOS 26.5, zh-Hans, real WAV import, paused 4s; "
+                      "native QA-Audio and WAV pixels recognized. Not an iOS 18.5 video or release proof.")
+            return
         require(all(hashlib.sha256(path.read_bytes()).hexdigest() == original for path in (source, copied)),
                 "editorial synthetic WAV was changed")
         with (out / "screenshots.sha256").open("x", encoding="ascii") as manifest:
@@ -553,11 +677,13 @@ def run(work, out):
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true" and
-            os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "requires opted-in hosted editorial runner")
+    calibration = len(sys.argv) == 3 and sys.argv[2] == "--wav-calibration-26"
+    require((len(sys.argv) == 2 or calibration) and sys.platform == "darwin" and
+            os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "requires opted-in hosted editorial runner")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     out = Path(sys.argv[1]).resolve()
     require(out.parent == temp, "use a new output directory directly below RUNNER_TEMP")
     out.mkdir(exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="earhaven-editorial-", dir=temp, ignore_cleanup_errors=True) as scratch:
-        run(Path(scratch), out)
+        run(Path(scratch), out, calibration=calibration)

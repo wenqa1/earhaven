@@ -145,13 +145,16 @@ def enumerate_boot_candidates(output):
         raise
 
 
-def boot_phone(output, *, exact_runtime=None):
-    mark(output, "select-ios-18-5-baseline" if exact_runtime else "select-host-simulator")
+def boot_phone(output, *, exact_runtime=None, exact_model=None):
+    require(exact_model is None or exact_runtime, "a pinned simulator model requires an exact runtime")
+    label = ("ios-18-5-baseline" if exact_runtime == BASELINE_RUNTIME else
+             f"ios-{exact_runtime}-simulator" if exact_runtime else "host-simulator")
+    mark(output, "select-" + label)
     phones = enumerate_boot_candidates(output)
     if exact_runtime:
-        phones = [phone for phone in phones if phone[0] == exact_runtime]
+        phones = [p for p in phones if p[0] == exact_runtime and (exact_model is None or p[1] == exact_model)]
         if not phones:
-            mark(output, "fail-no-idle-ios-18-5-phone")
+            mark(output, f"fail-no-idle-ios-{exact_runtime}-phone")
     require(phones, "missing shutdown iPhone Pro Max on requested hosted runtime")
     attempts = [phones[0]]
     if exact_runtime is None:
