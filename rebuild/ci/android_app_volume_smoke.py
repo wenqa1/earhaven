@@ -197,23 +197,24 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
         gestures.append({"input": kind, "bounds": bounds, "start": start, "end": end})
         (out / "app-volume-gestures.json").write_text(json.dumps(gestures, indent=2) + "\n")
 
-    def slider_gesture(fraction):
+    def swipe_to_slider_interior(fraction):
         slider = _volume_controls(volume_nodes(), box)[0]
         left, top, right, bottom = box(slider)
         bounds = (left, top, right, bottom)
         start = round(thumb_center(frame(), bounds))
         y = (top + bottom) // 2
-        end = max(1, left - 13) if fraction == 0 else round(left + 12 + (right - left - 24) * fraction)
+        end = round(left + 12 + (right - left - 24) * fraction)
         log_gesture("swipe", bounds, (start, y), (end, y))
         sh("input", "swipe", str(start), str(y), str(end), str(y), "620")
 
-    def tap_upper_rail():
+    def tap_slider_edge(*, upper):
         slider = _volume_controls(volume_nodes(), box)[0]
         left, top, right, bottom = box(slider)
-        # The thumb reaches its maximum before the outer touch edge. Press beyond that
-        # centre but still inside the slider; don't release a long drag off the control.
-        x, y = right - 5, (top + bottom) // 2
-        log_gesture("tap near upper rail edge", (left, top, right, bottom), (x, y), (x, y))
+        # Both end stops are inset from the outer hit box. Tap beyond the rendered
+        # thumb centre, but keep the pointer inside the slider on both ends.
+        x, y = (right - 5 if upper else left + 5), (top + bottom) // 2
+        log_gesture("tap near upper rail edge" if upper else "tap near lower rail edge",
+                    (left, top, right, bottom), (x, y), (x, y))
         sh("input", "tap", str(x), str(y))
 
     launch()
@@ -223,15 +224,15 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
     step(2, 100, "tap disabled increase at 100", deliberately_disabled=True)
     step(1, 99, "decrease exactly one", screenshot="app-volume-02-99")
     step(2, 100, "increase exactly one")
-    slider_gesture(0)
-    check(0, "drag below lower bound", screenshot="app-volume-03-lower")
+    tap_slider_edge(upper=False)
+    check(0, "in-bounds slider tap at lower rail", screenshot="app-volume-03-lower")
     step(1, 0, "tap disabled decrease at zero", deliberately_disabled=True)
     step(2, 1, "increase exactly one from zero", screenshot="app-volume-04-01")
     step(1, 0, "decrease exactly one to zero")
-    tap_upper_rail()
+    tap_slider_edge(upper=True)
     check(100, "in-bounds slider tap at upper rail", screenshot="app-volume-08-slider-upper")
     step(2, 100, "tap disabled increase after slider reaches 100", deliberately_disabled=True)
-    slider_gesture(.42)
+    swipe_to_slider_interior(.42)
     wait(lambda n: idle(n) and 30 <= saved() <= 55, "Interior seed did not settle")
     seed = saved()
     step(2, seed + 1, "interior increase exactly one", screenshot="app-volume-05-interior")

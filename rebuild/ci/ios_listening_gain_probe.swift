@@ -1,5 +1,7 @@
 // Appended to the disposable Debug simulator copy of ListeningRoom.swift only.
 #if DEBUG && targetEnvironment(simulator)
+import Combine
+
 enum GainProofOrigin: String, Hashable { case settings, player }
 
 private struct GainProofOriginKey: EnvironmentKey {
@@ -27,8 +29,19 @@ enum GainProbe {
         let slider: Binding<Double>
         let controlsAllow: (Int) -> Bool
         let step: (Int) -> Void
-        let apply: () -> Void
-        let cancel: () -> Void
+    }
+
+    enum EditorAction { case apply, cancel }
+    struct Command {
+        let id = UUID()
+        let kind: EditorAction
+        let owner: UUID
+    }
+
+    private struct OpenedEditor {
+        let control: Editor
+        let openerID: UUID
+        let priorDismissal: UUID?
     }
 
     private struct Opener {
@@ -59,6 +72,24 @@ enum GainProbe {
     private static var steps = Set<Int>()
     private static var stepOwner: UUID?
     private static var sliderOwner: UUID?
+    private static var dismissals: [UUID: UUID] = [:]
+    private static var pendingCommand: UUID?
+    private static var receivedAction: Bool?
+    static let editorCommands = PassthroughSubject<Command, Never>()
+
+    static func noteSheetDismissal(_ openerID: UUID) {
+        guard phase != nil else { return }
+        dismissals[openerID] = UUID()
+    }
+
+    static func perform(_ command: Command, kind: EditorAction, owner: UUID, isPresented: Bool,
+                        action: () -> Void) {
+        guard command.id == pendingCommand, command.kind == kind, command.owner == owner,
+              editor?.owner == owner else { return }
+        pendingCommand = nil
+        if isPresented { action() }
+        receivedAction = isPresented
+    }
 
     static func noteOpener(_ origin: GainProofOrigin, id: UUID, action: @escaping () -> Void) {
         if phase != nil { openers[origin] = Opener(id: id, action: action) }
@@ -100,9 +131,10 @@ enum GainProbe {
         throw Failure(reason: reason)
     }
 
-    private static func open(_ origin: GainProofOrigin, playback: Playback) async throws -> Editor {
+    private static func open(_ origin: GainProofOrigin, playback: Playback) async throws -> OpenedEditor {
         try await wait("opener") { editor == nil && openers[origin] != nil }
         guard let button = openers[origin] else { throw Failure(reason: "opener") }
+        let priorDismissal = dismissals[button.id]
         button.action()
         try await wait("editor") {
             guard let editor else { return false }
@@ -110,7 +142,25 @@ enum GainProbe {
                 playback.listeningGain.isEditing(editor.owner)
         }
         guard let editor else { throw Failure(reason: "editor") }
-        return editor
+        return OpenedEditor(control: editor, openerID: button.id, priorDismissal: priorDismissal)
+    }
+
+    private static func close(_ opened: OpenedEditor, by action: EditorAction, playback: Playback,
+                              checkResult: () throws -> Void) async throws {
+        let owner = opened.control.owner
+        let command = Command(kind: action, owner: owner)
+        receivedAction = nil
+        pendingCommand = command.id
+        defer { pendingCommand = nil; receivedAction = nil }
+        // The live SwiftUI control handles the same action as a finger tap.
+        // Never dismiss by changing the sheet binding from the test.
+        editorCommands.send(command)
+        try await wait("action-not-received") { receivedAction != nil }
+        try require(receivedAction == true, "inactive-sheet")
+        try require(!playback.listeningGain.isEditing(owner), "draft-open")
+        try checkResult()
+        try await wait("sheet-not-dismissed") { dismissals[opened.openerID] != opened.priorDismissal }
+        try await wait("editor-not-unmounted") { editor == nil }
     }
 
     private static func stored() -> Int? {
@@ -160,16 +210,19 @@ enum GainProbe {
                 try check(37, noItem())
                 host.showSettings()
                 let shown = try await open(.settings, playback: playback)
-                try require(shown.slider.wrappedValue == 37, "editor")
-                shown.cancel()
-                try await wait("editor") { editor == nil }
+                try require(shown.control.slider.wrappedValue == 37, "editor")
+                try await close(shown, by: .cancel, playback: playback) {
+                    try check(37, noItem())
+                    try require(stored() == 37, "persist")
+                }
                 try check(37, noItem())
             } else {
                 checkpoint = "settings-upper"
                 try require(stored() == nil && playback.tracks.isEmpty, "unclean")
                 try check(100, noItem())
                 host.showSettings()
-                let shown = try await open(.settings, playback: playback)
+                let settingsEditor = try await open(.settings, playback: playback)
+                let shown = settingsEditor.control
                 try require(shown.slider.wrappedValue == 100 && shown.controlsAllow(-1) &&
                             !shown.controlsAllow(1), "boundary")
                 shown.step(1) // The real handler/model must not exceed its disabled boundary.
@@ -194,20 +247,24 @@ enum GainProbe {
 
                 checkpoint = "settings-cancel"
                 try require(stored() == nil && playback.listeningGain.savedPercent == 100, "persist")
-                shown.cancel()
-                try await wait("editor") { editor == nil && !playback.listeningGain.isEditing(shown.owner) }
+                try await close(settingsEditor, by: .cancel, playback: playback) {
+                    try check(100, noItem())
+                    try require(stored() == nil, "persist")
+                }
                 try check(100, noItem())
                 try require(stored() == nil, "persist")
 
                 checkpoint = "settings-apply"
-                let commit = try await open(.settings, playback: playback)
+                let commitEditor = try await open(.settings, playback: playback)
+                let commit = commitEditor.control
                 try require(commit.owner != shown.owner && commit.slider.wrappedValue == 100, "editor")
                 commit.slider.wrappedValue = 39
                 commit.step(-1)
                 try check(38, noItem())
                 try require(stored() == nil, "persist")
-                commit.apply()
-                try await wait("persist") { editor == nil && stored() == 38 && playback.listeningGain.savedPercent == 38 }
+                try await close(commitEditor, by: .apply, playback: playback) {
+                    try require(stored() == 38 && playback.listeningGain.savedPercent == 38, "persist")
+                }
                 try check(38, noItem())
                 host.hideSettings()
                 try await wait("opener") { !host.inSettings() && openers[.settings] == nil }
@@ -232,7 +289,8 @@ enum GainProbe {
                 try check(38, parked())
 
                 checkpoint = "hud-apply"
-                let hud = try await open(.player, playback: playback)
+                let hudEditor = try await open(.player, playback: playback)
+                let hud = hudEditor.control
                 try require(hud.slider.wrappedValue == 38 && hud.owner != commit.owner, "editor")
                 hud.step(1)
                 try check(39, parked())
@@ -241,8 +299,9 @@ enum GainProbe {
                 hud.step(-1)
                 try check(37, parked())
                 try require(stored() == 38, "persist")
-                hud.apply()
-                try await wait("persist") { editor == nil && stored() == 37 && playback.listeningGain.savedPercent == 37 }
+                try await close(hudEditor, by: .apply, playback: playback) {
+                    try require(stored() == 37 && playback.listeningGain.savedPercent == 37, "persist")
+                }
                 try check(37, parked())
             }
             try writeReceipt("pass-" + phase)

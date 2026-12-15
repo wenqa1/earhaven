@@ -23,7 +23,8 @@ SILENT = "QA-Gain-Silence.wav"
 STEPS = {"startup", "settings-upper", "settings-lower", "settings-cancel", "settings-apply",
          "park-silence", "hud-apply", "reopen"}
 REASONS = {"startup", "opener", "editor", "app-gain", "system-sample", "unexpected-playback",
-           "persist", "unclean", "boundary", "step", "import", "park", "operation"}
+           "persist", "unclean", "boundary", "step", "import", "park", "operation",
+           "action-not-received", "inactive-sheet", "draft-open", "sheet-not-dismissed", "editor-not-unmounted"}
 
 
 def instrument(folder):
@@ -97,6 +98,10 @@ def instrument(folder):
                         playback.cancelListeningGain(owner)
                         dismiss()
                     }"""
+    sheet = "        .sheet(isPresented: $showing) {"
+    scene = "    @Environment(\\.scenePhase) private var scenePhase"
+    apply_id = '                    .accessibilityIdentifier("listeningGain.apply")'
+    cancel_id = '                    .accessibilityIdentifier("listeningGain.cancel")'
     editor = "        .onAppear { playback.beginListeningGain(owner) }"
     disappear = "        .onDisappear { playback.cancelListeningGain(owner) }"
     edit("ListeningGainView.swift", [
@@ -106,7 +111,18 @@ def instrument(folder):
     @State private var proofButtonID = UUID()
     #endif
 
-    private func openGainEditor() { showing = true }"""),
+    private func openGainEditor() { showing = true }
+
+    private func gainSheetDidDismiss() {
+        #if DEBUG && targetEnvironment(simulator)
+        GainProbe.noteSheetDismissal(proofButtonID)
+        #endif
+    }"""),
+        (sheet, "        .sheet(isPresented: $showing, onDismiss: gainSheetDidDismiss) {"),
+        (scene, scene + """
+    #if DEBUG && targetEnvironment(simulator)
+    @Environment(\\.isPresented) private var proofIsPresented
+    #endif"""),
         (opener, "        Button(action: openGainEditor) {"),
         (button_id, button_id + """
         #if DEBUG && targetEnvironment(simulator)
@@ -146,14 +162,17 @@ def instrument(folder):
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    private func registerGainProbe() {
-        let instance = GainProbe.Editor(owner: owner, slider: gainSliderBinding, controlsAllow: allowsStep,
-                                       step: stepGain, apply: applyGain, cancel: cancelGain)
+    private func registerGainProbe(_ presentedOwner: UUID) {
+        let instance = GainProbe.Editor(owner: presentedOwner, slider: gainSliderBinding, controlsAllow: allowsStep,
+                                       step: stepGain)
         GainProbe.noteEditor(instance)
     }
     #endif
 
-    var body: some View {"""),
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let gainEditorOwner = owner
+        #endif"""),
         (slider, "                    Slider(value: gainSliderBinding, in: 0...100, step: 1)"),
         (slider_id, slider_id + """
                     #if DEBUG && targetEnvironment(simulator)
@@ -161,16 +180,30 @@ def instrument(folder):
                     #endif"""),
         (apply, "                    Button(action: applyGain) {"),
         (cancel, '                    Button("action.cancel", action: cancelGain)'),
+        (apply_id, apply_id + """
+                    #if DEBUG && targetEnvironment(simulator)
+                    .onReceive(GainProbe.editorCommands) { command in
+                        GainProbe.perform(command, kind: .apply, owner: gainEditorOwner,
+                                          isPresented: proofIsPresented, action: applyGain)
+                    }
+                    #endif"""),
+        (cancel_id, cancel_id + """
+                    #if DEBUG && targetEnvironment(simulator)
+                    .onReceive(GainProbe.editorCommands) { command in
+                        GainProbe.perform(command, kind: .cancel, owner: gainEditorOwner,
+                                          isPresented: proofIsPresented, action: cancelGain)
+                    }
+                    #endif"""),
         (editor, """        .onAppear {
             playback.beginListeningGain(owner)
             #if DEBUG && targetEnvironment(simulator)
-            registerGainProbe()
+            registerGainProbe(gainEditorOwner)
             #endif
         }"""),
         (disappear, """        .onDisappear {
             playback.cancelListeningGain(owner)
             #if DEBUG && targetEnvironment(simulator)
-            GainProbe.removeEditor(owner)
+            GainProbe.removeEditor(gainEditorOwner)
             #endif
         }"""),
     ])
