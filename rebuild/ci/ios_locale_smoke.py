@@ -166,7 +166,10 @@ def boot_phone(output, *, exact_runtime=None, exact_model=None):
         else:
             attempts.append(phones[0])
 
-    for number, ((runtime, model, device), timeout) in enumerate(zip(attempts, (240, 180)), 1):
+    # WAV calibration reached Waiting on System App only at 235s on first boot.
+    # Keep one checked boot; do not extend unpinned runs or the 18.5 baseline.
+    first_timeout = 360 if (exact_runtime, exact_model) == ("26-5", "iPhone 17 Pro Max") else 240
+    for number, ((runtime, model, device), timeout) in enumerate(zip(attempts, (first_timeout, 180)), 1):
         mark(output, "boot-simulator-" + str(number))
         print(f"Simulator boot {number}: {model}, iOS {runtime.replace('-', '.')}, budget {timeout}s", flush=True)
         try:
