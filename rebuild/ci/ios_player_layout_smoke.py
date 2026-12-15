@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -424,25 +425,77 @@ def make_inputs(scratch):
     return {name: hashlib.sha256((scratch / name).read_bytes()).hexdigest() for name in (*TRACKS, LRC)}
 
 
+# Match the native home-glass lane's cleanup without importing it here:
+# it already imports our PNG checks, so a reverse import creates a cycle.
+def stop_build_group(process):
+    """Stop only the session created for this build, including its children."""
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, signum)
+        except ProcessLookupError:
+            break
+        if signum == signal.SIGTERM:
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                pass
+    try:
+        process.wait(timeout=4)
+    except subprocess.TimeoutExpired:
+        print("Xcode build process did not exit after group cleanup.", flush=True)
+
+
+def build_probe(scratch, result):
+    # Compile without a booted simulator competing for the Intel runner's CPU.
+    # Product build settings, required clean slot and native assertions stay unchanged.
+    mark(result, "instrument-layout-debug-app")
+    project, derived = scratch / "ios", scratch / "derived"
+    shutil.copytree(HERE.parent / "ios", project)
+    instrument(project / "EarHaven")
+    command = ["xcodebuild", "-hideShellScriptEnvironment", "-project", "EarHaven.xcodeproj",
+               "-scheme", "EarHaven", "-configuration", "Debug", "-jobs", "2",
+               "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(derived),
+               "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"]
+    timeout, log = 540, scratch / "layout-xcodebuild.log"
+    mark(result, "build-layout-debug-app-before-boot")
+    print(f"Building disposable layout Debug app before simulator boot; budget {timeout}s.", flush=True)
+    try:
+        with log.open("wb") as output:
+            process = subprocess.Popen(command, cwd=project, stdout=output, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+            try:
+                code = process.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+                mark(result, "fail-layout-build-timeout" if isinstance(error, subprocess.TimeoutExpired)
+                     else "fail-layout-build-interrupted")
+                stop_build_group(process)
+                raise
+            if code:
+                mark(result, "fail-layout-build-exit")
+                stop_build_group(process)
+                raise subprocess.CalledProcessError(code, command)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        if log.is_file():
+            with log.open("rb") as source:
+                source.seek(max(0, source.seek(0, os.SEEK_END) - 12_000))
+                for line in source.read(12_000).decode("utf-8", errors="replace").splitlines()[-45:]:
+                    print("xcodebuild: " + line, flush=True)
+        raise
+    app = derived / "Build/Products/Debug-iphonesimulator/EarHaven.app"
+    if not app.is_dir():
+        mark(result, "fail-layout-build-app-missing")
+        raise RuntimeError("instrumented layout app missing after build")
+    return app
+
+
 def run(scratch, output):
-    # Standalone earlier-OS lane, builds only after the same clean simulator can
-    # report its installed apps. No release target can see the QA sidecar.
+    app = build_probe(scratch, output)
     device = boot_phone(output, exact_runtime=BASELINE_RUNTIME)
     installed = False
     try:
         mark(output, "verify-clean-simulator-container")
         require_clean_baseline_app(device, output)
-        mark(output, "verify-instrumented-build")
-        project = scratch / "ios"
-        shutil.copytree(HERE.parent / "ios", project)
-        instrument(project / "EarHaven")
-        build = scratch / "derived"
-        subprocess.run(["xcodebuild", "-quiet", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
-                        "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
-                        "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
-                       cwd=project, check=True, timeout=420)
         mark(output, "install-simulator-app")
-        app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
         sim("install", device, app, timeout=45)
         installed = True
         data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=20))
@@ -502,11 +555,12 @@ def run(scratch, output):
 if __name__ == "__main__":
     require(len(sys.argv) == 2 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.uname().machine == "x86_64"
             and os.environ.get("DEVELOPER_DIR") == "/Applications/Xcode_16.4.app/Contents/Developer",
             "requires dedicated hosted iOS 18.5 lane")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     out = Path(sys.argv[1]).resolve()
     require(out.parent == temp, "use a new output directory immediately under RUNNER_TEMP")
     out.mkdir(exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="earhaven-layout-", dir=temp) as work:
+    with tempfile.TemporaryDirectory(prefix="earhaven-layout-", dir=temp, ignore_cleanup_errors=True) as work:
         run(Path(work), out)
