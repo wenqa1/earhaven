@@ -115,7 +115,7 @@ struct AppearanceSheet: View {
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @AppStorage("appearance.language") private var language: InterfaceLanguage = .system
-    @ScaledMetric(relativeTo: .subheadline) private var choiceColumnMinimum: CGFloat = 94
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var glass = GlassOptions()
 
     init(playerLayout: PlayerLayout, applyPlayerLayout: @escaping (PlayerLayout) -> Void,
@@ -150,6 +150,7 @@ struct AppearanceSheet: View {
                             }
                         }
                         .labelsHidden()
+                        .tint(Color.primary)
                         .pickerStyle(.menu)
                     }
                     .surface()
@@ -221,22 +222,52 @@ struct AppearanceSheet: View {
     }
 
     private var overview: some View {
-        HStack(alignment: .center, spacing: 14) {
-            StyleSwatch(style: style, accent: palette.accent(in: scheme), selected: false)
-                .frame(width: 68)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(style.title)
-                    .font(.system(.title2, design: .serif).weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+        // The caption owns its width. At large sizes, give it the whole cover
+        // instead of shrinking the type or letting it overlap the photograph.
+        let fade: CGFloat = dynamicTypeSize >= .xxLarge ? 0 : 84
+        let backing = EditorialHomeColors.ink.opacity(glass.reduced || contrast == .increased ? 1 : 0.92)
+        let shape = RoundedRectangle(cornerRadius: style.radius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 9) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Capsule().fill(EditorialHomeColors.gold).frame(width: 24, height: 2)
+                }
                 Text(palette.title)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(EditorialHomeColors.gold)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
+            Text(style.title)
+                .font(.system(.title, design: .serif, weight: .semibold))
+                .foregroundStyle(EditorialHomeColors.cream)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(minHeight: 112, alignment: .leading)
+        .padding(.trailing, fade)
+        .background {
+            HStack(spacing: 0) {
+                backing
+                LinearGradient(colors: [backing, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: fade)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            EditorialHomeColors.ink
+            if fade > 0 {
+                ThemeJacket(style: style, accent: palette.accent(in: .dark))
+                    .accessibilityHidden(true)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(EditorialHomeColors.cream.opacity(contrast == .increased ? 0.65 : 0.18), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("appearance.selection")
     }
 
     private var sectionRule: some View {
@@ -246,72 +277,92 @@ struct AppearanceSheet: View {
             .accessibilityHidden(true)
     }
 
-    private var choiceColumns: [GridItem] {
-        // At accessibility sizes keep the full row for the translated label.
-        if dynamicTypeSize.isAccessibilitySize { return [GridItem(.flexible(minimum: 0), spacing: 8)] }
-        return [GridItem(.adaptive(minimum: choiceColumnMinimum), spacing: 8)]
+    private func columns(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10, alignment: .top), count: count)
     }
 
     private var choices: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            sectionRule
-            Text("settings.style").font(.headline).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: choiceColumns, spacing: 12) {
+        let stacked = dynamicTypeSize >= .xxLarge
+        let paletteCount = stacked ? 1 : (sizeClass == .regular ? 3 : 2)
+        return VStack(alignment: .leading, spacing: 12) {
+            choiceTitle("settings.style")
+            LazyVGrid(columns: columns(stacked ? 1 : 3), spacing: 10) {
                 ForEach(ThemeStyle.allCases, id: \.self) { option in
-                    let selected = style == option
-                    Button { style = option } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            StyleSwatch(style: option, accent: palette.accent(in: scheme), selected: selected)
-                            Text(option.title)
-                                .font(.subheadline.weight(.semibold))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    styleChoice(option, stacked: stacked)
                 }
             }
-            Text("settings.palette").font(.headline).accessibilityAddTraits(.isHeader)
-                .padding(.top, 4)
-            LazyVGrid(columns: choiceColumns, spacing: 14) {
+            choiceTitle("settings.palette").padding(.top, 6)
+            LazyVGrid(columns: columns(paletteCount), spacing: 8) {
                 ForEach(Palette.allCases, id: \.self) { option in
-                    let selected = palette == option
-                    Button { palette = option } label: {
-                        VStack(spacing: 6) {
-                            Circle()
-                                .fill(option.accent(in: .light))
-                                .frame(width: 36, height: 36)
-                                .overlay {
-                                    if selected {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundStyle(Color.black)
-                                            .frame(width: 19, height: 19)
-                                            .background(Color.white, in: Circle())
-                                    }
-                                }
-                            Text(option.title)
-                                .font(.subheadline)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    paletteChoice(option)
                 }
             }
         }
+    }
+
+    private func choiceTitle(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.system(.title3, design: .serif, weight: .semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func styleChoice(_ option: ThemeStyle, stacked: Bool) -> some View {
+        let selected = style == option
+        let layout = stacked
+            ? AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+        return Button { style = option } label: {
+            layout {
+                StyleSwatch(style: option, accent: palette.accent(in: scheme), selected: selected)
+                    .frame(width: stacked ? 82 : nil)
+                Text(option.title)
+                    .font(.subheadline.weight(selected ? .bold : .medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(option.title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("appearance.style.\(option.rawValue)")
+    }
+
+    private func paletteChoice(_ option: Palette) -> some View {
+        let selected = palette == option
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let border = selected ? Color.primary : Color.primary.opacity(contrast == .increased ? 0.54 : 0.14)
+        return Button { palette = option } label: {
+            HStack(spacing: 9) {
+                PaletteSample(option: option, selected: selected)
+                Text(option.title)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background {
+                shape.fill(AppearancePaper.panel(in: scheme))
+                if selected { shape.fill(option.accent(in: scheme).opacity(0.13)) }
+            }
+            .overlay { shape.strokeBorder(border, lineWidth: selected ? 2 : 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(option.title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("appearance.palette.\(option.rawValue)")
     }
 
     private var glassControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionRule
             Toggle("settings.glass", isOn: glass.$enabled)
-                .font(.headline)
+                .font(.system(.title3, design: .serif, weight: .semibold))
                 .disabled(glass.reduced)
             if glass.reduced {
                 Text("settings.accessibility").font(.footnote).foregroundColor(.secondary)
@@ -329,11 +380,15 @@ struct AppearanceSheet: View {
 
     private func amount(_ title: LocalizedStringKey, value: Binding<Double>) -> some View {
         let percentage = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-        return VStack(spacing: 4) {
-            HStack {
-                Text(title)
-                Spacer()
-                percentage.monospacedDigit().foregroundColor(.secondary)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 4) {
+            layout {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                if !stacked { Spacer(minLength: 0) }
+                percentage.monospacedDigit().fontWeight(.medium)
             }
             .accessibilityHidden(true)
             Slider(value: value, in: 0...1, step: 0.05)
@@ -344,16 +399,91 @@ struct AppearanceSheet: View {
     }
 }
 
+/// A bundled illustration, never the user's last-played artwork. The ink
+/// backing follows the measured caption, not a guessed percentage of the art.
+private struct ThemeJacket: View {
+    let style: ThemeStyle
+    let accent: Color
+
+    var body: some View {
+        GeometryReader { frame in
+            ZStack(alignment: .trailing) {
+                Image("EditorialDusk")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: frame.size.width, height: frame.size.height)
+                    .clipped()
+                    .saturation(style == .minimal ? 0 : 1)
+                accent.opacity(style == .minimal ? 0.08 : 0.17)
+                if style == .recordRoom {
+                    VinylMark(accent: accent)
+                        .frame(width: 116, height: 116)
+                        .offset(x: 9, y: 12)
+                }
+            }
+            .frame(width: frame.size.width, height: frame.size.height)
+            .clipped()
+        }
+    }
+}
+
+/// Pair the exact day and night tints rather than showing only the day value.
+/// Keep the selected mark independent of accent contrast.
+private struct PaletteSample: View {
+    let option: Palette
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            option.accent(in: .light)
+            option.accent(in: .dark)
+        }
+        .frame(width: 30, height: 30)
+        .clipShape(Circle())
+        .rotationEffect(.degrees(32))
+        .overlay {
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 18, height: 18)
+                    .background(Color.white, in: Circle())
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct VinylMark: View {
+    let accent: Color
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(white: 0.10))
+            ForEach(0..<4, id: \.self) { index in
+                Circle().strokeBorder(.white.opacity(0.27), lineWidth: 1)
+                    .scaleEffect(0.42 + CGFloat(index) * 0.16)
+            }
+            Circle().fill(accent).scaleEffect(0.32)
+            Circle().fill(EditorialHomeColors.ink).scaleEffect(0.07)
+        }
+    }
+}
+
 /// Small, non-interactive composition showing what each layout actually changes.
 private struct StyleSwatch: View {
     let style: ThemeStyle
     let accent: Color
     let selected: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var glass = GlassOptions()
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(style.radius, 15), style: .continuous)
         let base = Color(uiColor: .secondarySystemGroupedBackground)
+        let edge = glass.edge.isFinite ? min(max(glass.edge, 0), 1) : 0
+        let border = selected ? Color.primary : Color.secondary.opacity(contrast == .increased ? 0.68 : 0.27)
         return ZStack(alignment: .topTrailing) {
             ZStack {
                 shape.fill(base)
@@ -361,24 +491,23 @@ private struct StyleSwatch: View {
                 case .mist:
                     LinearGradient(colors: [accent.opacity(0.60), accent.opacity(0.09), accent.opacity(0.36)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Capsule().fill(.regularMaterial)
-                        .overlay { Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1) }
-                        .frame(width: 47, height: 16)
-                        .rotationEffect(.degrees(-12))
-                        .offset(x: -9, y: 5)
+                    Group {
+                        if glass.active && glass.frost > 0 && contrast != .increased {
+                            Capsule().fill(glass.material)
+                                .overlay { Capsule().strokeBorder(.white.opacity(edge), lineWidth: 1) }
+                        } else {
+                            Capsule().fill(base)
+                        }
+                    }
+                    .frame(width: 47, height: 16)
+                    .rotationEffect(.degrees(-12))
+                    .offset(x: -9, y: 5)
                 case .recordRoom:
                     LinearGradient(colors: [accent.opacity(0.68), accent.opacity(0.19)],
                                    startPoint: .bottomTrailing, endPoint: .topLeading)
-                    ZStack {
-                        Circle().fill(Color(white: 0.12))
-                        ForEach(0..<3, id: \.self) { index in
-                            Circle().strokeBorder(.white.opacity(0.32), lineWidth: 1)
-                                .scaleEffect(0.47 + CGFloat(index) * 0.18)
-                        }
-                        Circle().fill(accent).frame(width: 9, height: 9)
-                    }
-                    .frame(width: 38, height: 38)
-                    .offset(x: -10)
+                    VinylMark(accent: accent)
+                        .frame(width: 38, height: 38)
+                        .offset(x: -10)
                 case .minimal:
                     shape.fill(accent.opacity(0.08))
                     VStack(alignment: .leading, spacing: 5) {
@@ -399,7 +528,7 @@ private struct StyleSwatch: View {
                     .padding(5)
             }
         }
-        .overlay { shape.strokeBorder(selected ? Color.primary : Color.secondary.opacity(0.27), lineWidth: selected ? 2 : 1) }
+        .overlay { shape.strokeBorder(border, lineWidth: selected ? 2 : 1) }
         .frame(height: 58)
         .accessibilityHidden(true)
     }
