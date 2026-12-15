@@ -261,9 +261,11 @@ def main(serial, apk, out):
     def picker(nodes):
         return next((n.get("package") for n in nodes if "documentsui" in n.get("package", "").lower()), None)
 
-    def choose(filename, video=False, *, saved=False):
+    def choose(filename, video=False, *, saved=False, batch_companion=None):
         if saved and not video:
             raise ValueError("The saved picker is only for MP4")
+        if batch_companion and (video or saved or filename == batch_companion):
+            raise ValueError("A synthetic audio batch requires two distinct WAVs")
         click("Add audio")
         click("Add MP4 to library" if saved else "Open MP4 video" if video else "Choose files")
         if video and not saved:
@@ -336,6 +338,21 @@ def main(serial, apk, out):
                     _, nodes = snapshot()
                     if not find(nodes, filename, pkg):
                         enter_fixture(nodes)
+        if batch_companion:
+            _, multiple = wait(lambda n: find(n, filename, pkg) and find(n, batch_companion, pkg),
+                               "Both synthetic documents must be visible in the same picker view")
+            x, y, right, bottom = find(multiple, filename, pkg)[0]
+            center = str((x + right) // 2), str((y + bottom) // 2)
+            sh("input", "swipe", *center, *center, "900")
+            wait(lambda n: find(n, "1 selected", pkg), "DocumentsUI did not enter multiselect")
+            click(batch_companion, pkg)
+            wait(lambda n: find(n, "2 selected", pkg) and
+                 (find(n, "Open", pkg) or find(n, "OPEN", pkg)), "Two-document selection was not confirmed")
+            _, current = snapshot()
+            click("Open" if find(current, "Open", pkg) else "OPEN", pkg)
+            wait(lambda n: not picker(n) and resumed_package() == "earhaven",
+                 "Two-document picker did not return to EarHaven")
+            return
         click(filename, pkg)
         _, nodes = wait(lambda n: not picker(n) or find(n, "Open", pkg),
                         "Selecting the file did not finish or display Open")
@@ -750,6 +767,13 @@ def main(serial, apk, out):
             prove_locales(out, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
                           find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
                           appearance_frame=appearance_frame)
+            return
+        if os.environ.get("EARHAVEN_ANDROID_EDITORIAL_PREVIEW") == "true":
+            stage = "editorial-preview-standalone"
+            from android_editorial_preview import prove_editorial
+            prove_editorial(out, adb=adb, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+                            find=find, box=box, choose=choose, resumed_package=resumed_package,
+                            appearance_frame=appearance_frame, folder=FIXTURE)
             return
         if os.environ.get("EARHAVEN_ANDROID_APP_VOLUME_PROOF") == "true":
             stage = "app-volume-standalone"

@@ -1191,8 +1191,9 @@ private struct EditorialHomeArtwork: View {
         }
         .task(id: track) {
             cover = nil
-            guard let track, let info = await TrackInfo.read(track, maxPixels: 1080),
-                  !Task.isCancelled, let art = info.artwork else { return }
+            guard let track else { return }
+            let info = await TrackInfo.read(track, maxPixels: 1080)
+            guard !Task.isCancelled, let art = info.artwork else { return }
             cover = Cover(track: track, image: art)
         }
         .accessibilityHidden(true)

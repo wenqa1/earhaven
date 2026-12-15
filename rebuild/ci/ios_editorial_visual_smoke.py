@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Independent iOS 18.5 editorial redesign gate: real app frames, not a mockup."""
+from collections import deque
 import hashlib
 import json
 import math
@@ -106,6 +107,57 @@ extension Playback {
 """)
 
 
+def show_build_diagnostics(log):
+    """Stream the whole local log; output only bounded, sanitized diagnostics and tail."""
+    error = re.compile(r"(?:^|[\s:])(?:fatal\s+)?error:\s", re.I)
+    note = re.compile(r"(?:^|[\s:])note:\s", re.I)
+    terminal = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+    sensitive = re.compile(
+        r"\b(?:authorization|password|passwd|client[-_ ]?secret|(?:access|auth|refresh|session|github|runner)[-_ ]?token"
+        r"|token|api[-_ ]?key|access[-_ ]?key|secret[-_ ]?key)\b\s*[:=]"
+        r"|\bbearer\s+[\w._~-]+|://[^/@\s]+:[^/@\s]+@|-----BEGIN .*PRIVATE KEY-----"
+        r"|\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{16,}", re.I)
+    first, last, tail = [], deque(maxlen=3), deque(maxlen=14)
+    current = None
+    count = 0
+    prefix = str(log.parent) + os.sep
+
+    def clean(line):
+        if sensitive.search(line):
+            return "[sensitive build diagnostic redacted]"
+        printable = "".join(ch if ch.isprintable() else " " for ch in line)
+        return printable.replace(prefix, "<scratch>/").strip()[:480]
+
+    with log.open("rb") as reader:
+        number = 0
+        while chunk := reader.readline(16384):
+            number += 1
+            # Drain any very long compiler invocation without retaining it.
+            rest = chunk
+            while rest and not rest.endswith(b"\n"):
+                rest = reader.readline(16384)
+            line = terminal.sub("", chunk.decode("utf-8", errors="replace"))
+            display = clean(line)
+            if display:
+                tail.append((number, display))
+            if error.search(line):
+                count += 1
+                current = (number, [display])
+                if len(first) < 3:
+                    first.append(current)
+                last.append(current)
+            elif current and number - current[0] <= 8 and len(current[1]) < 3 and note.search(line):
+                current[1].append(display)
+    print(f"xcodebuild: found {count} compiler error line(s); first/last groups follow.", flush=True)
+    groups = dict(first + list(last))
+    for number, lines in sorted(groups.items()):
+        for line in lines:
+            print(f"xcodebuild diagnostic L{number}: {line}", flush=True)
+    print("xcodebuild: short sanitized tail follows.", flush=True)
+    for number, line in tail:
+        print(f"xcodebuild tail L{number}: {line}", flush=True)
+
+
 def build(work, out):
     project, derived = work / "ios", work / "derived"
     mark(out, "instrument-editorial-debug")
@@ -135,10 +187,7 @@ def build(work, out):
                 raise subprocess.CalledProcessError(code, cmd)
     except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
         if log.is_file():
-            with log.open("rb") as stream:
-                stream.seek(max(0, stream.seek(0, os.SEEK_END) - 12000))
-                for line in stream.read(12000).decode("utf-8", errors="replace").splitlines()[-45:]:
-                    print("xcodebuild: " + line, flush=True)
+            show_build_diagnostics(log)
         raise
     app = derived / "Build/Products/Debug-iphonesimulator/EarHaven.app"
     require(app.is_dir(), "editorial simulator app missing after Xcode completed")
