@@ -1,0 +1,136 @@
+name: EarHaven local-video proof (iOS 18.5 Intel)
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    if: ${{ contains(github.event.head_commit.message, '[ios-video-intel-18]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      id: ${{ steps.artifact.outputs.artifact-id }}
+      manifest: ${{ steps.prepare.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and fully verify the original synthetic video and WAV fixtures
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -q update
+            sudo apt-get -q install --yes --no-install-recommends ffmpeg
+          fi
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_video_intel.py
+          python3 -B rebuild/ci/ios_video_intel.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: artifact
+        with:
+          name: eh-ios-video-synthetic-inputs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs/
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    needs: fixtures
+    runs-on: macos-15-intel
+    timeout-minutes: 32
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
+    outputs:
+      id: ${{ steps.candidate.outputs.artifact-id }}
+      manifest: ${{ steps.capture.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the same workflow fixture artifact identity
+        shell: bash
+        env:
+          INPUT_ARTIFACT_ID: ${{ needs.fixtures.outputs.id }}
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test ! -e "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+          test ! -L "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fixtures.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs
+      - name: Verify native AVFoundation states and check six original PNGs with system ImageIO
+        id: capture
+        timeout-minutes: 28
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_video_baseline.py
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_simulator_discovery.py
+          python3 -B rebuild/ci/ios_video_intel.py capture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: candidate
+        with:
+          name: eh-ios-video-native-candidate-not-final-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-candidate/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save failed native stage only
+        if: ${{ !cancelled() && steps.capture.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eh-ios-video-intel-stage-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-candidate/stage.txt
+          if-no-files-found: warn
+          retention-days: 1
+
+  pixels:
+    needs: [fixtures, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
+      EXPECTED_CAPTURE_MANIFEST: ${{ needs.native.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the same workflow native artifact identity
+        shell: bash
+        env:
+          CAPTURE_ARTIFACT_ID: ${{ needs.native.outputs.id }}
+        run: |
+          set -euo pipefail
+          [[ "$CAPTURE_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_CAPTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test ! -e "$RUNNER_TEMP/eh-ios-video-intel-candidate"
+          test ! -L "$RUNNER_TEMP/eh-ios-video-intel-candidate"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.native.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-intel-candidate
+      - name: Independently run the original FFmpeg pixel checks on the exact native PNGs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get -q update
+            sudo apt-get -q install --yes --no-install-recommends ffmpeg
+          fi
+          python3 -B rebuild/ci/ios_video_intel.py verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-video-ios18-5-intel-verified-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-verified/
+          if-no-files-found: error
+          retention-days: 2

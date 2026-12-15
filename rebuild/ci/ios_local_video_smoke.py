@@ -91,10 +91,11 @@ def phone():
     raise RuntimeError("No compatible iPhone Pro Max simulator runtime")
 
 
-def screen_matches(png, expected, label):
+def screen_matches(png, expected, label, *, read_rgb=None):
     # A portrait screenshot must contain multiple broad rows of the marker color.
     # Scattered artwork pixels or an orange/cyan button cannot pass.
-    raw = decode(png, "-frames:v", "1", "-vf", "scale=160:-2", "-pix_fmt", "rgb24", "-f", "rawvideo")
+    raw = (read_rgb(png) if read_rgb is not None else
+           decode(png, "-frames:v", "1", "-vf", "scale=160:-2", "-pix_fmt", "rgb24", "-f", "rawvideo"))
     stride = 160 * 3
     height, remainder = divmod(len(raw), stride)
     require(not remainder and 280 <= height <= 400, "expected portrait Pro Max capture")
@@ -145,7 +146,7 @@ def screen_matches(png, expected, label):
             and count(12, 148, 0.52, 0.94, bright) > 48)
 
 
-def observe(device, data, output, scratch):
+def observe(device, data, output, scratch, *, read_rgb=None):
     marker = data / "tmp" / "qa-stage"
     for label, expected in SHOTS + [("pass", None)]:
         (output / "stage.txt").write_text("awaiting-" + label + "\n", encoding="utf-8")
@@ -169,7 +170,7 @@ def observe(device, data, output, scratch):
         for _ in range(4):
             time.sleep(0.45)
             sim("io", device, "screenshot", png, timeout=10)
-            if screen_matches(png, expected, label):
+            if screen_matches(png, expected, label, read_rgb=read_rgb):
                 shutil.copyfile(png, output / png.name)
                 (data / "tmp" / ("qa-ack-" + label)).touch(exist_ok=False)
                 break
@@ -215,15 +216,16 @@ def run(scratch, output, *, ios_18_baseline=False):
         prove(scratch, output, hashes=hashes)
 
 
-def prove(scratch, output, *, hashes, existing_phone=None):
+def prove(scratch, output, *, hashes, existing_phone=None, capture_observer=None, intel_build=False):
     (output / "stage.txt").write_text("verify-instrumented-build\n", encoding="utf-8")
     project = scratch / "ios"
     shutil.copytree(HERE.parent / "ios", project)
     instrument(project / "EarHaven")
     build = scratch / "DerivedData"
+    intel_options = ["-jobs", "2", "ARCHS=x86_64"] if intel_build else []
     subprocess.run(["xcodebuild", "-quiet", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
                     "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
-                    "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
+                    "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", *intel_options, "build"],
                    cwd=project, check=True, timeout=420)
     app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
     device = existing_phone if existing_phone is not None else str(uuid.UUID(phone())).upper()
@@ -241,7 +243,7 @@ def prove(scratch, output, *, hashes, existing_phone=None):
         for name in hashes:
             shutil.copyfile(scratch / name, data / "tmp" / name)
         sim("launch", device, APP_ID, "--qa-local-video", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN")
-        observe(device, data, output, scratch)
+        (capture_observer or observe)(device, data, output, scratch)
         (output / "stage.txt").write_text("verify-imported-bytes\n", encoding="utf-8")
         library = data / "Library/Application Support/Audio"
         for name, digest in hashes.items():
