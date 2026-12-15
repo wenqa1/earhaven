@@ -137,7 +137,9 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
 
     ListeningTheme(model.palette, model.style, model.glass) {
         // Behind the transparent scaffold, including the status and navigation bars.
-        if (playingPage != null) PlayerBackdrop(playingPage, model.palette, playerLayout.visible)
+        if (playingPage != null) {
+            PlayerBackdrop(playingPage, model.palette, playerLayout.visible, model.glass, model.style)
+        }
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing.only(

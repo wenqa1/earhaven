@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +57,9 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun PlayerBackdrop(track: Track, palette: Palette, preset: PlayerLayoutPreset) {
+internal fun PlayerBackdrop(
+    track: Track, palette: Palette, preset: PlayerLayoutPreset, tuning: GlassTuning, style: ThemeStyle,
+) {
     val window = LocalActivity.current?.window
     val view = LocalView.current
     DisposableEffect(window, view) {
@@ -72,8 +75,7 @@ internal fun PlayerBackdrop(track: Track, palette: Palette, preset: PlayerLayout
     }
 
     if (preset != PlayerLayoutPreset.Immersive) {
-        val tint = lerp(Color(0xFF101929), palette.seed, .15f)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint, Color(0xFF090E19)))))
+        PlayerAmbientField(palette, tuning, style)
         return
     }
     Box(Modifier.fillMaxSize()) {
@@ -94,6 +96,51 @@ internal fun PlayerBackdrop(track: Track, palette: Palette, preset: PlayerLayout
             .76f to Color(0x7002051A),
             1f to Color(0xFA02040E),
         )))
+    }
+}
+
+/**
+ * A still, palette-coloured backdrop with no album lookup, media read or render effect.
+ * Turning glass off leaves a dim, opaque gradient and removes both the light and sheen.
+ */
+@Composable
+private fun PlayerAmbientField(palette: Palette, tuning: GlassTuning, style: ThemeStyle) {
+    val finish = tuning.finish(style)
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val deep = lerp(Color(0xFF07101D), palette.seed, .12f)
+        val middle = lerp(Color(0xFF0F1B2D), palette.seed, .22f)
+        drawRect(Brush.verticalGradient(0f to deep, .57f to middle, 1f to deep))
+        if (!tuning.enabled || style == ThemeStyle.Minimal) return@Canvas
+
+        val reach = size.maxDimension
+        val cool = palette.haze.copy(alpha = .084f + .14f * (1f - finish.opacity))
+        val warm = palette.sun.copy(alpha = .048f + .072f * finish.edge)
+        drawRect(Brush.radialGradient(listOf(cool, cool.copy(alpha = 0f)), Offset(w * .21f, h * .37f),
+            reach * .54f))
+        drawRect(Brush.radialGradient(listOf(warm, warm.copy(alpha = 0f)), Offset(w * .88f, h * .79f),
+            reach * .47f))
+
+        fun Path.startCurl() {
+            moveTo(-w * .06f, h * .78f)
+            cubicTo(w * .30f, h * .90f, w * .56f, h * .33f, w * 1.06f, h * .42f)
+        }
+        val curl = Path().apply { startCurl() }
+        val ribbon = Path().apply {
+            startCurl()
+            cubicTo(w * .59f, h * .51f, w * .39f, h * 1.02f, -w * .06f, h * .87f)
+            close()
+        }
+        drawPath(ribbon, Brush.linearGradient(listOf(
+            palette.seed.copy(alpha = .045f), palette.haze.copy(alpha = .08f), Color.Transparent,
+        ), start = Offset(0f, h * .74f), end = Offset(w, h * .47f)))
+        val sheen = palette.haze.copy(alpha = .04f + .065f * finish.edge)
+        drawPath(curl, Brush.linearGradient(
+            listOf(sheen.copy(alpha = 0f), sheen, sheen.copy(alpha = 0f)),
+            start = Offset(0f, h * .77f), end = Offset(w, h * .42f),
+        ), style = Stroke(width = 1.dp.toPx()))
     }
 }
 
@@ -188,6 +235,13 @@ internal fun NowPlaying(
     val glass = lerp(Color(0xFF080C17), model.palette.seed, .16f)
         .copy(alpha = if (model.glass.enabled && preset != PlayerLayoutPreset.Compact) .18f + .36f * finish.opacity else 1f)
     val rim = BorderStroke(1.dp, Color.White.copy(alpha = .10f + .36f * finish.edge))
+    val deckColor = lerp(Color(0xFF101A2A), model.palette.seed, .16f)
+        .copy(alpha = if (model.glass.enabled) .75f + .18f * finish.opacity else 1f)
+    val deckRim = if (model.glass.enabled) BorderStroke(1.dp, Brush.linearGradient(listOf(
+        Color.White.copy(alpha = .13f + .23f * finish.edge),
+        Color.White.copy(alpha = .07f),
+        model.palette.haze.copy(alpha = .09f + .13f * finish.edge),
+    ))) else BorderStroke(1.dp, Color.White.copy(alpha = .10f))
     // Never restore visible video after rotation, navigation or switching tracks.
     var watching by remember(track.id, state.generation) { mutableStateOf(false) }
     var choosingLayout by remember { mutableStateOf(false) }
@@ -261,12 +315,18 @@ internal fun NowPlaying(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = maxHeight
             val fontScale = LocalDensity.current.fontScale
+            val roomy = viewport >= 540.dp && maxWidth >= 340.dp && fontScale <= 1.35f
             val wide = usePlayerLayoutColumns(maxWidth.value, maxHeight.value, fontScale,
                 LocalLayoutDirection.current == LayoutDirection.Ltr)
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = if (preset == PlayerLayoutPreset.Immersive) Arrangement.Bottom else Arrangement.Top,
+                verticalArrangement = when {
+                    preset == PlayerLayoutPreset.Immersive -> Arrangement.Bottom
+                    // Scroll content taller than the viewport still begins at the top.
+                    roomy -> Arrangement.Center
+                    else -> Arrangement.Top
+                },
             ) {
                 if (preset == PlayerLayoutPreset.Immersive) {
                     val fade = if (viewport < 370.dp || fontScale > 1.4f) 48.dp else 68.dp
@@ -284,25 +344,38 @@ internal fun NowPlaying(
                             utilities()
                         }
                     }
-                } else if (wide) {
-                    Row(Modifier.widthIn(max = 1_100.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                        Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            heading()
-                            if (preset == PlayerLayoutPreset.LyricsFirst) spotlight() else actions()
-                        }
-                        Column(Modifier.weight(.9f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (preset == PlayerLayoutPreset.LyricsFirst) actions()
-                            utilities()
-                        }
-                    }
                 } else {
-                    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        heading()
-                        if (preset == PlayerLayoutPreset.LyricsFirst) spotlight()
-                        actions()
-                        utilities()
+                    val gutter = if (roomy) 18.dp else 10.dp
+                    val inset = if (roomy) 20.dp else 10.dp
+                    val contentPadding = Modifier.fillMaxWidth().padding(horizontal = inset, vertical = inset)
+                    Surface(
+                        modifier = Modifier.widthIn(max = if (wide) 1_100.dp else 640.dp)
+                            .fillMaxWidth().padding(horizontal = gutter, vertical = 12.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = deckColor,
+                        contentColor = Color.White,
+                        border = deckRim,
+                        shadowElevation = if (model.glass.enabled) 6.dp else 0.dp,
+                    ) {
+                        if (wide) {
+                            Row(contentPadding, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                                Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    heading()
+                                    if (preset == PlayerLayoutPreset.LyricsFirst) spotlight() else actions()
+                                }
+                                Column(Modifier.weight(.9f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (preset == PlayerLayoutPreset.LyricsFirst) actions()
+                                    utilities()
+                                }
+                            }
+                        } else {
+                            Column(contentPadding, verticalArrangement = Arrangement.spacedBy(if (roomy) 12.dp else 8.dp)) {
+                                heading()
+                                if (preset == PlayerLayoutPreset.LyricsFirst) spotlight()
+                                actions()
+                                utilities()
+                            }
+                        }
                     }
                 }
             }
@@ -508,7 +581,7 @@ private fun PlayerHeader(
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
             )
             Text(
-                stringResource(R.string.app_name), color = Color.White.copy(alpha = .85f),
+                stringResource(R.string.app_name), color = Color.White.copy(alpha = .94f),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -629,7 +702,7 @@ internal fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
             enabled = duration > 0,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White, activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = .24f),
+                inactiveTrackColor = Color.White.copy(alpha = .40f),
             ),
             onValueChange = { drag = it },
             onValueChangeFinished = {
