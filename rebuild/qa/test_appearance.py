@@ -44,8 +44,17 @@ class NativeDeclarations(unittest.TestCase):
         screen = read(KT / "EarHaven.kt")
         model = read(KT / "MainActivity.kt")
         swift = read(SWIFT / "Appearance.swift")
-        self.assertIn("valueRange = 0f..1f", screen)
-        self.assertIn("steps = EFFECT_INTERVALS - 1", screen)
+        effect = screen.split("private fun EffectControl(", 1)[1].split("@Composable", 1)[0]
+        self.assertIn("valueRange = 0f..1f", effect)
+        # Glass still uses twenty 5% intervals; only the app-volume control opts out.
+        self.assertRegex(effect, r"\bsteps:\s*Int\s*=\s*EFFECT_INTERVALS\s*-\s*1\b")
+        self.assertRegex(effect, r"\bsteps\s*=\s*steps\b")
+        app_volume = screen.split("private fun AppVolumeControl(", 1)[1].split("@Composable", 1)[0]
+        self.assertRegex(app_volume, r"\bsteps\s*=\s*0\b")
+        for key in ("glass_frost", "glass_highlight"):
+            call = re.search(rf"EffectControl\(stringResource\(R\.string\.{key}\)([^)]*)\)", screen)
+            self.assertIsNotNone(call, key)
+            self.assertNotRegex(call[1], r"\bsteps\s*=")
         self.assertRegex(model, r"\bEFFECT_INTERVALS\s*=\s*20\b")
         self.assertIn("in: 0...1, step: 0.05", swift)
         self.assertIn("if (!enabled) return GlassFinish(1f, 0f, 0f)", read(THEME))
