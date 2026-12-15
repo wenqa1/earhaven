@@ -346,10 +346,22 @@ def main(serial, apk, out):
             sh("input", "swipe", *center, *center, "900")
             wait(lambda n: find(n, "1 selected", pkg), "DocumentsUI did not enter multiselect")
             click(batch_companion, pkg)
-            wait(lambda n: find(n, "2 selected", pkg) and
-                 (find(n, "Open", pkg) or find(n, "OPEN", pkg)), "Two-document selection was not confirmed")
-            _, current = snapshot()
-            click("Open" if find(current, "Open", pkg) else "OPEN", pkg)
+            wait(lambda n: find(n, "2 selected", pkg), "DocumentsUI did not select the second WAV")
+
+            def confirm_target(nodes):
+                if not find(nodes, "2 selected", pkg):
+                    return None
+                # ACTION_OPEN on Android 15 calls this action Select, not Open.
+                for label in ("Select", "SELECT", "Open", "OPEN"):
+                    bounds = find(nodes, label, pkg)
+                    if len(bounds) == 1:
+                        return bounds[0]
+                return None
+
+            # Use the same UI tree for the count and the actual confirm button.
+            _, confirmed = wait(confirm_target, "DocumentsUI did not show the two-document confirm action")
+            x, y, right, bottom = confirm_target(confirmed)
+            sh("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
             wait(lambda n: not picker(n) and resumed_package() == "earhaven",
                  "Two-document picker did not return to EarHaven")
             return
