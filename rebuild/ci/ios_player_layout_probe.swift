@@ -151,16 +151,24 @@ enum PlayerLayoutProbe {
         try Data((launch.ticket + ":" + stage).utf8).write(to: marker, options: .atomic)
     }
 
+    private static func waitForHostSignal(_ name: String, ticket: String, reason: String,
+                                          ticks: Int) async throws {
+        let path = tmp.appendingPathComponent(name)
+        let expected = Data(ticket.utf8)
+        try await wait(reason, ticks: ticks) {
+            (try? Data(contentsOf: path, options: .uncached)) == expected
+        }
+    }
+
     private static func capture(_ label: String) async throws {
         guard let launch, launch.phase == .edit else { throw Failure(reason: "launch") }
         // Wait for the presenter and let the first stable app frame render.
         try await waitRoot()
         try await Task.sleep(nanoseconds: 500_000_000)
         try write(label)
-        let ack = tmp.appendingPathComponent("qa-layout-ack-" + label)
-        try await wait("ack", ticks: 400) {
-            (try? Data(contentsOf: ack)) == Data(launch.ticket.utf8)
-        }
+        // The host confirms an intact PNG, not just submission to simctl.
+        // Allow the bounded 28s screenshot and slow runner PNG validation.
+        try await waitForHostSignal("qa-layout-ack-" + label, ticket: launch.ticket, reason: "ack", ticks: 900)
     }
 
     // Observe transition completion, not a fixed delay or a write to a sheet binding.
@@ -244,6 +252,10 @@ enum PlayerLayoutProbe {
         var stage = "cold"
         do {
             try write("started")
+            // simctl launch can spend 75s returning after the app starts.
+            // Do not arm the screenshot clock until its caller can capture.
+            try await waitForHostSignal("qa-layout-host-ready-" + launch.phase.rawValue,
+                                        ticket: launch.ticket, reason: "host-ready", ticks: 1000)
             try await wait("startup") {
                 !playback.loading && UIApplication.shared.applicationState == .active && playback.canEditLibrary &&
                     reportedApplied != nil

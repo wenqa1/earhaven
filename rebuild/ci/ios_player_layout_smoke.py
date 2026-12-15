@@ -30,7 +30,8 @@ STEPS = {"cold", "import", "attach-lyrics", "park", "immersive", "preview-cancel
          "compact", "lyrics-first", "reopen", "reset"}
 REASONS = {"ack", "startup", "state", "import", "lyrics", "identity", "paused", "launch", "park",
            "render", "settings", "preference", "operation", "settings-selection", "settings-not-dismissed",
-           "rendered-preference", "persisted-preference", "settings-action-missing", "settings-action-rejected"}
+           "rendered-preference", "persisted-preference", "settings-action-missing", "settings-action-rejected",
+           "host-ready"}
 WIDTH, HEIGHT = 72, 156
 
 
@@ -348,6 +349,18 @@ def receipt(path, phase, ticket):
     return value
 
 
+def signal_host_to_app(path, ticket):
+    # Publish the whole 32-byte ticket atomically, without replacing an
+    # existing signal. The private pending sibling is never read by Swift.
+    pending = path.with_name(path.name + ".pending")
+    with pending.open("x", encoding="ascii") as signal:
+        signal.write(ticket)
+    try:
+        os.link(pending, path)
+    finally:
+        pending.unlink()
+
+
 def launch_layout(device, marker, output, phase, ticket, timeout):
     mark(output, "launch-layout-" + phase)
     try:
@@ -368,6 +381,14 @@ def launch_layout(device, marker, output, phase, ticket, timeout):
     except subprocess.CalledProcessError:
         mark(output, "fail-layout-launch")
         raise
+
+
+def require_current_frame(marker, phase, ticket, label, output):
+    current = receipt(marker, phase, ticket)
+    if current.startswith("fail-"):
+        mark(output, current)
+        raise RuntimeError("native layout transition failed: " + current)
+    require(current == label, "layout changed during screenshot capture or validation")
 
 
 def observe(device, marker, output, scratch, phase, ticket, total_deadline):
@@ -402,17 +423,24 @@ def observe(device, marker, output, scratch, phase, ticket, total_deadline):
         mark(output, "capture-" + label)
         remaining = total_deadline - time.monotonic()
         require(remaining > 0, "layout capture exceeded budget")
+        began = time.monotonic()
         sim("io", device, "screenshot", png, timeout=min(28, remaining))
-        require(receipt(marker, phase, ticket) == label, "layout changed during screenshot")
+        require_current_frame(marker, phase, ticket, label, output)
+        captured = time.monotonic()
+        print(f"Layout {label}: captured in {captured - began:.1f}s; validating the original PNG.", flush=True)
         frame = thumbnail(png)
         if not has_content(frame) or any(not distinct(frame, old) for old in seen):
             mark(output, "fail-visible-" + label)
             raise RuntimeError("native frame is blank or resembles an earlier layout")
+        # Swift must still be showing this layout after decoding, and all
+        # original checks still pass before any signal advances the app.
+        require_current_frame(marker, phase, ticket, label, output)
         seen.append(frame)
         shutil.copyfile(png, output / png.name)
-        ack = marker.parent / ("qa-layout-ack-" + label)
-        with ack.open("x", encoding="ascii") as signal:
-            signal.write(ticket)
+        require_current_frame(marker, phase, ticket, label, output)
+        require(time.monotonic() < total_deadline, "layout validation exceeded budget")
+        signal_host_to_app(marker.parent / ("qa-layout-ack-" + label), ticket)
+        print(f"Layout {label}: original validated; ACK sent after {time.monotonic() - captured:.1f}s.", flush=True)
         previous = label
 
 
@@ -506,7 +534,9 @@ def run(scratch, output):
         sim("ui", device, "content_size", "large", timeout=30)
         phases = ("edit", "reopen")
         markers = {phase: data / "tmp" / ("qa-layout-stage-" + phase) for phase in phases}
-        signals = (*markers.values(), *(data / "tmp" / ("qa-layout-ack-" + label) for label in SHOTS))
+        ready = {phase: data / "tmp" / ("qa-layout-host-ready-" + phase) for phase in phases}
+        app_signals = (*ready.values(), *(data / "tmp" / ("qa-layout-ack-" + label) for label in SHOTS))
+        signals = (*markers.values(), *app_signals, *(p.with_name(p.name + ".pending") for p in app_signals))
         require(not any(path.exists() or path.is_symlink() for path in signals), "stale layout evidence")
         deadline = time.monotonic() + 300
 
@@ -519,7 +549,11 @@ def run(scratch, output):
             marker = markers[phase]
             require(not (marker.exists() or marker.is_symlink()), "layout phase has stale evidence")
             ticket = secrets.token_hex(16)
+            launch_start = time.monotonic()
             launch_layout(device, marker, output, phase, ticket, remaining(75))
+            remaining(1)
+            signal_host_to_app(ready[phase], ticket)
+            print(f"Layout {phase}: host ready {time.monotonic() - launch_start:.1f}s after simctl launch.", flush=True)
             observe(device, marker, output, scratch, phase, ticket, deadline)
             sim("terminate", device, BUNDLE, timeout=remaining(30))
 
