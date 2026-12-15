@@ -48,6 +48,12 @@ jobs:
             if [[ -f "$out/stage.txt" && ! -L "$out/stage.txt" ]]; then
               printf 'have_stage=true\n' >> "$GITHUB_OUTPUT"
             fi
+            local diag="$out/ocr-failure-diagnostic"
+            if [[ -d "$diag" && ! -L "$diag" && -f "$diag/failed-native-frame.png" &&
+                  ! -L "$diag/failed-native-frame.png" && -f "$diag/receipt.json" &&
+                  ! -L "$diag/receipt.json" ]]; then
+              printf 'have_ocr_diagnostic=true\n' >> "$GITHUB_OUTPUT"
+            fi
           }
           trap publish_stage EXIT
           python3 -B rebuild/ci/ios_editorial_visual_smoke.py "$out"
@@ -61,4 +67,14 @@ jobs:
             ${{ runner.temp }}/earhaven-editorial-visual/*.png
             ${{ runner.temp }}/earhaven-editorial-visual/screenshots.sha256
           if-no-files-found: warn
+          retention-days: 2
+      - name: Save failed OCR original for diagnosis only (not passing evidence)
+        if: ${{ !cancelled() && failure() && steps.visual.outputs.have_ocr_diagnostic == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-editorial-ios-18-5-ocr-failed-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/earhaven-editorial-visual/ocr-failure-diagnostic/failed-native-frame.png
+            ${{ runner.temp }}/earhaven-editorial-visual/ocr-failure-diagnostic/receipt.json
+          if-no-files-found: error
           retention-days: 2

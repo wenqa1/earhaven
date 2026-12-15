@@ -5,12 +5,149 @@ import os
 from pathlib import Path
 import re
 import struct
+import subprocess
+import time
 
 from android_locale_smoke import APP, EXPECTED, radio_group
 
 CHOICES = ("zh-Hans", "zh-Hant", "en-GB", "en-US", "ja", "ko", "")
 NORMAL = (540, 1440)
 LARGE = (420, 1200)
+PID = rb"[1-9][0-9]{0,9}"
+PACKAGE = re.escape(APP.encode("ascii"))
+PID_WINDOW = 8.0
+PID_INTERVAL = 0.35
+NO_CRASH = "no-app-crash-observed"
+UNAVAILABLE = "diagnostic-unavailable"
+PHASES = {"initial-empty-state", "large-system", "large-en-GB", "restore-system"} | {
+    f"{operation}-{tag or 'system'}" for operation in ("select", "cold") for tag in CHOICES
+}
+FAILURES = {
+    "process-probe-error", "invalid-process-response", "unexpected-process-before-launch",
+    "stale-process-after-launch", "force-stop-timeout", "process-missing",
+    "launcher-command-error", "launcher-not-confirmed", "force-stop-command-error",
+    "crash-buffer-unavailable", "crash-check", "ui-or-evidence-failed",
+}
+SHORT_CLASSES = {
+    b"java.lang." + name: name.decode("ascii") for name in (
+        b"IllegalStateException", b"IllegalArgumentException", b"SecurityException",
+        b"NullPointerException", b"RuntimeException", b"ClassNotFoundException",
+        b"NoClassDefFoundError", b"NoSuchMethodError", b"NoSuchFieldError", b"VerifyError",
+        b"ExceptionInInitializerError", b"IncompatibleClassChangeError", b"LinkageError",
+        b"UnsatisfiedLinkError", b"OutOfMemoryError",
+    )
+} | {
+    b"android.content.res.Resources$NotFoundException": "ResourcesNotFoundException",
+    b"android.view.InflateException": "InflateException",
+}
+BRIEF = re.compile(rb"([VDIWEFS])/([^()\r\n]{1,128})\(\s*(" + PID + rb")\): (.*)")
+JAVA_HEADER = re.compile(rb"Process: ([\w.:]+), PID: (" + PID + rb")")
+JAVA_CLASS = re.compile(rb"\s*(?:Caused by: )?([\w.$]{1,128})(?::|$)")
+NATIVE_HEADER = re.compile(rb"pid: " + PID + rb", tid: " + PID +
+                           rb", name: [^\r\n]{1,192}  >>> " + PACKAGE + rb" <<<")
+CRASH_CODES = {NO_CRASH, UNAVAILABLE, "app-java-crash", "app-native-crash"}
+
+
+class ProbeFailure(RuntimeError):
+    def __init__(self, code, crash=None):
+        self.code = code if code in FAILURES else "ui-or-evidence-failed"
+        self.crash = crash
+        super().__init__(self.code)
+
+
+def process_pid(probe):
+    try:
+        raw = probe("pidof", APP)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1 and exc.output == b"":
+            return None  # Android toybox: no matching process; not a transport error.
+        raise ProbeFailure("process-probe-error") from None
+    except (OSError, subprocess.TimeoutExpired):
+        raise ProbeFailure("process-probe-error") from None
+    pid = raw.strip()
+    if not re.fullmatch(PID, pid):
+        raise ProbeFailure("invalid-process-response")
+    return pid
+
+
+def wait_pid(probe, previous, *, stopped=False):
+    # The short per-ADB-call timeout and monotonic polling window are independent.
+    end = time.monotonic() + PID_WINDOW
+    delayed = False
+    while True:
+        current = process_pid(probe)
+        if stopped:
+            if current is None:
+                return None, delayed
+            if current != previous:
+                raise ProbeFailure("unexpected-process-before-launch")
+        elif current is not None:
+            if current == previous:
+                raise ProbeFailure("stale-process-after-launch")
+            return current, delayed
+        else:
+            delayed = True
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise ProbeFailure("force-stop-timeout" if stopped else "process-missing")
+        time.sleep(min(PID_INTERVAL, remaining))
+
+
+def crash_summary(probe):
+    """Confine receipt data to exact app crash headers and fixed class names."""
+    try:
+        raw = probe("logcat", "-b", "crash", "-d", "-t", "96", "-v", "brief")
+    except (OSError, subprocess.SubprocessError):
+        return UNAVAILABLE, None
+    if len(raw) > 128 * 1024:
+        return UNAVAILABLE, None
+    lines = raw.splitlines()
+    own_pids = set()
+    java = native = malformed = False
+    java_class = None
+    for line in lines:
+        if line in (b"", b"--------- beginning of crash", b"--------- switch to crash"):
+            continue
+        row = BRIEF.fullmatch(line)
+        if row is None:
+            malformed = True
+            continue
+        level, tag, pid, payload = row.groups()
+        if level == b"E" and tag == b"AndroidRuntime":
+            header = JAVA_HEADER.fullmatch(payload)
+            if header:
+                own_pids.discard(pid)
+                if header[1] == APP.encode("ascii"):
+                    if header[2] != pid:
+                        malformed = True
+                    else:
+                        java = True
+                        own_pids.add(pid)
+            elif payload.startswith(b"FATAL EXCEPTION:"):
+                own_pids.discard(pid)
+            elif pid in own_pids:
+                match = JAVA_CLASS.match(payload)
+                if match and match[1] in SHORT_CLASSES:
+                    java_class = SHORT_CLASSES[match[1]]
+        elif level in (b"E", b"F") and tag.strip() == b"DEBUG":
+            native |= bool(NATIVE_HEADER.fullmatch(payload) or payload == b"Cmdline: " + APP.encode("ascii"))
+    if native:
+        return "app-native-crash", None
+    if java:
+        return "app-java-crash", java_class
+    # A saturated tail may have discarded the package/PID header; it is not proof of no crash.
+    return (UNAVAILABLE if malformed or len(lines) >= 96 else NO_CRASH), None
+
+
+def failure_status(phase, code, crash):
+    stage = phase if phase in PHASES else "unknown-phase"
+    safe_code = code if code in FAILURES else "ui-or-evidence-failed"
+    marker, java_class = crash
+    safe_marker = marker if marker in CRASH_CODES else UNAVAILABLE
+    result = f"{stage}\nfailure={safe_code}\ncrash={safe_marker}\n"
+    if safe_marker == "app-java-crash" and java_class in SHORT_CLASSES.values():
+        result += f"exception={java_class}\n"
+    return result
 
 
 def require(value, message):
@@ -62,14 +199,54 @@ def native_capture_size(raw, logical):
     return width, height
 
 
-def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot, resumed_package, appearance_frame):
+def prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, snapshot, resumed_package,
+                  appearance_frame):
     out = Path(out)
     status = out / "api29-status.txt"
-    checked = {}
-    pid = None
+    phase = "initial-empty-state"
 
     def mark(value):
-        status.write_text(value + "\n", encoding="ascii")
+        nonlocal phase
+        require(value in PHASES, "Unknown API 29 phase")
+        phase = value
+        status.write_text(phase + "\n", encoding="ascii")
+
+    ready = False
+    mark(phase)
+    try:
+        # Shared driver already proved this exact AVD, API, ABI, and clean app install.
+        # Neither the physical device nor the normal API 35 suite enters this lane.
+        try:
+            cleared = probe("logcat", "-b", "crash", "-c")
+        except (OSError, subprocess.SubprocessError):
+            raise ProbeFailure("crash-buffer-unavailable") from None
+        if cleared.strip():
+            raise ProbeFailure("crash-buffer-unavailable")
+        ready = True
+        _prove_locales(out, sh=sh, probe=probe, layout=layout, wait=wait, click=click, capture=capture, find=find,
+                       box=box, snapshot=snapshot, resumed_package=resumed_package, appearance_frame=appearance_frame,
+                       mark=mark)
+    except Exception as error:
+        code = error.code if isinstance(error, ProbeFailure) else "ui-or-evidence-failed"
+        cached = error.crash if isinstance(error, ProbeFailure) else None
+        crash = cached if cached else (crash_summary(probe) if ready else (UNAVAILABLE, None))
+        diagnostic = failure_status(phase, code, crash)
+        status.write_text(diagnostic, encoding="ascii")
+        if isinstance(error, ProbeFailure) or crash[0] != NO_CRASH:
+            raise RuntimeError("API 29 proof: " + "; ".join(diagnostic.splitlines())) from None
+        raise
+
+
+def _prove_locales(out, *, sh, probe, layout, wait, click, capture, find, box, snapshot, resumed_package,
+                   appearance_frame, mark):
+    checked = {}
+    delayed_phases = []
+    pid = None
+
+    def crash_free():
+        summary = crash_summary(probe)
+        if summary[0] != NO_CRASH:
+            raise ProbeFailure("crash-check", summary)
 
     def viewport(size, scale):
         layout(*size, scale)
@@ -78,7 +255,6 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
         require(density.get(b"Override", density.get(b"Physical")) == b"160", "Unexpected test density")
         require(float(sh("settings", "get", "system", "font_scale")) == scale, "Unexpected font scale")
 
-    mark("initial-empty-state")
     sh("settings", "put", "system", "screen_off_timeout", "600000")
     viewport(NORMAL, 1.0)
     before = system_locale(sh)
@@ -88,14 +264,29 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
 
     def settings(tag, large=False):
         nonlocal pid
+        crash_free()
         if pid is not None:
-            sh("am", "force-stop", APP)
-        launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
-                    "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
-        require(b"Status: ok" in launch and b"Error:" not in launch and b"Exception" not in launch,
-                "API 29 cold launch failed")
-        current = sh("pidof", APP).strip()
-        require(re.fullmatch(rb"[1-9]\d*", current) and current != pid, "Expected a new foreground process")
+            try:
+                sh("am", "force-stop", APP)
+            except (OSError, subprocess.SubprocessError):
+                raise ProbeFailure("force-stop-command-error") from None
+            wait_pid(probe, pid, stopped=True)
+        elif process_pid(probe) is not None:
+            raise ProbeFailure("unexpected-process-before-launch")
+        try:
+            launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                        "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
+        except (OSError, subprocess.SubprocessError):
+            raise ProbeFailure("launcher-command-error") from None
+        if re.findall(rb"(?m)^Status: ([^\r\n]+)\r?$", launch) != [b"ok"] or re.search(
+                rb"Error:|Exception", launch):
+            raise ProbeFailure("launcher-not-confirmed")
+        # Status only reflects WaitResult.timeout; still require a separate new, live process.
+        current, delayed = wait_pid(probe, pid)
+        if delayed:
+            delayed_phases.append("large-system" if large else "initial-empty-state" if pid is None
+                                  else "cold-" + (tag or "system"))
+        crash_free()
         if pid is None:
             wait(lambda n: find(n, "Open audio") and find(n, "Open MP4 video") and not find(n, "Open player"),
                  "Expected empty Listen screen without media")
@@ -113,8 +304,9 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
             return visible(nodes, tag, large)
         unchanged()
         capture(name, matches)
-        require(matches(snapshot()[1]) and resumed_package() == "earhaven" and sh("pidof", APP).strip() == pid,
+        require(matches(snapshot()[1]) and resumed_package() == "earhaven" and process_pid(probe) == pid,
                 "State or process changed during capture")
+        crash_free()
         raw = (out / (name + ".png")).read_bytes()
         logical = LARGE if large else NORMAL
         require_viewport(sh("wm", "size"), logical)
@@ -160,6 +352,7 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
     wait(lambda n: visible(n, "", True), "Could not restore system default at 2x")
     unchanged()
 
+    crash_free()
     apk = (out / "apk-sha256.txt").read_text().strip()
     require(re.fullmatch(r"[0-9a-f]{64}", apk), "APK checksum missing")
     require(len(checked) == len(CHOICES) + 2, "Incomplete native screenshot set")
@@ -172,7 +365,11 @@ def prove_locales(out, *, sh, layout, wait, click, capture, find, box, snapshot,
         (verified / name).write_bytes(raw)
     receipt = {"api": 29, "abi": "x86_64", "apk_sha256": apk, "cold_choices": list(CHOICES[:-1]) + ["system"],
                "system_locale": "en-US", "system_locale_unchanged": True, "large_font_scale": 2,
-               "media_opened": False, "png_sha256": checked, "release_decision": "NO-GO"}
+               "media_opened": False, "png_sha256": checked, "release_decision": "NO-GO",
+               "cold_launch_pid_delayed": delayed_phases}
     (verified / "api29-locales.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
-    mark("pass: API 29 emulator, empty-state six language choices plus System, cold persistence, "
-         "unchanged system locale and 2x font bounds. Not playback, upgrade, TalkBack or hardware.")
+    (out / "api29-status.txt").write_text(
+        "pass: API 29 emulator, empty-state six language choices plus System, cold persistence, "
+        "unchanged system locale and 2x font bounds. Not playback, upgrade, TalkBack or hardware.\n",
+        encoding="ascii",
+    )

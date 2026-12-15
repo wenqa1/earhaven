@@ -7,12 +7,19 @@ import Vision
 private struct Line: Encodable {
     let text: String
     let confidence: Float
-    let pixels: [Int]
+    // Continuous half-open edges in top-left crop-local pixels. The host
+    // must distinguish a tiny floating-point spill from a real outside box.
+    let edges: [Double]
+}
+
+private struct Measurement: Encodable {
+    let dimensions: [Int]
+    let lines: [String: [Line]]
 }
 
 private struct InvalidInput: Error {}
 
-private func measure(_ arguments: [String]) throws -> [String: [Line]] {
+private func measure(_ arguments: [String]) throws -> Measurement {
     guard arguments.count == 3,
           let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: arguments[1]) as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -28,7 +35,8 @@ private func measure(_ arguments: [String]) throws -> [String: [Line]] {
               box[2] <= image.width - box[0], box[3] <= image.height - box[1]
         else { throw InvalidInput() }
         let rect = CGRect(x: CGFloat(box[0]), y: CGFloat(box[1]), width: CGFloat(box[2]), height: CGFloat(box[3]))
-        guard let crop = image.cropping(to: rect) else { throw InvalidInput() }
+        guard let crop = image.cropping(to: rect), crop.width == box[2], crop.height == box[3]
+        else { throw InvalidInput() }
 
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -38,14 +46,15 @@ private func measure(_ arguments: [String]) throws -> [String: [Line]] {
         lines[key] = (request.results ?? []).prefix(12).compactMap { observation in
             guard let match = observation.topCandidates(1).first else { return nil }
             let bounds = observation.boundingBox
-            let left = box[0] + Int(floor(bounds.minX * rect.width))
-            let top = box[1] + Int(floor((1 - bounds.maxY) * rect.height))
-            let right = box[0] + Int(ceil(bounds.maxX * rect.width))
-            let bottom = box[1] + Int(ceil((1 - bounds.minY) * rect.height))
-            return Line(text: match.string, confidence: match.confidence, pixels: [left, top, right, bottom])
+            let width = Double(crop.width), height = Double(crop.height)
+            // Vision is normalized with its origin at the lower left; PNG
+            // and UIKit frame receipts are top-left with integer pixel origins.
+            let edges = [Double(bounds.minX) * width, (1 - Double(bounds.maxY)) * height,
+                         Double(bounds.maxX) * width, (1 - Double(bounds.minY)) * height]
+            return Line(text: match.string, confidence: match.confidence, edges: edges)
         }
     }
-    return lines
+    return Measurement(dimensions: [image.width, image.height], lines: lines)
 }
 
 do {

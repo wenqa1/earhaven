@@ -82,6 +82,27 @@ struct GlassOptions: DynamicProperty {
     }
 }
 
+private struct EditorialAppearanceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var editorialAppearance: Bool {
+        get { self[EditorialAppearanceKey.self] }
+        set { self[EditorialAppearanceKey.self] = newValue }
+    }
+}
+
+private enum AppearancePaper {
+    static func canvas(in scheme: ColorScheme) -> Color {
+        scheme == .dark ? EditorialHomeColors.ink : Color(red: 0.96, green: 0.94, blue: 0.91)
+    }
+
+    static func panel(in scheme: ColorScheme) -> Color {
+        scheme == .dark ? EditorialHomeColors.chrome : Color(red: 0.99, green: 0.97, blue: 0.94)
+    }
+}
+
 struct AppearanceSheet: View {
     let playerLayout: PlayerLayout
     let applyPlayerLayout: (PlayerLayout) -> Void
@@ -90,6 +111,7 @@ struct AppearanceSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @AppStorage("appearance.language") private var language: InterfaceLanguage = .system
@@ -106,18 +128,8 @@ struct AppearanceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    HStack(spacing: 18) {
-                        RecordArt().frame(width: 64, height: 64)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(style.title).font(.title2.bold())
-                            Text(palette.title).foregroundColor(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .surface()
-                    .accessibilityElement(children: .combine)
-
+                VStack(alignment: .leading, spacing: 20) {
+                    overview
                     choices
                     glassControls
 
@@ -150,7 +162,8 @@ struct AppearanceSheet: View {
                                                 previewOnPlayer: previewPlayerLayout)
                 }
                 .frame(maxWidth: 580)
-                .padding(18)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
             }
             .background(ThemeBackdrop())
@@ -159,8 +172,9 @@ struct AppearanceSheet: View {
                 ToolbarItem(placement: .principal) {
                     // Keep title localization live while the sheet remains presented.
                     Text("settings.title")
-                        .font(.headline)
+                        .font(.system(.headline, design: .serif).weight(.semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -170,6 +184,7 @@ struct AppearanceSheet: View {
             }
         }
         .tint(palette.accent(in: scheme))
+        .environment(\.editorialAppearance, true)
         .onAppear {
             #if DEBUG && targetEnvironment(simulator)
             let directory = FileManager.default.temporaryDirectory
@@ -185,6 +200,32 @@ struct AppearanceSheet: View {
         }
     }
 
+    private var overview: some View {
+        HStack(alignment: .center, spacing: 14) {
+            StyleSwatch(style: style, accent: palette.accent(in: scheme), selected: false)
+                .frame(width: 68)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(style.title)
+                    .font(.system(.title2, design: .serif).weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(palette.title)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var sectionRule: some View {
+        Rectangle().fill(Color.primary.opacity(contrast == .increased ? 0.32 : 0.15))
+            .frame(height: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var choiceColumns: [GridItem] {
         // At accessibility sizes keep the full row for the translated label.
         if dynamicTypeSize.isAccessibilitySize { return [GridItem(.flexible(minimum: 0), spacing: 8)] }
@@ -192,8 +233,9 @@ struct AppearanceSheet: View {
     }
 
     private var choices: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("settings.style").font(.headline)
+        VStack(alignment: .leading, spacing: 13) {
+            sectionRule
+            Text("settings.style").font(.headline).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: choiceColumns, spacing: 12) {
                 ForEach(ThemeStyle.allCases, id: \.self) { option in
                     let selected = style == option
@@ -211,7 +253,8 @@ struct AppearanceSheet: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            Text("settings.palette").font(.headline)
+            Text("settings.palette").font(.headline).accessibilityAddTraits(.isHeader)
+                .padding(.top, 4)
             LazyVGrid(columns: choiceColumns, spacing: 14) {
                 ForEach(Palette.allCases, id: \.self) { option in
                     let selected = palette == option
@@ -234,7 +277,7 @@ struct AppearanceSheet: View {
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -242,11 +285,11 @@ struct AppearanceSheet: View {
                 }
             }
         }
-        .surface()
     }
 
     private var glassControls: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionRule
             Toggle("settings.glass", isOn: glass.$enabled)
                 .font(.headline)
                 .disabled(glass.reduced)
@@ -260,9 +303,8 @@ struct AppearanceSheet: View {
             .disabled(!glass.active)
             Button("settings.reset") { glass.reset() }
                 .foregroundStyle(Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(minHeight: 44, alignment: .leading)
         }
-        .surface()
     }
 
     private func amount(_ title: LocalizedStringKey, value: Binding<Double>) -> some View {
@@ -275,6 +317,7 @@ struct AppearanceSheet: View {
             }
             .accessibilityHidden(true)
             Slider(value: value, in: 0...1, step: 0.05)
+                .frame(minHeight: 44)
                 .accessibilityLabel(Text(title))
                 .accessibilityValue(percentage)
         }
@@ -346,9 +389,29 @@ struct ThemeBackdrop: View {
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.editorialAppearance) private var editorial
 
     var body: some View {
         let accent = palette.accent(in: scheme)
+        Group {
+            if editorial {
+                ZStack {
+                    AppearancePaper.canvas(in: scheme)
+                    if style != .minimal {
+                        RadialGradient(colors: [accent.opacity(scheme == .dark ? 0.17 : 0.12), .clear],
+                                       center: style == .recordRoom ? .topTrailing : .topLeading,
+                                       startRadius: 8, endRadius: 390)
+                    }
+                }
+            } else {
+                regularBackdrop(accent)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private func regularBackdrop(_ accent: Color) -> some View {
         ZStack {
             Color(uiColor: .systemGroupedBackground)
             switch style {
@@ -369,23 +432,24 @@ struct ThemeBackdrop: View {
                 accent.opacity(0.035)
             }
         }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
     }
 }
 
 private struct Surface: ViewModifier {
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
+    @Environment(\.editorialAppearance) private var editorial
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     private var glass = GlassOptions()
 
     func body(content: Content) -> some View {
         let tile = RoundedRectangle(cornerRadius: style.radius, style: .continuous)
-        let solid = Color(uiColor: .secondarySystemGroupedBackground)
+        let solid = editorial ? AppearancePaper.panel(in: scheme) : Color(uiColor: .secondarySystemGroupedBackground)
         let highlight = LinearGradient(
             colors: [.white, .white.opacity(0.12), .white.opacity(0.72)],
             startPoint: .topLeading, endPoint: .bottomTrailing
         )
-        return content.padding(18).frame(maxWidth: .infinity)
+        return content.padding(editorial ? 14 : 18).frame(maxWidth: .infinity)
             .background {
                 if glass.active {
                     if glass.frost > 0 {
@@ -394,12 +458,16 @@ private struct Surface: ViewModifier {
                     } else {
                         tile.fill(solid.opacity(0.64))
                     }
-                    tile.strokeBorder(highlight, lineWidth: 1.5).opacity(glass.edge)
+                    tile.strokeBorder(highlight, lineWidth: editorial ? 1 : 1.5)
+                        .opacity(glass.edge * (editorial ? 0.62 : 1))
                 } else {
                     tile.fill(solid)
                 }
+                if editorial {
+                    tile.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.28 : 0.11), lineWidth: 1)
+                }
             }
-            .shadow(color: .black.opacity(style == .minimal ? 0 : 0.06), radius: 14, y: 8)
+            .shadow(color: .black.opacity(editorial || style == .minimal ? 0 : 0.06), radius: 14, y: 8)
     }
 }
 

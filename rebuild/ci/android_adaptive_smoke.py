@@ -169,8 +169,8 @@ def main(serial, apk, out):
         raise SystemExit("An isolated emulator is required")
     out.mkdir(parents=True, exist_ok=True)
 
-    def adb(*args):
-        return subprocess.check_output(["adb", "-s", serial, *args], stderr=subprocess.STDOUT, timeout=30)
+    def adb(*args, timeout=30):
+        return subprocess.check_output(["adb", "-s", serial, *args], stderr=subprocess.STDOUT, timeout=timeout)
 
     def sh(*args):
         return adb("shell", *args)
@@ -776,7 +776,8 @@ def main(serial, apk, out):
         sh("settings", "put", "system", "user_rotation", "0")
         if api29:
             stage = "api29-locales-standalone"
-            prove_locales(out, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+            prove_locales(out, sh=sh, probe=lambda *args: adb("shell", *args, timeout=3),
+                          layout=layout, wait=wait, click=click, capture=capture,
                           find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
                           appearance_frame=appearance_frame)
             return

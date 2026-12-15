@@ -10,9 +10,9 @@ permissions:
 jobs:
   gain-baseline:
     # The marker is separate from the regular iOS build, homepage, layout, locale and video proofs.
-    if: ${{ contains(github.event.head_commit.message, '[ios-gain-18]') }}
+    if: ${{ contains(github.event.head_commit.message, '[ios-gain-18]') || contains(github.event.head_commit.message, '[ios-settings-visual-18]') }}
     runs-on: macos-15-intel
-    timeout-minutes: 23
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-settings-visual-18]') && 30 || 23 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -38,7 +38,9 @@ jobs:
           test "$sdk_version" = '18.5'
       - name: Preflight and verify native iOS 18.5 app-only gain
         id: gain
-        timeout-minutes: 21
+        timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-settings-visual-18]') && 28 || 21 }}
+        env:
+          SETTINGS_VISUAL: ${{ contains(github.event.head_commit.message, '[ios-settings-visual-18]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -53,13 +55,27 @@ jobs:
             fi
           }
           trap publish_stage EXIT
-          python3 -B rebuild/ci/ios_listening_gain_smoke.py "$out"
+          args=("$out")
+          if [[ "$SETTINGS_VISUAL" == "true" ]]; then args+=(--settings-visual); fi
+          python3 -B rebuild/ci/ios_listening_gain_smoke.py "${args[@]}"
       - name: Save iOS 18.5 gain status only
-        if: ${{ !cancelled() && steps.gain.outputs.have_stage == 'true' }}
+        if: ${{ !cancelled() && steps.gain.outputs.have_stage == 'true' && !contains(github.event.head_commit.message, '[ios-settings-visual-18]') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-ios-gain-ios-18-5-${{ github.sha }}
           path: |
             ${{ runner.temp }}/earhaven-ios-gain-18-5/stage.txt
+          if-no-files-found: warn
+          retention-days: 2
+
+      - name: Save exact native Settings originals (never an app binary)
+        if: ${{ !cancelled() && steps.gain.outputs.have_stage == 'true' && contains(github.event.head_commit.message, '[ios-settings-visual-18]') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-settings-ios-18-5-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/earhaven-ios-gain-18-5/stage.txt
+            ${{ runner.temp }}/earhaven-ios-gain-18-5/screenshots.sha256
+            ${{ runner.temp }}/earhaven-ios-gain-18-5/*.png
           if-no-files-found: warn
           retention-days: 2

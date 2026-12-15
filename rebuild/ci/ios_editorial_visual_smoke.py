@@ -254,29 +254,107 @@ def words(value):
     return re.findall(r"[a-z0-9]+", value.casefold())
 
 
-def text_areas(vision, png, rects, work):
+class OCRProofError(RuntimeError):
+    """A valid native frame was measured, but a text assertion did not hold."""
+
+
+def half_open_ink(edges, element, dimensions, role, index):
+    """Quantize once, after preserving Vision's continuous crop-local edges."""
+    require(type(edges) is list and len(edges) == 4 and all(
+        type(v) in (float, int) and math.isfinite(v) and abs(v) <= 100000 for v in edges),
+        "invalid continuous OCR bounding box")
+    x, y, right, bottom = element
+    width, height = right - x, bottom - y
+
+    def at_crop_edge(value, limit):
+        # Allow no visible pixel of outside geometry. Two Float32 ULPs at
+        # the normalized endpoint amount to at most ~0.001 physical px for
+        # the largest admitted image. Do not snap interior coordinates.
+        noise = (2 ** -22) * limit
+        if abs(value) <= noise:
+            return 0
+        if abs(value - limit) <= noise:
+            return limit
+        return value
+
+    a, b, c, d = (at_crop_edge(v, lim) for v, lim in zip(edges, (width, height, width, height)))
+    pixels = x + math.floor(a), y + math.floor(b), x + math.ceil(c), y + math.ceil(d)
+    if not (0 <= a < c <= width and 0 <= b < d <= height and
+            x <= pixels[0] < pixels[2] <= right and y <= pixels[1] < pixels[3] <= bottom):
+        # Role is from the fixed gate, not source/media metadata. No OCR text.
+        raise OCRProofError(f"OCR ink outside visible element: role={role} line={index}; "
+                            f"png={dimensions}; element={element}; "
+                            f"crop_edges_px={tuple(round(v, 7) for v in edges)}; "
+                            f"quantized_half_open={pixels}")
+    return pixels
+
+
+def text_areas(vision, png, dimensions, rects, work):
     data = {role: [x, y, x2 - x, y2 - y] for role, (x, y, x2, y2) in rects.items() if role in TEXT}
     crop_spec = work / (png.stem + "-vision.json")
     crop_spec.write_text(json.dumps(data), encoding="ascii")
     result = subprocess.check_output([vision, png, crop_spec], timeout=35)
     require(len(result) <= 12288, "oversized OCR result")
-    found = json.loads(result)
-    require(set(found) == set(data), "missing OCR role")
+    proof = json.loads(result)
+    require(type(proof) is dict and set(proof) == {"dimensions", "lines"} and
+            proof["dimensions"] == list(dimensions), "Vision image dimensions do not match native window")
+    found = proof["lines"]
+    require(type(found) is dict and set(found) == set(data), "missing OCR role")
     areas = []
     for role, lines in found.items():
-        kept = [line for line in lines if line["confidence"] >= .40 and words(line["text"])]
-        kept.sort(key=lambda line: (round(line["pixels"][1] / 10), line["pixels"][0]))
-        recognized = [word for line in kept for word in words(line["text"])]
-        if role in TITLES:
-            require(recognized == words(TITLE), "complete rendered title not recognized: " + role)
-        else:
-            require(recognized, "home primary action copy not legible in pixels")
-        for index, line in enumerate(kept):
-            x, y, right, bottom = line["pixels"]
-            lx, ly, rx, by = rects[role]
-            require(lx <= x < right <= rx and ly <= y < bottom <= by, "OCR ink outside visible element")
-            areas.append((f"{role}-{index + 1}", (x, y, right, bottom), 4.5))
+        require(type(lines) is list and len(lines) <= 12, "unexpected OCR line count")
+        kept = []
+        for index, line in enumerate(lines, 1):
+            require(type(line) is dict and set(line) == {"text", "confidence", "edges"} and
+                    type(line["confidence"]) in (float, int) and 0 <= line["confidence"] <= 1 and
+                    type(line["text"]) is str, "invalid OCR line")
+            if line["confidence"] >= .40 and words(line["text"]):
+                box = half_open_ink(line["edges"], rects[role], dimensions, role, index)
+                kept.append((box, words(line["text"])))
+        kept.sort(key=lambda line: (round(line[0][1] / 10), line[0][0]))
+        recognized = [word for _, line in kept for word in line]
+        if role in TITLES and recognized != words(TITLE):
+            raise OCRProofError("complete rendered title not recognized: " + role)
+        if role not in TITLES and not recognized:
+            raise OCRProofError("home primary action copy not legible in pixels")
+        for index, (box, _) in enumerate(kept, 1):
+            areas.append((f"{role}-{index}", box, 4.5))
     return areas
+
+
+def retain_failed_ocr_original(out, png, dimensions, label, marker, ticket,
+                               source, copied, fixture_hash, previous):
+    """Retain a checked synthetic-runner original without passing the gate."""
+    require(label in SHOTS and current_stage(marker, ticket) == label,
+            "editorial state no longer matches failed OCR")
+    raw = bounded(png, 16 * 1024 * 1024)
+    require(raw.startswith(b"\x89PNG\r\n\x1a\n"), "failed OCR source is not a native PNG")
+    digest = hashlib.sha256(raw).hexdigest()
+
+    def verify_dimensions(width, height, y, row, depth):
+        require((width, height) == dimensions, "failed OCR PNG doesn't match native window")
+
+    thumb = thumbnail(png, verify_dimensions)
+    require(has_content(thumb) and (previous is None or distinct(thumb, previous)),
+            "failed OCR PNG is blank or duplicates the earlier frame")
+    require(all(hashlib.sha256(bounded(path, 1024 * 1024)).hexdigest() == fixture_hash
+                for path in (source, copied)), "synthetic source not intact for OCR diagnosis")
+    require(current_stage(marker, ticket) == label and
+            hashlib.sha256(bounded(png, 16 * 1024 * 1024)).hexdigest() == digest,
+            "failed OCR frame changed during diagnosis")
+    commit = os.environ.get("GITHUB_SHA", "")
+    require(re.fullmatch(r"[0-9a-f]{40}", commit), "missing exact SHA for the OCR diagnosis")
+
+    directory = out / "ocr-failure-diagnostic"
+    directory.mkdir(mode=0o700, exist_ok=False)
+    with (directory / "failed-native-frame.png").open("xb") as stream:
+        stream.write(raw)
+    # Write the receipt last; the workflow will not upload an incomplete
+    # pair. Neither this image nor its receipt is the verified PNG artifact.
+    with (directory / "receipt.json").open("x", encoding="ascii") as stream:
+        json.dump({"status": "diagnostic-only-ocr-failed", "commit": commit,
+                   "frame": label, "dimensions": dimensions, "sha256": digest},
+                  stream, sort_keys=True)
 
 
 def icon_areas(rects):
@@ -381,7 +459,17 @@ def run(work, out):
             sim("io", device, "screenshot", png, timeout=28)
             require(current_stage(marker, ticket) == label, "editorial app moved before screenshot acknowledgement")
             mark(out, "pixel-check-" + label)
-            samples = text_areas(vision, png, rects, work) + icon_areas(rects)
+            try:
+                samples = text_areas(vision, png, dims, rects, work) + icon_areas(rects)
+            except OCRProofError:
+                mark(out, "fail-editorial-ocr-" + label)
+                copied = data / "Library/Application Support/Audio" / FIXTURE
+                try:
+                    retain_failed_ocr_original(out, png, dims, label, marker, ticket, source,
+                                               copied, original, previous)
+                except (OSError, RuntimeError, ValueError):
+                    print("Failed OCR original did not meet diagnostic-artifact integrity checks.", flush=True)
+                raise  # No frame acknowledgement, normal output, or passing status.
             thumb, ratios = measure_png(png, dims, samples)
             require(previous is None or distinct(thumb, previous), "editorial home/player images duplicate")
             previous = thumb

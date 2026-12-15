@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,8 @@ class TestAPI29(unittest.TestCase):
         self.tag = ""
         self.tab = False
         self.pid = 0
+        self.running = False
+        self.crash_log = b""
         self.scale = 1
         self.clicks = []
         self.commands = []
@@ -52,12 +55,20 @@ class TestAPI29(unittest.TestCase):
             return str(self.scale).encode()
         if args[:2] == ("am", "start"):
             self.pid += 1
+            self.running = True
             self.tab = False
-            return b"Status: ok"
+            return b"Status: ok\r\nActivity: com.earhaven.rebuild/.MainActivity\r\n"
         if args == ("am", "force-stop", APP):
+            self.running = False
             return b""
         if args == ("pidof", APP):
-            return str(self.pid).encode()
+            if self.running:
+                return str(self.pid).encode()
+            raise subprocess.CalledProcessError(1, args, output=b"")
+        if args == ("logcat", "-b", "crash", "-c"):
+            return b""
+        if args == ("logcat", "-b", "crash", "-d", "-t", "96", "-v", "brief"):
+            return self.crash_log
         self.fail("Unapproved shell action in locale proof: " + repr(args))
 
     def nodes(self):
@@ -114,7 +125,7 @@ class TestAPI29(unittest.TestCase):
         (self.out / (name + ".png")).write_bytes(self.stub_header(size) + name.encode())  # test double, no pixels
 
     def run_proof(self, **updates):
-        opts = dict(sh=self.sh, layout=lambda w, h, scale: setattr(self, "scale", scale),
+        opts = dict(sh=self.sh, probe=updates.get("sh", self.sh), layout=lambda w, h, scale: setattr(self, "scale", scale),
                     wait=self.wait, click=self.choose, capture=self.capture, find=self.find, box=self.box,
                     snapshot=lambda: (None, self.nodes()), resumed_package=lambda: "earhaven",
                     appearance_frame=lambda raw, dimensions: lambda x, y: (x % 256, y % 256, 0))
@@ -125,6 +136,8 @@ class TestAPI29(unittest.TestCase):
         report = json.loads((self.out / "verified/api29-locales.json").read_text())
         self.assertEqual(report["cold_choices"], ["zh-Hans", "zh-Hant", "en-GB", "en-US", "ja", "ko", "system"])
         self.assertEqual(self.pid, 9)
+        self.assertEqual(report["cold_launch_pid_delayed"], [])
+        self.assertEqual(self.commands.count(("logcat", "-b", "crash", "-c")), 1)
         self.assertEqual(self.commands.count(("am", "force-stop", APP)), 8)
         self.assertEqual(self.tag, "")
         self.assertEqual(len(report["png_sha256"]), 9)
@@ -173,9 +186,149 @@ class TestAPI29(unittest.TestCase):
 
     def test_new_process_required(self):
         def stale(*args):
-            return b"123" if args[0] == "pidof" else self.sh(*args)
-        with self.assertRaisesRegex(RuntimeError, "new foreground process"):
-            self.run_proof(sh=stale)
+            if args[0] == "pidof" and self.pid == 2 and self.running:
+                return b"1"
+            return self.sh(*args)
+        with self.assertRaisesRegex(RuntimeError, "stale-process-after-launch"):
+            self.run_proof(probe=stale)
+        self.assertFalse((self.out / "verified").exists())
+
+    @staticmethod
+    def missing():
+        return subprocess.CalledProcessError(1, ["pidof", APP], output=b"")
+
+    @staticmethod
+    def java_crash(package=APP, exception="java.lang.IllegalStateException", pid=8):
+        return (
+            "--------- beginning of crash\n"
+            f"E/AndroidRuntime( {pid:4}): FATAL EXCEPTION: inject\n"
+            f"E/AndroidRuntime( {pid:4}): Process: {package}, PID: {pid}\n"
+            f"E/AndroidRuntime( {pid:4}): {exception}: /pretend/user-media?secret=not-allowed\n"
+        ).encode()
+
+    def test_cold_system_slow_pid_without_relaunch(self):
+        firstrun = True
+
+        def slow_pid(*args):
+            nonlocal firstrun
+            if args == ("pidof", APP) and self.pid == 8 and self.running and firstrun:
+                firstrun = False
+                raise self.missing()
+            return self.sh(*args)
+
+        with patch.object(proof.time, "sleep") as sleep:
+            self.run_proof(probe=slow_pid)
+            sleep.assert_called_once()
+        receipt = json.loads((self.out / "verified/api29-locales.json").read_text())
+        self.assertEqual(receipt["cold_launch_pid_delayed"], ["cold-system"])
+        launches = [args for args in self.commands if args[:2] == ("am", "start")]
+        self.assertEqual(len(launches), 9)
+
+    def test_cold_system_no_pid_bounded_without_relaunch(self):
+        def absent(*args):
+            if args == ("pidof", APP) and self.pid == 8 and self.running:
+                raise self.missing()
+            return self.sh(*args)
+
+        with patch.object(proof, "PID_WINDOW", 0):
+            with self.assertRaisesRegex(RuntimeError, "process-missing"):
+                self.run_proof(probe=absent)
+        self.assertEqual((self.out / "api29-status.txt").read_text(),
+                         "cold-system\nfailure=process-missing\ncrash=no-app-crash-observed\n")
+        self.assertEqual(len([args for args in self.commands if args[:2] == ("am", "start")]), 8)
+        self.assertFalse((self.out / "verified").exists())
+
+    def test_java_crash_blocks_otherwise_recovered_cold_system(self):
+        def crash_on_eighth_launch(*args):
+            response = self.sh(*args)
+            if args[:2] == ("am", "start") and self.pid == 8:
+                self.crash_log = self.java_crash()
+            return response
+
+        with self.assertRaisesRegex(RuntimeError, "crash=app-java-crash"):
+            self.run_proof(sh=crash_on_eighth_launch)
+        self.assertEqual((self.out / "api29-status.txt").read_text(),
+                         "cold-system\nfailure=crash-check\ncrash=app-java-crash\nexception=IllegalStateException\n")
+        self.assertFalse((self.out / "verified").exists())
+
+    def test_unavailable_crash_diagnostics_cannot_pass(self):
+        def no_log(*args):
+            if args[:3] == ("logcat", "-b", "crash") and "-d" in args:
+                raise subprocess.CalledProcessError(1, args, output=b"sensitive logcat warning")
+            return self.sh(*args)
+
+        with self.assertRaisesRegex(RuntimeError, "crash=diagnostic-unavailable") as caught:
+            self.run_proof(probe=no_log)
+        self.assertNotIn("sensitive", str(caught.exception))
+        self.assertFalse((self.out / "verified").exists())
+
+    def test_initial_running_or_failed_force_stop_does_not_launch_again(self):
+        self.running, self.pid = True, 30
+        with self.assertRaisesRegex(RuntimeError, "unexpected-process-before-launch"):
+            self.run_proof()
+        self.assertFalse(any(args[:2] == ("am", "start") for args in self.commands))
+
+        self.running, self.pid = False, 0
+
+        def terminal_stays_up(*args):
+            return b"" if args == ("am", "force-stop", APP) else self.sh(*args)
+
+        with patch.object(proof, "PID_WINDOW", 0):
+            with self.assertRaisesRegex(RuntimeError, "force-stop-timeout"):
+                self.run_proof(sh=terminal_stays_up)
+        self.assertEqual(len([args for args in self.commands if args[:2] == ("am", "start")]), 1)
+        self.assertFalse((self.out / "verified").exists())
+
+    def test_nonempty_adb_exit_and_malformed_pid_are_not_waitable(self):
+        for raw in (b"11 12", b"", b"0", b"1" * 11, b"adb: device offline"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(RuntimeError, "invalid-process-response"):
+                proof.process_pid(lambda *args: raw)
+        for err in (subprocess.CalledProcessError(1, ["x"], output=b"adb: out"),
+                    subprocess.CalledProcessError(2, ["x"], output=b""),
+                    subprocess.TimeoutExpired(["x"], 3), OSError("private")):
+            with self.subTest(error=type(err)), patch("builtins.print") as printer:
+                def transport(*args):
+                    raise err
+                with self.assertRaisesRegex(RuntimeError, "^process-probe-error$"):
+                    proof.process_pid(transport)
+                printer.assert_not_called()
+
+    def test_launch_status_must_be_unambiguous_and_never_retried(self):
+        attempts = []
+
+        def ambiguous(*args):
+            if args[:2] == ("am", "start"):
+                attempts.append(args)
+                return b"Status: timeout\nStatus: ok\n"
+            return self.sh(*args)
+
+        with self.assertRaisesRegex(RuntimeError, "launcher-not-confirmed"):
+            self.run_proof(sh=ambiguous)
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse((self.out / "verified").exists())
+
+    def test_crash_header_scope_allowlisted_class_and_bounded_tail(self):
+        crash = lambda raw: proof.crash_summary(lambda *args: raw)
+        native = b"F/DEBUG   (   70): pid: 8, tid: 8, name: synthetic  >>> " + APP.encode() + b" <<<\n"
+        wrong_native = native.replace(b">>> com.earhaven.rebuild <<<", b">>> com.earhaven.rebuild.other <<<")
+        native_cmdline = b"F/DEBUG   (   70): Cmdline: " + APP.encode() + b"\n"
+        self.assertEqual(crash(native), ("app-native-crash", None))
+        self.assertEqual(crash(native_cmdline), ("app-native-crash", None))
+        self.assertEqual(crash(wrong_native), (proof.NO_CRASH, None))
+        self.assertEqual(crash(self.java_crash(APP + ".other")), (proof.NO_CRASH, None))
+        self.assertEqual(crash(self.java_crash(exception="private.credentials.Exception")), ("app-java-crash", None))
+        self.assertEqual(crash(self.java_crash().replace(b"PID: 8", b"PID: 9")), (proof.UNAVAILABLE, None))
+        self.assertEqual(crash(self.java_crash() + b"E/AndroidRuntime(    9): java.lang.VerifyError: other PID\n"),
+                         ("app-java-crash", "IllegalStateException"))
+        self.assertEqual(crash(b"E/Other(   77): unrelated\n" * 96), (proof.UNAVAILABLE, None))
+        self.assertEqual(crash(b"x" * (128 * 1024 + 1)), (proof.UNAVAILABLE, None))
+
+    def test_status_does_not_echo_unknown_phase_or_class(self):
+        state = proof.failure_status("cold-system\npass: forged", "system://path",
+                                     ("app-java-crash", "TemporarySecretError"))
+        self.assertEqual(state, "unknown-phase\nfailure=ui-or-evidence-failed\ncrash=app-java-crash\n")
+        self.assertEqual(proof.failure_status("cold-system", "process-missing", ("other\npass: forged", "VerifyError")),
+                         "cold-system\nfailure=process-missing\ncrash=diagnostic-unavailable\n")
 
     def test_cold_reopen_must_not_reset_choice(self):
         def reset(*args):

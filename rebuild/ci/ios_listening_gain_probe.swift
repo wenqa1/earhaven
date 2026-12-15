@@ -64,6 +64,19 @@ enum GainProbe {
         return (phases[0], ticket)
     }()
     static var phase: String? { launch?.phase }
+    private static let captureSettings = phase == "edit" &&
+        ProcessInfo.processInfo.arguments.contains("--qa-ios-gain-settings-visual")
+    private static var overviewVisible = false
+    private static var overviewReleased = false
+
+    static func holdOverview() async {
+        guard captureSettings, !overviewReleased else { return }
+        overviewVisible = true
+        defer { overviewVisible = false }
+        // Don't move the real Settings ScrollView to its gain row until the
+        // host validates the top-of-sheet screenshot. Ordinary gain skips this.
+        try? await wait("visual-overview-release", ticks: 1250) { overviewReleased }
+    }
 
     private static let scratch = FileManager.default.temporaryDirectory
     private static let silentName = "QA-Gain-Silence.wav"
@@ -124,8 +137,8 @@ enum GainProbe {
         guard valid else { throw Failure(reason: reason) }
     }
 
-    private static func wait(_ reason: String, _ condition: () -> Bool) async throws {
-        for _ in 0..<250 {
+    private static func wait(_ reason: String, ticks: Int = 250, _ condition: () -> Bool) async throws {
+        for _ in 0..<ticks {
             if condition() { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -204,6 +217,21 @@ enum GainProbe {
         try await wait("host-not-restored") { settledStack() == opened.host }
     }
 
+    private static func hostSignal(_ name: String, ticket: String) -> Bool {
+        let url = scratch.appendingPathComponent("qa-gain-visual-" + name)
+        return (try? Data(contentsOf: url, options: .uncached)) == Data(ticket.utf8)
+    }
+
+    private static func capture(_ label: String, stillExpected: () -> Bool) async throws {
+        guard captureSettings, let launch else { throw Failure(reason: "visual-state") }
+        let marker = scratch.appendingPathComponent("qa-gain-" + launch.phase)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        try require(stillExpected(), "visual-state")
+        try Data((launch.ticket + ":shot-" + label).utf8).write(to: marker, options: .atomic)
+        try await wait("visual-ack", ticks: 900) { hostSignal("ack-" + label, ticket: launch.ticket) }
+        try require(stillExpected(), "visual-state")
+    }
+
     private static func stored() -> Int? {
         let raw = UserDefaults.standard.object(forKey: ListeningGain.preferenceKey)
         return raw.flatMap { ($0 as? NSNumber)?.intValue }
@@ -218,6 +246,7 @@ enum GainProbe {
             try Data((launch.ticket + ":" + value).utf8).write(to: marker, options: .atomic)
         }
         do { try writeReceipt("started") } catch { return }
+        defer { overviewReleased = true }
         let player = playback.qaGainPlayer
 
         // Read-only, observational simulator evidence, not a hardware audit.
@@ -240,6 +269,9 @@ enum GainProbe {
 
         var checkpoint = "startup"
         do {
+            if captureSettings {
+                try await wait("visual-host-ready", ticks: 1000) { hostSignal("ready", ticket: launch.ticket) }
+            }
             try await wait("startup") {
                 !playback.loading && playback.canEditLibrary &&
                     UIApplication.shared.applicationState == .active
@@ -262,6 +294,17 @@ enum GainProbe {
                 try require(stored() == nil && playback.tracks.isEmpty, "unclean")
                 try check(100, noItem())
                 host.showSettings()
+                if captureSettings {
+                    try await wait("visual-overview") {
+                        overviewVisible && host.inSettings() && settledStack()?.count == 2 && editor == nil
+                    }
+                    guard let settings = settledStack() else { throw Failure(reason: "visual-state") }
+                    try await capture("01-settings-overview") {
+                        overviewVisible && host.inSettings() && settledStack() == settings &&
+                            editor == nil && gainIs(100) && noItem() && systemStayed() && stored() == nil
+                    }
+                    overviewReleased = true
+                }
                 let settingsEditor = try await open(.settings, playback: playback)
                 let shown = settingsEditor.control
                 try require(shown.slider.wrappedValue == 100 && shown.controlsAllow(-1) &&
@@ -281,6 +324,14 @@ enum GainProbe {
                 try check(0, noItem())
                 try require(shown.slider.wrappedValue == 0 && !shown.controlsAllow(-1) &&
                             shown.controlsAllow(1), "boundary")
+                if captureSettings {
+                    guard let presented = settledStack() else { throw Failure(reason: "visual-state") }
+                    try await capture("02-settings-volume-zero") {
+                        settledStack() == presented && editor?.owner == shown.owner && host.inSettings() &&
+                            shown.slider.wrappedValue == 0 && !shown.controlsAllow(-1) && shown.controlsAllow(1) &&
+                            gainIs(0) && noItem() && systemStayed() && stored() == nil
+                    }
+                }
                 shown.step(-1)
                 try check(0, noItem())
                 shown.step(1)

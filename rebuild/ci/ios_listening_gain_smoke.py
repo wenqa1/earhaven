@@ -17,6 +17,7 @@ import wave
 
 from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
                               require_clean_baseline_app, shutdown, sim)
+from ios_player_layout_smoke import distinct, has_content, signal_host_to_app, thumbnail
 
 HERE = Path(__file__).resolve().parent
 SILENT = "QA-Gain-Silence.wav"
@@ -25,7 +26,9 @@ STEPS = {"startup", "settings-upper", "settings-lower", "settings-cancel", "sett
 REASONS = {"startup", "opener", "editor", "app-gain", "system-sample", "unexpected-playback",
            "persist", "unclean", "boundary", "step", "import", "park", "operation",
            "action-not-received", "inactive-sheet", "draft-open", "sheet-not-dismissed", "editor-not-unmounted",
-           "host-not-ready", "sheet-not-ready", "dismiss-signal-missing", "host-not-restored"}
+           "host-not-ready", "sheet-not-ready", "dismiss-signal-missing", "host-not-restored",
+           "visual-host-ready", "visual-overview", "visual-state", "visual-ack"}
+SETTINGS_SHOTS = ("01-settings-overview", "02-settings-volume-zero")
 
 
 def instrument(folder):
@@ -69,6 +72,8 @@ def instrument(folder):
         (end, """            #if DEBUG && targetEnvironment(simulator)
             .task {
                 guard GainProbe.phase != nil else { return }
+                await GainProbe.holdOverview()
+                guard !Task.isCancelled else { return }
                 await Task.yield()
                 gainScroll.scrollTo("qa-settings-gain-entry", anchor: .bottom)
             }
@@ -229,7 +234,7 @@ extension Playback {
 """)
 
 
-def receipt(marker, phase, ticket):
+def receipt(marker, phase, ticket, visual=False):
     if marker.is_symlink():
         raise RuntimeError("invalid gain signal path")
     if not marker.exists():
@@ -240,7 +245,8 @@ def receipt(marker, phase, ticket):
     require(len(signal) <= 128, "invalid gain signal length")
     observed, separator, value = signal.decode("ascii").partition(":")
     require(separator and observed == ticket, "gain signal is not from this launch")
-    if value in {"started", "pass-" + phase}:
+    if value in {"started", "pass-" + phase} or (visual and phase == "edit" and value in {
+            "shot-" + label for label in SETTINGS_SHOTS}):
         return value
     step, separator, reason = value[5:].partition(":")
     require(value.startswith("fail-") and separator and step in STEPS and reason in REASONS,
@@ -248,16 +254,17 @@ def receipt(marker, phase, ticket):
     return value
 
 
-def launch_gain(device, marker, output, phase, ticket, timeout):
+def launch_gain(device, marker, output, phase, ticket, timeout, visual=False):
     mark(output, "launch-gain-" + phase)
+    extra = ("--qa-ios-gain-settings-visual", "-AppleLanguages", '("zh-Hans")', "-AppleLocale", "zh_CN") if visual else ()
     try:
         sim("launch", device, BUNDLE, "--qa-ios-gain-" + phase,
-            "--qa-ios-gain-ticket=" + ticket, timeout=timeout)
+            "--qa-ios-gain-ticket=" + ticket, *extra, timeout=timeout)
     except subprocess.TimeoutExpired:
         # simctl may time out after launching. Never launch twice, and only
         # continue when the fresh app task proves the attempt with this ticket.
         try:
-            value = receipt(marker, phase, ticket)
+            value = receipt(marker, phase, ticket, visual=visual)
         except (OSError, UnicodeError, RuntimeError):
             mark(output, "fail-gain-" + phase + "-launch-invalid-receipt")
             raise
@@ -267,16 +274,28 @@ def launch_gain(device, marker, output, phase, ticket, timeout):
         print("Gain " + phase + ": simctl timed out, but the native task confirmed this launch.", flush=True)
 
 
-def observe(marker, output, phase, ticket, deadline):
+def observe(marker, output, phase, ticket, deadline, photograph=None):
+    completed = []
     while time.monotonic() < deadline:
         try:
-            value = receipt(marker, phase, ticket)
+            value = receipt(marker, phase, ticket, visual=photograph is not None)
         except (OSError, UnicodeError, RuntimeError):
             mark(output, "fail-gain-" + phase + "-invalid-receipt")
             raise
         if value == "pass-" + phase:
+            require(photograph is None or tuple(completed) == SETTINGS_SHOTS, "missing settings screenshots")
             mark(output, value)
             return
+        if value.startswith("shot-"):
+            label = value.removeprefix("shot-")
+            if completed and label == completed[-1]:
+                time.sleep(0.2)
+                continue
+            require(len(completed) < len(SETTINGS_SHOTS) and label == SETTINGS_SHOTS[len(completed)],
+                    "settings screenshots out of order")
+            photograph(label)
+            completed.append(label)
+            continue
         if value.startswith("fail-"):
             mark(output, value)
             raise RuntimeError("native gain probe rejected run: " + value)
@@ -285,7 +304,30 @@ def observe(marker, output, phase, ticket, deadline):
     raise RuntimeError("native gain result did not arrive")
 
 
-def run(scratch, output):
+def settings_frame(scratch, output, device, marker, ticket, deadline, seen, label):
+    def still_expected():
+        stage = receipt(marker, "edit", ticket, visual=True)
+        if stage.startswith("fail-"):
+            mark(output, stage)
+            raise RuntimeError("native settings probe rejected run: " + stage)
+        require(stage == "shot-" + label, "settings changed during screenshot validation")
+
+    mark(output, "native-capture-" + label)
+    png = scratch / (label + ".png")
+    budget = deadline - time.monotonic()
+    require(budget > 0, "settings screenshot deadline elapsed")
+    sim("io", device, "screenshot", png, timeout=min(28, budget))
+    still_expected()
+    frame = thumbnail(png)
+    require(has_content(frame) and all(distinct(frame, previous) for previous in seen),
+            "invalid or duplicate native settings screenshot")
+    still_expected()
+    require(time.monotonic() < deadline, "settings screenshot validation expired")
+    seen.append(frame)
+    signal_host_to_app(marker.parent / ("qa-gain-visual-ack-" + label), ticket)
+
+
+def run(scratch, output, settings_visual=False):
     device = boot_phone(output, exact_runtime=BASELINE_RUNTIME)
     installed = False
     try:
@@ -311,7 +353,16 @@ def run(scratch, output):
             audio.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
             audio.writeframes(bytes(2 * 22050 * 6))
         before = hashlib.sha256(clip.read_bytes()).digest()
-        session_deadline = time.monotonic() + 240
+        if settings_visual:
+            sim("ui", device, "appearance", "light", timeout=30)
+            sim("ui", device, "content_size", "large", timeout=30)
+            signals = ("ready", *("ack-" + label for label in SETTINGS_SHOTS))
+            for name in signals:
+                signal = data / "tmp" / ("qa-gain-visual-" + name)
+                require(not (signal.exists() or signal.is_symlink() or signal.with_name(signal.name + ".pending").exists()
+                             or signal.with_name(signal.name + ".pending").is_symlink()), "stale settings visual signal")
+        session_deadline = time.monotonic() + (360 if settings_visual else 240)
+        seen = []
 
         def remaining(limit):
             left = session_deadline - time.monotonic()
@@ -322,14 +373,31 @@ def run(scratch, output):
             marker = data / "tmp" / ("qa-gain-" + phase)
             require(not (marker.exists() or marker.is_symlink()), "stale gain evidence")
             ticket = secrets.token_hex(16)
-            launch_gain(device, marker, output, phase, ticket, remaining(75))
+            visual = settings_visual and phase == "edit"
+            launch_gain(device, marker, output, phase, ticket, remaining(75), visual=visual)
             mark(output, "waiting-gain-" + phase)
-            observe(marker, output, phase, ticket, min(session_deadline, time.monotonic() + 110))
+            deadline = min(session_deadline, time.monotonic() + (255 if visual else 110))
+            if visual:
+                signal_host_to_app(data / "tmp" / "qa-gain-visual-ready", ticket)
+                def photograph(label):
+                    settings_frame(scratch, output, device, marker, ticket, deadline, seen, label)
+                observe(marker, output, phase, ticket, deadline, photograph=photograph)
+            else:
+                observe(marker, output, phase, ticket, deadline)
             sim("terminate", device, BUNDLE, timeout=remaining(30))
         mark(output, "verify-silent-inputs")
         copied = data / "Library/Application Support/Audio" / SILENT
         require(hashlib.sha256(clip.read_bytes()).digest() == before and
                 hashlib.sha256(copied.read_bytes()).digest() == before, "silent fixture bytes changed")
+        if settings_visual:
+            require(len(seen) == len(SETTINGS_SHOTS), "settings screenshots not validated")
+            with (output / "screenshots.sha256").open("x", encoding="ascii") as manifest:
+                for label in SETTINGS_SHOTS:
+                    name = label + ".png"
+                    shutil.copyfile(scratch / name, output / name)
+                    digest = hashlib.sha256((output / name).read_bytes()).hexdigest()
+                    require(digest == hashlib.sha256((scratch / name).read_bytes()).hexdigest(), "settings screenshot changed")
+                    manifest.write(f"{digest}  {name}\n")
         mark(output, "pass: iOS 18.5 baseline; mounted settings and paused audio-player gain editors, "
                      "scripted one-point controls and boundaries, cancel rollback, restart persistence, "
                      "AVPlayer gain and unchanged simulator outputVolume samples within each launch. "
@@ -345,7 +413,8 @@ def run(scratch, output):
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
+    require((len(sys.argv) == 2 or (len(sys.argv) == 3 and sys.argv[2] == "--settings-visual"))
+            and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("DEVELOPER_DIR") == "/Applications/Xcode_16.4.app/Contents/Developer",
             "requires dedicated hosted iOS 18.5 lane")
@@ -354,4 +423,4 @@ if __name__ == "__main__":
     require(out.parent == temp, "use a fresh output directory immediately under RUNNER_TEMP")
     out.mkdir(exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="earhaven-gain-", dir=temp) as work:
-        run(Path(work), out)
+        run(Path(work), out, settings_visual=len(sys.argv) == 3)
