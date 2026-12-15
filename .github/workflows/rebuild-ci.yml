@@ -101,7 +101,13 @@ jobs:
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
           if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true ]]; then
-            command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { echo "Blocked: video fixtures need FFmpeg and ffprobe" | tee "$out/BLOCKED.txt"; exit 1; }
+            if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+              # Only the synthetic video proof needs the Ubuntu runner's FFmpeg.
+              sudo apt-get -q update
+              sudo apt-get -q install --yes --no-install-recommends ffmpeg
+            fi
+            ffmpeg -version
+            ffprobe -version
           fi
           test -c /dev/kvm || { echo 'Blocked: hosted runner has no /dev/kvm' | tee "$out/BLOCKED.txt"; exit 1; }
           sudo chown "$(id -u):$(id -g)" /dev/kvm
