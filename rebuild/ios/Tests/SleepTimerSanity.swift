@@ -84,6 +84,55 @@ import Foundation
         timer.armFinishCurrent(item: a)
         timer.keepQueue(replacement.lineage)
         precondition(timer.completeNaturally(item: a))
+
+        // No polling until the last ten seconds, no compounding, no second clock.
+        var fade = SleepTimer.Fade()
+        func ms(_ value: Int) -> SleepTimer.Instant { epoch.advanced(by: .milliseconds(value)) }
+        func checkGain(_ expected: Float) {
+            precondition(abs(fade.volume(baseGain: 0.8) - expected) < 0.00001)
+            precondition(fade.volume(baseGain: 0) == 0 && fade.volume(baseGain: .nan) == 0)
+        }
+        precondition(timer.arm(minutes: 1, now: epoch))
+        let original = timer.plan
+        precondition(fade.step(plan: original, now: epoch, playing: true) == at(50))
+        precondition(fade.step(plan: original, now: at(50), playing: true) == ms(50_100))
+        checkGain(0.8)
+        precondition(fade.step(plan: original, now: at(55), playing: true) == ms(55_100))
+        checkGain(0.4)
+        precondition(fade.volume(baseGain: 0.2) == 0.1)
+        precondition(!timer.arm(minutes: 181, now: at(55)) && timer.plan == original)
+        precondition(fade.step(plan: original, now: ms(57_500), playing: true) == ms(57_600))
+        checkGain(0.2)
+        precondition(fade.step(plan: original, now: ms(59_975), playing: true) == at(60))
+        checkGain(0.002)
+        precondition(timer.expireCountdown(now: at(60)))
+        precondition(fade.step(plan: timer.plan, now: at(60), playing: false) == nil)
+        checkGain(0.8)
+
+        // Mid-fade cancellation is smooth while playing; a pause restores immediately.
+        for replacement in [SleepTimer.Plan.off, .finishCurrent(item: a), .finishQueue(start)] {
+            _ = fade.step(plan: original, now: at(55), playing: true)
+            precondition(fade.step(plan: replacement, now: at(55), playing: true) == ms(55_020))
+            checkGain(0.4)
+            precondition(fade.step(plan: replacement, now: ms(55_250), playing: true) == ms(55_270))
+            checkGain(0.6)
+            precondition(fade.step(plan: replacement, now: ms(55_500), playing: true) == nil)
+            checkGain(0.8)
+            _ = fade.step(plan: original, now: at(59), playing: false)
+            precondition(fade.step(plan: replacement, now: at(59), playing: false) == nil)
+            checkGain(0.8)
+        }
+
+        // Re-arm during release without restarting the ramp or losing the new wake.
+        _ = fade.step(plan: original, now: at(59), playing: true)
+        _ = fade.step(plan: .off, now: at(59), playing: true)
+        precondition(timer.arm(minutes: 2, now: at(59)))
+        precondition(fade.step(plan: timer.plan, now: ms(59_250), playing: true) == ms(59_270))
+        checkGain(0.44)
+        precondition(fade.step(plan: timer.plan, now: ms(59_500), playing: true) == at(169))
+        checkGain(0.8)
+        precondition(fade.step(plan: timer.plan, now: at(174), playing: true) == ms(174_100))
+        checkGain(0.4)
         print("Monotonic sleep timer and natural end rules passed")
     }
 }

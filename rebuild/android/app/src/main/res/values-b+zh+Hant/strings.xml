@@ -54,6 +54,8 @@
     <string name="system_language">跟隨系統</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
+    <string name="app_volume">App 音量</string>
+    <string name="app_volume_hint">只調整 EarHaven 音訊與影片的音量，不會變更裝置音量。</string>
     <string name="playback_hint">系統允許背景播放時，鎖定螢幕後也能繼續聆聽。若系統未允許，離開 App 時會暫停播放。</string>
     <string name="count">%1$d 首</string>
     <string name="one_track">1 首</string>
@@ -143,7 +145,7 @@
     <string name="sleep_timer_end_track_hint">曲目自然播完時才會暫停。手動切換曲目不會取消定時。</string>
     <string name="sleep_timer_end_queue">播完佇列</string>
     <string name="sleep_timer_end_queue_hint">依目前的播放順序播完剩下的曲目，再暫停播放。建立新佇列會取消定時。</string>
-    <string name="sleep_timer_countdown_hint">暫停播放時，倒數計時仍會繼續。</string>
+    <string name="sleep_timer_countdown_hint">暫停播放時，倒數計時仍會繼續。最後 10 秒音量會逐漸降低。</string>
     <string name="sleep_timer_remaining">剩餘 %s</string>
     <string name="sleep_timer_cancel">取消定時</string>
     <string name="sleep_timer_ended">定時已結束</string>

@@ -303,6 +303,7 @@ private fun PlayerUtilities(
             Text(status, color = Color.White)
         }
         SleepTimerControls(model, state, chip)
+        AppVolumeButton(model, chip, Color.White)
     }
     if (open) {
         AlertDialog(

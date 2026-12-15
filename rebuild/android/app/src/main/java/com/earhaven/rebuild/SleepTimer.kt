@@ -86,5 +86,8 @@ internal class SleepPlaybackGate(private val elapsedMs: () -> Long) {
         }
     }
 
+    // A consumed deadline is cleared, but it must never ramp a blocked output back up.
+    val gainDeadline: Long? get() = state.get().let { if (it.blocked) 0L else it.deadline }
+
     fun permitsAudio(): Boolean = !state.updateAndGet(::catchDue).blocked
 }

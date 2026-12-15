@@ -17,6 +17,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Surface
+import com.earhaven.rebuild.CountdownFade
+import com.earhaven.rebuild.ListeningGain
 import com.earhaven.rebuild.LocalVideoPolicy
 import com.earhaven.rebuild.LocalVideoStartGate
 import com.earhaven.rebuild.LocalPlaybackCheckpoint
@@ -49,6 +51,7 @@ data class AudioState(
 /** Process-local playback of picker-selected content. The owner gates background use. */
 class AudioController internal constructor(
     context: Context,
+    private val gain: ListeningGain,
     private val picture: Surface? = null,
     private val videoStartMs: Long = 0L,
 ) : Closeable {
@@ -63,7 +66,11 @@ class AudioController internal constructor(
     private val closed = AtomicBoolean(false)
     private val sleepGate = SleepPlaybackGate(SystemClock::elapsedRealtime)
 
-    fun setSleepDeadline(deadline: Long?) = sleepGate.setDeadline(deadline)
+    fun setSleepDeadline(deadline: Long?) {
+        sleepGate.setDeadline(deadline)
+        refreshGain()
+    }
+
     fun consumeSleepDeadline(deadline: Long) = sleepGate.consumeDeadline(deadline)
     private val source = AtomicReference<CancellationSignal?>()
     private val output = MutableStateFlow(AudioState())
@@ -152,6 +159,9 @@ class AudioController internal constructor(
     }
 
     fun seekTo(positionMs: Long) = command { userSeek(positionMs) }
+
+    // Never call applyPlayback here: a volume gesture is not a request for focus or playback.
+    internal fun refreshGain() = command { applyGain() }
 
     /** Release a removed source, but leave the process engine available for the next selection. */
     fun stop() {
@@ -270,6 +280,13 @@ class AudioController internal constructor(
             }
         }
 
+        private val fade = CountdownFade()
+        private val fadeTick = Runnable {
+            handle {
+                if (!sleepGate.permitsAudio()) pauseForSleep() else applyGain()
+            }
+        }
+
         private val progress = object : Runnable {
             override fun run() {
                 val tick = this
@@ -279,6 +296,8 @@ class AudioController internal constructor(
                             pauseForSleep()
                             return@handle
                         }
+                        // Handler delays use uptime; catch up after suspension using elapsed time.
+                        if (fade.isDue(SystemClock.elapsedRealtime())) applyGain()
                         updatePosition()
                         worker.postDelayed(tick, PROGRESS_INTERVAL_MS)
                     }
@@ -403,6 +422,15 @@ class AudioController internal constructor(
             if (plan.ready) publish()
         }
 
+        fun applyGain() {
+            worker.removeCallbacks(fadeTick)
+            gain.apply(plan.isPlaying && focus != null, sleepGate.permitsAudio()) { left, right ->
+                val frame = fade.sample(SystemClock.elapsedRealtime(), sleepGate.gainDeadline)
+                player.setVolume(left * frame.factor, right * frame.factor)
+                frame.delayMs?.let { worker.postDelayed(fadeTick, it) }
+            }
+        }
+
         fun applyPlayback(videoTicket: LocalVideoStartGate.Ticket? = null) {
             if (!plan.ready || awaitingRestore || resumeRejected) return
             if (plan.isPlaying) {
@@ -411,6 +439,9 @@ class AudioController internal constructor(
                     return
                 }
                 if (takeFocus()) {
+                    // New decoders default to unity. Apply the current level before the first frame,
+                    // then recheck the sleep and output-route guards immediately before start.
+                    applyGain()
                     if (!sleepGate.permitsAudio()) {
                         pauseForSleep()
                         return
@@ -477,6 +508,8 @@ class AudioController internal constructor(
 
         fun abandonFocus() {
             worker.removeCallbacks(progress)
+            worker.removeCallbacks(fadeTick)
+            fade.reset()
             val request = focus ?: return
             focus = null
             try {

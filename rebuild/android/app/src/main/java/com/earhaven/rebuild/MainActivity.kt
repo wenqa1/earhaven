@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // A rotation or a background transition can interrupt an in-progress drag.
         player.saveGlass()
+        player.saveAppVolume()
         player.leaveForeground()
         super.onStop()
     }
@@ -187,6 +188,7 @@ private fun effectLevel(value: Float, fallback: Float): Float {
 }
 
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
+private const val APP_VOLUME_KEY = "app-volume"
 
 internal class ListeningModel(private val app: Application) {
     companion object {
@@ -261,7 +263,29 @@ internal class ListeningModel(private val app: Application) {
         else -> null
     }
     private var favoriteIds by mutableStateOf(emptySet<LocalTrackId>())
-    val audio = AudioController(app)
+    private val gain = ListeningGain(try {
+        preferences.getInt(APP_VOLUME_KEY, 100)
+    } catch (_: ClassCastException) {
+        0
+    })
+    var appVolume by mutableStateOf(gain.percent)
+        private set
+    private var savedVolume = appVolume
+    val audio = AudioController(app, gain)
+
+    fun previewAppVolume(fraction: Float) {
+        if (!gain.preview(fraction)) return
+        appVolume = gain.percent
+        audio.refreshGain()
+        localVideo?.engine?.refreshGain()
+    }
+
+    fun saveAppVolume() {
+        if (appVolume == savedVolume) return
+        preferences.edit().putInt(APP_VOLUME_KEY, appVolume).apply()
+        savedVolume = appVolume
+    }
+
     // One ephemeral, foreground-only video. Keep the audio queue parked, not replaced.
     var localVideo by mutableStateOf<LocalVideoClip?>(null)
         private set
@@ -273,7 +297,7 @@ internal class ListeningModel(private val app: Application) {
             return
         }
         pausePlayback() // invalidates pending imports/EOF even when the decoder is still preparing
-        localVideo = LocalVideoClip(uri, (sleepTimer as? SleepTimerPlan.Countdown)?.deadlineMs)
+        localVideo = LocalVideoClip(uri, (sleepTimer as? SleepTimerPlan.Countdown)?.deadlineMs, gain)
     }
 
     fun dismissLocalVideo() {

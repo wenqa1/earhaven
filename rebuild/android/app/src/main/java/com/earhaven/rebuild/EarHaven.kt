@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -390,7 +392,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
         }
 
         model.localVideo?.let { clip ->
-            key(clip) { LocalVideoDialog(clip, model::dismissLocalVideo) }
+            key(clip) { LocalVideoDialog(model, clip, model::dismissLocalVideo) }
         }
         FolderImportDialogs(model)
         LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null },
@@ -856,10 +858,51 @@ private fun Preferences(model: ListeningModel) {
                 }
             }
         }
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) { AppVolumeControl(model) }
+        }
         Hint(stringResource(R.string.playback_hint))
         WebDavAddressPreview()
         SettingTitle(stringResource(R.string.backup_preview_title))
         PortableBackupPreviewCard()
+    }
+}
+
+@Composable
+private fun AppVolumeControl(model: ListeningModel) {
+    DisposableEffect(model) { onDispose { model.saveAppVolume() } }
+    EffectControl(
+        stringResource(R.string.app_volume), model.appVolume / 100f, true,
+        model::previewAppVolume, model::saveAppVolume, steps = 0,
+    )
+    Hint(stringResource(R.string.app_volume_hint))
+}
+
+@Composable
+internal fun AppVolumeButton(
+    model: ListeningModel, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current,
+) {
+    var open by remember { mutableStateOf(false) }
+    val percent = stringResource(R.string.glass_percent, model.appVolume)
+    val symbol = when (model.appVolume) {
+        0 -> Icons.Default.VolumeOff
+        in 1..49 -> Icons.Default.VolumeDown
+        else -> Icons.Default.VolumeUp
+    }
+    IconButton(
+        onClick = { open = true },
+        modifier = modifier.size(48.dp).semantics { stateDescription = percent },
+    ) { Icon(symbol, stringResource(R.string.app_volume), tint = tint) }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { AppVolumeControl(model) }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(R.string.playlists_done)) }
+            },
+        )
     }
 }
 
@@ -911,6 +954,7 @@ private fun EffectControl(
     enabled: Boolean,
     preview: (Float) -> Unit,
     save: () -> Unit,
+    steps: Int = EFFECT_INTERVALS - 1,
 ) {
     val percent = stringResource(R.string.glass_percent, (value * 100).roundToInt())
     Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
@@ -923,7 +967,7 @@ private fun EffectControl(
         onValueChangeFinished = save,
         enabled = enabled,
         valueRange = 0f..1f,
-        steps = EFFECT_INTERVALS - 1,
+        steps = steps,
         modifier = Modifier.semantics {
             contentDescription = title
             stateDescription = percent

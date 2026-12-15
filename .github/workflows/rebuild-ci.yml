@@ -91,6 +91,8 @@ jobs:
           com.earhaven.rebuild.LocalVideoStartGateTest
           com.earhaven.rebuild.SavedVideoPolicyTest
           com.earhaven.rebuild.QueuePlacementTest
+          com.earhaven.rebuild.ListeningGainTest
+          com.earhaven.rebuild.CountdownFadeTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator

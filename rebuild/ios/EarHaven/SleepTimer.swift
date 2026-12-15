@@ -41,6 +41,48 @@ struct SleepTimer: Equatable {
         case finishQueue(QueueBinding)
     }
 
+    /// Process-only gain. Keep it out of the published plan and never touch system volume.
+    struct Fade {
+        private static let window = Duration.seconds(10)
+        private static let release = Duration.milliseconds(500)
+        private var recovery: (start: Instant, from: Float)?
+        private(set) var multiplier: Float = 1
+
+        func volume(baseGain: Float) -> Float {
+            baseGain.isFinite ? min(1, max(0, baseGain)) * multiplier : 0
+        }
+
+        /// Use the absolute deadline, not the last volume or a count of successful ticks.
+        /// The transport consumes an expired countdown before restoring the gain.
+        mutating func step(plan: Plan, now: Instant, playing: Bool) -> Instant? {
+            var wake: Instant?
+            if case .countdown(_, let deadline, _) = plan {
+                let remaining = now.duration(to: deadline)
+                if remaining <= Self.window {
+                    recovery = nil
+                    multiplier = max(0, Float(remaining / Self.window))
+                    return min(deadline, now.advanced(by: .milliseconds(100)))
+                }
+                wake = deadline.advanced(by: .zero - Self.window)
+            }
+
+            // Cancellation or replacement should not jump from nearly silent to full level.
+            if playing && multiplier < 1 {
+                let ramp = recovery ?? (start: now, from: multiplier)
+                recovery = ramp
+                let end = ramp.start.advanced(by: Self.release)
+                if now < end {
+                    let progress = max(0, Float(ramp.start.duration(to: now) / Self.release))
+                    multiplier = ramp.from + (1 - ramp.from) * progress
+                    return min(end, now.advanced(by: .milliseconds(20)))
+                }
+            }
+            recovery = nil
+            multiplier = 1
+            return wake
+        }
+    }
+
     private(set) var plan: Plan = .off
 
     @discardableResult

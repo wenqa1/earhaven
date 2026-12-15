@@ -142,6 +142,8 @@ final class Playback: ObservableObject {
     private var queueDecoder: SleepTimer.QueueBinding?
     private var sleepWake: Task<Void, Never>?
     private let sleepClock = ContinuousClock()
+    private lazy var playbackBaseGain = player.volume
+    private var sleepFade = SleepTimer.Fade()
     private var sessionTokens = Set<AnyCancellable>()
     private var systemControls: NowPlayingBridge?
     private var requiresExternalOutput = false
@@ -708,20 +710,34 @@ final class Playback: ObservableObject {
         sleepTimer = next
         sleepWake?.cancel()
         sleepWake = nil
-        guard case .countdown(let ticket, let deadline, _) = next.plan else { return }
+        guard let firstWake = updateSleepGain() else { return }
         let clock = sleepClock
         sleepWake = Task { @MainActor [weak self] in
-            do { try await clock.sleep(until: deadline, tolerance: .zero) }
-            catch { return }
-            guard !Task.isCancelled else { return }
-            _ = self?.enforceSleepDeadline(ticket: ticket)
+            var wake = firstWake
+            while !Task.isCancelled {
+                do { try await clock.sleep(until: wake, tolerance: .zero) }
+                catch { return }
+                // Equality includes the countdown ticket and the natural-end binding.
+                guard !Task.isCancelled, self?.sleepTimer == next,
+                      self?.enforceSleepDeadline() == false,
+                      let following = self?.updateSleepGain() else { return }
+                wake = following
+            }
         }
     }
 
     @discardableResult
-    private func enforceSleepDeadline(ticket: UUID? = nil) -> Bool {
+    private func updateSleepGain() -> SleepTimer.Instant? {
+        let wake = sleepFade.step(plan: sleepTimer.plan, now: sleepClock.now, playing: requestedPlayback)
+        let level = sleepFade.volume(baseGain: playbackBaseGain)
+        if player.volume != level { player.volume = level }
+        return wake
+    }
+
+    @discardableResult
+    private func enforceSleepDeadline() -> Bool {
         var timer = sleepTimer
-        guard timer.expireCountdown(now: sleepClock.now, ticket: ticket) else { return false }
+        guard timer.expireCountdown(now: sleepClock.now) else { return false }
         completeSleep(timer)
         return true
     }
@@ -772,6 +788,7 @@ final class Playback: ObservableObject {
             remoteEnabled = true
             requestedPlayback = true
             observeNaturalEnd()
+            updateSleepGain() // The app may have slept through the start of the fade.
             player.play()
             return true
         } catch {
@@ -818,6 +835,7 @@ final class Playback: ObservableObject {
         requestedPlayback = false
         disarmNaturalEnd()
         player.pause()
+        updateSleepGain()
         playing = false
         remoteRate = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -1020,7 +1038,6 @@ final class Playback: ObservableObject {
     }
 
     private func clearSelection() {
-        installSleepTimer(SleepTimer())
         sleepItem = nil
         queueDecoder = nil
         sleepEnded = false
@@ -1030,6 +1047,7 @@ final class Playback: ObservableObject {
         queue = PlaybackQueue()
         queueSourceOrder = nil
         endSession()
+        installSleepTimer(SleepTimer())
         detachMovie()
         movieSize = .zero
         player.replaceCurrentItem(with: nil)

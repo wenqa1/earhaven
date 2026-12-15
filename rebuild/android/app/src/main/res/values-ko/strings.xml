@@ -54,6 +54,8 @@
     <string name="system_language">기기 설정 따르기</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
+    <string name="app_volume">앱 음량</string>
+    <string name="app_volume_hint">기기 음량은 그대로 두고 EarHaven에서 재생하는 오디오와 동영상의 음량만 조절합니다.</string>
     <string name="playback_hint">기기에서 백그라운드 재생을 허용하면 화면을 잠가도 재생이 계속됩니다. 허용하지 않으면 앱을 벗어날 때 재생이 일시 정지됩니다.</string>
     <string name="count">트랙 %1$d개</string>
     <string name="one_track">트랙 1개</string>
@@ -143,7 +145,7 @@
     <string name="sleep_timer_end_track_hint">트랙이 끝나면 재생이 일시 정지됩니다. 다음 트랙으로 건너뛰어도 타이머는 유지됩니다.</string>
     <string name="sleep_timer_end_queue">대기열이 끝나면 정지</string>
     <string name="sleep_timer_end_queue_hint">남은 트랙을 한 번씩 재생한 후 일시 정지합니다. 새 대기열을 만들면 타이머가 해제됩니다.</string>
-    <string name="sleep_timer_countdown_hint">재생을 일시 정지해도 타이머는 계속 작동합니다.</string>
+    <string name="sleep_timer_countdown_hint">재생을 일시 정지해도 타이머는 계속 작동합니다. 마지막 10초 동안 음량이 서서히 줄어듭니다.</string>
     <string name="sleep_timer_remaining">%s 남음</string>
     <string name="sleep_timer_cancel">타이머 끄기</string>
     <string name="sleep_timer_ended">취침 타이머가 종료되었습니다</string>

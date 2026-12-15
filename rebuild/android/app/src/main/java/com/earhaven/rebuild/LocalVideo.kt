@@ -62,7 +62,9 @@ internal fun rememberLocalVideoPicker(model: ListeningModel): () -> Unit {
  * Only in process memory. The transient URI is never added to the library, queue,
  * checkpoint, system session, log or saved instance state. Only the UI owns a texture.
  */
-internal class LocalVideoClip(private val uri: Uri, private var sleepDeadline: Long?) {
+internal class LocalVideoClip(
+    private val uri: Uri, private var sleepDeadline: Long?, private val gain: ListeningGain,
+) {
     var engine by mutableStateOf<AudioController?>(null)
         private set
     private var position = 0L
@@ -71,7 +73,7 @@ internal class LocalVideoClip(private val uri: Uri, private var sleepDeadline: L
     fun attach(context: Context, surface: VideoSurface): AudioController? {
         if (dismissed) return null
         engine?.let { park(it) }
-        val decoder = AudioController(context.applicationContext, surface, position)
+        val decoder = AudioController(context.applicationContext, gain, surface, position)
         decoder.setSleepDeadline(sleepDeadline)
         engine = decoder
         decoder.open(uri, "")
@@ -186,7 +188,7 @@ internal fun VideoRecentsPrivacy() {
 }
 
 @Composable
-internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
+internal fun LocalVideoDialog(model: ListeningModel, clip: LocalVideoClip, close: () -> Unit) {
     VideoRecentsPrivacy()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -198,6 +200,7 @@ internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.video_title), modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium)
+                    AppVolumeButton(model)
                     IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Close, stringResource(R.string.video_close))
                     }

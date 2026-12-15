@@ -97,9 +97,11 @@ internal fun SavedVideoDialog(
                     }
                 }
             }
-            TextButton(onClick = listenOnly, modifier = Modifier.align(Alignment.CenterHorizontally)
-                .heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.video_listen), color = Color.White)
+            Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                AppVolumeButton(model, tint = Color.White)
+                TextButton(onClick = listenOnly, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.video_listen), color = Color.White)
+                }
             }
         }
     }

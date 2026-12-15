@@ -54,6 +54,8 @@
     <string name="system_language">跟随系统</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
+    <string name="app_volume">应用音量</string>
+    <string name="app_volume_hint">只调节 EarHaven 内的音频和视频，不改变系统音量。</string>
     <string name="playback_hint">系统允许后台播放时，锁屏后仍可继续聆听。若系统未允许，离开应用时会暂停。</string>
     <string name="count">%1$d 首</string>
     <string name="one_track">1 首</string>
@@ -143,7 +145,7 @@
     <string name="sleep_timer_end_track_hint">仅在曲目自然播完时暂停。手动切歌不会取消定时。</string>
     <string name="sleep_timer_end_queue">播完队列</string>
     <string name="sleep_timer_end_queue_hint">按当前队列顺序播完剩余曲目后暂停。新队列会取消定时。</string>
-    <string name="sleep_timer_countdown_hint">暂停播放时，倒计时仍继续。</string>
+    <string name="sleep_timer_countdown_hint">暂停播放时，倒计时仍继续。最后 10 秒音量会逐渐降低。</string>
     <string name="sleep_timer_remaining">剩余 %s</string>
     <string name="sleep_timer_cancel">取消定时</string>
     <string name="sleep_timer_ended">定时已结束</string>

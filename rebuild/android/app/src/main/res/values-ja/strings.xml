@@ -54,6 +54,8 @@
     <string name="system_language">システム設定に従う</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>
+    <string name="app_volume">アプリの音量</string>
+    <string name="app_volume_hint">端末の音量は変えずに、EarHaven で再生する音声と動画の音量を調整します。</string>
     <string name="playback_hint">バックグラウンド再生が許可されていれば、画面をロックしても再生が続きます。許可されていない場合は、アプリを離れると一時停止します。</string>
     <string name="count">%1$d曲</string>
     <string name="one_track">1曲</string>
@@ -143,7 +145,7 @@
     <string name="sleep_timer_end_track_hint">曲を最後まで再生すると一時停止します。スキップしてもタイマーは解除されません。</string>
     <string name="sleep_timer_end_queue">キューの最後で停止</string>
     <string name="sleep_timer_end_queue_hint">キューの残りを一度だけ再生して一時停止します。新しいキューに切り替えるとタイマーは解除されます。</string>
-    <string name="sleep_timer_countdown_hint">一時停止中もタイマーは進みます。</string>
+    <string name="sleep_timer_countdown_hint">一時停止中もタイマーは進みます。最後の10秒間は音量が徐々に下がります。</string>
     <string name="sleep_timer_remaining">残り%s</string>
     <string name="sleep_timer_cancel">タイマーを解除</string>
     <string name="sleep_timer_ended">スリープタイマーが終了しました</string>
