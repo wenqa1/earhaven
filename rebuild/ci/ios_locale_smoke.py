@@ -131,9 +131,23 @@ def shutdown(device):
     return False
 
 
+def enumerate_boot_candidates(output):
+    """Retry only timed-out, read-only discovery; never boot from a partial listing."""
+    try:
+        try:
+            return list(candidates(available_phones(timeout=30)))
+        except subprocess.TimeoutExpired:
+            mark(output, "retry-enumerate-simulators")
+            print("Simulator discovery timed out; retrying the read-only listing once (75s).", flush=True)
+            return list(candidates(available_phones(timeout=75)))
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+        mark(output, "fail-enumerate-simulators")
+        raise
+
+
 def boot_phone(output, *, exact_runtime=None):
     mark(output, "select-ios-18-5-baseline" if exact_runtime else "select-host-simulator")
-    phones = list(candidates(available_phones()))
+    phones = enumerate_boot_candidates(output)
     if exact_runtime:
         phones = [phone for phone in phones if phone[0] == exact_runtime]
         if not phones:
