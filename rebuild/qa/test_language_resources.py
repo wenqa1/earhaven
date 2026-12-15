@@ -29,12 +29,14 @@ class LanguageResources(unittest.TestCase):
                 self.assert_format(android("values"), android("values-" + suffix))
                 self.assert_format(ios("en"), ios(code))
 
-    def test_english_spelling_and_fallback(self):
-        default, overrides = android("values"), android("values-en-rGB")
-        self.assertTrue(overrides.keys() <= default.keys())
-        self.assertTrue(len(overrides) < len(default))
-        british = {**default, **overrides}
+    def test_english_catalogs_and_spelling(self):
+        default, british = android("values"), android("values-en-rGB")
         self.assert_format(default, british)
+        # Resource attributes (formatted, translatable, etc.) must not drift.
+        base_xml = ET.fromstring(read(ANDROID / "res/values/strings.xml"))
+        uk_xml = ET.fromstring(read(ANDROID / "res/values-en-rGB/strings.xml"))
+        self.assertEqual({n.get("name"): n.attrib for n in base_xml.findall("string")},
+                         {n.get("name"): n.attrib for n in uk_xml.findall("string")})
         self.assertEqual((default["palette"], british["palette"]), ("Color palette", "Colour palette"))
         self.assertEqual((default["favorites"], british["favorites"]), ("Favorites", "Favourites"))
         self.assertEqual(default["system_language"], british["system_language"])

@@ -145,7 +145,7 @@ jobs:
     if: github.ref == 'refs/heads/6.3achonggou'
     # Use the proven standard Intel queue by default; [ios-arm] requests ARM explicitly.
     runs-on: ${{ contains(github.event.head_commit.message, '[ios-arm]') && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-locales]') && 35 || 25 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -351,7 +351,7 @@ jobs:
           retention-days: 2
       - name: Verify native iOS interface languages in a clean simulator
         if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ios-locales]') }}
-        timeout-minutes: 18
+        timeout-minutes: 26
         shell: bash
         run: python3 -B rebuild/ci/ios_locale_smoke.py "$RUNNER_TEMP/eh-ios-locales"
       - name: Save isolated iOS interface language evidence

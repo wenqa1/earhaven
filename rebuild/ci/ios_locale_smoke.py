@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in selector smoke on a fresh GitHub-hosted iPhone Simulator.
+"""Opt-in selector smoke in a clean app container on a GitHub-hosted iPhone Simulator.
 
 python3 -B rebuild/ci/ios_locale_smoke.py "$RUNNER_TEMP/locale-proof"
 
@@ -10,6 +10,7 @@ tap, VoiceOver, physical audio, device language settings or cold-persistence pro
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -67,7 +68,8 @@ def check_bundle(app):
         if code == "en-US" and not table.is_file():
             require((folder / "InfoPlist.strings").is_file(), "missing US registration")
             table = app / "en.lproj/Localizable.strings"
-        tables[code] = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", table]))
+        tables[code] = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", table],
+                                                          timeout=8))
         require(tables[code].keys() == tables["en"].keys(), "incomplete bundled locale: " + code)
         for key in ("settings.system", "settings.language", "settings.title", "settings.palette"):
             require(tables[code][key].strip(), "empty settings label: " + code)
@@ -81,33 +83,125 @@ def sim(*args, timeout=60):
     return subprocess.check_output(["xcrun", "simctl", *map(str, args)], text=True, timeout=timeout).strip()
 
 
-def capture(device, data, out, fallback):
+def mark(output, code):
+    (output / "stage.txt").write_text(code + "\n", encoding="utf-8")
+
+
+def available_phones(timeout=30):
+    return json.loads(sim("list", "devices", "available", "-j", timeout=timeout))["devices"]
+
+
+def candidates(groups):
+    prefix = "com.apple.CoreSimulator.SimRuntime.iOS-"
+    def version(key):
+        return tuple(map(int, key.removeprefix(prefix).split("-")))
+
+    for platform in sorted((key for key in groups if key.startswith(prefix)), key=version, reverse=True):
+        for model in groups[platform]:
+            if (model.get("isAvailable") and model.get("state") == "Shutdown" and
+                    model["name"].startswith("iPhone") and "Pro Max" in model["name"]):
+                yield platform.removeprefix(prefix), model["name"], str(uuid.UUID(model["udid"])).upper()
+
+
+def shutdown(device):
+    try:
+        sim("shutdown", device, timeout=25)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        pass
+
+    # Accept only confirmed shutdown, even if the stop command returned zero.
+    # Conversely, a failed command can mean the device had already stopped.
+    for _ in range(3):
+        try:
+            if any(d.get("udid", "").upper() == device and d.get("state") == "Shutdown"
+                   for devices in available_phones(timeout=5).values() for d in devices):
+                return True
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def boot_phone(output):
+    mark(output, "select-host-simulator")
+    phones = list(candidates(available_phones()))
+    require(phones, "missing shutdown iPhone Pro Max on hosted runner")
+    attempts = [phones[0]]
+    retry = next((phone for phone in phones[1:] if phone[0] != phones[0][0]), None)
+    if retry is not None:
+        attempts.append(retry)
+    elif len(phones) > 1:
+        attempts.append(phones[1])
+    else:
+        attempts.append(phones[0])
+
+    for number, ((runtime, model, device), timeout) in enumerate(zip(attempts, (240, 180)), 1):
+        mark(output, "boot-simulator-" + str(number))
+        print(f"Simulator boot {number}: {model}, iOS {runtime.replace('-', '.')}, budget {timeout}s", flush=True)
+        try:
+            # bootstatus -b starts and waits; do not create another device or start
+            # a second boot command. Xcode's runner-provisioned phone is disposable.
+            subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"],
+                           text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, check=True)
+            return device
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            tail = error.stdout or ""
+            if isinstance(tail, bytes):
+                tail = tail.decode(errors="replace")
+            print(tail[-1600:], flush=True)
+            mark(output, "fail-simulator-boot-" + str(number))
+            if not shutdown(device):
+                print("Simulator shutdown could not be confirmed; no overlapping retry.", flush=True)
+                raise
+            if number == len(attempts):
+                raise
+
+
+def require_clean_app(device):
+    raw = sim("listapps", device, timeout=20).encode("utf-8")
+    xml = subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", "-"],
+                                  input=raw, timeout=10)
+    apps = plistlib.loads(xml)
+    require(isinstance(apps, dict) and BUNDLE not in apps, "simulator does not have a clean app slot")
+
+
+def capture(device, data, out, fallback, deadline):
+    def within_budget(*args):
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "locale capture exceeded total time budget")
+        return sim(*args, timeout=min(30, remaining))
+
     marker = data / "tmp" / "qa-language"
     marker.unlink(missing_ok=True)
-    sim("ui", device, "content_size", "accessibility-extra-large" if fallback else "large")
+    within_budget("ui", device, "content_size", "accessibility-extra-large" if fallback else "large")
     labels = (["fallback-ax", "ko-ax", "restore-ax"] if fallback else
               ["zh-Hans", "en-US", "en-GB", "ja", "ko", "system-GB"])
-    sim("launch", device, BUNDLE, "--earhaven-screenshot-settings",
+    within_budget("launch", device, BUNDLE, "--earhaven-screenshot-settings",
         "--qa-fallback" if fallback else "--qa-primary", "-AppleLanguages",
         '("fr-FR","en-US")' if fallback else '("en-GB")', "-AppleLocale", "fr_FR" if fallback else "en_GB")
     for label in labels + ["pass"]:
         (out / "stage.txt").write_text("waiting-" + label + "\n")
-        for _ in range(200):
+        label_deadline = min(deadline, time.monotonic() + 40)
+        while time.monotonic() < label_deadline:
             stage = marker.read_text() if marker.exists() else ""
             if stage.startswith("fail-"):
-                raise RuntimeError("native locale transition failed: " + label)
+                require(stage[5:] in ["system", "audio", *labels], "invalid native locale failure marker")
+                mark(out, stage)
+                raise RuntimeError("native locale transition failed: " + stage)
             if stage == label:
                 break
             time.sleep(0.2)
         else:
+            mark(out, "fail-await-" + label)
             raise RuntimeError("missing locale marker: " + label)
         if label != "pass":
-            sim("io", device, "screenshot", out / (label + ".png"))
+            within_budget("io", device, "screenshot", out / (label + ".png"))
             (data / "tmp" / ("qa-locale-ack-" + label)).touch(exist_ok=False)
-    sim("terminate", device, BUNDLE)
+    within_budget("terminate", device, BUNDLE)
 
 
 def run(tmp, output):
+    mark(output, "build-instrumented-simulator-app")
     sys.path.insert(0, str(HERE.parent / "qa"))
     from make_fixtures import tone
     project = tmp / "ios"
@@ -119,31 +213,37 @@ def run(tmp, output):
                     "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
                    cwd=project, check=True, timeout=420)
     app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
+    mark(output, "verify-bundled-localizations")
     check_bundle(app)
-    devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
-    versions = [k for k in devices if ".iOS-" in k]
-    targets = [(kind["deviceTypeIdentifier"], ver)
-               for ver in sorted(versions, key=lambda k: tuple(map(int, k.split(".iOS-")[1].split("-"))), reverse=True)
-               for kind in devices[ver] if kind["name"].startswith("iPhone") and "Pro Max" in kind["name"]]
-    require(targets, "missing iPhone simulator runtime")
-    device = str(uuid.UUID(sim("create", "EarHaven-Lang-" + uuid.uuid4().hex[:8], *targets[0]))).upper()
+    device = boot_phone(output)
+    installed = False
     try:
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=180)
-        sim("install", device, app)
-        data = Path(sim("get_app_container", device, BUNDLE, "data"))
+        mark(output, "verify-clean-simulator-container")
+        require_clean_app(device)
+        mark(output, "install-simulator-app")
+        sim("install", device, app, timeout=45)
+        installed = True
+        data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=20))
         require(data.is_absolute() and data.is_dir(), "missing disposable container")
         library = data / "Library/Application Support/Audio"
         library.mkdir(parents=True, exist_ok=False)
         tone(library / "QA-Locale.wav", 330, 90)
+        deadline = time.monotonic() + 300
         for fallback in (False, True):
-            capture(device, data, output, fallback)
+            capture(device, data, output, fallback, deadline)
         (output / "stage.txt").write_text(
             "pass: native selector binding, inherited locale, GB/US resources, French to US resource "
             "fallback, AX size and playing-state continuity; not taps, VoiceOver or audible output.\n")
     finally:
-        subprocess.run(["xcrun", "simctl", "shutdown", device], timeout=45, check=False)
-        sim("delete", device)
+        # Clean the temporary app, not the runner-provisioned device. Cleanup
+        # must never replace a more useful failure from boot or a test assertion.
+        if installed:
+            try:
+                sim("uninstall", device, BUNDLE, timeout=25)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Could not uninstall the temporary simulator app.", flush=True)
+        if not shutdown(device):
+            print("Simulator shutdown could not be confirmed after evidence capture.", flush=True)
 
 
 if __name__ == "__main__":
