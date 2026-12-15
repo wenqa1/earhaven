@@ -117,28 +117,19 @@ struct ListeningRoom: View {
     }
 
     var body: some View {
-        // Present sheets from a stable parent, even when auto-advance replaces the player.
+        presentedContent
+    }
+
+    // Opaque View results bound the type-checking of each presentation layer.
+    // Keep all presenters outside the track-keyed renderers.
+    private var playbackRoutes: some View {
         ZStack {
             if page == .playing, let current = playback.current, playback.movieSize != .zero {
-                LocalMoviePane(track: current, backTitle: returnPage.title,
-                               close: { page = returnPage }, settings: { showingAppearance = true },
-                               openQueue: { showingQueue = true }, openSleepTimer: { showingSleepTimer = true },
-                               openMode: { showingPlaybackMode = true }, openLyrics: { showingLyrics = true })
+                moviePlayer(for: current)
                     .id(current)
             } else if page == .playing, let current = playback.current {
                 // Keep a single route to the controls; don't stack a tab bar under them.
-                ImmersivePlayer(
-                    track: current,
-                    isFavorite: playback.isFavorite(current),
-                    toggleFavorite: { Task { await playback.toggleFavorite(current) } },
-                    backTitle: returnPage.title,
-                    close: { page = returnPage },
-                    settings: { showingAppearance = true },
-                    openQueue: { showingQueue = true },
-                    openSleepTimer: { showingSleepTimer = true },
-                    openMode: { showingPlaybackMode = true },
-                    openLyrics: { showingLyrics = true }
-                )
+                audioPlayer(for: current)
                 .id(current)
             } else {
                 TabView(selection: $page) {
@@ -153,20 +144,54 @@ struct ListeningRoom: View {
                 .tint(palette.accent(in: scheme))
             }
         }
-        .environment(\.playerLayout, layoutPreview.effective(applied: appliedLayout))
-        .environment(\.playerLyricsRevision, playerLyricsRevision)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if playerVisible, let candidate = layoutPreview.candidate {
-                PlayerLayoutPreviewBanner(layout: candidate,
-                                          apply: { applyLayout(candidate) },
-                                          cancel: { layoutPreview.discard() })
-            }
+    }
+
+    private func moviePlayer(for track: URL) -> some View {
+        LocalMoviePane(track: track, backTitle: returnPage.title,
+                       close: { page = returnPage }, settings: { showingAppearance = true },
+                       openQueue: { showingQueue = true }, openSleepTimer: { showingSleepTimer = true },
+                       openMode: { showingPlaybackMode = true }, openLyrics: { showingLyrics = true })
+    }
+
+    private func audioPlayer(for track: URL) -> some View {
+        ImmersivePlayer(
+            track: track,
+            isFavorite: playback.isFavorite(track),
+            toggleFavorite: { Task { await playback.toggleFavorite(track) } },
+            backTitle: returnPage.title,
+            close: { page = returnPage },
+            settings: { showingAppearance = true },
+            openQueue: { showingQueue = true },
+            openSleepTimer: { showingSleepTimer = true },
+            openMode: { showingPlaybackMode = true },
+            openLyrics: { showingLyrics = true }
+        )
+    }
+
+    private var playbackPresentation: some View {
+        playbackRoutes
+            .environment(\.playerLayout, layoutPreview.effective(applied: appliedLayout))
+            .environment(\.playerLyricsRevision, playerLyricsRevision)
+            .safeAreaInset(edge: .top, spacing: 0) { previewBanner }
+            .background { moviePrivacyBackground }
+    }
+
+    @ViewBuilder private var previewBanner: some View {
+        if playerVisible, let candidate = layoutPreview.candidate {
+            PlayerLayoutPreviewBanner(layout: candidate,
+                                      apply: { applyLayout(candidate) },
+                                      cancel: { layoutPreview.discard() })
         }
-        .background {
-            MovieSnapshotGuard(hasMovie: playback.current.map { AudioLibrary.isMovieCandidate($0) } ?? false)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+    }
+
+    private var moviePrivacyBackground: some View {
+        MovieSnapshotGuard(hasMovie: playback.current.map { AudioLibrary.isMovieCandidate($0) } ?? false)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var observedPlaybackPresentation: some View {
+        playbackPresentation
         .onChange(of: playback.canEditLibrary) { allowed in
             if !allowed && favoritesOnly { libraryScope = .all }
         }
@@ -182,212 +207,50 @@ struct ListeningRoom: View {
         .task(id: canLoadUserTagFilter) {
             if canLoadUserTagFilter { await playback.loadUserTagFilter() }
         }
+    }
+
+    private var preparedPlaybackPresentation: some View {
         #if DEBUG
-        .task(id: !playback.loading && scenePhase == .active) {
-            guard !playback.loading, scenePhase == .active else { return }
-            if Self.iPadLibraryPreview {
-                guard !openedIPadLibraryPreview, playback.tracks.map(\.lastPathComponent) == Self.iPadFixtureNames,
-                      let track = playback.tracks.first, FileManager.default.fileExists(atPath:
-                        FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-ipad-proof-enabled").path
-                      ) else { return }
-                openedIPadLibraryPreview = true
-                showAll()
-                query = "夜航"
-                playback.play(track, in: playback.tracks)
-                playback.pause()
-            } else if Self.seedLyrics || Self.previewLyrics {
-                guard !openedLyricsPreview else { return }
-                guard playback.tracks.count == 1, let file = playback.tracks.first,
-                      let trackID = playback.playlistTrackID(file) else {
-                    Self.noteLyricPreview("fixture-not-ready")
-                    return
-                }
-                openedLyricsPreview = true
-                Self.noteLyricPreview(Self.seedLyrics ? "seed-enter" : "reopen-enter")
-                let temporary = FileManager.default.temporaryDirectory
-                if Self.seedLyrics {
-                    do {
-                        let source = temporary.appendingPathComponent("earhaven-lyric-preview.lrc")
-                        let token = playback.beginLyricsSelection()
-                        try await playback.attachLyrics(source, trackID: trackID, selection: token)
-                        Self.noteLyricPreview("seed-attached")
-                        guard let document = try await playback.readLyrics(for: trackID),
-                              document.cues.map(\.id) == [0, 3_000, 8_000] else {
-                            Self.noteLyricPreview("seed-cues-mismatch")
-                            return
-                        }
-                        try Task.checkCancellation()
-                        try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-seed-verified"), options: .atomic)
-                        Self.noteLyricPreview("seed-verified")
-                    } catch {
-                        Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "seed-cancelled" : "seed-failed")
-                        return
-                    }
-                } else {
-                    do {
-                        guard let document = try await playback.readLyrics(for: trackID),
-                              document.cues.map(\.id) == [0, 3_000, 8_000] else {
-                            Self.noteLyricPreview("reopen-cues-mismatch")
-                            return
-                        }
-                        Self.noteLyricPreview("reopen-private-cues")
-                        let tracks = playback.tracks
-                        playback.play(file, in: tracks)
-                        page = .playing
-                        playback.pause()
-                        for _ in 0..<60 {
-                            if playback.duration > 8 { break }
-                            try await Task.sleep(for: .milliseconds(100))
-                        }
-                        guard playback.current == file, playback.duration > 8, !playback.playing else {
-                            Self.noteLyricPreview("reopen-item-not-ready")
-                            return
-                        }
-                        Self.noteLyricPreview("reopen-seeking")
-                        playback.seek(to: 5)
-                        for _ in 0..<65 {
-                            if playback.hasPausedLyricPosition(5) { break }
-                            try await Task.sleep(for: .milliseconds(100))
-                        }
-                        guard playback.current == file, playback.hasPausedLyricPosition(5),
-                              document.activeCue(seconds: playback.lyricPosition) == 3_000,
-                              !playback.playing else {
-                            Self.noteLyricPreview("reopen-seek-unconfirmed")
-                            return
-                        }
-                        Self.noteLyricPreview("reopen-sheet-requested")
-                        showingLyrics = true
-                    } catch {
-                        Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "reopen-cancelled" : "reopen-failed")
-                        return
-                    }
-                }
-            } else if Self.seedResume || Self.previewResume {
-                guard !openedResumePreview, playback.tracks.count == 2 else { return }
-                openedResumePreview = true
-                if Self.seedResume, let first = playback.tracks.first {
-                    playback.play(first, in: playback.tracks)
-                    for _ in 0..<50 {
-                        if playback.duration > 13 { break }
-                        try? await Task.sleep(for: .milliseconds(100))
-                        if Task.isCancelled { return }
-                    }
-                    guard playback.duration > 13 else { return }
-                    playback.seek(to: 12)
-                    for _ in 0..<50 {
-                        if playback.elapsed >= 12, (playback.savedCheckpoint?.positionMilliseconds ?? 0) >= 11_500 { break }
-                        try? await Task.sleep(for: .milliseconds(100))
-                        if Task.isCancelled { return }
-                    }
-                    playback.pause()
-                } else {
-                    guard !playback.hasPlaybackForCheckpointPreview, playback.savedCheckpoint != nil else { return }
-                    playback.stageSavedCheckpoint()
-                    guard playback.stagedCheckpoint != nil, !playback.hasPlaybackForCheckpointPreview else { return }
-                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-quiet-checkpoint-verified")
-                    try? Data("passed\n".utf8).write(to: marker, options: .atomic)
-                }
-            } else if Self.previewSleep || Self.probeSleep {
-                guard !openedSleepPreview, playback.tracks.count == 2 else { return }
-                openedSleepPreview = true
-                let tracks = playback.tracks
-                playback.play(tracks[0], in: tracks)
-                page = .playing
-                if Self.previewSleep {
-                    playback.pause()
-                    playback.startSleepTimer(minutes: 10)
-                    showingSleepTimer = true
-                } else {
-                    playback.sleepAfterCurrentTrack()
-                    // Wait for the real AVPlayer EOF, not an injected reducer event.
-                    for _ in 0..<100 {
-                        try? await Task.sleep(for: .milliseconds(100))
-                        if Task.isCancelled { return }
-                        if playback.sleepEnded {
-                            if playback.current == tracks[0], playback.upNext == tracks[1],
-                               !playback.playing, !playback.remoteEnabled, playback.sleepTimer.plan == .off {
-                                let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-sleep-track-verified")
-                                try? Data("passed\n".utf8).write(to: marker, options: .atomic)
-                            }
-                            break
-                        }
-                    }
-                }
-            } else if Self.previewPlaylistSeed || Self.previewPlaylistReopen {
-                guard !openedPlaylistPreview else { return }
-                openedPlaylistPreview = true
-                await playback.loadPlaylists()
-                if Self.previewPlaylistSeed, playback.playlistSnapshot?.playlists.isEmpty == true,
-                   playback.tracks.count == 3,
-                   await playback.changePlaylists(.create("夜听")) == nil,
-                   await playback.changePlaylists(.create("通勤")) == nil,
-                   let first = playback.playlistSnapshot?.playlists.first,
-                   let second = playback.playlistSnapshot?.playlists.last,
-                   let a = playback.playlistTrackID(playback.tracks[0]),
-                   let b = playback.playlistTrackID(playback.tracks[1]) {
-                    _ = await playback.changePlaylists(.add(first.id, b))
-                    _ = await playback.changePlaylists(.add(first.id, a))
-                    _ = await playback.changePlaylists(.add(second.id, a))
-                    _ = await playback.changePlaylists(.rename(first.id, "夜航歌单"))
-                }
-                selectedPlaylist = playback.playlistSnapshot?.playlists.first?.id
-                libraryScope = .playlists
-                page = .library
-            } else if Self.previewTags {
-                guard !openedTagPreview else { return }
-                openedTagPreview = true
-                page = .library
-                query = "LÍN 深海"
-            } else if Self.previewImport {
-                guard !openedImportPreview else { return }
-                openedImportPreview = true
-                let inputs = FileManager.default.temporaryDirectory.appendingPathComponent("EarHavenImportPreview", isDirectory: true)
-                let names = ["a/窗边.wav", "b/雨后.wav", "b/窗边.wav", "broken.wav"]
-                let urls = names.map { name in
-                    name.split(separator: "/").reduce(inputs) { $0.appendingPathComponent(String($1)) }
-                }
-                showAll()
-                playback.beginImport(urls)
-            } else if Self.previewSeed || Self.previewReopen {
-                guard !openedFavoritePreview else { return }
-                openedFavoritePreview = true
-                if !Self.previewReopen, let sample = playback.tracks.first, !playback.isFavorite(sample) {
-                    await playback.toggleFavorite(sample)
-                }
-                libraryScope = .favorites
-                page = .library
-            } else if Self.previewPlayer, playback.current == nil,
-                      !Self.previewQueue || playback.tracks.count >= 2, let sample = playback.tracks.first {
-                playback.play(sample, in: playback.tracks)
-                playback.pause()
-                if Self.previewEditor, playback.upcoming.count >= 2 { showingQueue = true }
-                if Self.previewModes, playback.upcoming.count >= 2 {
-                    let source = Set(playback.upcoming)
-                    playback.choosePlaybackOrderMode(.shuffle)
-                    if playback.current == sample, !playback.playing, playback.playbackOrderMode == .shuffle,
-                       Set(playback.upcoming) == source {
-                        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-mode-preview-verified")
-                        try? Data("passed\n".utf8).write(to: marker, options: .atomic)
-                    }
-                }
-            }
-        }
+        observedPlaybackPresentation
+            .task(id: !playback.loading && scenePhase == .active) { await runDebugFixtures() }
+        #else
+        observedPlaybackPresentation
         #endif
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio, .mpeg4Movie], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                playback.beginImport(urls)
-            case .failure(let error):
-                if (error as? CocoaError)?.code != .userCancelled { playback.problem = .access }
-            }
+    }
+
+    private var settingsAndImporter: some View {
+        preparedPlaybackPresentation
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio, .mpeg4Movie],
+                          allowsMultipleSelection: true) { result in finishImport(result) }
+            .sheet(isPresented: $showingAppearance) { appearanceSettings }
+    }
+
+    private func finishImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            playback.beginImport(urls)
+        case .failure(let error):
+            if (error as? CocoaError)?.code != .userCancelled { playback.problem = .access }
         }
-        .sheet(isPresented: $showingAppearance) {
-            AppearanceSheet(playerLayout: appliedLayout, applyPlayerLayout: applyLayout,
-                            previewPlayerLayout: playerVisible ? previewLayout : nil)
-        }
+    }
+
+    private var appearanceSettings: some View {
+        let previewAction: ((PlayerLayout) -> Void)? = playerVisible ? { layout in previewLayout(layout) } : nil
+        return AppearanceSheet(playerLayout: appliedLayout, applyPlayerLayout: applyLayout,
+                               previewPlayerLayout: previewAction)
+    }
+
+    private var sourcePresentation: some View {
         #if DEBUG && targetEnvironment(simulator)
+        settingsAndImporter
         .sheet(isPresented: $showingSourcesFixture) { SourcesFixtureSheet() }
+        #else
+        settingsAndImporter
         #endif
+    }
+
+    private var playerToolSheets: some View {
+        sourcePresentation
         .sheet(isPresented: $showingQueue) {
             QueueEditor()
                 .presentationDetents([.medium, .large])
@@ -403,6 +266,10 @@ struct ListeningRoom: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var editingSheets: some View {
+        playerToolSheets
         .sheet(isPresented: $showingLyrics) {
             LocalLyricsSheet()
                 .presentationDetents([.large])
@@ -425,6 +292,10 @@ struct ListeningRoom: View {
                 showingLyrics = false
             }
         }
+    }
+
+    private var errorPresentation: some View {
+        editingSheets
         .alert("error.title", isPresented: Binding(
             get: { playback.problem != nil },
             set: { if !$0 { playback.problem = nil } }
@@ -433,6 +304,10 @@ struct ListeningRoom: View {
         } message: { problem in
             Text(problem.message)
         }
+    }
+
+    private var presentedContent: some View {
+        errorPresentation
         .confirmationDialog("library.removing", isPresented: Binding(
             get: { removal != nil },
             set: { if !$0 { removal = nil } }
@@ -445,6 +320,198 @@ struct ListeningRoom: View {
             Text(verbatim: url.lastPathComponent) + Text(verbatim: "\n") + Text("library.removeHint")
         }
     }
+
+    #if DEBUG
+    private func runDebugFixtures() async {
+        guard !playback.loading, scenePhase == .active else { return }
+        if Self.iPadLibraryPreview {
+            guard !openedIPadLibraryPreview, playback.tracks.map(\.lastPathComponent) == Self.iPadFixtureNames,
+                  let track = playback.tracks.first, FileManager.default.fileExists(atPath:
+                    FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-ipad-proof-enabled").path
+                  ) else { return }
+            openedIPadLibraryPreview = true
+            showAll()
+            query = "夜航"
+            playback.play(track, in: playback.tracks)
+            playback.pause()
+        } else if Self.seedLyrics || Self.previewLyrics {
+            guard !openedLyricsPreview else { return }
+            guard playback.tracks.count == 1, let file = playback.tracks.first,
+                  let trackID = playback.playlistTrackID(file) else {
+                Self.noteLyricPreview("fixture-not-ready")
+                return
+            }
+            openedLyricsPreview = true
+            Self.noteLyricPreview(Self.seedLyrics ? "seed-enter" : "reopen-enter")
+            let temporary = FileManager.default.temporaryDirectory
+            if Self.seedLyrics {
+                do {
+                    let source = temporary.appendingPathComponent("earhaven-lyric-preview.lrc")
+                    let token = playback.beginLyricsSelection()
+                    try await playback.attachLyrics(source, trackID: trackID, selection: token)
+                    Self.noteLyricPreview("seed-attached")
+                    guard let document = try await playback.readLyrics(for: trackID),
+                          document.cues.map(\.id) == [0, 3_000, 8_000] else {
+                        Self.noteLyricPreview("seed-cues-mismatch")
+                        return
+                    }
+                    try Task.checkCancellation()
+                    try Data("passed\n".utf8).write(to: temporary.appendingPathComponent("earhaven-lyric-seed-verified"), options: .atomic)
+                    Self.noteLyricPreview("seed-verified")
+                } catch {
+                    Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "seed-cancelled" : "seed-failed")
+                    return
+                }
+            } else {
+                do {
+                    guard let document = try await playback.readLyrics(for: trackID),
+                          document.cues.map(\.id) == [0, 3_000, 8_000] else {
+                        Self.noteLyricPreview("reopen-cues-mismatch")
+                        return
+                    }
+                    Self.noteLyricPreview("reopen-private-cues")
+                    let tracks = playback.tracks
+                    playback.play(file, in: tracks)
+                    page = .playing
+                    playback.pause()
+                    for _ in 0..<60 {
+                        if playback.duration > 8 { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard playback.current == file, playback.duration > 8, !playback.playing else {
+                        Self.noteLyricPreview("reopen-item-not-ready")
+                        return
+                    }
+                    Self.noteLyricPreview("reopen-seeking")
+                    playback.seek(to: 5)
+                    for _ in 0..<65 {
+                        if playback.hasPausedLyricPosition(5) { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard playback.current == file, playback.hasPausedLyricPosition(5),
+                          document.activeCue(seconds: playback.lyricPosition) == 3_000,
+                          !playback.playing else {
+                        Self.noteLyricPreview("reopen-seek-unconfirmed")
+                        return
+                    }
+                    Self.noteLyricPreview("reopen-sheet-requested")
+                    showingLyrics = true
+                } catch {
+                    Self.noteLyricPreview(Task.isCancelled || error is CancellationError ? "reopen-cancelled" : "reopen-failed")
+                    return
+                }
+            }
+        } else if Self.seedResume || Self.previewResume {
+            guard !openedResumePreview, playback.tracks.count == 2 else { return }
+            openedResumePreview = true
+            if Self.seedResume, let first = playback.tracks.first {
+                playback.play(first, in: playback.tracks)
+                for _ in 0..<50 {
+                    if playback.duration > 13 { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                }
+                guard playback.duration > 13 else { return }
+                playback.seek(to: 12)
+                for _ in 0..<50 {
+                    if playback.elapsed >= 12, (playback.savedCheckpoint?.positionMilliseconds ?? 0) >= 11_500 { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                }
+                playback.pause()
+            } else {
+                guard !playback.hasPlaybackForCheckpointPreview, playback.savedCheckpoint != nil else { return }
+                playback.stageSavedCheckpoint()
+                guard playback.stagedCheckpoint != nil, !playback.hasPlaybackForCheckpointPreview else { return }
+                let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-quiet-checkpoint-verified")
+                try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+            }
+        } else if Self.previewSleep || Self.probeSleep {
+            guard !openedSleepPreview, playback.tracks.count == 2 else { return }
+            openedSleepPreview = true
+            let tracks = playback.tracks
+            playback.play(tracks[0], in: tracks)
+            page = .playing
+            if Self.previewSleep {
+                playback.pause()
+                playback.startSleepTimer(minutes: 10)
+                showingSleepTimer = true
+            } else {
+                playback.sleepAfterCurrentTrack()
+                // Wait for the real AVPlayer EOF, not an injected reducer event.
+                for _ in 0..<100 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                    if playback.sleepEnded {
+                        if playback.current == tracks[0], playback.upNext == tracks[1],
+                           !playback.playing, !playback.remoteEnabled, playback.sleepTimer.plan == .off {
+                            let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-sleep-track-verified")
+                            try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                        }
+                        break
+                    }
+                }
+            }
+        } else if Self.previewPlaylistSeed || Self.previewPlaylistReopen {
+            guard !openedPlaylistPreview else { return }
+            openedPlaylistPreview = true
+            await playback.loadPlaylists()
+            if Self.previewPlaylistSeed, playback.playlistSnapshot?.playlists.isEmpty == true,
+               playback.tracks.count == 3,
+               await playback.changePlaylists(.create("夜听")) == nil,
+               await playback.changePlaylists(.create("通勤")) == nil,
+               let first = playback.playlistSnapshot?.playlists.first,
+               let second = playback.playlistSnapshot?.playlists.last,
+               let a = playback.playlistTrackID(playback.tracks[0]),
+               let b = playback.playlistTrackID(playback.tracks[1]) {
+                _ = await playback.changePlaylists(.add(first.id, b))
+                _ = await playback.changePlaylists(.add(first.id, a))
+                _ = await playback.changePlaylists(.add(second.id, a))
+                _ = await playback.changePlaylists(.rename(first.id, "夜航歌单"))
+            }
+            selectedPlaylist = playback.playlistSnapshot?.playlists.first?.id
+            libraryScope = .playlists
+            page = .library
+        } else if Self.previewTags {
+            guard !openedTagPreview else { return }
+            openedTagPreview = true
+            page = .library
+            query = "LÍN 深海"
+        } else if Self.previewImport {
+            guard !openedImportPreview else { return }
+            openedImportPreview = true
+            let inputs = FileManager.default.temporaryDirectory.appendingPathComponent("EarHavenImportPreview", isDirectory: true)
+            let names = ["a/窗边.wav", "b/雨后.wav", "b/窗边.wav", "broken.wav"]
+            let urls = names.map { name in
+                name.split(separator: "/").reduce(inputs) { $0.appendingPathComponent(String($1)) }
+            }
+            showAll()
+            playback.beginImport(urls)
+        } else if Self.previewSeed || Self.previewReopen {
+            guard !openedFavoritePreview else { return }
+            openedFavoritePreview = true
+            if !Self.previewReopen, let sample = playback.tracks.first, !playback.isFavorite(sample) {
+                await playback.toggleFavorite(sample)
+            }
+            libraryScope = .favorites
+            page = .library
+        } else if Self.previewPlayer, playback.current == nil,
+                  !Self.previewQueue || playback.tracks.count >= 2, let sample = playback.tracks.first {
+            playback.play(sample, in: playback.tracks)
+            playback.pause()
+            if Self.previewEditor, playback.upcoming.count >= 2 { showingQueue = true }
+            if Self.previewModes, playback.upcoming.count >= 2 {
+                let source = Set(playback.upcoming)
+                playback.choosePlaybackOrderMode(.shuffle)
+                if playback.current == sample, !playback.playing, playback.playbackOrderMode == .shuffle,
+                   Set(playback.upcoming) == source {
+                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("earhaven-mode-preview-verified")
+                    try? Data("passed\n".utf8).write(to: marker, options: .atomic)
+                }
+            }
+        }
+    }
+    #endif
 
     private var wantsSingleColumnForText: Bool {
         switch textSize {

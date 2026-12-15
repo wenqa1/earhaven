@@ -46,22 +46,36 @@ def instrument(folder):
                 "\n".join(whitespace + line for line in lines.splitlines()) +
                 "\n" + whitespace + "#endif")
 
-    root = "        .onChange(of: playback.canEditLibrary) { allowed in"
+    # The product root is an opaque, already factored view. Add the test task
+    # only around that small boundary; type-check Host construction separately.
+    root = "    var body: some View {\n        presentedContent\n    }"
     audio_tail = "        .modifier(PlayerLayoutMotion())\n        .task(id: track) {"
     full_cover = "                        CoverBackdrop(artwork: info.artwork)"
     compact_cover = "                                PlayerCover(track: track).frame(width: 64, height: 64).accessibilityHidden(true)"
     edit("ListeningRoom.swift", [
-        (root, """        #if DEBUG && targetEnvironment(simulator)
-        .task {
-            await PlayerLayoutProbe.run(playback, host: .init(
-                state: { .init(applied: appliedLayout, pending: layoutPreview.candidate,
-                               playerVisible: playerVisible, settingsVisible: showingAppearance) },
-                openPlayer: { page = .playing },
-                openSettings: { showingAppearance = true },
-                closeSettings: { showingAppearance = false }))
-        }
+        (root, """    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        presentedContent.task { await runNativeLayoutProof() }
+        #else
+        presentedContent
         #endif
-""" + root),
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func runNativeLayoutProof() async {
+        let current: () -> PlayerLayoutProbe.State = {
+            PlayerLayoutProbe.State(applied: appliedLayout, pending: layoutPreview.candidate,
+                                    playerVisible: playerVisible, settingsVisible: showingAppearance)
+        }
+        let showPlayer: () -> Void = { page = .playing }
+        let showSettings: () -> Void = { showingAppearance = true }
+        let hideSettings: () -> Void = { showingAppearance = false }
+        let host = PlayerLayoutProbe.Host(state: current, openPlayer: showPlayer,
+                                          openSettings: showSettings, closeSettings: hideSettings)
+        await PlayerLayoutProbe.run(playback, host: host)
+    }
+    #endif
+"""),
         (audio_tail, mods("        .modifier(PlayerLayoutMotion())",
                          """.onAppear { PlayerLayoutProbe.noteAudio(track, playerLayout, close: close) }
 .onChange(of: playerLayout) { PlayerLayoutProbe.noteAudio(track, $0, close: close) }
