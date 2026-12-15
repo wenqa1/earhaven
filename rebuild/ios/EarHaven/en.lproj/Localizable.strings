@@ -261,3 +261,16 @@
 "listeningGain.title" = "App volume";
 "listeningGain.help" = "Adjust the sound of audio and video in EarHaven without changing device volume. Try a level, then apply it to keep it.";
 "listeningGain.apply" = "Apply volume";
+
+"extensionGallery.title" = "Built-in extensions";
+"extensionGallery.intro" = "These layouts are included with EarHaven. No downloads or purchases are needed.";
+"extensionGallery.close" = "Close extensions";
+"extensionGallery.builtIn" = "Built in";
+"extensionGallery.applied" = "Currently applied";
+"extensionGallery.inactive" = "Not applied";
+"extensionGallery.example" = "Preview example";
+"extensionGallery.audio" = "Audio example";
+"extensionGallery.video" = "Video example";
+"extensionGallery.illustrative" = "This illustration does not open media or start playback.";
+"extensionGallery.disable" = "Disable this layout";
+"extensionGallery.restoreHelp" = "Confirm to return to Immersive cover. Your theme and playback stay unchanged.";

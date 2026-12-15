@@ -144,6 +144,8 @@ struct AppearanceSheet: View {
 
                     ListeningGainButton().frame(maxWidth: .infinity, alignment: .leading).surface()
 
+                    BuiltInExtensionsLink(apply: applyPlayerLayout)
+
                     PlayerLayoutSettingsSection(applied: playerLayout, apply: applyPlayerLayout,
                                                 previewOnPlayer: previewPlayerLayout)
                 }

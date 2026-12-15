@@ -261,3 +261,16 @@
 "listeningGain.title" = "App 音量";
 "listeningGain.help" = "只調整靜聽內的音訊和影片，不會改變裝置音量。可先試聽，套用後才會儲存。";
 "listeningGain.apply" = "套用音量";
+
+"extensionGallery.title" = "內建擴充功能";
+"extensionGallery.intro" = "這些版面已內建於靜聽，無須下載或購買。";
+"extensionGallery.close" = "關閉擴充功能目錄";
+"extensionGallery.builtIn" = "內建";
+"extensionGallery.applied" = "目前已套用";
+"extensionGallery.inactive" = "尚未套用";
+"extensionGallery.example" = "預覽範例";
+"extensionGallery.audio" = "音訊範例";
+"extensionGallery.video" = "影片範例";
+"extensionGallery.illustrative" = "這是示意圖，不會開啟媒體或開始播放。";
+"extensionGallery.disable" = "停用此版面";
+"extensionGallery.restoreHelp" = "確認後將回復「沉浸封面」。主題與目前播放的內容不受影響。";
