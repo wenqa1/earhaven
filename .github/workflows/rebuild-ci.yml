@@ -79,6 +79,7 @@ jobs:
           com.earhaven.rebuild.ListeningLayoutTest
           com.earhaven.rebuild.PortableTrackMatchingTest
           com.earhaven.rebuild.PortablePreviewDecoderTest
+          com.earhaven.rebuild.PortableBackupReviewTest
           com.earhaven.rebuild.LocalUserTagEditsTest
           com.earhaven.rebuild.LocalUserTagStoreTest
       - name: Verify the playback service packaged in the debug APK

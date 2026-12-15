@@ -224,4 +224,25 @@
     <string name="user_tags_not_retained">这首曲目已不在本地曲库。</string>
     <string name="user_tags_capacity">已达到标签上限。</string>
     <string name="user_tags_retry">无法修改标签，请重试。</string>
+    <string name="backup_preview_title">备份预览</string>
+    <string name="backup_preview_scope">选择一份 EarHaven 旧备份或歌单 JSON。仅查看数量，不导入、不更改。</string>
+    <string name="backup_preview_choose">选择 JSON 文件</string>
+    <string name="backup_preview_close">关闭</string>
+    <string name="backup_preview_reading">正在读取备份预览…</string>
+    <string name="backup_preview_v10">完整备份 · v10</string>
+    <string name="backup_preview_v11">完整备份 · v11</string>
+    <string name="backup_preview_mirror">歌单镜像 · v4</string>
+    <string name="backup_preview_custom">自建歌单：%1$d</string>
+    <string name="backup_preview_skipped">未预览的内置或其他列表：%1$d</string>
+    <string name="backup_preview_no_offline">这份文件未提供本地音乐库。</string>
+    <string name="backup_preview_offline">本地歌单：%1$d</string>
+    <string name="backup_preview_offline_not_supplied">本地歌单：未提供</string>
+    <string name="backup_preview_favorites">收藏曲目：%1$d</string>
+    <string name="backup_preview_favorites_not_supplied">收藏曲目：未提供</string>
+    <string name="backup_preview_unchanged">你的音乐库未更改。</string>
+    <string name="backup_preview_unavailable_picker">无法打开系统文件选择器。</string>
+    <string name="backup_preview_read_error">无法读取这份文件，请从系统文件选择器重新选择。</string>
+    <string name="backup_preview_unsupported">暂不支持预览这份备份的格式或版本。</string>
+    <string name="backup_preview_invalid">这不是一份有效的 EarHaven 备份或歌单 JSON。</string>
+    <string name="backup_preview_limit">这份文件超出预览限制，没有进行任何更改。</string>
 </resources>

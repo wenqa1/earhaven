@@ -723,6 +723,8 @@ private fun Preferences(model: ListeningModel) {
         }
         Hint(stringResource(R.string.playback_hint))
         WebDavAddressPreview()
+        SettingTitle(stringResource(R.string.backup_preview_title))
+        PortableBackupPreviewCard()
     }
 }
 

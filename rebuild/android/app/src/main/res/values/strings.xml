@@ -224,4 +224,25 @@
     <string name="user_tags_not_retained">This track is no longer in the local library.</string>
     <string name="user_tags_capacity">The tag limit has been reached.</string>
     <string name="user_tags_retry">Unable to change tags. Please try again.</string>
+    <string name="backup_preview_title">Backup preview</string>
+    <string name="backup_preview_scope">Choose one old EarHaven backup or playlist JSON. Only counts are shown. Nothing is imported or changed.</string>
+    <string name="backup_preview_choose">Choose JSON file</string>
+    <string name="backup_preview_close">Close</string>
+    <string name="backup_preview_reading">Reading backup preview…</string>
+    <string name="backup_preview_v10">Full backup · v10</string>
+    <string name="backup_preview_v11">Full backup · v11</string>
+    <string name="backup_preview_mirror">Playlist mirror · v4</string>
+    <string name="backup_preview_custom">Custom playlists: %1$d</string>
+    <string name="backup_preview_skipped">Built-in or other lists not previewed: %1$d</string>
+    <string name="backup_preview_no_offline">No offline library section was supplied.</string>
+    <string name="backup_preview_offline">Offline playlists: %1$d</string>
+    <string name="backup_preview_offline_not_supplied">Offline playlists: not supplied</string>
+    <string name="backup_preview_favorites">Favorite tracks: %1$d</string>
+    <string name="backup_preview_favorites_not_supplied">Favorite tracks: not supplied</string>
+    <string name="backup_preview_unchanged">Your library is unchanged.</string>
+    <string name="backup_preview_unavailable_picker">The system file picker is unavailable.</string>
+    <string name="backup_preview_read_error">Could not read this file. Choose it again from Files.</string>
+    <string name="backup_preview_unsupported">This backup format or version is not supported for preview.</string>
+    <string name="backup_preview_invalid">This file is not a valid EarHaven backup or playlist JSON.</string>
+    <string name="backup_preview_limit">This file exceeds the preview limits. No changes were made.</string>
 </resources>
