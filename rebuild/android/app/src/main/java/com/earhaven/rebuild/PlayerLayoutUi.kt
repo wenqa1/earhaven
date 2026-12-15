@@ -9,7 +9,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -111,7 +111,7 @@ internal fun PlayerLayoutPicker(layout: PlayerLayoutPreference, close: () -> Uni
 @Composable
 internal fun PlayerLayoutPreviewBanner(layout: PlayerLayoutPreference) {
     val draft = layout.selection.draft ?: return
-    Surface(color = Color(0xFF25344C), contentColor = Color.White, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Color(0xFF172435), contentColor = PlayerIvory, modifier = Modifier.fillMaxWidth()) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -123,7 +123,7 @@ internal fun PlayerLayoutPreviewBanner(layout: PlayerLayoutPreference) {
                 Text(stringResource(R.string.cancel), color = Color.White)
             }
             TextButton(onClick = layout::apply, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.player_layout_apply), color = Color.White)
+                Text(stringResource(R.string.player_layout_apply), color = PlayerAmber)
             }
         }
     }
@@ -132,7 +132,7 @@ internal fun PlayerLayoutPreviewBanner(layout: PlayerLayoutPreference) {
 @Composable
 internal fun PlayerLayoutIcon(click: () -> Unit) {
     IconButton(onClick = click, modifier = Modifier.size(48.dp)) {
-        Icon(Icons.Default.ViewQuilt, stringResource(R.string.player_layout_title), tint = Color.White)
+        Icon(Icons.AutoMirrored.Filled.ViewQuilt, stringResource(R.string.player_layout_title), tint = Color.White)
     }
 }
 
@@ -157,7 +157,9 @@ internal fun PlayerVideoLayout(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
             val pictureHeight = videoLayoutHeight(preset, maxHeight.value).dp
             Column(Modifier.widthIn(max = 1_120.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (preset == PlayerLayoutPreset.LyricsFirst) lyrics()
+                if (preset == PlayerLayoutPreset.LyricsFirst) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { lyrics() }
+                }
                 if (preset == PlayerLayoutPreset.Compact) controls()
                 Box(
                     Modifier.fillMaxWidth().height(pictureHeight).background(Color.Black),
@@ -190,29 +192,32 @@ internal fun PlayerLyricsSpotlight(
     val document = peek?.document
     val lines = if (document is LocalLyrics.Timed) playerLyricExcerpt(document, positionMs)
         else remember(document) { playerLyricExcerpt(document, positionMs) }
-    Surface(
-        modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        color = Color(0xFF19243A), contentColor = Color.White,
-    ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.local_lyrics_title), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleSmall)
-            if (lines.isEmpty()) {
-                Text(stringResource(
-                    if (document != null) R.string.player_layout_waiting_lyrics
-                    else peek?.emptyMessage ?: R.string.loading
-                ), color = Color.White.copy(alpha = .82f), style = MaterialTheme.typography.bodyMedium)
-            }
-            lines.forEachIndexed { index, line ->
-                Text(line, style = if (index == 0) MaterialTheme.typography.headlineSmall
-                    else MaterialTheme.typography.bodyLarge, fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
-                    color = Color.White.copy(alpha = if (index == 0) 1f else .78f),
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-            if (open != null) {
-                TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.player_layout_open_lyrics), color = Color.White)
-                }
+    Column(modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.width(32.dp).height(2.dp).background(PlayerAmber))
+        Text(
+            stringResource(R.string.local_lyrics_title), Modifier.semantics { heading() },
+            color = PlayerMuted, style = MaterialTheme.typography.labelLarge,
+        )
+        if (lines.isEmpty()) {
+            Text(stringResource(
+                if (document != null) R.string.player_layout_waiting_lyrics
+                else peek?.emptyMessage ?: R.string.loading
+            ), color = PlayerIvory, style = MaterialTheme.typography.titleMedium)
+        }
+        lines.forEachIndexed { index, line ->
+            Text(line, style = if (index == 0) MaterialTheme.typography.headlineMedium
+                else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (index == 0) PlayerIvory else PlayerMuted,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (open != null) {
+            TextButton(
+                onClick = open, modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                Text(stringResource(R.string.player_layout_open_lyrics), color = PlayerAmber)
             }
         }
     }

@@ -1,11 +1,18 @@
 package com.earhaven.rebuild
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -15,7 +22,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -39,56 +48,99 @@ internal fun LazyListScope.localPlaylistItems(
     if (status != null) item("playlist-status") { Text(stringResource(status)) }
     val list = model.playlists.firstOrNull { it.id == id }
     if (list == null) {
-        item("playlist-new") {
-            Button(onClick = { dialog(LocalPlaylistDialog.Name(null)) }, enabled = status == null) {
-                Text(stringResource(R.string.playlists_new))
-            }
+        val empty = status == null && model.playlists.isEmpty()
+        if (empty) item("playlist-empty") {
+            LibraryBlank(
+                Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.playlists_empty),
+                stringResource(R.string.playlists_empty_hint),
+            )
         }
-        if (status == null && model.playlists.isEmpty()) item("playlist-empty") {
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.playlists_empty), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.playlists_empty_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item("playlist-new") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (empty) Alignment.Center else Alignment.CenterStart) {
+                Button(
+                    onClick = { dialog(LocalPlaylistDialog.Name(null)) }, enabled = status == null,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.playlists_new))
                 }
             }
         }
         items(model.playlists, key = { "playlist:" + it.id.value }) { row ->
-            OutlinedButton(onClick = { open(row.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.playlists_count, row.trackIds.size), style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { open(row.id) }
+                        .heightIn(min = 64.dp).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LibrarySleeve(Icons.AutoMirrored.Filled.QueueMusic, seed = row.id.hashCode())
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(row.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.playlists_count, row.trackIds.size),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                HorizontalDivider(Modifier.padding(start = 60.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
             }
         }
         return
     }
     val members = model.playlistMembers(list.id)
     item("playlist-heading") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = back) { Text(stringResource(R.string.playlists_back)) }
-            Text(list.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                onClick = back, modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
+            ) { Text(stringResource(R.string.playlists_back)) }
+            Text(
+                list.name, Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+            )
             if (sorting) {
-                Button(onClick = { sort(false) }) { Text(stringResource(R.string.playlists_done)) }
+                Button(onClick = { sort(false) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.playlists_done))
+                }
                 Text(stringResource(R.string.playlists_reorder_hint))
             } else {
-                if (members.any { it.track != null }) {
-                    Button(onClick = { play(list.id, null) }) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.play))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (members.any { it.track != null }) {
+                        Button(onClick = { play(list.id, null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.play))
+                        }
                     }
-                }
-                OutlinedButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Add(list.id)) }) {
-                    Text(stringResource(R.string.playlists_add))
-                }
-                TextButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Name(list.id)) }) {
-                    Text(stringResource(R.string.playlists_rename))
-                }
-                TextButton(enabled = status == null && members.size > 1, onClick = { sort(true) }) {
-                    Text(stringResource(R.string.playlists_reorder))
-                }
-                TextButton(enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Delete(list.id, list.name)) }) {
-                    Text(stringResource(R.string.playlists_delete), color = MaterialTheme.colorScheme.error)
+                    OutlinedButton(
+                        enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Add(list.id)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.playlists_add)) }
+                    Row {
+                        IconButton(
+                            enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Name(list.id)) },
+                            modifier = Modifier.size(48.dp),
+                        ) { Icon(Icons.Default.Edit, stringResource(R.string.playlists_rename)) }
+                        IconButton(
+                            enabled = status == null && members.size > 1, onClick = { sort(true) },
+                            modifier = Modifier.size(48.dp),
+                        ) { Icon(Icons.Default.SwapVert, stringResource(R.string.playlists_reorder)) }
+                        IconButton(
+                            enabled = status == null, onClick = { dialog(LocalPlaylistDialog.Delete(list.id, list.name)) },
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Icon(Icons.Default.DeleteOutline, stringResource(R.string.playlists_delete)) }
+                    }
                 }
             }
             val unavailable = members.count { it.track == null }
@@ -99,14 +151,14 @@ internal fun LazyListScope.localPlaylistItems(
     items(members, key = { "member:" + it.trackId.value }) { member ->
         val track = member.track
         val title = if (track == null) stringResource(R.string.playlists_unavailable_track) else model.displayTitle(track)
-        Panel(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (sorting) {
                     Text(title, Modifier.weight(1f).padding(10.dp))
                     val index = list.trackIds.indexOf(member.trackId)
                     for (direction in listOf(-1, 1)) {
                         val expected = list.trackIds.getOrNull(index + direction).takeIf { index >= 0 }
-                        IconButton(enabled = status == null && expected != null, onClick = {
+                        IconButton(enabled = status == null && expected != null, modifier = Modifier.size(48.dp), onClick = {
                             expected?.let {
                                 model.movePlaylistMember(list.id, member.trackId, it, direction) { _, issue ->
                                     if (issue != null) model.notice = playlistIssueString(issue)
@@ -124,16 +176,22 @@ internal fun LazyListScope.localPlaylistItems(
                 if (track == null) {
                     Text(title, Modifier.weight(1f).padding(10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    TextButton(onClick = { play(list.id, track.id) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
-                        Spacer(Modifier.width(6.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(title)
-                            model.tagsFor(track)?.credits?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Row(
+                        Modifier.weight(1f).clickable(role = Role.Button) { play(list.id, track.id) }
+                            .heightIn(min = 64.dp).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        LibrarySleeve(Icons.Default.PlayArrow, stringResource(R.string.play), seed = track.id.hashCode())
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium)
+                            model.tagsFor(track)?.credits?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
-                IconButton(enabled = status == null, onClick = {
+                IconButton(enabled = status == null, modifier = Modifier.size(48.dp), onClick = {
                     model.removePlaylistTrack(list.id, member.trackId) { _, issue ->
                         if (issue != null) model.notice = playlistIssueString(issue)
                     }
@@ -141,6 +199,10 @@ internal fun LazyListScope.localPlaylistItems(
                     Icon(Icons.Default.RemoveCircleOutline, stringResource(R.string.playlists_remove_track, title, list.name))
                 }
             }
+            HorizontalDivider(
+                Modifier.padding(start = if (sorting || track == null) 0.dp else 60.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+            )
         }
     }
 }

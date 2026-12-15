@@ -15,20 +15,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -36,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,12 +52,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earhaven.rebuild.audio.AudioState
 import com.earhaven.rebuild.audio.loadEmbeddedCover
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+internal val PlayerInk = Color(0xFF0B111C)
+internal val PlayerIvory = Color(0xFFFFF8EB)
+internal val PlayerAmber = Color(0xFFFFCC8B)
+internal val PlayerMuted = Color(0xFFB5C1D0)
+
+/** The backdrop includes the bars, the foreground does not. Both need the same split. */
+@Composable
+private fun splitSleeve(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) {
+        window.width.toDp() >= 600.dp && window.width > window.height && fontScale <= 1.35f &&
+            LocalLayoutDirection.current == LayoutDirection.Ltr
+    }
+}
 
 @Composable
 internal fun PlayerBackdrop(
@@ -74,145 +93,71 @@ internal fun PlayerBackdrop(
         }
     }
 
-    if (preset != PlayerLayoutPreset.Immersive) {
-        PlayerAmbientField(palette, tuning, style)
-        return
-    }
-    Box(Modifier.fillMaxSize()) {
-        PlayerArtwork(track, palette, Modifier.fillMaxSize())
-        // Leave the middle of the sleeve clear. Allow the header shade to grow
-        // with the system inset and the user's text scale on short screens.
+    val split = splitSleeve()
+    val tint = lerp(PlayerInk, palette.seed, .15f)
+    val finish = tuning.finish(style)
+    Box(Modifier.fillMaxSize().background(PlayerInk)) {
+        if (preset == PlayerLayoutPreset.Immersive) {
+            // The photograph and its reflection breathe right to the edges. In landscape
+            // the sleeve and control rail stay side by side instead of cropping the horizon.
+            val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            // Keep the focal point above the controls even on a shorter phone.
+            val sleeve = (height - 296.dp).coerceIn(height * .48f, height * .81f)
+            Box(if (split) Modifier.fillMaxHeight().fillMaxWidth(.56f)
+                else Modifier.fillMaxWidth().height(sleeve)) {
+                PlayerArtwork(track, Modifier.matchParentSize())
+                val fade = if (split) Brush.horizontalGradient(
+                    .60f to Color.Transparent, .89f to PlayerInk,
+                ) else Brush.verticalGradient(
+                    .61f to Color.Transparent, 1f to PlayerInk,
+                )
+                Box(Modifier.matchParentSize().background(fade))
+            }
+        } else if (style != ThemeStyle.Minimal) {
+            // Static tint only. No second cover decoder or full-screen blur pass.
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to tint, .72f to PlayerInk,
+            )))
+            if (tuning.enabled) {
+                Canvas(Modifier.matchParentSize()) {
+                    if (size.minDimension <= 0f) return@Canvas
+                    val glow = palette.haze.copy(alpha = .04f + .10f * (1f - finish.opacity))
+                    drawRect(Brush.radialGradient(
+                        listOf(glow, glow.copy(alpha = 0f)), Offset(size.width * .38f, size.height * .27f),
+                        size.maxDimension * .61f,
+                    ))
+                }
+            }
+        }
+        // Protect status icons and text even over white artwork, at every text scale.
         val header = with(LocalDensity.current) {
             WindowInsets.safeDrawing.getTop(this) + (72.dp * fontScale.coerceAtLeast(1f)).toPx()
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .66f),
-            .6f to Color.Black.copy(alpha = .66f),
+            0f to PlayerInk.copy(alpha = .80f),
+            .48f to PlayerInk.copy(alpha = .70f),
             1f to Color.Transparent,
-            endY = header / .6f,
-        )).background(Brush.verticalGradient(
-            0f to Color.Transparent,
-            .45f to Color.Transparent,
-            .76f to Color(0x7002051A),
-            1f to Color(0xFA02040E),
+            endY = header / .48f,
         )))
     }
 }
 
-/**
- * A still, palette-coloured backdrop with no album lookup, media read or render effect.
- * Turning glass off leaves a dim, opaque gradient and removes both the light and sheen.
- */
+/** Shared with Listen. Only the bundled 3:2 photograph uses its off-centre focal point. */
 @Composable
-private fun PlayerAmbientField(palette: Palette, tuning: GlassTuning, style: ThemeStyle) {
-    val finish = tuning.finish(style)
-    Canvas(Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        val deep = lerp(Color(0xFF07101D), palette.seed, .12f)
-        val middle = lerp(Color(0xFF0F1B2D), palette.seed, .22f)
-        drawRect(Brush.verticalGradient(0f to deep, .57f to middle, 1f to deep))
-        if (!tuning.enabled || style == ThemeStyle.Minimal) return@Canvas
-
-        val reach = size.maxDimension
-        val cool = palette.haze.copy(alpha = .084f + .14f * (1f - finish.opacity))
-        val warm = palette.sun.copy(alpha = .048f + .072f * finish.edge)
-        drawRect(Brush.radialGradient(listOf(cool, cool.copy(alpha = 0f)), Offset(w * .21f, h * .37f),
-            reach * .54f))
-        drawRect(Brush.radialGradient(listOf(warm, warm.copy(alpha = 0f)), Offset(w * .88f, h * .79f),
-            reach * .47f))
-
-        fun Path.startCurl() {
-            moveTo(-w * .06f, h * .78f)
-            cubicTo(w * .30f, h * .90f, w * .56f, h * .33f, w * 1.06f, h * .42f)
-        }
-        val curl = Path().apply { startCurl() }
-        val ribbon = Path().apply {
-            startCurl()
-            cubicTo(w * .59f, h * .51f, w * .39f, h * 1.02f, -w * .06f, h * .87f)
-            close()
-        }
-        drawPath(ribbon, Brush.linearGradient(listOf(
-            palette.seed.copy(alpha = .045f), palette.haze.copy(alpha = .08f), Color.Transparent,
-        ), start = Offset(0f, h * .74f), end = Offset(w, h * .47f)))
-        val sheen = palette.haze.copy(alpha = .04f + .065f * finish.edge)
-        drawPath(curl, Brush.linearGradient(
-            listOf(sheen.copy(alpha = 0f), sheen, sheen.copy(alpha = 0f)),
-            start = Offset(0f, h * .77f), end = Offset(w, h * .42f),
-        ), style = Stroke(width = 1.dp.toPx()))
-    }
-}
-
-@Composable
-private fun PlayerArtwork(track: Track, palette: Palette, modifier: Modifier) {
+internal fun PlayerArtwork(track: Track?, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
-    // A new identity discards the previous image before the next decoder starts.
-    key(track.id) {
+    val fallback = painterResource(R.drawable.editorial_dusk)
+    // Discard the old image before the next decoder starts, including a URI re-grant.
+    key(track?.id, track?.uri) {
         val cover by produceState<ImageBitmap?>(initialValue = null) {
-            value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
+            if (track != null) value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
         }
         val art = cover
-        if (art == null) Moonlight(palette, modifier)
-        else Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
-    }
-}
-
-@Composable
-private fun Moonlight(palette: Palette, modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0 || h <= 0) return@Canvas
-        val sky = lerp(Color(0xFF68769F), palette.haze, .20f)
-        val midnight = lerp(Color(0xFF070B28), palette.seed, .09f)
-        drawRect(Brush.verticalGradient(listOf(lerp(sky, midnight, .22f), sky, midnight, midnight)))
-        val radius = size.minDimension * .14f
-        val moon = Offset(w * .70f, h * .19f)
-        val light = lerp(Color(0xFFE1DAFF), palette.sun, .25f)
-        drawCircle(Brush.radialGradient(listOf(light.copy(alpha = .23f), light.copy(alpha = 0f)),
-            moon, radius * 2.6f), radius * 2.6f, moon)
-        drawCircle(light, radius, moon)
-
-        fun ridge(start: Float, left: Float, right: Float, end: Float, depth: Float) {
-            val path = Path().apply {
-                moveTo(0f, h * start)
-                cubicTo(w * .33f, h * left, w * .65f, h * right, w, h * end)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(path, lerp(sky, midnight, depth))
-        }
-        ridge(.345f, .38f, .246f, .306f, .30f)
-        ridge(.38f, .417f, .313f, .406f, .46f)
-        ridge(.435f, .364f, .461f, .475f, .58f)
-        ridge(.467f, .400f, .531f, .524f, .73f)
-        ridge(.54f, .465f, .648f, .532f, .88f)
-    }
-}
-
-@Composable
-internal fun EmptyPlayer(palette: Palette, pick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Moonlight(palette, Modifier.widthIn(max = 400.dp).fillMaxWidth().height(188.dp)
-            .clip(MaterialTheme.shapes.extraLarge))
-        Text(
-            stringResource(R.string.empty_title), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            stringResource(R.string.open_hint), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HomeGlassAction(onClick = pick, primary = true, modifier = Modifier.heightIn(min = 50.dp)) {
-            Icon(Icons.Default.Add, null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.add_file))
+        if (art == null) {
+            Image(fallback, contentDescription = null,
+                alignment = BiasAlignment(.45f, 0f), contentScale = ContentScale.Crop, modifier = modifier)
+        } else {
+            Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
         }
     }
 }
@@ -232,16 +177,13 @@ internal fun NowPlaying(
 ) {
     val preset = layout.visible
     val finish = model.glass.finish(model.style)
-    val glass = lerp(Color(0xFF080C17), model.palette.seed, .16f)
-        .copy(alpha = if (model.glass.enabled && preset != PlayerLayoutPreset.Compact) .18f + .36f * finish.opacity else 1f)
-    val rim = BorderStroke(1.dp, Color.White.copy(alpha = .10f + .36f * finish.edge))
-    val deckColor = lerp(Color(0xFF101A2A), model.palette.seed, .16f)
-        .copy(alpha = if (model.glass.enabled) .75f + .18f * finish.opacity else 1f)
-    val deckRim = if (model.glass.enabled) BorderStroke(1.dp, Brush.linearGradient(listOf(
-        Color.White.copy(alpha = .13f + .23f * finish.edge),
-        Color.White.copy(alpha = .07f),
-        model.palette.haze.copy(alpha = .09f + .13f * finish.edge),
-    ))) else BorderStroke(1.dp, Color.White.copy(alpha = .10f))
+    val translucent = model.glass.enabled && model.style != ThemeStyle.Minimal
+    val glass = lerp(PlayerInk, model.palette.haze, .14f)
+        .copy(alpha = if (translucent) .30f + .46f * finish.opacity else 1f)
+    val rim = BorderStroke(1.dp, Brush.linearGradient(listOf(
+        PlayerIvory.copy(alpha = if (translucent) .13f + .25f * finish.edge else .08f),
+        PlayerIvory.copy(alpha = .04f),
+    )))
     // Never restore visible video after rotation, navigation or switching tracks.
     var watching by remember(track.id, state.generation) { mutableStateOf(false) }
     var choosingLayout by remember { mutableStateOf(false) }
@@ -264,46 +206,49 @@ internal fun NowPlaying(
     }
     if (choosingLayout) PlayerLayoutPicker(layout) { choosingLayout = false }
 
+    val immersive = preset == PlayerLayoutPreset.Immersive
+    val compact = preset == PlayerLayoutPreset.Compact
+    val split = immersive && splitSleeve()
     val heading: @Composable () -> Unit = {
+        val favorite = model.isFavorite(track)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (preset != PlayerLayoutPreset.Immersive) {
-                BoxWithConstraints {
-                    val thumb = if (maxWidth < 340.dp || LocalDensity.current.fontScale > 1.35f ||
-                        preset == PlayerLayoutPreset.LyricsFirst) 48.dp else 78.dp
-                    PlayerArtwork(track, model.palette, Modifier.size(thumb).clip(MaterialTheme.shapes.large))
-                }
+            if (preset == PlayerLayoutPreset.LyricsFirst && LocalDensity.current.fontScale <= 1.35f) {
+                PlayerArtwork(track, Modifier.size(60.dp).clip(MaterialTheme.shapes.medium))
             }
-            Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track)) }
-            FavoriteButton(track, model.isFavorite(track), onToggle = { model.toggleFavorite(track) },
-                modifier = Modifier.background(glass, CircleShape).border(rim, CircleShape),
-                tint = Color.White, title = model.displayTitle(track))
+            Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track), immersive) }
+            FavoriteButton(track, favorite, onToggle = { model.toggleFavorite(track) },
+                modifier = Modifier, tint = if (favorite) PlayerAmber else PlayerIvory, title = model.displayTitle(track))
         }
         if (picture != null) {
-            TextButton(onClick = { watching = true }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)
+            TextButton(onClick = { watching = true }, modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp)
                 .background(glass, CircleShape).border(rim, CircleShape)) {
-                Text(stringResource(R.string.video_watch), color = Color.White)
+                Icon(Icons.Default.OndemandVideo, null, Modifier.size(20.dp), tint = PlayerAmber)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.video_watch), color = PlayerIvory)
             }
         }
     }
-    val actions: @Composable () -> Unit = {
-        if (state.error || state.resumeRejected) {
+    val controls: @Composable () -> Unit = {
+        val fault = state.error || state.resumeRejected
+        if (fault) {
             Text(stringResource(if (state.resumeRejected) R.string.resume_changed else R.string.error_read),
-                Modifier.padding(vertical = 12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Modifier.padding(vertical = 12.dp), color = PlayerIvory, style = MaterialTheme.typography.bodyMedium)
             if (state.error && track.source is LocalAudioSource.TreeChild) {
                 TextButton(onClick = pickFolder, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.folder_restore), color = Color.White)
+                    Text(stringResource(R.string.folder_restore), color = PlayerAmber)
                 }
             }
         }
-        if (preset != PlayerLayoutPreset.Compact && !state.error && !state.resumeRejected) SeekBar(track, state, model::seek)
-        Spacer(Modifier.height(if (preset == PlayerLayoutPreset.Immersive) 20.dp else 8.dp))
-        Transport(model, state, toggle, glass, rim)
-        if (preset == PlayerLayoutPreset.Compact && !state.error && !state.resumeRejected) SeekBar(track, state, model::seek)
-    }
-    val utilities: @Composable () -> Unit = {
+        if (!compact && !fault) SeekBar(track, state, model::seek)
+        Spacer(Modifier.height(if (compact) 16.dp else 12.dp))
+        Transport(model, state, toggle, compact)
+        if (compact && !fault) SeekBar(track, state, model::seek)
+        Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
+        PlayerUtilities(model, state, !track.isLocalVideo && model.localVideo == null, showLyrics)
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(color = PlayerIvory.copy(alpha = .12f))
         QueueEntry(model, track)
-        PlayerUtilities(model, state, glass, rim, !track.isLocalVideo && model.localVideo == null, showLyrics)
         model.importProgress?.let { ImportBatchProgress(model, it) }
     }
     val spotlight: @Composable () -> Unit = {
@@ -315,67 +260,70 @@ internal fun NowPlaying(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = maxHeight
             val fontScale = LocalDensity.current.fontScale
-            val roomy = viewport >= 540.dp && maxWidth >= 340.dp && fontScale <= 1.35f
             val wide = usePlayerLayoutColumns(maxWidth.value, maxHeight.value, fontScale,
                 LocalLayoutDirection.current == LayoutDirection.Ltr)
+            val gutter = when {
+                maxWidth < 360.dp || fontScale > 1.4f -> 16.dp
+                maxWidth < 480.dp -> 24.dp
+                else -> 32.dp
+            }
+            val scroll = key(preset, track.id) { rememberScrollState() }
+            val coverSide = minOf(maxWidth * .60f, viewport * .31f, 252.dp).coerceAtLeast(64.dp)
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = when {
-                    preset == PlayerLayoutPreset.Immersive -> Arrangement.Bottom
-                    // Scroll content taller than the viewport still begins at the top.
-                    roomy -> Arrangement.Center
-                    else -> Arrangement.Top
-                },
+                Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = viewport),
+                horizontalAlignment = if (split) Alignment.End else Alignment.CenterHorizontally,
+                verticalArrangement = if (immersive && !split) Arrangement.Bottom else Arrangement.Center,
             ) {
-                if (preset == PlayerLayoutPreset.Immersive) {
-                    val fade = if (viewport < 370.dp || fontScale > 1.4f) 48.dp else 68.dp
-                    val shade = Color(0xFF060914).copy(alpha = .72f)
-                    Column(
-                        Modifier.fillMaxWidth().background(Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, shade),
-                            endY = with(LocalDensity.current) { fade.toPx() },
-                        )).padding(top = fade, bottom = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
+                if (immersive) {
+                    val fade = if (split) 0.dp else (viewport * .16f).coerceIn(34.dp, 144.dp)
+                    // This protective wash follows the measured content, not a fixed display
+                    // fraction: a wrapped title or accessibility font never lands on bright art.
+                    val wrap = if (split) Modifier.fillMaxWidth(.49f).background(PlayerInk)
+                    else Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                        0f to Color.Transparent, .87f to PlayerInk.copy(alpha = .93f), 1f to PlayerInk,
+                        endY = with(LocalDensity.current) { (fade * 1.23f).toPx() },
+                    ))
+                    Column(wrap.padding(top = fade, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.widthIn(max = 624.dp).fillMaxWidth().padding(horizontal = gutter)) {
                             heading()
-                            actions()
-                            utilities()
+                            controls()
+                        }
+                    }
+                } else if (wide) {
+                    Row(
+                        Modifier.widthIn(max = 1_080.dp).fillMaxWidth().padding(horizontal = 36.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    ) {
+                        if (compact) {
+                            PlayerArtwork(track, Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.extraLarge))
+                        } else {
+                            Column(Modifier.weight(1f)) {
+                                heading()
+                                Spacer(Modifier.height(20.dp))
+                                spotlight()
+                            }
+                        }
+                        Column(Modifier.weight(1.08f)) {
+                            if (compact) heading()
+                            controls()
                         }
                     }
                 } else {
-                    val gutter = if (roomy) 18.dp else 10.dp
-                    val inset = if (roomy) 20.dp else 10.dp
-                    val contentPadding = Modifier.fillMaxWidth().padding(horizontal = inset, vertical = inset)
-                    Surface(
-                        modifier = Modifier.widthIn(max = if (wide) 1_100.dp else 640.dp)
-                            .fillMaxWidth().padding(horizontal = gutter, vertical = 12.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = deckColor,
-                        contentColor = Color.White,
-                        border = deckRim,
-                        shadowElevation = if (model.glass.enabled) 6.dp else 0.dp,
+                    Column(
+                        Modifier.widthIn(max = 568.dp).fillMaxWidth().padding(horizontal = gutter, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (wide) {
-                            Row(contentPadding, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                                Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    heading()
-                                    if (preset == PlayerLayoutPreset.LyricsFirst) spotlight() else actions()
-                                }
-                                Column(Modifier.weight(.9f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (preset == PlayerLayoutPreset.LyricsFirst) actions()
-                                    utilities()
-                                }
-                            }
-                        } else {
-                            Column(contentPadding, verticalArrangement = Arrangement.spacedBy(if (roomy) 12.dp else 8.dp)) {
-                                heading()
-                                if (preset == PlayerLayoutPreset.LyricsFirst) spotlight()
-                                actions()
-                                utilities()
-                            }
+                        if (compact) {
+                            PlayerArtwork(track, Modifier.size(coverSide).clip(MaterialTheme.shapes.large))
+                            Spacer(Modifier.height(22.dp))
                         }
+                        heading()
+                        if (!compact) {
+                            Spacer(Modifier.height(24.dp))
+                            spotlight()
+                        }
+                        controls()
                     }
                 }
             }
@@ -400,32 +348,42 @@ private fun PlaybackMode.hintRes(): Int = when (this) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerUtilities(
-    model: ListeningModel, state: AudioState, glass: Color, rim: BorderStroke,
-    allowEqualizer: Boolean, showLyrics: () -> Unit,
+    model: ListeningModel, state: AudioState, allowEqualizer: Boolean, showLyrics: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.playback_mode_title)
     val mode = model.playbackMode
     val status = stringResource(mode.titleRes())
-    val chip = Modifier.heightIn(min = 48.dp).background(glass, CircleShape).border(rim, CircleShape)
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextButton(onClick = showLyrics, modifier = chip) {
-            Text(stringResource(R.string.local_lyrics_title), color = Color.White)
-        }
-        TextButton(onClick = { open = true }, modifier = chip.semantics {
-            contentDescription = label
-            stateDescription = status
-        }) {
-            Text(status, color = Color.White)
-        }
-        SleepTimerControls(model, state, chip)
-        AppVolumeButton(model, chip, Color.White)
-        if (allowEqualizer && state.generation > 0L && !state.error && !state.resumeRejected) {
-            PlayerEqualizerButton(model.audio, state.generation, chip, Color.White)
+    val icon = when (mode) {
+        PlaybackMode.InOrder -> Icons.AutoMirrored.Filled.PlaylistPlay
+        PlaybackMode.RepeatOne -> Icons.Default.RepeatOne
+        PlaybackMode.RepeatQueue -> Icons.Default.Repeat
+        PlaybackMode.Shuffle -> Icons.Default.Shuffle
+    }
+    val equalizer = allowEqualizer && state.generation > 0L && !state.error && !state.resumeRejected
+    val button = Modifier.size(48.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // If the text can't fit alongside the tools, give it its own line rather
+        // than orphaning one unlabeled icon or shrinking touch targets.
+        val icons = if (equalizer) 192.dp else 144.dp
+        val tight = maxWidth < icons + 164.dp * LocalDensity.current.fontScale
+        val wrap = tight && (model.sleepTimer != null || maxWidth < icons + 48.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onClick = { open = true }, modifier = button.semantics {
+                    contentDescription = label
+                    stateDescription = status
+                }) {
+                    Icon(icon, null, tint = if (mode == PlaybackMode.InOrder) PlayerMuted else PlayerAmber)
+                }
+                IconButton(onClick = showLyrics, modifier = button) {
+                    Icon(Icons.Default.Lyrics, stringResource(R.string.local_lyrics_title), tint = PlayerMuted)
+                }
+                if (!wrap) SleepTimerControls(model, state, Modifier.heightIn(min = 48.dp), iconOnly = tight)
+                AppVolumeButton(model, button, PlayerMuted)
+                if (equalizer) PlayerEqualizerButton(model.audio, state.generation, button, PlayerMuted)
+            }
+            if (wrap) SleepTimerControls(model, state, Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp))
         }
     }
     if (open) {
@@ -461,7 +419,9 @@ private fun PlayerUtilities(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SleepTimerControls(model: ListeningModel, state: AudioState, modifier: Modifier) {
+private fun SleepTimerControls(
+    model: ListeningModel, state: AudioState, modifier: Modifier, iconOnly: Boolean = false,
+) {
     var open by remember { mutableStateOf(false) }
     val plan = model.sleepTimer
     var now by remember(plan) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -482,14 +442,24 @@ private fun SleepTimerControls(model: ListeningModel, state: AudioState, modifie
         null -> stringResource(R.string.sleep_timer_none)
     }
     val label = stringResource(R.string.sleep_timer_title)
-    TextButton(
-        onClick = { open = true },
-        modifier = modifier.semantics {
-            contentDescription = label
-            if (plan != null) stateDescription = status
-        },
-    ) {
-        Text(if (plan == null) label else status, color = Color.White, textAlign = TextAlign.Center)
+    if (iconOnly) {
+        IconButton(onClick = { open = true }, modifier = modifier.size(48.dp)) {
+            Icon(Icons.Default.Bedtime, label, tint = PlayerMuted)
+        }
+    } else {
+        TextButton(
+            onClick = { open = true },
+            modifier = modifier.semantics {
+                contentDescription = label
+                if (plan != null) stateDescription = status
+            },
+        ) {
+            val tint = if (plan == null) PlayerMuted else PlayerAmber
+            Icon(Icons.Default.Bedtime, null, Modifier.size(18.dp), tint = tint)
+            Spacer(Modifier.width(7.dp))
+            Text(if (plan == null) label else status, color = tint, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+        }
     }
     if (open) {
         var draft by remember { mutableStateOf("") }
@@ -578,18 +548,20 @@ private fun PlayerHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassIcon(Icons.Default.KeyboardArrowDown, R.string.player_minimize, glass, rim, click = library)
-        Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (state.isPlaying) {
+                Icon(Icons.Default.GraphicEq, null, Modifier.size(18.dp), tint = PlayerAmber)
+                Spacer(Modifier.width(7.dp))
+            }
             Text(
-                stringResource(status), color = Color.White, textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-            )
-            Text(
-                stringResource(R.string.app_name), color = Color.White.copy(alpha = .94f),
-                style = MaterialTheme.typography.bodySmall,
+                stringResource(status), color = PlayerIvory, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
+                letterSpacing = .7.sp,
             )
         }
         Box {
-            GlassIcon(Icons.Default.MoreVert, R.string.player_options, glass, rim) { expanded = true }
+            GlassIcon(Icons.Default.MoreHoriz, R.string.player_options, glass, rim) { expanded = true }
             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.player_layout_title)) },
@@ -609,64 +581,62 @@ private fun PlayerHeader(
 }
 
 @Composable
-private fun TrackHeading(track: Track, tags: LocalTrackTags?) {
+private fun TrackHeading(track: Track, tags: LocalTrackTags?, immersive: Boolean) {
     val format = audioFileSuffix(track.title)
-    val title = audioDisplayTitle(track.title, tags)
+    val source = stringResource(track.sourceLabel)
     Text(
-        title, Modifier.semantics { heading() }, color = Color.White,
-        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+        if (format == null) source else "$source  ·  $format",
+        color = PlayerAmber, style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium, letterSpacing = .9.sp,
+    )
+    Text(
+        audioDisplayTitle(track.title, tags), Modifier.padding(top = 5.dp).semantics { heading() },
+        color = PlayerIvory, fontWeight = FontWeight.SemiBold,
+        style = if (immersive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
         maxLines = 3, overflow = TextOverflow.Ellipsis,
     )
     tags?.credits?.let {
-        Text(it, Modifier.padding(top = 5.dp), color = Color.White.copy(alpha = .90f),
-            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(it, Modifier.padding(top = 4.dp), color = PlayerMuted, style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    val source = stringResource(track.sourceLabel)
-    Text(
-        if (format == null) source else "$source  ·  $format", Modifier.padding(top = 5.dp),
-        color = Color.White.copy(alpha = .80f), style = MaterialTheme.typography.bodyLarge,
-    )
 }
 
 @Composable
-private fun Transport(
-    model: ListeningModel, state: AudioState, toggle: () -> Unit,
-    glass: Color, rim: BorderStroke,
-) {
+private fun Transport(model: ListeningModel, state: AudioState, toggle: () -> Unit, compact: Boolean) {
     val (symbol, action) = when {
         state.resumeRejected -> Icons.Default.Refresh to R.string.resume_beginning
         state.error -> Icons.Default.Refresh to R.string.retry
         state.isPlaying -> Icons.Default.Pause to R.string.pause
         else -> Icons.Default.PlayArrow to R.string.play
     }
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val roomForLabel = maxWidth >= 148.dp + 96.dp * LocalDensity.current.fontScale
+    val active = stringResource(action)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.widthIn(max = if (compact) 294.dp else 340.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIcon(Icons.Default.SkipPrevious, R.string.previous, glass, rim, model.previous != null) {
-                model.step(-1)
-            }
-            Button(
-                onClick = toggle, modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = lerp(model.palette.haze, Color.White, .72f),
-                    contentColor = Color(0xFF101521),
-                ),
-                shape = CircleShape, border = rim, contentPadding = PaddingValues(horizontal = 8.dp),
+            SkipButton(Icons.Default.SkipPrevious, R.string.previous, model.previous != null) { model.step(-1) }
+            FilledIconButton(
+                onClick = toggle, modifier = Modifier.size(if (compact) 62.dp else 76.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = PlayerAmber, contentColor = PlayerInk),
             ) {
-                Icon(symbol, if (roomForLabel) null else stringResource(action), Modifier.size(27.dp))
-                if (roomForLabel) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(action), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+                Icon(symbol, active, Modifier.size(if (compact) 34.dp else 40.dp))
             }
-            GlassIcon(Icons.Default.SkipNext, R.string.next, glass, rim, model.next != null) {
-                model.step(1)
-            }
+            SkipButton(Icons.Default.SkipNext, R.string.next, model.next != null) { model.step(1) }
         }
+        if (state.resumeRejected || state.error) {
+            Text(active, color = PlayerIvory, style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun SkipButton(icon: ImageVector, label: Int, enabled: Boolean, action: () -> Unit) {
+    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(52.dp)) {
+        Icon(icon, stringResource(label), Modifier.size(32.dp),
+            tint = if (enabled) PlayerIvory else PlayerMuted.copy(alpha = .50f))
     }
 }
 
@@ -676,20 +646,48 @@ private fun GlassIcon(
     description: Int,
     glass: Color,
     rim: BorderStroke,
-    enabled: Boolean = true,
     click: () -> Unit,
 ) {
     IconButton(
-        onClick = click, enabled = enabled,
-        modifier = Modifier.size(50.dp).background(glass, CircleShape).border(rim, CircleShape),
+        onClick = click, modifier = Modifier.size(48.dp).background(glass, CircleShape).border(rim, CircleShape),
     ) {
-        Icon(
-            symbol, stringResource(description), Modifier.size(25.dp),
-            tint = Color.White.copy(alpha = if (enabled) 1f else .36f),
-        )
+        Icon(symbol, stringResource(description), Modifier.size(24.dp), tint = PlayerIvory)
     }
 }
 
+/** Use Material for pointer, keyboard and TalkBack. Only the paint changes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlayerScrubber(
+    value: Float,
+    enabled: Boolean,
+    modifier: Modifier,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Slider(
+        value = value, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished,
+        enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        thumb = {
+            Box(Modifier.size(width = 12.dp, height = 48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(12.dp).background(if (enabled) PlayerIvory else PlayerMuted, CircleShape))
+            }
+        },
+        track = { slider ->
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val from = if (rtl) size.width else 0f
+                val to = if (rtl) 0f else size.width
+                val end = from + (to - from) * slider.value.coerceIn(0f, 1f)
+                drawLine(Color(0xFF69798F), Offset(from, center.y), Offset(to, center.y), size.height, StrokeCap.Round)
+                if (enabled) drawLine(PlayerAmber, Offset(from, center.y), Offset(end, center.y),
+                    size.height, StrokeCap.Round)
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
     val duration = state.durationMs
@@ -699,27 +697,24 @@ internal fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
     val position = timeLabel(current)
     val remaining = if (duration > 0) "−" + timeLabel(duration - current) else "–:––"
     val description = stringResource(R.string.seek)
-    Column(Modifier.padding(top = 8.dp)) {
-        Slider(
+    Column(Modifier.fillMaxWidth()) {
+        PlayerScrubber(
             value = value.coerceIn(0f, 1f),
             enabled = duration > 0,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White, activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = .40f),
-            ),
             onValueChange = { drag = it },
             onValueChangeFinished = {
                 drag?.let { seek((it * duration).toLong()) }
                 drag = null
             },
-            modifier = Modifier.heightIn(min = 48.dp).semantics {
+            modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = description
                 stateDescription = if (duration > 0) "$position / " + timeLabel(duration) else position
             },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(position, style = MaterialTheme.typography.labelMedium, color = Color.White)
-            Text(remaining, style = MaterialTheme.typography.labelMedium, color = Color.White)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val clock = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+            Text(position, style = clock, color = PlayerIvory)
+            Text(remaining, style = clock, color = PlayerMuted)
         }
     }
 }

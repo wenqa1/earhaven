@@ -14,12 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -78,7 +78,7 @@ internal fun SavedVideoDialog(
         listenOnly()
     }
     Dialog(onDismissRequest = listenOnly, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF0D1421), contentColor = Color.White) {
+        Surface(Modifier.fillMaxSize(), color = PlayerInk, contentColor = PlayerIvory) {
             PlayerVideoLayout(
                 layout,
                 header = {
@@ -101,7 +101,11 @@ internal fun SavedVideoDialog(
                             verticalAlignment = Alignment.CenterVertically) {
                             FilledIconButton(onClick = {
                                 if (model.audio.state.value.generation == state.generation) toggle()
-                            }, modifier = Modifier.size(48.dp)) {
+                            }, modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = PlayerAmber, contentColor = PlayerInk,
+                                ),
+                            ) {
                                 Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     stringResource(if (state.isPlaying) R.string.pause else R.string.play))
                             }
@@ -112,9 +116,9 @@ internal fun SavedVideoDialog(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppVolumeButton(model, tint = Color.White)
+                            AppVolumeButton(model, tint = PlayerMuted)
                             TextButton(onClick = listenOnly, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.video_listen), color = Color.White)
+                                Text(stringResource(R.string.video_listen), color = PlayerAmber)
                             }
                         }
                     }

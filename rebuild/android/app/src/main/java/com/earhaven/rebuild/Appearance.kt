@@ -1,6 +1,7 @@
 package com.earhaven.rebuild
 
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +34,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
 internal enum class Palette(val label: Int, val seed: Color, val haze: Color, val sun: Color) {
     Pine(R.string.pine_mist, Color(0xFF54765F), Color(0xFFB6CBB9), Color(0xFFFFDDAC)),
@@ -73,6 +77,7 @@ internal fun ListeningTheme(
     style: ThemeStyle,
     glass: GlassTuning,
     moonlitCove: Boolean = false,
+    editorial: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -125,7 +130,12 @@ internal fun ListeningTheme(
     }
     val highContrast = moonlitSystemHighContrast()
     val moonlit = if (moonlitCove) MoonlitCove.colors(dark, highContrast) else null
-    val appliedScheme = moonlit?.let(scheme::withMoonlitCove) ?: scheme
+    val appliedScheme = when {
+        moonlit != null -> scheme.withMoonlitCove(moonlit)
+        editorial -> listeningRoomColors(palette, style, highContrast)
+        else -> scheme
+    }
+    if (editorial && moonlit == null) ListeningRoomBars()
     MaterialTheme(colorScheme = appliedScheme, shapes = shapes) {
         CompositionLocalProvider(
             LocalStyle provides style,
@@ -133,12 +143,66 @@ internal fun ListeningTheme(
             LocalHomeGlass provides HomeGlassStyle(glass.enabled && !highContrast && style != ThemeStyle.Minimal, finish),
             LocalContentColor provides appliedScheme.onSurface,
         ) {
-            val backdrop = if (moonlit == null) Brush.linearGradient(wash)
+            val backdrop = if (!editorial && moonlit == null) Brush.linearGradient(wash)
             else Brush.linearGradient(listOf(appliedScheme.background, appliedScheme.background))
             Box(Modifier.fillMaxSize().background(backdrop)) {
-                if (moonlit == null) AmbientLight(palette, style, dark, finish.blurDp)
+                if (!editorial && moonlit == null) AmbientLight(palette, style, dark, finish.blurDp)
                 content()
             }
+        }
+    }
+}
+
+// Keep the library, dock and featured artwork on one dark canvas. Settings and the
+// built-in theme still own their system light/dark choices and semantic colour pairs.
+private fun listeningRoomColors(
+    palette: Palette, style: ThemeStyle, highContrast: Boolean,
+): androidx.compose.material3.ColorScheme {
+    val ink = Color(0xFF0B111C)
+    val background = when {
+        highContrast -> Color.Black
+        style == ThemeStyle.RecordRoom -> Color(0xFF191616)
+        style == ThemeStyle.Minimal -> Color(0xFF101215)
+        palette != Palette.Pine -> lerp(ink, palette.seed, .08f)
+        else -> ink
+    }
+    val accent = when (palette) {
+        Palette.Pine -> Color(0xFFFFD49A)
+        Palette.Tide -> Color(0xFFA5DBEE)
+        Palette.Amber -> Color(0xFFFFBF78)
+        Palette.Iris -> Color(0xFFDABDF7)
+        Palette.Graphite -> Color(0xFFD3DCE5)
+        Palette.Coral -> Color(0xFFFFB5A8)
+    }
+    val ivory = if (highContrast) Color.White else Color(0xFFF7ECDD)
+    val surface = if (highContrast) Color.Black else Color(0xFF172231)
+    val panel = Color(0xFF2A3442)
+    return darkColorScheme(
+        background = background, onBackground = ivory,
+        surface = surface, onSurface = ivory, surfaceTint = accent,
+        surfaceVariant = panel, onSurfaceVariant = if (highContrast) ivory else Color(0xFFC0C6CE),
+        surfaceContainerLowest = background, surfaceContainerLow = surface, surfaceContainer = surface,
+        surfaceContainerHigh = surface, surfaceContainerHighest = panel,
+        primary = accent, onPrimary = ink, primaryContainer = panel, onPrimaryContainer = ivory,
+        secondary = accent, onSecondary = ink, secondaryContainer = panel, onSecondaryContainer = ivory,
+        outline = if (highContrast) ivory else Color(0xFF9AA6B7), outlineVariant = Color(0xFF465464),
+        inverseSurface = ivory, inverseOnSurface = ink, inversePrimary = ink,
+    )
+}
+
+@Composable
+private fun ListeningRoomBars() {
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    DisposableEffect(window, view) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val status = bars?.isAppearanceLightStatusBars ?: false
+        val nav = bars?.isAppearanceLightNavigationBars ?: false
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars?.isAppearanceLightStatusBars = status
+            bars?.isAppearanceLightNavigationBars = nav
         }
     }
 }

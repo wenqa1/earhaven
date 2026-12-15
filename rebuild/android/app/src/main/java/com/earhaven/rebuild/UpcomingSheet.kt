@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,24 +32,24 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
     val title = stringResource(R.string.queue_title)
     val next = model.next
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-            .clip(MaterialTheme.shapes.medium)
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button) { open = true }
-            .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .heightIn(min = 58.dp).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (next != null) {
-            Text(
-                stringResource(R.string.queue_next_title, next.title),
-                modifier = Modifier.weight(1f),
-                color = Color.White.copy(alpha = .82f),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+        Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = PlayerAmber, modifier = Modifier.size(23.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = PlayerIvory, style = MaterialTheme.typography.labelLarge)
+            if (next != null) {
+                Text(
+                    stringResource(R.string.queue_next_title, next.title),
+                    color = PlayerMuted, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Icon(Icons.Default.FormatListNumbered, null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Icon(Icons.Default.KeyboardArrowUp, null, tint = PlayerMuted, modifier = Modifier.size(22.dp))
     }
     if (!open) return
 

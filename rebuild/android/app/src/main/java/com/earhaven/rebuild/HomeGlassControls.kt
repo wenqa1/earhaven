@@ -58,7 +58,7 @@ private fun Modifier.homeGlassChrome(strength: HomeGlassStrength): Modifier {
 
 @Composable
 internal fun Modifier.homeGlassTab(selected: Boolean): Modifier =
-    homeGlassChrome(if (selected) HomeGlassStrength.Selected else HomeGlassStrength.Quiet)
+    if (selected) homeGlassChrome(HomeGlassStrength.Selected) else clip(MaterialTheme.shapes.extraLarge)
 
 @Composable
 internal fun HomeGlassAction(

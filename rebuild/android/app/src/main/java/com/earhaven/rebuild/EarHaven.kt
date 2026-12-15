@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -136,7 +137,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
     val previewContext = playingPage != null || model.localVideo != null
     LaunchedEffect(previewContext) { if (!previewContext) playerLayout.cancel() }
 
-    ListeningTheme(model.palette, model.style, model.glass, moonlitCove = moonlitCove.applied) {
+    ListeningTheme(
+        model.palette, model.style, model.glass, moonlitCove = moonlitCove.applied,
+        editorial = section != Section.Settings && playingPage == null,
+    ) {
         // Behind the transparent scaffold, including the status and navigation bars.
         if (playingPage != null) {
             PlayerBackdrop(playingPage, model.palette, playerLayout.visible, model.glass, model.style)
@@ -207,6 +211,15 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                 return@Scaffold
             }
             BoxWithConstraints(Modifier.fillMaxSize().padding(bars), contentAlignment = Alignment.TopCenter) {
+                if (section == Section.Listen) {
+                    EditorialHome(model, pick, pickFolder, pickVideo, openLibrary = {
+                        libraryView = LibraryView.All
+                        query = ""
+                        tagFilterKey = null
+                        section = Section.Library
+                    })
+                    return@BoxWithConstraints
+                }
                 val hasRoom = libraryArrangement(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale) ==
                     LibraryArrangement.WithPlaybackPreview
                 val showPlaybackPreview = hasRoom && section == Section.Library
@@ -219,7 +232,6 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     scope.filter { tags?.matchesLibraryFilter(selectedTag, it.id) == true }
                 } else scope
                 val feed = when {
-                    section == Section.Listen -> tracks.take(3)
                     search.isEmpty -> taggedScope
                     else -> taggedScope.filter { search.matches(it.title, model.tagsFor(it)) }
                 }
@@ -246,8 +258,8 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                 }
                                 if (section == Section.Library) {
                                     Box {
-                                        FilledTonalIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
-                                            Icon(Icons.Default.Add, stringResource(R.string.add_more))
+                                        FilledIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
+                                            Icon(Icons.Default.Add, stringResource(R.string.add_more), Modifier.size(26.dp))
                                         }
                                         DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
                                             DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
@@ -302,21 +314,6 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                 item("library-notice") { Hint(stringResource(problem)) }
                             }
                         } else {
-                            if (section == Section.Listen) {
-                                if (model.checkpointOffer != null || model.checkpointIssue != null) item("last-listening") {
-                                    ResumeCheckpointCard(model)
-                                }
-                                item("player") {
-                                    EmptyPlayer(model.palette, pick)
-                                }
-                                item("open-video") {
-                                    HomeGlassAction(onClick = pickVideo, modifier = Modifier.fillMaxWidth()) {
-                                        Icon(Icons.Default.Movie, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.video_open))
-                                    }
-                                }
-                            }
                             if (section == Section.Library) {
                                 if (tracks.isNotEmpty() && (!favorites || scope.isNotEmpty())) {
                                     item("search") { LibrarySearchBar(query, onChange = { query = it }) }
@@ -348,27 +345,12 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                             }
                             if (feed.isNotEmpty()) {
                                 item("summary") {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = when {
-                                                section == Section.Listen -> stringResource(R.string.up_next)
-                                                feed.size == 1 -> stringResource(R.string.one_track)
-                                                else -> stringResource(R.string.count, feed.size)
-                                            },
-                                            modifier = Modifier.weight(1f).semantics { heading() },
-                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                        )
-                                        if (section == Section.Listen) {
-                                            HomeGlassAction(onClick = {
-                                                libraryView = LibraryView.All
-                                                query = ""
-                                                tagFilterKey = null
-                                                section = Section.Library
-                                            }) {
-                                                Text(stringResource(R.string.all_tracks))
-                                            }
-                                        }
-                                    }
+                                    Text(
+                                        text = if (feed.size == 1) stringResource(R.string.one_track)
+                                            else stringResource(R.string.count, feed.size),
+                                        modifier = Modifier.fillMaxWidth().semantics { heading() },
+                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                             items(feed, key = { it.id.value }) { track ->
@@ -430,23 +412,33 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
 
 @Composable
 private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen: () -> Unit, modifier: Modifier) {
-    Panel(modifier) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.library_playback_preview),
-                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            if (track == null) {
-                Hint(stringResource(R.string.library_playback_empty))
-            } else {
-                Text(model.displayTitle(track), style = MaterialTheme.typography.headlineSmall,
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HorizontalDivider(color = colors.outlineVariant)
+        Text(
+            stringResource(R.string.library_playback_preview), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, color = colors.primary,
+        )
+        if (track == null) {
+            Hint(stringResource(R.string.library_playback_empty))
+        } else {
+            LibrarySleeve(
+                if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.Headphones,
+                seed = track.id.hashCode(), selected = true, large = true,
+            )
+            Text(model.displayTitle(track), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val upcoming = model.upcoming.firstOrNull()
+            if (upcoming != null) {
+                Text(stringResource(R.string.queue_next_title, model.displayTitle(upcoming)),
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
-                val upcoming = model.upcoming.firstOrNull()
-                if (upcoming != null) {
-                    Text(stringResource(R.string.queue_next_title, model.displayTitle(upcoming)),
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-                TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.library_open_player))
-                }
+            }
+            Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.library_open_player))
             }
         }
     }
@@ -454,7 +446,16 @@ private fun LibraryPlaybackPreview(model: ListeningModel, track: Track?, onOpen:
 
 @Composable
 private fun NavigationSurface(content: @Composable () -> Unit) {
-    Panel(Modifier.widthIn(max = 600.dp).fillMaxWidth(), content)
+    val colors = MaterialTheme.colorScheme
+    val glass = LocalHomeGlass.current
+    val shape = MaterialTheme.shapes.extraLarge
+    val alpha = if (glass.translucent) .82f + glass.finish.opacity * .17f else 1f
+    val line = colors.onSurface.copy(alpha = if (glass.translucent) .07f + glass.finish.edge * .14f else .16f)
+    Surface(
+        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().border(1.dp, line, shape),
+        shape = shape, color = colors.surface.copy(alpha = alpha), contentColor = colors.onSurface,
+        content = content,
+    )
 }
 
 @Composable
@@ -503,38 +504,59 @@ private fun Hint(text: String) {
 @Composable
 private fun LibraryFilter(view: LibraryView, change: (LibraryView) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val group = Modifier.fillMaxWidth().selectableGroup().background(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f), MaterialTheme.shapes.extraLarge,
-        ).padding(4.dp)
-        if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.5f) {
-            Column(group) { LibraryView.entries.forEach { LibraryTab(it, view, Modifier.fillMaxWidth(), change) } }
+        val group = Modifier.fillMaxWidth().selectableGroup()
+        val fontScale = LocalDensity.current.fontScale
+        if (maxWidth < (320f * fontScale.coerceAtLeast(1f)).dp || fontScale >= 1.5f) {
+            Column(group) {
+                LibraryView.entries.forEach { LibraryTab(it, view, Modifier.fillMaxWidth(), true, change) }
+            }
         } else {
-            Row(group) { LibraryView.entries.forEach { LibraryTab(it, view, Modifier.weight(1f), change) } }
+            Row(group) {
+                LibraryView.entries.forEach { LibraryTab(it, view, Modifier.weight(1f), false, change) }
+            }
         }
     }
 }
 
 @Composable
-private fun LibraryTab(tab: LibraryView, view: LibraryView, modifier: Modifier, change: (LibraryView) -> Unit) {
+private fun LibraryTab(
+    tab: LibraryView, view: LibraryView, modifier: Modifier, stacked: Boolean,
+    change: (LibraryView) -> Unit,
+) {
     val active = tab == view
     val colors = MaterialTheme.colorScheme
-    Box(modifier.clip(MaterialTheme.shapes.extraLarge)
-        .background(if (active) colors.primary else Color.Transparent)
-        .selectable(active, role = Role.Tab, onClick = { change(tab) })
-        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-        Text(stringResource(tab.label), color = if (active) colors.onPrimary else colors.onSurface,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center)
+    Box(
+        modifier.selectable(active, role = Role.Tab, onClick = { change(tab) }).heightIn(min = 48.dp),
+        contentAlignment = if (stacked) Alignment.CenterStart else Alignment.Center,
+    ) {
+        Text(
+            stringResource(tab.label),
+            Modifier.padding(horizontal = if (stacked) 14.dp else 4.dp, vertical = 10.dp),
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            textAlign = if (stacked) TextAlign.Start else TextAlign.Center,
+        )
+        if (stacked) {
+            if (active) Box(Modifier.width(3.dp).height(26.dp).background(colors.primary, CircleShape))
+        } else {
+            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = colors.outlineVariant)
+            if (active) {
+                Box(Modifier.align(Alignment.BottomCenter).width(36.dp).height(3.dp)
+                    .background(colors.primary, CircleShape))
+            }
+        }
     }
 }
 
 @Composable
 private fun EmptyFavorites(showAll: () -> Unit) {
-    Panel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Default.FavoriteBorder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            Text(stringResource(R.string.empty_favorites), style = MaterialTheme.typography.titleLarge)
-            Hint(stringResource(R.string.favorites_hint))
-            TextButton(onClick = showAll) { Text(stringResource(R.string.all_tracks)) }
+    LibraryBlank(
+        Icons.Default.FavoriteBorder, stringResource(R.string.empty_favorites),
+        stringResource(R.string.favorites_hint),
+    ) {
+        TextButton(onClick = showAll, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.all_tracks))
         }
     }
 }
@@ -549,6 +571,12 @@ private fun LibrarySearchBar(query: String, onChange: (String) -> Unit) {
         label = { Text(stringResource(R.string.library_search)) },
         singleLine = true,
         shape = MaterialTheme.shapes.large,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+        ),
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
             {
@@ -571,36 +599,37 @@ private fun LibraryTagFilter(
     val current = snapshot?.tags?.firstOrNull { it.id == selection }
     val status = current?.name ?: stringResource(R.string.library_tag_filter_all)
     if (unavailable || snapshot == null) {
-        Panel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val detail = when {
-                    !unavailable -> R.string.library_tag_filter_loading
-                    selection == null -> R.string.library_tag_filter_unavailable
-                    snapshot != null -> R.string.library_tag_filter_previous
-                    else -> R.string.library_tag_filter_pending
-                }
-                Hint(stringResource(detail))
-                current?.let { Text(it.name, style = MaterialTheme.typography.titleSmall) }
-                if (selection != null) {
-                    TextButton(onClick = { choose(null) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.library_tag_filter_clear))
-                    }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val detail = when {
+                !unavailable -> R.string.library_tag_filter_loading
+                selection == null -> R.string.library_tag_filter_unavailable
+                snapshot != null -> R.string.library_tag_filter_previous
+                else -> R.string.library_tag_filter_pending
+            }
+            Hint(stringResource(detail))
+            current?.let { Text(it.name, style = MaterialTheme.typography.titleSmall) }
+            if (selection != null) {
+                TextButton(onClick = { choose(null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.library_tag_filter_clear))
                 }
             }
         }
         return
     }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(
+        TextButton(
             onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .semantics { stateDescription = status },
+            modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = status },
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = if (current == null) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+            ),
         ) {
-            Icon(Icons.Default.Label, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.Label, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             val title = if (current == null) stringResource(R.string.library_tag_filter)
                 else stringResource(R.string.library_tag_filter_selected, current.name)
-            Text(title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
         DropdownMenu(
@@ -627,27 +656,25 @@ private fun LibraryTagFilter(
 
 @Composable
 private fun NoSearchMatches(onClear: () -> Unit) {
-    Panel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.library_no_matches),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Hint(stringResource(R.string.library_search_hint))
-            TextButton(onClick = onClear) { Text(stringResource(R.string.library_clear_search)) }
+    LibraryBlank(
+        Icons.Default.Search, stringResource(R.string.library_no_matches),
+        stringResource(R.string.library_search_hint),
+    ) {
+        TextButton(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.library_clear_search))
         }
     }
 }
 
 @Composable
 private fun EmptyLibrary(pick: () -> Unit) {
-    Panel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Default.LibraryMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            Text(stringResource(R.string.empty_library), style = MaterialTheme.typography.titleLarge)
-            Hint(stringResource(R.string.local_hint))
-            Button(onClick = pick) { Text(stringResource(R.string.add_file)) }
+    LibraryBlank(
+        Icons.Default.LibraryMusic, stringResource(R.string.empty_library), stringResource(R.string.local_hint),
+    ) {
+        Button(onClick = pick, modifier = Modifier.heightIn(min = 48.dp)) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.add_file))
         }
     }
 }
@@ -678,69 +705,89 @@ private fun TrackRow(
     place: ((QueuePlacement) -> Unit)?,
 ) {
     val title = audioDisplayTitle(track.title, tags)
-    val largeText = LocalDensity.current.fontScale >= 1.5f
-    Panel(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).clickable(onClick = play, role = Role.Button)
-                    .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val active = playing && selected
-                Icon(
-                    if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    stringResource(if (active) R.string.pause else R.string.play),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column {
-                    Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = if (largeText) 4 else 2, overflow = TextOverflow.Ellipsis)
-                    val credits = tags?.credits
-                    if (credits != null) {
-                        Text(credits, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+    val colors = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    val largeText = fontScale >= 1.5f
+    val active = playing && selected
+    val menu = place != null || remove != null
+    val controls = 1 + (if (editTags != null) 1 else 0) + (if (menu) 1 else 0)
+    val actions: @Composable RowScope.() -> Unit = {
+        FavoriteButton(
+            track, favorite, onFavorite, title = title,
+            tint = if (favorite) colors.primary else colors.onSurfaceVariant,
+        )
+        if (editTags != null) {
+            IconButton(onClick = editTags, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.Label, stringResource(R.string.user_tags_edit_track, title), Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (menu) {
+            var expanded by remember(track.id, place != null, remove != null) { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.queue_track_actions, title), tint = colors.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    if (place != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.queue_add_next)) },
+                            onClick = { expanded = false; place(QueuePlacement.Next) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.queue_add_end)) },
+                            onClick = { expanded = false; place(QueuePlacement.End) },
+                        )
                     }
-                    if (credits == null || !track.retained || track.isLocalVideo) {
-                        Hint(stringResource(track.sourceLabel))
+                    if (remove != null) {
+                        if (place != null) HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.remove)) },
+                            onClick = { expanded = false; remove() },
+                        )
                     }
                 }
             }
-            FavoriteButton(track, favorite, onFavorite, title = title)
-            if (editTags != null) {
-                IconButton(onClick = editTags, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Label, stringResource(R.string.user_tags_edit_track, title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (place != null || remove != null) {
-                var expanded by remember(track.id, place != null, remove != null) { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.queue_track_actions, title))
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        if (place != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.queue_add_next)) },
-                                onClick = { expanded = false; place(QueuePlacement.Next) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.queue_add_end)) },
-                                onClick = { expanded = false; place(QueuePlacement.End) },
-                            )
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep enough width for a recognisable title, even with all three actions present.
+        val stacked = largeText || maxWidth < (60 + 48 * controls + 112 * fontScale).dp
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).semantics { this.selected = selected }
+                        .clickable(onClick = play, role = Role.Button)
+                        .heightIn(min = 64.dp).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LibrarySleeve(
+                        if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        stringResource(if (active) R.string.pause else R.string.play),
+                        seed = track.id.hashCode(), selected = selected,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            title, style = MaterialTheme.typography.titleMedium,
+                            color = if (selected) colors.primary else colors.onSurface,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = if (largeText) 4 else 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        val credits = tags?.credits
+                        if (credits != null) {
+                            Text(credits, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                                maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (remove != null) {
-                            if (place != null) HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.remove)) },
-                                onClick = { expanded = false; remove() },
-                            )
+                        if (credits == null || !track.retained || track.isLocalVideo) {
+                            Hint(stringResource(track.sourceLabel))
                         }
                     }
                 }
+                if (!stacked) actions()
             }
+            if (stacked) Row(Modifier.align(Alignment.End), content = actions)
+            HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant.copy(alpha = .55f))
         }
     }
 }
