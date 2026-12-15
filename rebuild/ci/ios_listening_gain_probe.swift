@@ -37,12 +37,19 @@ enum GainProbe {
     }
 
     private struct Failure: Error { let reason: String }
-    static let phase: String? = {
+    private static let launch: (phase: String, ticket: String)? = {
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--qa-ios-gain-edit") { return "edit" }
-        if arguments.contains("--qa-ios-gain-reopen") { return "reopen" }
-        return nil
+        let phases = ["edit", "reopen"].filter { arguments.contains("--qa-ios-gain-" + $0) }
+        let prefix = "--qa-ios-gain-ticket="
+        let tickets = arguments.filter { $0.hasPrefix(prefix) }
+        guard phases.count == 1, tickets.count == 1 else { return nil }
+        let ticket = String(tickets[0].dropFirst(prefix.count))
+        guard ticket.utf8.count == 32,
+              ticket.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return (phases[0], ticket)
     }()
+    static var phase: String? { launch?.phase }
 
     private static let scratch = FileManager.default.temporaryDirectory
     private static let silentName = "QA-Gain-Silence.wav"
@@ -112,9 +119,14 @@ enum GainProbe {
     }
 
     static func run(_ playback: Playback, host: Host) async {
-        guard let phase, !launched else { return }
+        guard let launch, !launched else { return }
         launched = true
+        let phase = launch.phase
         let marker = scratch.appendingPathComponent("qa-gain-" + phase)
+        func writeReceipt(_ value: String) throws {
+            try Data((launch.ticket + ":" + value).utf8).write(to: marker, options: .atomic)
+        }
+        do { try writeReceipt("started") } catch { return }
         let player = playback.qaGainPlayer
 
         // Read-only, observational simulator evidence, not a hardware audit.
@@ -233,10 +245,10 @@ enum GainProbe {
                 try await wait("persist") { editor == nil && stored() == 37 && playback.listeningGain.savedPercent == 37 }
                 try check(37, parked())
             }
-            try Data(("pass-" + phase).utf8).write(to: marker, options: .atomic)
+            try writeReceipt("pass-" + phase)
         } catch {
             let reason = (error as? Failure)?.reason ?? "operation"
-            try? Data(("fail-" + checkpoint + ":" + reason).utf8).write(to: marker, options: .atomic)
+            try? writeReceipt("fail-" + checkpoint + ":" + reason)
         }
     }
 }

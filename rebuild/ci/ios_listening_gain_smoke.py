@@ -7,6 +7,7 @@ an audio session. No hardware, real-device system behavior, or audible proof.
 import hashlib
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -194,16 +195,55 @@ extension Playback {
 """)
 
 
-def observe(data, output, phase, deadline):
-    marker = data / "tmp" / ("qa-gain-" + phase)
+def receipt(marker, phase, ticket):
+    if marker.is_symlink():
+        raise RuntimeError("invalid gain signal path")
+    if not marker.exists():
+        return ""
+    require(marker.is_file(), "invalid gain signal path")
+    with marker.open("rb") as raw:
+        signal = raw.read(129)
+    require(len(signal) <= 128, "invalid gain signal length")
+    observed, separator, value = signal.decode("ascii").partition(":")
+    require(separator and observed == ticket, "gain signal is not from this launch")
+    if value in {"started", "pass-" + phase}:
+        return value
+    step, separator, reason = value[5:].partition(":")
+    require(value.startswith("fail-") and separator and step in STEPS and reason in REASONS,
+            "invalid gain diagnostic")
+    return value
+
+
+def launch_gain(device, marker, output, phase, ticket, timeout):
+    mark(output, "launch-gain-" + phase)
+    try:
+        sim("launch", device, BUNDLE, "--qa-ios-gain-" + phase,
+            "--qa-ios-gain-ticket=" + ticket, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # simctl may time out after launching. Never launch twice, and only
+        # continue when the fresh app task proves the attempt with this ticket.
+        try:
+            value = receipt(marker, phase, ticket)
+        except (OSError, UnicodeError, RuntimeError):
+            mark(output, "fail-gain-" + phase + "-launch-invalid-receipt")
+            raise
+        if not value:
+            mark(output, "fail-gain-" + phase + "-launch-unconfirmed")
+            raise
+        print("Gain " + phase + ": simctl timed out, but the native task confirmed this launch.", flush=True)
+
+
+def observe(marker, output, phase, ticket, deadline):
     while time.monotonic() < deadline:
-        value = marker.read_text(encoding="utf-8") if marker.is_file() else ""
+        try:
+            value = receipt(marker, phase, ticket)
+        except (OSError, UnicodeError, RuntimeError):
+            mark(output, "fail-gain-" + phase + "-invalid-receipt")
+            raise
         if value == "pass-" + phase:
             mark(output, value)
             return
         if value.startswith("fail-"):
-            step, separator, reason = value[5:].partition(":")
-            require(separator and step in STEPS and reason in REASONS, "invalid gain diagnostic")
             mark(output, value)
             raise RuntimeError("native gain probe rejected run: " + value)
         time.sleep(0.2)
@@ -247,10 +287,10 @@ def run(scratch, output):
         for phase in ("edit", "reopen"):
             marker = data / "tmp" / ("qa-gain-" + phase)
             require(not (marker.exists() or marker.is_symlink()), "stale gain evidence")
-            mark(output, "launch-gain-" + phase)
-            sim("launch", device, BUNDLE, "--qa-ios-gain-" + phase, timeout=remaining(75))
+            ticket = secrets.token_hex(16)
+            launch_gain(device, marker, output, phase, ticket, remaining(75))
             mark(output, "waiting-gain-" + phase)
-            observe(data, output, phase, min(session_deadline, time.monotonic() + 110))
+            observe(marker, output, phase, ticket, min(session_deadline, time.monotonic() + 110))
             sim("terminate", device, BUNDLE, timeout=remaining(30))
         mark(output, "verify-silent-inputs")
         copied = data / "Library/Application Support/Audio" / SILENT

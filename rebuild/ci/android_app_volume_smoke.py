@@ -106,6 +106,7 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
 
     system_before = system_music()
     observations = []
+    gestures = []
 
     def saved(*, allow_default=False):
         # Debuggable *fixture install only*. Reads one test preference value; never writes or saves the XML.
@@ -154,7 +155,15 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
                     and (result[1].get("enabled") == "true") == (expected > 0)
                     and (result[2].get("enabled") == "true") == (expected < 100)
                     and saved(allow_default=allow_default) == expected)
-        _, nodes = wait(expected_ui, f"{label}: expected saved app volume {expected}%")
+        try:
+            _, nodes = wait(expected_ui, f"{label}: expected saved app volume {expected}%")
+        except RuntimeError as failure:
+            # Report only this fixture's sanitized integer, not the preferences XML.
+            try:
+                observed = saved(allow_default=allow_default)
+            except (RuntimeError, ET.ParseError, subprocess.CalledProcessError):
+                observed = "unavailable"
+            raise RuntimeError(f"{failure}; observed saved app volume {observed}%") from failure
         slider, _, _ = _volume_controls(nodes, box)
         fraction = thumb_fraction(frame(), box(slider))
         state_label = slider.get("state-description") or slider.get("stateDescription")
@@ -184,14 +193,28 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
             if direction * shift < .003:
                 raise RuntimeError(f"{label}: saved percentage changed but the rendered thumb did not follow")
 
+    def log_gesture(kind, bounds, start, end):
+        gestures.append({"input": kind, "bounds": bounds, "start": start, "end": end})
+        (out / "app-volume-gestures.json").write_text(json.dumps(gestures, indent=2) + "\n")
+
     def slider_gesture(fraction):
         slider = _volume_controls(volume_nodes(), box)[0]
         left, top, right, bottom = box(slider)
-        start = round(thumb_center(frame(), (left, top, right, bottom)))
+        bounds = (left, top, right, bottom)
+        start = round(thumb_center(frame(), bounds))
         y = (top + bottom) // 2
-        end = max(1, left - 13) if fraction == 0 else min(538, right + 13) if fraction == 1 \
-            else round(left + 12 + (right - left - 24) * fraction)
+        end = max(1, left - 13) if fraction == 0 else round(left + 12 + (right - left - 24) * fraction)
+        log_gesture("swipe", bounds, (start, y), (end, y))
         sh("input", "swipe", str(start), str(y), str(end), str(y), "620")
+
+    def tap_upper_rail():
+        slider = _volume_controls(volume_nodes(), box)[0]
+        left, top, right, bottom = box(slider)
+        # The thumb reaches its maximum before the outer touch edge. Press beyond that
+        # centre but still inside the slider; don't release a long drag off the control.
+        x, y = right - 5, (top + bottom) // 2
+        log_gesture("tap near upper rail edge", (left, top, right, bottom), (x, y), (x, y))
+        sh("input", "tap", str(x), str(y))
 
     launch()
     tab("Settings")
@@ -205,8 +228,9 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
     step(1, 0, "tap disabled decrease at zero", deliberately_disabled=True)
     step(2, 1, "increase exactly one from zero", screenshot="app-volume-04-01")
     step(1, 0, "decrease exactly one to zero")
-    slider_gesture(1)
-    check(100, "drag above upper bound")
+    tap_upper_rail()
+    check(100, "in-bounds slider tap at upper rail", screenshot="app-volume-08-slider-upper")
+    step(2, 100, "tap disabled increase after slider reaches 100", deliberately_disabled=True)
     slider_gesture(.42)
     wait(lambda n: idle(n) and 30 <= saved() <= 55, "Interior seed did not settle")
     seed = saved()
