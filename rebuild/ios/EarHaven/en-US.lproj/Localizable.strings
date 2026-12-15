@@ -122,6 +122,8 @@
 "sleepTimer.start" = "Start timer";
 "sleepTimer.end_track" = "End of this track";
 "sleepTimer.end_track_hint" = "Playback pauses at a natural track end. Skipping won’t turn off the timer.";
+"sleepTimer.end_queue" = "End of queue";
+"sleepTimer.end_queue_hint" = "Play the remaining queue once, then pause. A new queue cancels this timer.";
 "sleepTimer.countdown_hint" = "The countdown continues while playback is paused.";
 "sleepTimer.remaining %@" = "%@ remaining";
 "sleepTimer.cancel" = "Turn off timer";

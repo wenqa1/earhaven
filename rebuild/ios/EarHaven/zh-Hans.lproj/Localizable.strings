@@ -122,6 +122,8 @@
 "sleepTimer.start" = "开始定时";
 "sleepTimer.end_track" = "播完这首";
 "sleepTimer.end_track_hint" = "仅在曲目自然播完时暂停。手动切歌不会取消定时。";
+"sleepTimer.end_queue" = "播完队列";
+"sleepTimer.end_queue_hint" = "按当前队列顺序播完剩余曲目后暂停。新队列会取消定时。";
 "sleepTimer.countdown_hint" = "暂停播放时，倒计时仍继续。";
 "sleepTimer.remaining %@" = "剩余 %@";
 "sleepTimer.cancel" = "取消定时";

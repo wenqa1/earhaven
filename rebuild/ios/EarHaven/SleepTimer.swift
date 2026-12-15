@@ -23,10 +23,22 @@ struct SleepTimer: Equatable {
 
     typealias Instant = ContinuousClock.Instant
 
+    /// Process-only identity captured on decoder open. Never serialize this to a checkpoint.
+    struct QueueBinding: Equatable {
+        let lineage: UUID
+        let track: UUID
+        let item: UUID
+
+        func matches(queue: UUID, trackID: UUID?, readyItem: UUID?) -> Bool {
+            lineage == queue && track == trackID && item == readyItem
+        }
+    }
+
     enum Plan: Equatable {
         case off
         case countdown(ticket: UUID, deadline: Instant, minutes: Int)
         case finishCurrent(item: UUID)
+        case finishQueue(QueueBinding)
     }
 
     private(set) var plan: Plan = .off
@@ -45,6 +57,27 @@ struct SleepTimer: Equatable {
         if case .finishCurrent = plan { plan = .finishCurrent(item: item) }
     }
 
+    var finishesQueue: Bool {
+        if case .finishQueue = plan { return true }
+        return false
+    }
+
+    mutating func armFinishQueue(ready binding: QueueBinding) { plan = .finishQueue(binding) }
+
+    mutating func keepQueue(_ lineage: UUID) {
+        if case .finishQueue(let previous) = plan, previous.lineage != lineage { cancel() }
+    }
+
+    /// Only the transport's live, ready binding may move a timer to the new item.
+    /// In particular, a pending open, skip or callback from the old decoder cannot.
+    @discardableResult
+    mutating func confirmQueueDecoder(_ opened: QueueBinding?, ready: QueueBinding?) -> Bool {
+        guard case .finishQueue(let previous) = plan,
+              let opened, opened == ready, previous.lineage == opened.lineage else { return false }
+        plan = .finishQueue(opened)
+        return true
+    }
+
     /// A queued wake may affect only the exact countdown that scheduled it.
     mutating func expireCountdown(now: Instant, ticket: UUID? = nil) -> Bool {
         guard case .countdown(let current, let deadline, _) = plan,
@@ -54,8 +87,15 @@ struct SleepTimer: Equatable {
     }
 
     /// Invoked only after the transport distinguishes genuine natural end from seeks and skips.
-    mutating func completeNaturally(item: UUID) -> Bool {
-        guard case .finishCurrent(let target) = plan, target == item else { return false }
+    mutating func completeNaturally(item: UUID, decoder: QueueBinding? = nil, exhausted: Bool = false) -> Bool {
+        switch plan {
+        case .finishCurrent(let target):
+            guard target == item else { return false }
+        case .finishQueue(let bound):
+            guard exhausted, bound.item == item, bound == decoder else { return false }
+        case .off, .countdown:
+            return false
+        }
         cancel()
         return true
     }

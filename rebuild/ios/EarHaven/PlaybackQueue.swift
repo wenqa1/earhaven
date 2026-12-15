@@ -2,6 +2,8 @@ import Foundation
 
 /// A local playback order, independent of later search or favorite changes.
 struct PlaybackQueue {
+    // Edits retain this identity; even identical replacement orders are separate sessions.
+    let lineage = UUID()
     private var entries: [URL] = []
     var snapshot: [URL] { entries }
 
@@ -59,7 +61,12 @@ struct PlaybackQueue {
     }
 }
 
-enum PlaybackOrderMode: String, CaseIterable { case inOrder, repeatOne, repeatQueue, shuffle }
+enum PlaybackOrderMode: String, CaseIterable {
+    case inOrder, repeatOne, repeatQueue, shuffle
+
+    // Shuffle has already been applied to the pending order; never reshuffle or wrap here.
+    func effectiveOrder(finishingQueue: Bool) -> Self { finishingQueue ? .inOrder : self }
+}
 
 enum NaturalQueueStep: Equatable {
     case advance(URL), replay(URL), exhausted, blocked

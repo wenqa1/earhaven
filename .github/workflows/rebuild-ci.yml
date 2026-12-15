@@ -352,6 +352,19 @@ jobs:
           path: ${{ runner.temp }}/eh-ios-appearance/
           if-no-files-found: warn
           retention-days: 2
+      - name: Verify the bright-cover iOS player in a clean simulator
+        if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ios-bright-player]') }}
+        timeout-minutes: 15
+        shell: bash
+        run: python3 -B rebuild/ci/ios_player_smoke.py "$RUNNER_TEMP/eh-ios-bright-player"
+      - name: Save the checked iOS player evidence
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[ios-bright-player]') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-bright-player-${{ github.sha }}
+          path: ${{ runner.temp }}/eh-ios-bright-player/
+          if-no-files-found: warn
+          retention-days: 2
       - name: Prepare FFmpeg only for isolated iOS video proof
         id: ios_video_tools
         if: ${{ !cancelled() && steps.ios_build.outcome == 'success' && contains(github.event.head_commit.message, '[ios-video]') }}

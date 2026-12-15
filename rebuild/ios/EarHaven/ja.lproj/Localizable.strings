@@ -122,6 +122,8 @@
 "sleepTimer.start" = "タイマーを開始";
 "sleepTimer.end_track" = "この曲の最後で停止";
 "sleepTimer.end_track_hint" = "曲を最後まで再生すると一時停止します。スキップしてもタイマーは解除されません。";
+"sleepTimer.end_queue" = "キューの最後で停止";
+"sleepTimer.end_queue_hint" = "キューの残りを一度だけ再生して一時停止します。新しいキューに切り替えるとタイマーは解除されます。";
 "sleepTimer.countdown_hint" = "一時停止中もタイマーは進みます。";
 "sleepTimer.remaining %@" = "残り%@";
 "sleepTimer.cancel" = "タイマーを解除";

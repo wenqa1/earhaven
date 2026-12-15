@@ -122,6 +122,8 @@
 "sleepTimer.start" = "開始計時";
 "sleepTimer.end_track" = "播完這首";
 "sleepTimer.end_track_hint" = "只會在曲目自然播完時暫停。手動切換曲目不會取消計時器。";
+"sleepTimer.end_queue" = "播完佇列";
+"sleepTimer.end_queue_hint" = "依目前佇列的順序播完其餘曲目後會暫停。換成新的佇列就會取消計時器。";
 "sleepTimer.countdown_hint" = "暫停播放時，倒數仍會繼續。";
 "sleepTimer.remaining %@" = "剩餘 %@";
 "sleepTimer.cancel" = "取消計時";

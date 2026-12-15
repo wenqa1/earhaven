@@ -122,6 +122,8 @@
 "sleepTimer.start" = "타이머 시작";
 "sleepTimer.end_track" = "이 트랙이 끝나면 정지";
 "sleepTimer.end_track_hint" = "트랙이 끝나면 재생이 일시 정지됩니다. 다음 트랙으로 건너뛰어도 타이머는 유지됩니다.";
+"sleepTimer.end_queue" = "대기열이 끝나면 정지";
+"sleepTimer.end_queue_hint" = "남은 트랙을 한 번씩 재생한 후 일시 정지합니다. 새 대기열을 만들면 타이머가 해제됩니다.";
 "sleepTimer.countdown_hint" = "재생을 일시 정지해도 타이머는 계속 작동합니다.";
 "sleepTimer.remaining %@" = "%@ 남음";
 "sleepTimer.cancel" = "타이머 끄기";

@@ -70,7 +70,11 @@ final class Playback: ObservableObject {
     private var queueSourceOrder: [URL]?
     @Published private var removing = Set<URL>()
 
-    var upNext: URL? { queue.naturalStep(after: current, mode: playbackOrderMode, excluding: removing).track }
+    // The selected mode is preserved. Only an armed end-of-queue timer suppresses repeats.
+    private var effectiveOrder: PlaybackOrderMode {
+        playbackOrderMode.effectiveOrder(finishingQueue: sleepTimer.finishesQueue)
+    }
+    var upNext: URL? { queue.naturalStep(after: current, mode: effectiveOrder, excluding: removing).track }
     var upcoming: [URL] { queue.upcoming(after: current, excluding: removing) }
 
     func choosePlaybackOrderMode(_ value: PlaybackOrderMode) {
@@ -135,6 +139,7 @@ final class Playback: ObservableObject {
     private var endToken: AnyCancellable?
     private var endObserverEpoch: UUID?
     private var sleepItem: UUID?
+    private var queueDecoder: SleepTimer.QueueBinding?
     private var sleepWake: Task<Void, Never>?
     private let sleepClock = ContinuousClock()
     private var sessionTokens = Set<AnyCancellable>()
@@ -323,7 +328,7 @@ final class Playback: ObservableObject {
         }
         let allowed = Set(playlistFilesByID.keys)
         guard let ids = saved.eligibleOrder(allowed) else { resumeIssue = .unavailable; return false }
-        queue = PlaybackQueue(source: ids.compactMap { playlistFilesByID[$0] }, library: tracks)
+        replaceQueue(with: PlaybackQueue(source: ids.compactMap { playlistFilesByID[$0] }, library: tracks))
         guard queue.contains(file) else { return false }
         playbackOrderMode = .inOrder
         queueSourceOrder = nil
@@ -626,7 +631,7 @@ final class Playback: ObservableObject {
             if playbackOrderMode == .shuffle {
                 snapshot.shuffleUpcoming(after: url, seed: UInt64.random(in: UInt64.min...UInt64.max), excluding: removing)
             }
-            queue = snapshot
+            replaceQueue(with: snapshot)
             queueSourceOrder = sourceOrder
         }
         start(url, origin: .user)
@@ -654,6 +659,39 @@ final class Playback: ObservableObject {
               !(duration > 0 && elapsed >= duration) else { return }
         var next = sleepTimer
         next.armFinishCurrent(item: sleepItem)
+        sleepEnded = false
+        installSleepTimer(next)
+    }
+
+    private func replaceQueue(with nextQueue: PlaybackQueue) {
+        var timer = sleepTimer
+        timer.keepQueue(nextQueue.lineage)
+        installSleepTimer(timer)
+        queue = nextQueue
+    }
+
+    private var readyQueueDecoder: SleepTimer.QueueBinding? {
+        guard !restoringCheckpoint, pendingSeek == nil, let current, queue.contains(current),
+              !removing.contains(current), let item = player.currentItem,
+              item.status == .readyToPlay, item.error == nil,
+              item.duration.seconds.isFinite, item.duration.seconds > 0,
+              let queueDecoder,
+              queueDecoder.matches(queue: queue.lineage, trackID: playlistTrackID(current),
+                                   readyItem: sleepItem) else { return nil }
+        return queueDecoder
+    }
+
+    var canSleepAfterQueue: Bool {
+        guard foreground, !replayFromStart, readyQueueDecoder != nil,
+              let item = player.currentItem else { return false }
+        let position = item.currentTime().seconds
+        return position.isFinite && position >= 0 && position < item.duration.seconds
+    }
+
+    func sleepAfterQueue() {
+        guard !enforceSleepDeadline(), canSleepAfterQueue, let ready = readyQueueDecoder else { return }
+        var next = sleepTimer
+        next.armFinishQueue(ready: ready)
         sleepEnded = false
         installSleepTimer(next)
     }
@@ -748,6 +786,9 @@ final class Playback: ObservableObject {
             disarmNaturalEnd()
             let generation = UUID()
             sleepItem = generation
+            queueDecoder = playlistTrackID(url).map {
+                SleepTimer.QueueBinding(lineage: queue.lineage, track: $0, item: generation)
+            }
             var timer = sleepTimer
             timer.followSelectedItem(generation)
             installSleepTimer(timer)
@@ -829,7 +870,7 @@ final class Playback: ObservableObject {
     }
 
     private func neighbor(_ direction: Int) -> URL? {
-        queue.manualNeighbor(of: current, direction: direction, mode: playbackOrderMode, excluding: removing)
+        queue.manualNeighbor(of: current, direction: direction, mode: effectiveOrder, excluding: removing)
     }
 
     func canStep(_ direction: Int) -> Bool {
@@ -838,6 +879,11 @@ final class Playback: ObservableObject {
 
     func step(_ direction: Int) {
         guard !restoringCheckpoint, let next = neighbor(direction) else { return }
+        if sleepTimer.finishesQueue && !requestedPlayback {
+            guard foreground else { return }
+            select(next) // Moving a paused queue cannot start audio or consume the timer.
+            return
+        }
         start(next, origin: .user)
     }
 
@@ -878,6 +924,7 @@ final class Playback: ObservableObject {
         guard requestedPlayback, pendingSeek == nil, remoteEnabled, let generation = sleepItem,
               let item = player.currentItem else { return }
         let epoch = UUID()
+        let opened = queueDecoder
         endObserverEpoch = epoch
         endToken = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
@@ -889,13 +936,23 @@ final class Playback: ObservableObject {
                 self.disarmNaturalEnd()
                 if self.enforceSleepDeadline() { return }
                 var timer = self.sleepTimer
-                if timer.completeNaturally(item: generation) {
+                // A very short item may reach EOF before its ready observer runs.
+                // Revalidate the exact open. Never fall back to repeat on an unconfirmed event.
+                if timer.finishesQueue, !timer.confirmQueueDecoder(opened, ready: self.readyQueueDecoder) {
+                    self.endSession(saveCheckpoint: false)
+                    self.replayFromStart = true
+                    return
+                }
+                let step = self.queue.naturalStep(after: self.current, mode: self.effectiveOrder,
+                                                  excluding: self.removing)
+                if timer.completeNaturally(item: generation, decoder: opened, exhausted: step == .exhausted) {
                     self.replayFromStart = true
                     if self.duration > 0 { self.elapsed = self.duration }
                     self.completeSleep(timer)
                     return
                 }
-                switch self.queue.naturalStep(after: self.current, mode: self.playbackOrderMode, excluding: self.removing) {
+                self.installSleepTimer(timer)
+                switch step {
                 case .replay(let file):
                     self.replayFromStart = true
                     self.start(file, origin: .naturalEnd)
@@ -939,12 +996,19 @@ final class Playback: ObservableObject {
                     self.movieSize = size
                 }.store(in: &itemTokens)
         }
+        let opened = queueDecoder
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] status in
                 guard let self, let item, self.player.currentItem === item else { return }
                 if status == .failed { self.fail() }
-                if status == .readyToPlay { self.refreshClock() }
+                if status == .readyToPlay {
+                    self.refreshClock()
+                    var timer = self.sleepTimer
+                    if timer.finishesQueue, timer.confirmQueueDecoder(opened, ready: self.readyQueueDecoder) {
+                        self.installSleepTimer(timer)
+                    }
+                }
             }.store(in: &itemTokens)
 
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
@@ -958,6 +1022,7 @@ final class Playback: ObservableObject {
     private func clearSelection() {
         installSleepTimer(SleepTimer())
         sleepItem = nil
+        queueDecoder = nil
         sleepEnded = false
         itemTokens.removeAll()
         pendingSeek = nil

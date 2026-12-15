@@ -138,6 +138,27 @@ struct PlaybackQueueSanity {
         precondition(explicitShuffle.place(chosen, after: current, at: .next, available: available, canAdd: false) == .changed)
         precondition(explicitShuffle.snapshot == [first, current, chosen] + Array(suffix.dropLast()))
         precondition(explicitShuffle.naturalStep(after: current, mode: .shuffle) == .advance(chosen))
+        var onceThrough = PlaybackQueue(source: library, library: library)
+        let lineage = onceThrough.lineage
+        precondition(PlaybackQueue(source: library, library: library).lineage != lineage)
+        onceThrough.moveUpcoming(d, after: a, direction: -1)
+        onceThrough.removeUpcoming(b, after: a)
+        precondition(onceThrough.snapshot == [a, d, c] && onceThrough.lineage == lineage)
+        onceThrough.shuffleUpcoming(after: a, seed: 42)
+        onceThrough.retain(library)
+        precondition(onceThrough.lineage == lineage)
+        let pending = onceThrough.upcoming(after: a)
+        for mode in PlaybackOrderMode.allCases {
+            let order = mode.effectiveOrder(finishingQueue: true)
+            precondition(order == .inOrder && mode.effectiveOrder(finishingQueue: false) == mode)
+            precondition(onceThrough.manualNeighbor(of: a, direction: -1, mode: order) == nil)
+            precondition(onceThrough.naturalStep(after: a, mode: order) == .advance(pending[0]))
+            precondition(onceThrough.naturalStep(after: pending[0], mode: order) == .advance(pending[1]))
+            precondition(onceThrough.naturalStep(after: pending[0], mode: order, excluding: [pending[1]]) == .blocked)
+            precondition(onceThrough.naturalStep(after: pending[1], mode: order) == .exhausted)
+            precondition(onceThrough.manualNeighbor(of: pending[1], direction: 1, mode: order) == nil)
+            precondition(single.naturalStep(after: d, mode: order) == .exhausted)
+        }
         print("Local queue: boundaries, edits, repeat, shuffle, and pending placement passed.")
     }
 }

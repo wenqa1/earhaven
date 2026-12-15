@@ -1443,6 +1443,8 @@ private struct SleepTimerStatus: View {
             Text(inactiveTitle)
         case .finishCurrent:
             Text("sleepTimer.end_track")
+        case .finishQueue:
+            Text("sleepTimer.end_queue")
         case .countdown:
             TimelineView(.periodic(from: displayStart, by: 1)) { _ in
                 let remaining = playback.sleepSecondsRemaining() ?? 0
@@ -1471,6 +1473,9 @@ private struct SleepTimerStatus: View {
                     if case .finishCurrent = playback.sleepTimer.plan {
                         Text("sleepTimer.end_track_hint").foregroundStyle(.secondary)
                     }
+                    if case .finishQueue = playback.sleepTimer.plan {
+                        Text("sleepTimer.end_queue_hint").foregroundStyle(.secondary)
+                    }
                     if playback.sleepTimer.plan != .off {
                         Button("sleepTimer.cancel", role: .destructive) { playback.cancelSleepTimer() }
                     }
@@ -1483,6 +1488,10 @@ private struct SleepTimerStatus: View {
                     }
                 }
                 Button("sleepTimer.end_track") { playback.sleepAfterCurrentTrack() }
+                Button("sleepTimer.end_queue") { playback.sleepAfterQueue() }
+                    .disabled(!playback.canSleepAfterQueue)
+                    .accessibilityHint("sleepTimer.end_queue_hint")
+                    .accessibilityIdentifier("sleepTimer.endQueue")
                 customCountdown
             }
             .scrollDismissesKeyboard(.interactively)
@@ -1716,6 +1725,7 @@ private struct Transport: View {
         switch playback.sleepTimer.plan {
         case .off: return Text("sleepTimer.none")
         case .finishCurrent: return Text("sleepTimer.end_track")
+        case .finishQueue: return Text("sleepTimer.end_queue")
         case .countdown:
             let remaining = playback.sleepSecondsRemaining() ?? 0
             let clock = String(format: "%d:%02d", remaining / 60, remaining % 60)
