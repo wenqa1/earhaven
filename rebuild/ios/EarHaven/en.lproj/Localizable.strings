@@ -257,3 +257,7 @@
 "playerLayout.reset" = "Restore default layout";
 "playerLayout.previewTitle" = "Layout preview";
 "playerLayout.waitingLyrics" = "Waiting for the next lyric cue.";
+
+"listeningGain.title" = "App volume";
+"listeningGain.help" = "Adjust the sound of audio and video in EarHaven without changing device volume. Try a level, then apply it to keep it.";
+"listeningGain.apply" = "Apply volume";

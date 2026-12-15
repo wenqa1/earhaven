@@ -257,3 +257,7 @@
 "playerLayout.reset" = "標準レイアウトに戻す";
 "playerLayout.previewTitle" = "レイアウトのプレビュー";
 "playerLayout.waitingLyrics" = "次の歌詞を待っています。";
+
+"listeningGain.title" = "アプリの音量";
+"listeningGain.help" = "端末の音量は変えずに、EarHaven の音声と動画の音量を調整します。試しに調整し、適用すると保存されます。";
+"listeningGain.apply" = "音量を適用";

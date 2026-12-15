@@ -308,6 +308,9 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/PlayerLayout.swift \
             rebuild/ios/Tests/PlayerLayoutSanity.swift -o "$RUNNER_TEMP/eh-player-layout-sanity"
           "$RUNNER_TEMP/eh-player-layout-sanity"
+          swiftc -parse-as-library rebuild/ios/EarHaven/ListeningGain.swift rebuild/ios/EarHaven/SleepTimer.swift \
+            rebuild/ios/Tests/ListeningGainSanity.swift -o "$RUNNER_TEMP/eh-listening-gain-sanity"
+          "$RUNNER_TEMP/eh-listening-gain-sanity"
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios

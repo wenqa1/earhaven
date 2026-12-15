@@ -53,6 +53,8 @@
                 8123456700000000000000E0,
                 8123456700000000000000F0,
                 8123456700000000000000F2,
+                8123456700000000000000F4,
+                8123456700000000000000F6,
                 812345670000000000000030, 812345670000000000000090,
                 812345670000000000000035,
                 812345670000000000000036,
@@ -124,6 +126,8 @@
                 8123456700000000000000E1,
                 8123456700000000000000F1,
                 8123456700000000000000F3,
+                8123456700000000000000F5,
+                8123456700000000000000F7,
                 812345670000000000000050, 812345670000000000000091,
                 812345670000000000000051,
                 812345670000000000000052,
@@ -267,6 +271,10 @@
         8123456700000000000000F1 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F0; };
         8123456700000000000000F2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayoutViews.swift; sourceTree = "<group>"; };
         8123456700000000000000F3 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F2; };
+        8123456700000000000000F4 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningGain.swift; sourceTree = "<group>"; };
+        8123456700000000000000F5 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F4; };
+        8123456700000000000000F6 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningGainView.swift; sourceTree = "<group>"; };
+        8123456700000000000000F7 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F6; };
         812345670000000000000025 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
         812345670000000000000030 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaIdentity.swift; sourceTree = "<group>"; };
         812345670000000000000090 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportBatch.swift; sourceTree = "<group>"; };

@@ -257,3 +257,7 @@
 "playerLayout.reset" = "回復預設版面";
 "playerLayout.previewTitle" = "版面預覽";
 "playerLayout.waitingLyrics" = "等待下一句歌詞。";
+
+"listeningGain.title" = "App 音量";
+"listeningGain.help" = "只調整靜聽內的音訊和影片，不會改變裝置音量。可先試聽，套用後才會儲存。";
+"listeningGain.apply" = "套用音量";

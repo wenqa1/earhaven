@@ -56,6 +56,8 @@ final class Playback: ObservableObject {
     @Published private(set) var remoteRate: Double = 0
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var lyricPosition: Double = 0
+    @Published private(set) var listeningGain: ListeningGain
+    private let listeningDefaults: UserDefaults
     @Published private(set) var sleepTimer = SleepTimer()
     @Published private(set) var sleepEnded = false
     @Published private(set) var duration: Double = 0
@@ -142,7 +144,6 @@ final class Playback: ObservableObject {
     private var queueDecoder: SleepTimer.QueueBinding?
     private var sleepWake: Task<Void, Never>?
     private let sleepClock = ContinuousClock()
-    private lazy var playbackBaseGain = player.volume
     private var sleepFade = SleepTimer.Fade()
     private var sessionTokens = Set<AnyCancellable>()
     private var systemControls: NowPlayingBridge?
@@ -151,7 +152,10 @@ final class Playback: ObservableObject {
     private var requestedPlayback = false
     private var replayFromStart = false
 
-    init() {
+    init(listeningDefaults: UserDefaults = .standard) {
+        self.listeningDefaults = listeningDefaults
+        listeningGain = ListeningGain(stored: listeningDefaults.object(forKey: ListeningGain.preferenceKey))
+        applyCurrentGain()
         stateToken = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -197,6 +201,7 @@ final class Playback: ObservableObject {
                 guard let self else { return }
                 self.detachMovie()
                 self.cancelCheckpointPlayback()
+                self.cancelListeningGain()
                 // A route-change notification may still be pending when the phone locks.
                 if let current = self.current, AudioLibrary.isMovieCandidate(current),
                    self.requestedPlayback, self.requiresExternalOutput, !self.hasExternalOutput {
@@ -726,11 +731,52 @@ final class Playback: ObservableObject {
         }
     }
 
+    // These actions never acquire audio focus, select a track, seek, or start playback.
+    func beginListeningGain(_ owner: UUID) {
+        guard foreground else { return }
+        var next = listeningGain
+        guard next.begin(owner) else { return }
+        setListeningGain(next)
+    }
+
+    func previewListeningGain(_ percent: Double, owner: UUID) {
+        guard foreground else { return }
+        var next = listeningGain
+        guard next.preview(percent, owner: owner) else { return }
+        setListeningGain(next)
+    }
+
+    @discardableResult
+    func applyListeningGain(_ owner: UUID) -> Bool {
+        guard foreground else { return false }
+        var next = listeningGain
+        guard let committed = next.apply(owner) else { return false }
+        listeningDefaults.set(committed, forKey: ListeningGain.preferenceKey)
+        setListeningGain(next)
+        return true
+    }
+
+    func cancelListeningGain(_ owner: UUID? = nil) {
+        var next = listeningGain
+        guard next.discard(owner) else { return }
+        setListeningGain(next)
+    }
+
+    private func setListeningGain(_ next: ListeningGain) {
+        listeningGain = next
+        // An already-expired countdown must stop sound before either gain is restored.
+        if !enforceSleepDeadline() { updateSleepGain() }
+    }
+
+    private func applyCurrentGain() {
+        let level = sleepFade.volume(baseGain: listeningGain.fraction)
+        if player.volume != level { player.volume = level }
+    }
+
     @discardableResult
     private func updateSleepGain() -> SleepTimer.Instant? {
         let wake = sleepFade.step(plan: sleepTimer.plan, now: sleepClock.now, playing: requestedPlayback)
-        let level = sleepFade.volume(baseGain: playbackBaseGain)
-        if player.volume != level { player.volume = level }
+        applyCurrentGain()
         return wake
     }
 

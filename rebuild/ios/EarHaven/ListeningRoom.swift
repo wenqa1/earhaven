@@ -1767,6 +1767,7 @@ private struct Transport: View {
             }
             .padding(.top, 18)
             queueButton
+            ListeningGainButton()
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     modeButton.fixedSize(horizontal: true, vertical: false)
@@ -2124,6 +2125,7 @@ private struct LocalMoviePane: View {
                                     .background(Color.black.opacity(0.72), in: Circle())
                             }
                             .accessibilityLabel(playback.playing ? Text("action.pause") : Text("action.play"))
+                            ListeningGainButton(iconOnly: true).modifier(PlayerFinish())
                             resizeButton
                         }
                         .padding(8)
