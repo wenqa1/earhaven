@@ -84,6 +84,7 @@ jobs:
           com.earhaven.rebuild.PortableBackupReviewTest
           com.earhaven.rebuild.LocalUserTagEditsTest
           com.earhaven.rebuild.LocalUserTagStoreTest
+          com.earhaven.rebuild.LocalVideoPolicyTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator
@@ -93,11 +94,15 @@ jobs:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
           EARHAVEN_ANDROID_APPEARANCE_PROOF: ${{ contains(github.event.head_commit.message, '[android-appearance]') }}
           EARHAVEN_ANDROID_SLEEP_PROOF: ${{ contains(github.event.head_commit.message, '[android-sleep]') }}
+          EARHAVEN_ANDROID_VIDEO_PROOF: ${{ contains(github.event.head_commit.message, '[android-video]') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true ]]; then
+            command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { echo "Blocked: video fixtures need FFmpeg and ffprobe" | tee "$out/BLOCKED.txt"; exit 1; }
+          fi
           test -c /dev/kvm || { echo 'Blocked: hosted runner has no /dev/kvm' | tee "$out/BLOCKED.txt"; exit 1; }
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           image='system-images;android-35;google_apis;x86_64'

@@ -2,7 +2,7 @@
 "tab.listen" = "Listen";
 "tab.library" = "Library";
 "tab.playing" = "Now playing";
-"action.import" = "Import audio";
+"action.import" = "Import audio or MP4";
 "action.play" = "Play";
 "action.pause" = "Pause";
 "action.previous" = "Previous track";
@@ -13,8 +13,8 @@
 "action.remove" = "Remove copy";
 "action.clear" = "Clear search";
 "action.ok" = "OK";
-"library.empty" = "Make room for music";
-"library.hint" = "Choose one or more audio files in Files. EarHaven keeps copies you can play offline.";
+"library.empty" = "Start with a sound or a video";
+"library.hint" = "Choose audio or MP4 video with sound in Files. EarHaven keeps a copy for offline playback.";
 "library.search" = "Search titles, artists, albums, or filenames";
 "library.readingTags" = "Reading track info…";
 "library.filter" = "Library filter";
@@ -23,12 +23,12 @@
 "favorites.add" = "Add to Favorites";
 "favorites.remove" = "Remove from Favorites";
 "favorites.empty" = "No favorites yet";
-"favorites.hint" = "Tap the heart next to a title in Now Playing to save it here.";
+"favorites.hint" = "Use Add to Favorites in Now Playing to save an item here.";
 "library.noResults" = "No matching tracks";
 "library.title" = "On this device";
-"library.removing" = "Remove this track?";
+"library.removing" = "Remove this file from your library?";
 "library.removeHint" = "Only the copy in EarHaven will be deleted. The original file will stay where it is.";
-"library.importing" = "Importing audio…";
+"library.importing" = "Importing files…";
 "library.loading" = "Opening library…";
 "player.upNext" = "Up next";
 "queue.title" = "Playback queue";
@@ -65,19 +65,19 @@
 "error.title" = "Something went wrong";
 "error.import" = "Couldn’t copy this file. Check its availability and free space, then try again.";
 "error.duplicate" = "A file with this name is already in your library. Rename the new file first.";
-"error.format" = "Can’t play this file. Choose a local audio file such as MP3, M4A or WAV.";
+"error.format" = "Choose a supported audio file or a playable MP4 with both picture and sound.";
 "error.library" = "Couldn’t access the local library. Reopen the app and try again.";
-"error.playback" = "Can’t play this track. Check the audio file or try a different track.";
+"error.playback" = "Couldn’t play this file. Check it or try another file.";
 "player.active" = "Now playing";
 "player.paused" = "Paused";
 "import.batch.stop" = "Stop importing";
-"import.batch.stopping" = "Stopping… Imported audio will be kept.";
+"import.batch.stopping" = "Stopping… Imported files will be kept.";
 "import.batch.results" = "Import results";
 "import.batch.added" = "Imported";
 "import.batch.conflicts" = "Name conflicts";
 "import.batch.failed" = "Couldn’t import";
 "import.batch.unprocessed" = "Not processed";
-"import.batch.cancelled" = "Import stopped. Imported audio was kept.";
+"import.batch.cancelled" = "Import stopped. Imported files were kept.";
 "import.batch.busy" = "The library is updating. Try again shortly.";
 
 "playlists.heading" = "Playlists";
@@ -143,8 +143,8 @@
 "resume.beginning" = "Play from beginning";
 "resume.preparing" = "Checking the saved position…";
 
-"import.storage.item" = "Not enough storage to copy this audio.";
-"import.storage.stopped" = "Import stopped because storage is full. Audio already imported will be kept.";
+"import.storage.item" = "Not enough storage to copy this file.";
+"import.storage.stopped" = "Import stopped because storage is full. Imported files were kept.";
 "import.storage.retry" = "Choose files to retry";
 
 "localLyrics.title" = "Lyrics";
@@ -237,3 +237,8 @@
 "library.tagFilterNoResults" = "No tracks with this tag in this view.";
 "library.tagFilterUnavailable" = "Tags are unavailable. You can still play music. Restart EarHaven to try tags again.";
 "library.tagFilterPrevious" = "Tags are unavailable. Showing the last confirmed filter. Clear it or restart EarHaven to try again.";
+"video.frame" = "Video picture";
+"video.show" = "Show video";
+"video.listen" = "Listen only";
+"video.expand" = "Expand video";
+"video.collapse" = "Exit full screen";

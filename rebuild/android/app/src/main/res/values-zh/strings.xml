@@ -254,4 +254,9 @@
     <string name="library_tag_filter_pending">暂时读不到标签。可清除筛选以显示曲目，或重启 EarHaven 后再试。</string>
     <string name="library_tag_filter_unavailable">暂时读不到标签，仍可正常播放。重启 EarHaven 后可再试。</string>
     <string name="library_tag_filter_no_matches">当前列表里没有带此标签的曲目。</string>
+    <string name="video_open">打开 MP4 视频</string>
+    <string name="video_title">本地视频</string>
+    <string name="video_hint">有声 MP4 · 仅本次播放</string>
+    <string name="video_unavailable">无法播放此 MP4。请选择设备支持的有声视频。</string>
+    <string name="video_close">关闭视频</string>
 </resources>

@@ -254,4 +254,9 @@
     <string name="library_tag_filter_pending">Tags are unavailable. Clear the filter to show tracks, or restart EarHaven to try again.</string>
     <string name="library_tag_filter_unavailable">Tags are unavailable. You can still play music. Restart EarHaven to try tags again.</string>
     <string name="library_tag_filter_no_matches">No tracks with this tag in this view.</string>
+    <string name="video_open">Open MP4 video</string>
+    <string name="video_title">Local video</string>
+    <string name="video_hint">MP4 with sound · This session only</string>
+    <string name="video_unavailable">Cannot play this MP4. Choose a video with sound in a format supported by this device.</string>
+    <string name="video_close">Close video</string>
 </resources>

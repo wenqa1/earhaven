@@ -1,0 +1,193 @@
+package com.earhaven.rebuild
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.SurfaceTexture
+import android.net.Uri
+import android.view.Surface as VideoSurface
+import android.view.TextureView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.earhaven.rebuild.audio.AudioController
+import com.earhaven.rebuild.audio.AudioState
+
+private class LocalMp4Picker : ActivityResultContracts.GetContent() {
+    override fun createIntent(context: Context, input: String): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+@Composable
+internal fun rememberLocalVideoPicker(model: ListeningModel): () -> Unit {
+    val picker = rememberLauncherForActivityResult(remember { LocalMp4Picker() }) { uri ->
+        if (uri != null) model.showLocalVideo(uri)
+    }
+    return {
+        try {
+            picker.launch("video/mp4")
+        } catch (_: ActivityNotFoundException) {
+            model.notice = R.string.video_unavailable
+        } catch (_: SecurityException) {
+            model.notice = R.string.video_unavailable
+        }
+    }
+}
+
+/**
+ * Only in process memory. The transient URI is never added to the library, queue,
+ * checkpoint, system session, log or saved instance state. Only the UI owns a texture.
+ */
+internal class LocalVideoClip(private val uri: Uri, private var sleepDeadline: Long?) {
+    var engine by mutableStateOf<AudioController?>(null)
+        private set
+    private var position = 0L
+    private var dismissed = false
+
+    fun attach(context: Context, surface: VideoSurface): AudioController? {
+        if (dismissed) return null
+        engine?.let { park(it) }
+        val decoder = AudioController(context.applicationContext, surface, position)
+        decoder.setSleepDeadline(sleepDeadline)
+        engine = decoder
+        decoder.open(uri, "")
+        return decoder
+    }
+
+    private fun park(decoder: AudioController) {
+        decoder.pause()
+        val state = decoder.state.value
+        if (!state.preparing && !state.error && state.durationMs > 0) position = state.positionMs
+    }
+
+    fun detach(decoder: AudioController) {
+        if (engine === decoder) {
+            park(decoder)
+            engine = null
+        }
+    }
+
+    fun pause() { engine?.pause() }
+
+    fun sleepExpired() {
+        sleepDeadline?.let { engine?.consumeSleepDeadline(it) }
+        sleepDeadline = null
+        pause()
+    }
+
+    fun dismiss() {
+        dismissed = true
+        pause()
+    }
+}
+
+private class VideoTexture(context: Context, private val clip: LocalVideoClip) :
+    TextureView(context), TextureView.SurfaceTextureListener {
+    private var binding: Pair<AudioController, VideoSurface>? = null
+
+    init { surfaceTextureListener = this }
+
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        val surface = VideoSurface(texture)
+        val player = clip.attach(context, surface)
+        if (player == null) surface.release() else binding = player to surface
+    }
+
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        val (player, surface) = binding ?: return true
+        binding = null
+        clip.detach(player)
+        // The worker may still be unwinding a provider read. Do not recycle the
+        // surface while the decoder is using it, or block the main thread waiting.
+        player.closeAfterRelease {
+            surface.release()
+            texture.release()
+        }
+        return false
+    }
+
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+}
+
+@Composable
+internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val decoder = clip.engine
+        val state = decoder?.state?.collectAsStateWithLifecycle()?.value ?: AudioState(preparing = true)
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.video_title), modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, stringResource(R.string.video_close))
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black),
+                    contentAlignment = Alignment.Center) {
+                    AndroidView(factory = { VideoTexture(it, clip) },
+                        update = { it.keepScreenOn = state.isPlaying },
+                        modifier = Modifier.aspectRatio(state.pictureRatio ?: (16f / 9f)))
+                    if (state.preparing) CircularProgressIndicator(color = Color.White)
+                    if (state.error) Text(stringResource(R.string.video_unavailable),
+                        modifier = Modifier.background(Color.Black).padding(20.dp), color = Color.White)
+                }
+                if (!state.error) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val ready = decoder != null && state.pictureRatio != null && !state.preparing
+                        FilledIconButton(
+                            onClick = {
+                                if (state.isPlaying) decoder?.pause() else decoder?.play(deliberateStart = true)
+                            },
+                            enabled = ready,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                stringResource(if (state.isPlaying) R.string.pause else R.string.play))
+                        }
+                        val seek = stringResource(R.string.seek)
+                        var scrub by remember(decoder) { mutableStateOf<Float?>(null) }
+                        val duration = state.durationMs.coerceAtLeast(1)
+                        Slider(
+                            value = scrub ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
+                            onValueChange = { scrub = it },
+                            onValueChangeFinished = {
+                                scrub?.let { decoder?.seekTo((it * duration).toLong()) }
+                                scrub = null
+                            },
+                            enabled = ready,
+                            modifier = Modifier.weight(1f).semantics { contentDescription = seek },
+                        )
+                        Text(timeLabel(scrub?.let { (it * duration).toLong() } ?: state.positionMs) +
+                            " / " + timeLabel(state.durationMs), style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(stringResource(R.string.video_hint), modifier = Modifier.align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}

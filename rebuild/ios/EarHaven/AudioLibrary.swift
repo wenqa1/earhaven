@@ -22,6 +22,11 @@ actor AudioLibrary {
         self.applicationSupport = applicationSupport
     }
 
+    // The picker adds only MPEG-4 movies; an extension is not evidence of playable frames.
+    static func isMovieCandidate(_ file: URL) -> Bool {
+        file.isFileURL && file.pathExtension.lowercased() == "mp4"
+    }
+
     // A selected file must not redirect playback to the network or another file.
     static func localAsset(_ url: URL) -> AVURLAsset {
         AVURLAsset(url: url, options: [
@@ -175,6 +180,14 @@ actor AudioLibrary {
             let sound = try await asset.loadTracks(withMediaType: .audio)
             guard playable, !sound.isEmpty, duration.seconds.isFinite, duration.seconds > 0 else {
                 throw AudioProblem.format
+            }
+            if Self.isMovieCandidate(source) {
+                let picture = try await asset.loadTracks(withMediaType: .video)
+                guard let video = picture.first, let audio = sound.first,
+                      try await video.load(.isDecodable), try await audio.load(.isDecodable),
+                      try await video.load(.isEnabled), try await audio.load(.isEnabled) else {
+                    throw AudioProblem.format
+                }
             }
         } catch {
             try Task.checkCancellation()

@@ -2,7 +2,7 @@
 "tab.listen" = "听歌";
 "tab.library" = "音乐库";
 "tab.playing" = "正在播放";
-"action.import" = "导入音频";
+"action.import" = "导入音频或 MP4";
 "action.play" = "播放";
 "action.pause" = "暂停";
 "action.previous" = "上一首";
@@ -13,8 +13,8 @@
 "action.remove" = "移除副本";
 "action.clear" = "清空搜索";
 "action.ok" = "好";
-"library.empty" = "从第一首歌开始";
-"library.hint" = "可从「文件」中选择多首音频。静听会保留副本，离线也能听。";
+"library.empty" = "从一段声音或视频开始";
+"library.hint" = "从「文件」选择音频或带声音的 MP4 视频。静听会保存副本，离线也能播放。";
 "library.search" = "搜索歌名、艺人、专辑或文件名";
 "library.readingTags" = "正在读取曲目信息…";
 "library.filter" = "音乐库筛选";
@@ -23,12 +23,12 @@
 "favorites.add" = "加入收藏";
 "favorites.remove" = "取消收藏";
 "favorites.empty" = "还没有收藏的歌曲";
-"favorites.hint" = "在播放页轻点歌名旁的爱心，就能在这里找到这首歌。";
+"favorites.hint" = "在播放页点爱心，或打开更多菜单选择「加入收藏」。";
 "library.noResults" = "没找到匹配的歌曲";
 "library.title" = "本机音乐";
-"library.removing" = "移除这首歌？";
+"library.removing" = "从音乐库移除此文件？";
 "library.removeHint" = "只移除静听里的副本，不会删除原文件。";
-"library.importing" = "正在导入音频…";
+"library.importing" = "正在导入文件…";
 "library.loading" = "正在打开音乐库…";
 "player.upNext" = "下一首";
 "queue.title" = "播放队列";
@@ -65,19 +65,19 @@
 "error.title" = "操作未完成";
 "error.import" = "复制失败，请检查文件是否可用、设备空间是否足够后重试。";
 "error.duplicate" = "音乐库里已有同名文件，请将新文件改名后再导入。";
-"error.format" = "无法播放此文件，请选择 MP3、M4A 或 WAV 等本地音频。";
+"error.format" = "请选择支持的音频，或同时包含画面和声音的可播放 MP4。";
 "error.library" = "无法访问本机音乐库，请重新打开应用后重试。";
-"error.playback" = "播放失败，请检查音频文件或换一首歌。";
+"error.playback" = "播放失败，请检查文件或换一个文件。";
 "player.active" = "正在播放";
 "player.paused" = "已暂停";
 "import.batch.stop" = "停止导入";
-"import.batch.stopping" = "正在停止，已导入的音频会保留。";
+"import.batch.stopping" = "正在停止，已导入的文件会保留。";
 "import.batch.results" = "导入结果";
 "import.batch.added" = "已导入";
 "import.batch.conflicts" = "同名冲突";
 "import.batch.failed" = "未能导入";
 "import.batch.unprocessed" = "未处理";
-"import.batch.cancelled" = "已停止导入。已导入的音频会保留。";
+"import.batch.cancelled" = "导入已停止，已导入的文件会保留。";
 "import.batch.busy" = "音乐库正在更新，请稍后重试。";
 
 "playlists.heading" = "歌单";
@@ -143,8 +143,8 @@
 "resume.beginning" = "从头播放";
 "resume.preparing" = "正在核对上次播放位置…";
 
-"import.storage.item" = "存储空间不足，无法复制这份音频。";
-"import.storage.stopped" = "存储空间不足，已停止导入。已经导入的音频会保留。";
+"import.storage.item" = "存储空间不足，无法复制此文件。";
+"import.storage.stopped" = "存储空间不足，已停止导入。已导入的文件会保留。";
 "import.storage.retry" = "重新选择要重试的文件";
 
 "localLyrics.title" = "歌词";
@@ -237,3 +237,8 @@
 "library.tagFilterNoResults" = "当前列表里没有带此标签的曲目。";
 "library.tagFilterUnavailable" = "暂时读不到标签，仍可正常播放。重启 EarHaven 后可再试。";
 "library.tagFilterPrevious" = "暂时读不到标签，仍按上一次确认的结果筛选。可清除筛选，或重启 EarHaven 后再试。";
+"video.frame" = "视频画面";
+"video.show" = "显示画面";
+"video.listen" = "只听声音";
+"video.expand" = "全屏观看";
+"video.collapse" = "退出全屏";

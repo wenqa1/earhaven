@@ -126,6 +126,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             else -> section = Section.Listen
         }
     }
+    val pickVideo = rememberLocalVideoPicker(model)
     val toggle = model::toggle
 
     ListeningTheme(model.palette, model.style, model.glass) {
@@ -239,6 +240,8 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                         DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
                                             DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
                                                 onClick = { importOptions = false; pick() })
+                                            DropdownMenuItem(text = { Text(stringResource(R.string.video_open)) },
+                                                onClick = { importOptions = false; pickVideo() })
                                             DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose)) },
                                                 enabled = model.importProgress == null && model.libraryNotice == null && !model.folderCommitting,
                                                 onClick = { importOptions = false; pickFolder() })
@@ -286,6 +289,13 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                 }
                                 item("player") {
                                     EmptyPlayer(model.palette, pick)
+                                }
+                                item("open-video") {
+                                    OutlinedButton(onClick = pickVideo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                        Icon(Icons.Default.Movie, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.video_open))
+                                    }
                                 }
                             }
                             if (section == Section.Library) {
@@ -368,6 +378,9 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             }
         }
 
+        model.localVideo?.let { clip ->
+            key(clip) { LocalVideoDialog(clip, model::dismissLocalVideo) }
+        }
         FolderImportDialogs(model)
         LocalPlaylistDialogs(model, playlistDialog, close = { playlistDialog = null },
             created = { playlistKey = it.value },

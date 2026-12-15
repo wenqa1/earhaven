@@ -143,6 +143,25 @@ def thumb_fraction(rgb, bounds):
     return (thumb_center(rgb, bounds) - left - 12) / (right - left - 24)
 
 
+def video_seconds(nodes):
+    # Ignore unrelated audio controls and accessibility descriptions.
+    times = [m for node in nodes if node.get("package") == APP and
+             (m := re.fullmatch(r"0:([0-4]\d) / 0:4[78]", node.get("text", "")))]
+    return int(times[0][1]) if len(times) == 1 else -1
+
+
+def video_scene(png):
+    # Inside the upper half of the 16:9 texture at the fixed 540x1200 size.
+    # The status bar, progress control and text cannot satisfy this condition.
+    sample = appearance_frame(png)
+    pixels = [sample(x, y) for y in (486, 500, 514) for x in range(60, 480, 6)]
+    for label, expected in (("cyan", (19, 181, 199)), ("orange", (239, 116, 56))):
+        hits = sum(max(abs(a - b) for a, b in zip(p, expected)) < 48 for p in pixels)
+        if hits >= .90 * len(pixels):
+            return label
+    raise RuntimeError("Expected cyan or orange video scene not visible")
+
+
 def main(serial, apk, out):
     if not re.fullmatch(r"emulator-\d{4,5}", serial):
         raise SystemExit("An isolated emulator is required")
@@ -234,9 +253,25 @@ def main(serial, apk, out):
     def picker(nodes):
         return next((n.get("package") for n in nodes if "documentsui" in n.get("package", "").lower()), None)
 
-    def choose(filename):
+    def choose(filename, video=False):
         click("Add audio")
-        click("Choose files")
+        click("Open MP4 video" if video else "Choose files")
+        if video:
+            # Some Android versions route GET_CONTENT to the system photo picker.
+            # Only take its Browse path; never select an unnamed thumbnail.
+            def photos(n):
+                return next((x.get("package") for x in n if x.get("package") in
+                             ("com.google.android.providers.media.module", "com.android.providers.media.module")), None)
+
+            _, tree = wait(lambda n: picker(n) or photos(n), "No recognized local video picker")
+            if not picker(tree):
+                package = photos(tree)
+                def browse(n):
+                    return next((t for t in ("Browse", "Browse…", "Browse...") if find(n, t, package)), None)
+                if not browse(tree):
+                    click("More options", package)
+                _, tree = wait(browse, "Photo picker did not expose Browse")
+                click(browse(tree), package)
         _, nodes = wait(picker, "The DocumentsUI activity did not appear")
         pkg = picker(nodes)
         def open_root(label):
@@ -255,7 +290,7 @@ def main(serial, apk, out):
             if not find(nodes, FIXTURE, pkg):
                 return False
             click(FIXTURE, pkg)
-            wait(lambda n: find(n, filename, pkg), "Fixture WAV is not visible through DocumentsUI")
+            wait(lambda n: find(n, filename, pkg), "Fixture is not visible through DocumentsUI")
             return True
 
         if not find(nodes, filename, pkg) and not enter_fixture(nodes):
@@ -279,12 +314,11 @@ def main(serial, apk, out):
                     _, nodes = wait(lambda n: find(n, FIXTURE, pkg), "Fixture folder is not visible in device Download")
                     enter_fixture(nodes)
                 except RuntimeError:
-                    # Audio is the system's indexed view, not an injected URI.
-                    # Still require the exact synthetic name and a user-style tap.
-                    if not open_root("Audio"):
-                        raise RuntimeError("DocumentsUI did not show either storage or the Audio root")
+                    # Require an actual indexed view and a tap on the exact synthetic name.
+                    if not open_root("Videos" if video else "Audio"):
+                        raise RuntimeError("DocumentsUI did not show storage or a suitable media root")
                     wait(lambda n: find(n, filename, pkg) or find(n, FIXTURE, pkg),
-                         "DocumentsUI Audio could not find the indexed fixture", seconds=20)
+                         "DocumentsUI could not find the indexed fixture", seconds=20)
                     _, nodes = snapshot()
                     if not find(nodes, filename, pkg):
                         enter_fixture(nodes)
@@ -293,8 +327,8 @@ def main(serial, apk, out):
                         "Selecting the file did not finish or display Open")
         if picker(nodes):
             click("Open", pkg)
-        wait(lambda n: not picker(n) and find(n, filename.removesuffix(".wav")),
-             "Imported file did not appear")
+        expected = "Local video" if video else filename.removesuffix(".wav")
+        wait(lambda n: not picker(n) and find(n, expected), "Selected file did not open")
 
     def capture(stage, expectation):
         raw, nodes = wait(expectation, "Missing UI state for " + stage)
@@ -421,6 +455,102 @@ def main(serial, apk, out):
             f"{clock(armed)}s -> {clock(near)}s -> {clock(expired)}s paused, observed +{elapsed:.1f}s. "
             f"Countdown {clock(armed, suffix=' remaining')}s -> {clock(near, suffix=' remaining')}s -> off. "
             "Foreground emulator UI only; no sound or lock-screen assertion.\n")
+
+    def video_proof(title, upcoming):
+        from video_fixtures import make_video_fixtures
+        nonlocal stage
+        stage = "video-fixtures"
+        remote = "/sdcard/Download/" + FIXTURE + "/"
+        with tempfile.TemporaryDirectory() as tmp:
+            digests = make_video_fixtures(Path(tmp))
+            for name, digest in digests.items():
+                adb("push", str(Path(tmp) / name), remote + name)
+                if sh("sha256sum", remote + name).decode().split()[0] != digest:
+                    raise RuntimeError("Staged MP4 differed from its generated source")
+                sh("am", "broadcast", "--user", "current", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                   "-d", "file:///storage/emulated/0/Download/" + FIXTURE + "/" + name)
+
+        stage = "video-audio-baseline"
+        # Restart the music queue normally in case a preceding timer proof
+        # left little time on the original 120-second WAV.
+        click(upcoming, area=left)
+        wait(lambda n: find(n, upcoming, area=right), "Second audio selection did not commit")
+        click(title, area=left)
+        wait(wide, "Music queue did not restart")
+        layout(540, 1200, 1.0)
+        bottom = lambda b: b[1] > 850
+
+        def mini(n, playing):
+            return (not find(n, "Local video") and find(n, "Clear search") and find(n, title, area=bottom)
+                    and find(n, "Pause" if playing else "Play", area=bottom)
+                    and not find(n, "Play" if playing else "Pause", area=bottom))
+
+        _, nodes = wait(lambda n: mini(n, True) or mini(n, False), "Missing previous music queue")
+        if not mini(nodes, True):
+            click("Play", area=bottom)
+        capture("video-00-music-playing", lambda n: mini(n, True))
+
+        def clip(n, playing):
+            return (all(find(n, label) for label in ("Local video", "Close video", "Playback position",
+                                                      "Pause" if playing else "Play"))
+                    and not find(n, "Play" if playing else "Pause") and not picker(n))
+
+        stage = "video-system-picker"
+        choose("QA-Film.mp4", video=True)
+        stage = "video-no-autoplay"
+        ready = lambda n: clip(n, False) and video_seconds(n) == 0
+        capture("video-01-ready", ready)
+        time.sleep(3)
+        capture("video-02-held", ready)
+        stage = "video-explicit-play"
+        click("Play")
+        first = capture("video-03-playing", lambda n: clip(n, True) and 1 <= video_seconds(n) <= 30)
+        start = video_seconds(first)
+        scene = video_scene((out / "video-03-playing.png").read_bytes())
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            time.sleep(.4)
+            frame = adb("exec-out", "screencap", "-p")
+            after = video_scene(frame)
+            if scene != after:
+                (out / "video-04-cut.png").write_bytes(frame)
+                break
+        else:
+            raise RuntimeError("Video did not visibly cross its cyan/orange cut")
+        last = capture("video-05-advanced", lambda n: clip(n, True) and start + 2 <= video_seconds(n) <= 46)
+
+        stage = "video-close-while-playing"
+        click("Close video")
+        capture("video-06-queue-paused", lambda n: mini(n, False))
+        click("Listen", last=True)
+
+        def parked(n):
+            return all(find(n, t) for t in (title, "Play", "Paused", "Up next: " + upcoming + ".wav"))
+
+        def clock(n):
+            times = [x.get("text") for x in n if x.get("package") == APP and
+                     re.fullmatch(r"[01]:[0-5]\d", x.get("text", ""))]
+            return times[0] if len(times) == 1 else None
+
+        original = capture("video-07-audio", lambda n: parked(n) and clock(n))
+        time.sleep(3)
+        capture("video-08-still-paused", lambda n: parked(n) and clock(n) == clock(original))
+        stage = "video-no-audio-track"
+        click("Minimize to library")
+        choose("QA-Mute.mp4", video=True)
+        error = "Cannot play this MP4. Choose a video with sound in a format supported by this device."
+        capture("video-09-rejected", lambda n: find(n, error) and find(n, "Close video")
+                and not any(find(n, t) for t in ("Play", "Pause", "Playback position")))
+        click("Close video")
+        wait(lambda n: mini(n, False), "Silent video changed previous audio state")
+        for name, digest in digests.items():
+            if sh("sha256sum", remote + name).decode().split()[0] != digest:
+                raise RuntimeError("Video selection modified its public input")
+        (out / "VIDEO-PASS.txt").write_text(
+            f"System picker: H.264/AAC held at zero, Play advanced {start}s -> {video_seconds(last)}s, "
+            f"visible cut {scene} -> {after}. Closing while playing left {title} paused at {clock(original)}, "
+            f"with {upcoming} next. No-audio control rejected. Public MP4 files unchanged: {digests}.\n"
+            "Foreground emulator UI and picture only. Not headphone output, background, or Recents privacy.\n")
 
     def appearance_proof():
         nonlocal stage
@@ -667,6 +797,8 @@ def main(serial, apk, out):
         capture("05-wide-large-text", narrow)
         layout(1280, 900, 1.0)
         capture("06-wide-returned", wide)
+        if os.environ.get("EARHAVEN_ANDROID_VIDEO_PROOF") == "true":
+            video_proof(first, second)
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
         (out / "FAIL.txt").write_text(f"{stage}: {exc}\n", encoding="utf-8")

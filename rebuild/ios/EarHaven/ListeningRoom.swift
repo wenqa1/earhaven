@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import ImageIO
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @MainActor
@@ -100,7 +101,13 @@ struct ListeningRoom: View {
     var body: some View {
         // Present sheets from a stable parent, even when auto-advance replaces the player.
         ZStack {
-            if page == .playing, let current = playback.current {
+            if page == .playing, let current = playback.current, playback.movieSize != .zero {
+                LocalMoviePane(track: current, backTitle: returnPage.title,
+                               close: { page = returnPage }, settings: { showingAppearance = true },
+                               openQueue: { showingQueue = true }, openSleepTimer: { showingSleepTimer = true },
+                               openMode: { showingPlaybackMode = true }, openLyrics: { showingLyrics = true })
+                    .id(current)
+            } else if page == .playing, let current = playback.current {
                 // Keep a single route to the controls; don't stack a tab bar under them.
                 ImmersivePlayer(
                     track: current,
@@ -331,7 +338,7 @@ struct ListeningRoom: View {
             }
         }
         #endif
-        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio, .mpeg4Movie], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
                 playback.beginImport(urls)
@@ -774,13 +781,14 @@ struct ListeningRoom: View {
 
     private func start(_ track: URL, in source: [URL], openPlayer: Bool = true) {
         playback.play(track, in: source)
-        if openPlayer { page = .playing }
+        if openPlayer || AudioLibrary.isMovieCandidate(track) { page = .playing }
     }
 
     private func trackRow(_ track: URL, source: [URL], inLibrary: Bool, openPlayer: Bool = true) -> some View {
         let isCurrent = track == playback.current
         let isFavoriteRow = inLibrary && favoritesOnly
-        let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : "music.note"
+        let kind = AudioLibrary.isMovieCandidate(track) ? "film" : "music.note"
+        let symbol = !isFavoriteRow && playback.isFavorite(track) ? "heart.fill" : kind
         let tags = inLibrary ? playback.libraryTags(for: track) : LibraryTrackTags()
         let displayTitle = tags.displayTitle(for: track)
         let subtitle = tags.subtitle(for: track)
@@ -1881,6 +1889,176 @@ private extension AudioProblem {
         case .library: return "error.library"
         case .playback: return "error.playback"
         case .busy: return "import.batch.busy"
+        }
+    }
+}
+
+/// A rendering target only: all actions still go through Playback's single AVPlayer.
+private final class MovieDisplayView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var output: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+@MainActor
+private struct LocalMovieDisplay: UIViewRepresentable {
+    let playback: Playback
+    let track: URL
+    @Environment(\.scenePhase) private var phase
+
+    func makeUIView(context: Context) -> MovieDisplayView {
+        let view = MovieDisplayView()
+        view.output.videoGravity = .resizeAspect
+        view.backgroundColor = .black
+        return view
+    }
+
+    func updateUIView(_ view: MovieDisplayView, context: Context) {
+        playback.showMovie(on: view.output, for: track, active: phase == .active)
+    }
+
+    static func dismantleUIView(_ view: MovieDisplayView, coordinator: ()) {
+        view.output.player = nil
+    }
+}
+
+@MainActor
+private struct LocalMoviePane: View {
+    let track: URL
+    let backTitle: LocalizedStringKey
+    let close: () -> Void
+    let settings: () -> Void
+    let openQueue: () -> Void
+    let openSleepTimer: () -> Void
+    let openMode: () -> Void
+    let openLyrics: () -> Void
+
+    @EnvironmentObject private var playback: Playback
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var expanded = false
+    @State private var audioOnly = false
+
+    var body: some View {
+        GeometryReader { bounds in
+            if expanded {
+                picture
+                    .frame(width: bounds.size.width, height: bounds.size.height)
+                    .overlay(alignment: .topTrailing) {
+                        HStack(spacing: 8) {
+                            Button { playback.toggle() } label: {
+                                Image(systemName: playback.playing ? "pause.fill" : "play.fill")
+                                    .frame(width: 46, height: 46)
+                                    .background(Color.black.opacity(0.72), in: Circle())
+                            }
+                            .accessibilityLabel(playback.playing ? Text("action.pause") : Text("action.play"))
+                            resizeButton
+                        }
+                        .padding(8)
+                    }
+            } else {
+                let wide = bounds.size.width >= 720 && bounds.size.width > bounds.size.height
+                    && !textSize.isAccessibilitySize
+                ScrollView {
+                    VStack(spacing: 18) {
+                        header
+                        if wide {
+                            HStack(alignment: .top, spacing: 20) {
+                                viewport(height: max(200, bounds.size.height - 130))
+                                controls.frame(width: min(380, bounds.size.width * 0.44))
+                            }
+                        } else {
+                            let size = playback.movieSize
+                            let natural = (bounds.size.width - 36) * size.height / max(size.width, 1)
+                            viewport(height: max(156, min(natural, bounds.size.height * 0.47)))
+                            controls
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: wide ? 1160 : 700)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .buttonStyle(.plain)
+        .accessibilityAction(.escape) {
+            if expanded { expanded = false } else { close() }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                Image(systemName: "chevron.down").frame(width: 46, height: 46).modifier(PlayerFinish())
+            }
+            .accessibilityLabel(Text(backTitle))
+            Text(verbatim: playback.libraryTags(for: track).displayTitle(for: track))
+                .font(.headline).multilineTextAlignment(.center)
+                .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            Menu {
+                Button { Task { await playback.toggleFavorite(track) } } label: {
+                    if playback.isFavorite(track) { Label("favorites.remove", systemImage: "heart.slash") }
+                    else { Label("favorites.add", systemImage: "heart") }
+                }
+                .disabled(!playback.canEditLibrary)
+                Button(action: openLyrics) { Label("localLyrics.title", systemImage: "quote.bubble") }
+                Button(action: settings) { Label("settings.title", systemImage: "slider.horizontal.3") }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 46, height: 46).modifier(PlayerFinish())
+            }
+            .accessibilityLabel("localUserTags.track_actions")
+        }
+    }
+
+    private var picture: some View {
+        LocalMovieDisplay(playback: playback, track: track)
+            .id(playback.movieSurfaceID)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("video.frame")
+            .accessibilityIdentifier("video.frame")
+    }
+
+    private var resizeButton: some View {
+        Button { expanded.toggle() } label: {
+            Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .frame(width: 46, height: 46)
+                .background(Color.black.opacity(0.72), in: Circle())
+        }
+        .accessibilityLabel(expanded ? Text("video.collapse") : Text("video.expand"))
+    }
+
+    @ViewBuilder private func viewport(height: CGFloat) -> some View {
+        if audioOnly {
+            PlayerCover(track: track)
+                .id(track)
+                .frame(width: min(height, 184), height: min(height, 184))
+                .frame(maxWidth: .infinity)
+        } else {
+            picture
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .overlay(alignment: .bottomTrailing) { resizeButton.padding(6) }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            Button { audioOnly.toggle() } label: {
+                Group {
+                    if audioOnly { Label("video.show", systemImage: "video") }
+                    else { Label("video.listen", systemImage: "headphones") }
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14).frame(minHeight: 46)
+                .modifier(PlayerFinish())
+            }
+            .accessibilityIdentifier("video.pictureToggle")
+            Transport(openQueue: openQueue, openSleepTimer: openSleepTimer, openMode: openMode)
         }
     }
 }

@@ -112,6 +112,16 @@ class MainActivity : ComponentActivity() {
         player.enterForeground()
     }
 
+    override fun onPause() {
+        player.localVideo?.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) player.dismissLocalVideo()
+        super.onDestroy()
+    }
+
     override fun onStop() {
         // A rotation or a background transition can interrupt an in-progress drag.
         player.saveGlass()
@@ -242,6 +252,25 @@ internal class ListeningModel(private val app: Application) {
     }
     private var favoriteIds by mutableStateOf(emptySet<LocalTrackId>())
     val audio = AudioController(app)
+    // One ephemeral, foreground-only video. Keep the audio queue parked, not replaced.
+    var localVideo by mutableStateOf<LocalVideoClip?>(null)
+        private set
+
+    fun showLocalVideo(uri: Uri) {
+        if (localVideo != null) return
+        if (!validLocalAudioReference(uri.toString())) {
+            notice = R.string.video_unavailable
+            return
+        }
+        pausePlayback() // invalidates pending imports/EOF even when the decoder is still preparing
+        localVideo = LocalVideoClip(uri, (sleepTimer as? SleepTimerPlan.Countdown)?.deadlineMs)
+    }
+
+    fun dismissLocalVideo() {
+        localVideo?.dismiss()
+        localVideo = null
+    }
+
     val tracks = mutableStateListOf<Track>()
     private val access = PlaybackAccess()
     private val inForeground get() = access.visible
@@ -816,6 +845,7 @@ internal class ListeningModel(private val app: Application) {
     }
 
     private fun pauseForSleep() {
+        localVideo?.sleepExpired()
         sleepRemoteBlocked = true
         clearSleepUi()
         pausePlayback()
@@ -1002,19 +1032,23 @@ internal class ListeningModel(private val app: Application) {
     // Only the already promoted service can dispatch system controls. Never start
     // one here, invent a selection, or silently reopen a failed track.
     fun systemPlay() {
+        if (localVideo != null) return
         val state = audio.state.value
         if (access.serviceActive && !sleepRemoteBlocked && selected != null && !state.error && !state.resumeRejected) resumePlayback()
     }
 
     fun systemPause() {
+        localVideo?.pause()
         if (access.serviceActive && !consumeSleepTimer()) pausePlayback()
     }
 
     fun systemStep(direction: Int) {
+        if (localVideo != null) return
         if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error && !audio.state.value.resumeRejected) move(direction, deliberateStart = true)
     }
 
     fun systemSeek(positionMs: Long) {
+        if (localVideo != null) return
         if (access.serviceActive && !sleepRemoteBlocked && !audio.state.value.error && !audio.state.value.resumeRejected) seek(positionMs)
     }
 
@@ -1111,7 +1145,7 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun start(track: Track, visible: List<Track>, toggleCurrent: Boolean = true, origin: LocalPlaylistId? = null): Boolean {
-        if (!inForeground || consumeSleepTimer()) return false
+        if (localVideo != null || !inForeground || consumeSleepTimer()) return false
         val sameTrack = selected?.id == track.id
         val available = tracks.mapTo(mutableSetOf()) { it.id }
         val order = visible.map { it.id }.filter { it in available }.distinct()
@@ -1164,6 +1198,7 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun step(direction: Int) {
+        if (localVideo != null) return
         if (inForeground && move(direction, deliberateStart = true)) {
             sleepRemoteBlocked = false
             requestBackground()
@@ -1184,6 +1219,7 @@ internal class ListeningModel(private val app: Application) {
     }
 
     fun toggle() {
+        if (localVideo != null) return
         if (!inForeground || selected == null || consumeSleepTimer()) return
         val state = audio.state.value
         if (state.isPlaying || (state.preparing && advanceEnabled)) {

@@ -16,6 +16,8 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.view.Surface
+import com.earhaven.rebuild.LocalVideoPolicy
 import com.earhaven.rebuild.LocalPlaybackCheckpoint
 import com.earhaven.rebuild.SleepPlaybackGate
 import java.io.Closeable
@@ -37,10 +39,15 @@ data class AudioState(
     val generation: Long = 0,
     val resumeRejected: Boolean = false,
     val confirmedPositionMs: Long = 0L,
+    val pictureRatio: Float? = null,
 )
 
 /** Process-local playback of picker-selected content. The owner gates background use. */
-class AudioController(context: Context) : Closeable {
+class AudioController internal constructor(
+    context: Context,
+    private val picture: Surface? = null,
+    private val videoStartMs: Long = 0L,
+) : Closeable {
     private val app = context.applicationContext
     private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder()
@@ -109,6 +116,7 @@ class AudioController(context: Context) : Closeable {
     fun play(deliberateStart: Boolean = false) {
         val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
         command {
+            if (picture != null && (!plan.ready || !picture.isValid)) return@command
             token?.let(sleepGate::permitDeliberateStart)
             if (!sleepGate.permitsAudio()) {
                 pauseForSleep()
@@ -140,12 +148,15 @@ class AudioController(context: Context) : Closeable {
         }
     }
 
-    override fun close() {
+    override fun close() = closeAfterRelease {}
+
+    internal fun closeAfterRelease(afterRelease: () -> Unit) {
         if (!closed.compareAndSet(false, true)) return
         source.getAndSet(null)?.cancel()
         worker.post {
             release()
             output.value = AudioState()
+            afterRelease()
             thread.quitSafely()
         }
     }
@@ -176,12 +187,14 @@ class AudioController(context: Context) : Closeable {
         private val restoredOutputs: Set<Int>,
         private val onCompleted: (() -> Unit)?,
     ) {
-        val plan = PlaybackPlan()
+        // A new video surface is not a play request, even after rotation.
+        val plan = PlaybackPlan(initiallyRequested = picture == null)
         val player = MediaPlayer()
         private var focus: AudioFocusRequest? = null
         private var confirmedPositionMs = 0L
         private var awaitingRestore = false
         private var firstStart = true
+        private var pictureRatio: Float? = null
         private var resumeRejected = false
         private val restoreTimeout = Runnable { handle { if (awaitingRestore) rejectResume() } }
 
@@ -233,6 +246,11 @@ class AudioController(context: Context) : Closeable {
         }
 
         fun prepare(uri: Uri) {
+            if (picture != null) {
+                check(LocalVideoPolicy.accepts(app.contentResolver.getType(uri)))
+                signal.throwIfCanceled()
+                player.setSurface(picture)
+            }
             player.setAudioAttributes(attributes)
             player.setOnErrorListener { _, _, _ ->
                 handle { fail(label, generation) }
@@ -242,6 +260,16 @@ class AudioController(context: Context) : Closeable {
                 handle {
                     val duration = player.duration.toLong()
                     plan.prepared(duration)
+                    if (picture != null) {
+                        val tracks = checkNotNull(player.trackInfo)
+                        pictureRatio = checkNotNull(LocalVideoPolicy.aspect(
+                            player.videoWidth, player.videoHeight, duration,
+                            tracks.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO },
+                            tracks.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO },
+                        ))
+                        plan.seek(LocalVideoPolicy.resumeAt(videoStartMs, duration))
+                        if (!plan.atEnd) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
+                    }
                     if (checkpoint != null) {
                         val position = checkpoint.verifiedPosition(duration)
                         if (position == null) {
@@ -255,7 +283,7 @@ class AudioController(context: Context) : Closeable {
                             worker.postDelayed(restoreTimeout, 5_000L)
                             return@handle
                         }
-                    } else if (!plan.atEnd && plan.positionMs > 0) {
+                    } else if (picture == null && !plan.atEnd && plan.positionMs > 0) {
                         player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
                     }
                     applyPlayback()
@@ -396,14 +424,15 @@ class AudioController(context: Context) : Closeable {
         fun publish() {
             output.value = AudioState(label, plan.isPlaying && !awaitingRestore && !resumeRejected,
                 plan.durationMs, plan.positionMs, preparing = awaitingRestore, generation = generation,
-                resumeRejected = resumeRejected, confirmedPositionMs = confirmedPositionMs)
+                resumeRejected = resumeRejected, confirmedPositionMs = confirmedPositionMs,
+                pictureRatio = pictureRatio)
         }
     }
 }
 
 /** Control intent stays separate from decoder readiness so pause/seek survive asynchronous open. */
-internal class PlaybackPlan {
-    private var requested = true
+internal class PlaybackPlan(initiallyRequested: Boolean = true) {
+    private var requested = initiallyRequested
     var revision = 0L
         private set
     var atEnd = false

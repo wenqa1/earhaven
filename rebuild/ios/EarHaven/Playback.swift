@@ -106,6 +106,29 @@ final class Playback: ObservableObject {
     private var activeTagRead: TagInput?
     private var tagWorker: Task<Void, Never>?
     private let player = AVPlayer()
+    // A movie is another view onto this session, never a second playback lease.
+    @Published private(set) var movieSize: CGSize = .zero
+    var movieSurfaceID: UUID? { sleepItem }
+    private weak var movieLayer: AVPlayerLayer?
+
+    func showMovie(on layer: AVPlayerLayer, for track: URL, active: Bool) {
+        guard active, foreground, current == track, AudioLibrary.isMovieCandidate(track),
+              movieSize != .zero, player.currentItem != nil else {
+            layer.player = nil
+            return
+        }
+        if movieLayer !== layer {
+            movieLayer?.player = nil
+            movieLayer = layer
+        }
+        if layer.player !== player { layer.player = player }
+    }
+
+    private func detachMovie() {
+        movieLayer?.player = nil
+        movieLayer = nil
+    }
+
     private var timeToken: Any?
     private var stateToken: AnyCancellable?
     private var itemTokens = Set<AnyCancellable>()
@@ -164,6 +187,7 @@ final class Playback: ObservableObject {
         NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
+                self?.detachMovie()
                 self?.cancelCheckpointPlayback()
                 self?.captureCheckpoint(force: true)
             }
@@ -724,6 +748,10 @@ final class Playback: ObservableObject {
             replayFromStart = false
             itemTokens.removeAll()
             player.pause()
+            detachMovie()
+            movieSize = .zero
+            let movie = AudioLibrary.isMovieCandidate(url)
+            if movie { player.allowsExternalPlayback = false }
             remoteRate = 0
             let item = AVPlayerItem(asset: asset ?? AudioLibrary.localAsset(url))
             checkpointLastTick = nil
@@ -732,6 +760,7 @@ final class Playback: ObservableObject {
             lyricPosition = 0
             duration = 0
             player.replaceCurrentItem(with: item)
+            if !movie { player.allowsExternalPlayback = true }
             observe(item)
         }
     }
@@ -892,6 +921,17 @@ final class Playback: ObservableObject {
     }
 
     private func observe(_ item: AVPlayerItem) {
+        if let current, AudioLibrary.isMovieCandidate(current) {
+            item.publisher(for: \.presentationSize, options: [.initial, .new])
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak item] _ in
+                    guard let self, let item, self.player.currentItem === item else { return }
+                    let size = item.presentationSize
+                    guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+                          self.movieSize != size else { return }
+                    self.movieSize = size
+                }.store(in: &itemTokens)
+        }
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] status in
@@ -918,6 +958,8 @@ final class Playback: ObservableObject {
         queue = PlaybackQueue()
         queueSourceOrder = nil
         endSession()
+        detachMovie()
+        movieSize = .zero
         player.replaceCurrentItem(with: nil)
         current = nil
         elapsed = 0
