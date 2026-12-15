@@ -18,6 +18,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Surface
 import com.earhaven.rebuild.LocalVideoPolicy
+import com.earhaven.rebuild.LocalVideoStartGate
 import com.earhaven.rebuild.LocalPlaybackCheckpoint
 import com.earhaven.rebuild.SleepPlaybackGate
 import java.io.Closeable
@@ -73,7 +74,11 @@ class AudioController internal constructor(
         }
     }
 
-    private fun headphoneOutputs(): Set<Int> = runCatching {
+    private val videoGate = LocalVideoStartGate()
+
+    private fun headphoneOutputs(): Set<Int> = observedHeadphones().orEmpty()
+
+    private fun observedHeadphones(): Set<Int>? = runCatching {
         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).asSequence().filter { device ->
             device.type in setOf(
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -82,7 +87,7 @@ class AudioController internal constructor(
             ) || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 device.type in setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER))
         }.map { it.id }.toSet()
-    }.getOrDefault(emptySet())
+    }.getOrNull()
 
     /** Called on the audio worker after publishing a natural end, once per uninterrupted finish. */
     internal fun open(
@@ -114,6 +119,10 @@ class AudioController internal constructor(
     }
 
     fun play(deliberateStart: Boolean = false) {
+        val videoTicket = if (picture == null) null else {
+            if (!deliberateStart) return
+            videoGate.request(observedHeadphones()) ?: return
+        }
         val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
         command {
             if (picture != null && (!plan.ready || !picture.isValid)) return@command
@@ -125,14 +134,17 @@ class AudioController internal constructor(
             val previousPosition = plan.positionMs
             if (!plan.play()) return@command
             if (plan.positionMs != previousPosition) player.seekTo(plan.positionMs, MediaPlayer.SEEK_CLOSEST)
-            applyPlayback()
+            applyPlayback(videoTicket)
         }
     }
 
     /** Unlike toggle, a lifecycle pause always suppresses a pending autoplay. */
-    fun pause() = command {
-        plan.pause()
-        applyPlayback()
+    fun pause() {
+        if (picture != null) videoGate.cancel()
+        command {
+            plan.pause()
+            applyPlayback()
+        }
     }
 
     fun seekTo(positionMs: Long) = command { userSeek(positionMs) }
@@ -343,7 +355,7 @@ class AudioController internal constructor(
             if (plan.ready) publish()
         }
 
-        fun applyPlayback() {
+        fun applyPlayback(videoTicket: LocalVideoStartGate.Ticket? = null) {
             if (!plan.ready || awaitingRestore || resumeRejected) return
             if (plan.isPlaying) {
                 if (!sleepGate.permitsAudio()) {
@@ -358,6 +370,13 @@ class AudioController internal constructor(
                     if (firstStart && restoredOutputs.isNotEmpty() && headphoneOutputs().none { it in restoredOutputs }) {
                         abandonFocus()
                         rejectResume()
+                        return
+                    }
+                    if (picture != null && (!picture.isValid || closed.get() || signal.isCanceled ||
+                        !videoGate.permits(videoTicket, observedHeadphones()))) {
+                        plan.pause()
+                        abandonFocus()
+                        publish()
                         return
                     }
                     player.start()

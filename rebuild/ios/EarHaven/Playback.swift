@@ -187,9 +187,16 @@ final class Playback: ObservableObject {
         NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.detachMovie()
-                self?.cancelCheckpointPlayback()
-                self?.captureCheckpoint(force: true)
+                guard let self else { return }
+                self.detachMovie()
+                self.cancelCheckpointPlayback()
+                // A route-change notification may still be pending when the phone locks.
+                if let current = self.current, AudioLibrary.isMovieCandidate(current),
+                   self.requestedPlayback, self.requiresExternalOutput, !self.hasExternalOutput {
+                    self.endSession()
+                } else {
+                    self.captureCheckpoint(force: true)
+                }
             }
             .store(in: &sessionTokens)
         timeToken = player.addPeriodicTimeObserver(

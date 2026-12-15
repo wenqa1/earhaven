@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.os.Build
 import android.view.Surface as VideoSurface
 import android.view.TextureView
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earhaven.rebuild.audio.AudioController
 import com.earhaven.rebuild.audio.AudioState
@@ -99,11 +105,34 @@ internal class LocalVideoClip(private val uri: Uri, private var sleepDeadline: L
     }
 }
 
-private class VideoTexture(context: Context, private val clip: LocalVideoClip) :
-    TextureView(context), TextureView.SurfaceTextureListener {
+private class VideoTexture(context: Context, private val clip: LocalVideoClip, private val lifecycle: Lifecycle) :
+    TextureView(context), TextureView.SurfaceTextureListener, DefaultLifecycleObserver {
     private var binding: Pair<AudioController, VideoSurface>? = null
 
-    init { surfaceTextureListener = this }
+    init {
+        alpha = 0f
+        surfaceTextureListener = this
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        lifecycle.addObserver(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        lifecycle.removeObserver(this)
+        alpha = 0f
+        super.onDetachedFromWindow()
+    }
+
+    // Hide the texture synchronously, leaving the neutral black backing. In particular
+    // don't wait for Compose to recompose or for a slow decoder to finish pausing.
+    override fun onPause(owner: LifecycleOwner) {
+        alpha = 0f
+        keepScreenOn = false
+    }
+
+    override fun onResume(owner: LifecycleOwner) { alpha = 1f }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         val surface = VideoSurface(texture)
@@ -128,8 +157,38 @@ private class VideoTexture(context: Context, private val clip: LocalVideoClip) :
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 }
 
+/** Only suppress the OS task snapshot, not foreground screenshots or screen sharing. */
+@Composable
+internal fun VideoRecentsPrivacy() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val activity = LocalActivity.current ?: return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(activity, lifecycle) {
+        var presented = true
+        val observer = object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(!presented)
+                if (!presented) owner.lifecycle.removeObserver(this)
+            }
+        }
+        activity.setRecentsScreenshotEnabled(false)
+        lifecycle.addObserver(observer)
+        onDispose {
+            // A watch sheet may dismiss on pause. Keep the task redacted until the
+            // host next resumes rather than enabling capture mid-transition.
+            presented = false
+            if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                lifecycle.removeObserver(observer)
+                if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(true)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
+    VideoRecentsPrivacy()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val decoder = clip.engine
         val state = decoder?.state?.collectAsStateWithLifecycle()?.value ?: AudioState(preparing = true)
@@ -145,8 +204,8 @@ internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black),
                     contentAlignment = Alignment.Center) {
-                    AndroidView(factory = { VideoTexture(it, clip) },
-                        update = { it.keepScreenOn = state.isPlaying },
+                    AndroidView(factory = { VideoTexture(it, clip, lifecycle) },
+                        update = { it.keepScreenOn = state.isPlaying && lifecycle.currentState == Lifecycle.State.RESUMED },
                         modifier = Modifier.aspectRatio(state.pictureRatio ?: (16f / 9f)))
                     if (state.preparing) CircularProgressIndicator(color = Color.White)
                     if (state.error) Text(stringResource(R.string.video_unavailable),
@@ -159,7 +218,10 @@ internal fun LocalVideoDialog(clip: LocalVideoClip, close: () -> Unit) {
                         val ready = decoder != null && state.pictureRatio != null && !state.preparing
                         FilledIconButton(
                             onClick = {
-                                if (state.isPlaying) decoder?.pause() else decoder?.play(deliberateStart = true)
+                                if (state.isPlaying) decoder?.pause()
+                                else if (lifecycle.currentState == Lifecycle.State.RESUMED && clip.engine === decoder) {
+                                    decoder?.play(deliberateStart = true)
+                                }
                             },
                             enabled = ready,
                             modifier = Modifier.size(48.dp),

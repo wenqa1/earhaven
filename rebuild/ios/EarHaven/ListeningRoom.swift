@@ -135,6 +135,11 @@ struct ListeningRoom: View {
                 .tint(palette.accent(in: scheme))
             }
         }
+        .background {
+            MovieSnapshotGuard(hasMovie: playback.current.map { AudioLibrary.isMovieCandidate($0) } ?? false)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .onChange(of: playback.canEditLibrary) { allowed in
             if !allowed && favoritesOnly { libraryScope = .all }
         }
@@ -1889,6 +1894,69 @@ private extension AudioProblem {
         case .library: return "error.library"
         case .playback: return "error.playback"
         case .busy: return "import.batch.busy"
+        }
+    }
+}
+
+/// UIKit captures the switcher image shortly after the scene enters the background.
+/// Cover this scene's window (including its sheets) synchronously, not on a later
+/// SwiftUI render. A new queue item must not lift the cover before activation.
+@MainActor
+private struct MovieSnapshotGuard: UIViewRepresentable {
+    let hasMovie: Bool
+
+    func makeUIView(context: Context) -> MoviePrivacyAnchor { MoviePrivacyAnchor() }
+
+    func updateUIView(_ view: MoviePrivacyAnchor, context: Context) {
+        view.hasMovie = hasMovie
+    }
+
+    static func dismantleUIView(_ view: MoviePrivacyAnchor, coordinator: ()) {
+        view.disconnect()
+    }
+}
+
+@MainActor
+private final class MoviePrivacyAnchor: UIView {
+    private let cover = UIView()
+    var hasMovie = false {
+        didSet {
+            if hasMovie, window?.windowScene?.activationState != .foregroundActive { coverIfNeeded() }
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        disconnect()
+        guard let scene = window?.windowScene else { return }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(conceal(_:)), name: UIScene.willDeactivateNotification, object: scene)
+        center.addObserver(self, selector: #selector(conceal(_:)), name: UIScene.didEnterBackgroundNotification, object: scene)
+        center.addObserver(self, selector: #selector(reveal(_:)), name: UIScene.didActivateNotification, object: scene)
+        if scene.activationState != .foregroundActive { coverIfNeeded() }
+    }
+
+    func disconnect() {
+        let center = NotificationCenter.default
+        for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification, UIScene.didActivateNotification] {
+            center.removeObserver(self, name: name, object: nil)
+        }
+        cover.removeFromSuperview()
+    }
+
+    @objc private func conceal(_ notification: Notification) { coverIfNeeded() }
+    @objc private func reveal(_ notification: Notification) { cover.removeFromSuperview() }
+
+    private func coverIfNeeded() {
+        guard let window, hasMovie || cover.superview != nil else { return }
+        UIView.performWithoutAnimation {
+            cover.frame = window.bounds
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.backgroundColor = .black
+            cover.isOpaque = true
+            cover.isUserInteractionEnabled = false
+            cover.accessibilityElementsHidden = true
+            window.addSubview(cover)
         }
     }
 }
