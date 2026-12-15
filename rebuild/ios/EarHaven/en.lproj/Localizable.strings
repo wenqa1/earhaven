@@ -286,3 +286,8 @@
 "builtinTheme.dark" = "Dark";
 "builtinTheme.exampleControl" = "Example control";
 "builtinTheme.unavailable" = "The preview is unavailable. Your appearance is unchanged.";
+
+"home.quietTitle" = "A quieter place to listen";
+"home.offlineHint" = "Bring your own audio or MP4. Listen offline, anytime.";
+"home.localAudio" = "Local audio";
+"home.localVideo" = "Local video";

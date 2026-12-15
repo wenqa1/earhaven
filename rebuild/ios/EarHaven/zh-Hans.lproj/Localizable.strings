@@ -286,3 +286,8 @@
 "builtinTheme.dark" = "深色";
 "builtinTheme.exampleControl" = "示例控件";
 "builtinTheme.unavailable" = "暂时无法预览，当前外观不变。";
+
+"home.quietTitle" = "把世界调小一点";
+"home.offlineHint" = "带上你的音频或有声 MP4，离线也能听。";
+"home.localAudio" = "本地音频";
+"home.localVideo" = "本地视频";

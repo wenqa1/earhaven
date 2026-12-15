@@ -286,3 +286,8 @@
 "builtinTheme.dark" = "ダーク";
 "builtinTheme.exampleControl" = "コントロール例";
 "builtinTheme.unavailable" = "プレビューを表示できません。現在の外観は変更されていません。";
+
+"home.quietTitle" = "世界の音を、少しだけ小さく";
+"home.offlineHint" = "音声や音声付き MP4 を追加して、オフラインでも楽しめます。";
+"home.localAudio" = "端末内の音声";
+"home.localVideo" = "端末内の動画";

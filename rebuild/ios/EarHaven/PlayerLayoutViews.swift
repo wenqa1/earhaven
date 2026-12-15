@@ -194,20 +194,29 @@ struct PlayerLayoutPreviewBanner: View {
     }
 }
 
+enum PlayerEditorialTone {
+    static let ink = Color(red: 0.06, green: 0.06, blue: 0.07)
+    static let paper = Color(red: 0.97, green: 0.94, blue: 0.88)
+    static let muted = Color(red: 0.78, green: 0.74, blue: 0.68)
+    static let lamp = Color(red: 0.94, green: 0.81, blue: 0.63)
+}
+
 /// Renders the current track's existing local lyrics. No media changes, fetching, or hidden seeks.
 @MainActor
 struct PlayerInlineLyrics: View {
     let track: URL
     let openLyrics: () -> Void
+    let editorial: Bool
     @EnvironmentObject private var playback: Playback
     @Environment(\.playerLyricsRevision) private var revision
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var result: Loaded?
 
-    init(track: URL, openLyrics: @escaping () -> Void) {
+    init(track: URL, openLyrics: @escaping () -> Void, editorial: Bool = false) {
         self.track = track
         self.openLyrics = openLyrics
+        self.editorial = editorial
     }
 
     private struct Request: Equatable {
@@ -247,7 +256,18 @@ struct PlayerInlineLyrics: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.top, 12)
-        .background(Color.black.opacity(reduceTransparency ? 1 : 0.72), in: RoundedRectangle(cornerRadius: 18))
+        .background {
+            if editorial {
+                Capsule()
+                    .fill(PlayerEditorialTone.lamp.opacity(0.70))
+                    .frame(width: 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 10)
+                    .accessibilityHidden(true)
+            } else {
+                RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(reduceTransparency ? 1 : 0.72))
+            }
+        }
         .accessibilityIdentifier("playerLayout.inlineLyrics")
         .task(id: key) {
             guard let id = key.id else { return }
@@ -262,16 +282,21 @@ struct PlayerInlineLyrics: View {
         }
     }
 
+    @ViewBuilder private func kindLabel(_ title: LocalizedStringKey) -> some View {
+        if editorial { Text(title).font(.caption.weight(.semibold)).foregroundStyle(PlayerEditorialTone.lamp) }
+        else { Text(title).font(.caption).foregroundStyle(.secondary) }
+    }
+
     @ViewBuilder private func lyrics(_ document: LocalLyrics) -> some View {
         if document.isTimed {
             let active = document.activeCue(seconds: playback.lyricPosition)
             let cue = active.flatMap { id in document.cues.first { $0.id == id } }
-            Text("localLyrics.synced").font(.caption).foregroundStyle(.secondary)
+            kindLabel("localLyrics.synced")
             if let cue {
                 let lines = cue.lines.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 if !lines.isEmpty {
                     Text(verbatim: lines.prefix(3).joined(separator: "\n"))
-                        .font(.title3.weight(.semibold))
+                        .font(editorial ? .system(.title2, design: .serif) : .title3.weight(.semibold))
                         .lineLimit(typeSize.isAccessibilitySize ? 6 : 4)
                         .accessibilityValue(Text("localLyrics.current"))
                 } else {
@@ -281,9 +306,9 @@ struct PlayerInlineLyrics: View {
                 Text("playerLayout.waitingLyrics").foregroundStyle(.secondary)
             }
         } else {
-            Text("localLyrics.plain").font(.caption).foregroundStyle(.secondary)
+            kindLabel("localLyrics.plain")
             Text(verbatim: document.plainLines.lazy.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.prefix(3).joined(separator: "\n"))
-                .font(.body)
+                .font(editorial ? .system(.title3, design: .serif) : .body)
                 .lineLimit(typeSize.isAccessibilitySize ? 6 : 4)
         }
     }
@@ -292,12 +317,16 @@ struct PlayerInlineLyrics: View {
 /// Shared by the audio transport, inline video, and expanded video.
 @MainActor
 struct PlayerSeekControl: View {
-    var showsTimes = true
+    let showsTimes: Bool
+    let editorial: Bool
     @EnvironmentObject private var playback: Playback
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @State private var draft: Double?
 
-    init(showsTimes: Bool = true) { self.showsTimes = showsTimes }
+    init(showsTimes: Bool = true, editorial: Bool = false) {
+        self.showsTimes = showsTimes
+        self.editorial = editorial
+    }
 
     var body: some View {
         let duration = playback.duration.isFinite ? max(0, playback.duration) : 0
@@ -324,13 +353,15 @@ struct PlayerSeekControl: View {
             .disabled(duration <= 0)
             .accessibilityLabel("player.progress")
             .accessibilityValue(Text(verbatim: time(position)))
+            .accessibilityIdentifier("player.seek")
             if showsTimes {
                 HStack {
                     Text(verbatim: time(position))
                     Spacer(minLength: 8)
                     Text(verbatim: "−" + time(duration - position))
                 }
-                .font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.88))
+                .font((editorial ? Font.caption : .subheadline).monospacedDigit())
+                .foregroundStyle(editorial ? PlayerEditorialTone.muted : .white.opacity(0.88))
                 .lineLimit(1).minimumScaleFactor(0.72)
             }
         }

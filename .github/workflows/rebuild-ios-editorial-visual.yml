@@ -1,0 +1,64 @@
+name: EarHaven editorial visuals (iOS 18.5)
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  editorial-visual:
+    if: ${{ contains(github.event.head_commit.message, '[ios-visual-overhaul-18]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 32
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Intel Xcode 16.4 and iOS 18.5 SDK
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          sw_vers -productVersion
+          printf 'Runner image: %s\n' "${ImageVersion:-unknown}"
+          version="$(xcodebuild -version)"
+          printf '%s\n' "$version"
+          IFS= read -r first <<< "$version"
+          test "$first" = 'Xcode 16.4'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '18.5'
+      - name: Capture and measure the real home and immersive player
+        id: visual
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/earhaven-editorial-visual"
+          if [[ -e "$out" || -L "$out" ]]; then
+            printf '%s\n' 'Refusing to reuse a visual evidence directory.' >&2
+            exit 1
+          fi
+          publish_stage() {
+            if [[ -f "$out/stage.txt" && ! -L "$out/stage.txt" ]]; then
+              printf 'have_stage=true\n' >> "$GITHUB_OUTPUT"
+            fi
+          }
+          trap publish_stage EXIT
+          python3 -B rebuild/ci/ios_editorial_visual_smoke.py "$out"
+      - name: Save native editorial PNGs and status (never an app binary)
+        if: ${{ !cancelled() && steps.visual.outputs.have_stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-editorial-ios-18-5-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/earhaven-editorial-visual/stage.txt
+            ${{ runner.temp }}/earhaven-editorial-visual/*.png
+            ${{ runner.temp }}/earhaven-editorial-visual/screenshots.sha256
+          if-no-files-found: warn
+          retention-days: 2

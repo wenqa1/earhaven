@@ -286,3 +286,8 @@
 "builtinTheme.dark" = "深色";
 "builtinTheme.exampleControl" = "示例控制項";
 "builtinTheme.unavailable" = "目前無法預覽，外觀保持不變。";
+
+"home.quietTitle" = "把世界調小一點";
+"home.offlineHint" = "帶上你的音訊或有聲 MP4，離線也能聽。";
+"home.localAudio" = "本機音訊";
+"home.localVideo" = "本機影片";

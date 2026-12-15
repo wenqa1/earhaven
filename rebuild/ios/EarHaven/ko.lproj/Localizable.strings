@@ -286,3 +286,8 @@
 "builtinTheme.dark" = "어둡게";
 "builtinTheme.exampleControl" = "제어 예시";
 "builtinTheme.unavailable" = "미리 보기를 사용할 수 없습니다. 현재 화면 스타일은 그대로입니다.";
+
+"home.quietTitle" = "세상의 소리를 조금만 낮춰요";
+"home.offlineHint" = "오디오나 소리가 있는 MP4를 가져와 오프라인에서도 들어 보세요.";
+"home.localAudio" = "기기의 오디오";
+"home.localVideo" = "기기의 동영상";
