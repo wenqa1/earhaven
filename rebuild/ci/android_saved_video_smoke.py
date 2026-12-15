@@ -41,6 +41,29 @@ def assert_continuity(before, after):
         raise RuntimeError("Video clock skipped, rewound or stalled across picture switch")
 
 
+def wav_result_pane(nodes, find, title, upcoming):
+    """Locate actual filtered Library results, not the two player surfaces."""
+    search = [n for n in nodes if n.get("package") == APP and
+              n.get("class") == "android.widget.EditText" and n.get("text") == "QA-Tide"]
+    if len(search) != 1:
+        return None
+    parents = {child: parent for parent in nodes for child in parent}
+    pane = parents.get(search[0])
+    if pane is None or pane.get("package") != APP:
+        return None
+    results = list(pane.iter("node"))
+    if not all(find(results, label) for label in ("Clear search", "2 tracks", title, upcoming)):
+        return None
+    if find(results, FILM) or find(results, "Open player"):
+        return None
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", pane.get("bounds", ""))
+    if bounds:
+        l, t, r, b = map(int, bounds.groups())
+        if l < r and t < b:
+            return l, t, r, b
+    return None
+
+
 def saved_video_proof(title, upcoming, out, *, adb, sh, layout, wait, click, capture, find,
                       choose, wide, video_scene):
     left = lambda b: b[0] < 640
@@ -191,9 +214,10 @@ def saved_video_proof(title, upcoming, out, *, adb, sh, layout, wait, click, cap
     click("Search library")
     sh("input", "text", "QA-Tide")
     sh("input", "keyevent", "66")
-    wait(lambda n: find(n, "Clear search") and not find(n, FILM, area=left),
-         "Could not restore the WAV filter")
-    click(title, area=left)
+    _, filtered = wait(lambda n: wav_result_pane(n, find, title, upcoming),
+                       "Could not restore the WAV filter")
+    l, t, r, b = wav_result_pane(filtered, find, title, upcoming)
+    click(title, area=lambda box: l <= box[0] < box[2] <= r and t <= box[1] < box[3] <= b)
     wait(wide, "Original WAV queue could not be restored")
     click("Pause", area=lambda b: b[1] > 650)
     wait(lambda n: wide(n) and not find(n, "Pause"), "Restored queue was not paused")

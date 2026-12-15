@@ -171,7 +171,7 @@ def build(work, out):
            "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator", "-jobs", "2",
            "-derivedDataPath", str(derived), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"]
     log = work / "xcodebuild.log"
-    mark(out, "build-editorial-before-boot")
+    mark(out, "build-editorial-after-clean-simulator")
     try:
         with log.open("wb") as stream:
             proc = subprocess.Popen(cmd, cwd=project, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
@@ -405,25 +405,61 @@ def measure_png(png, dimensions, areas):
     return thumb, ratios
 
 
+def read_editorial_container(device, out):
+    # Install can finish before the Simulator's data-container service responds.
+    # Retry only a timed-out read, on the same simulator and bundle. An invalid
+    # path or reported command error must never trigger installation or launch.
+    deadline = time.monotonic() + 100
+    mark(out, "resolve-editorial-private-container")
+    for attempt, window in enumerate((35, 65), 1):
+        try:
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "editorial container lookup budget elapsed")
+            value = sim("get_app_container", device, BUNDLE, "data", timeout=min(window, remaining))
+        except subprocess.TimeoutExpired:
+            if attempt == 2 or time.monotonic() >= deadline:
+                mark(out, "fail-editorial-container-timeout")
+                raise
+            mark(out, "retry-editorial-container-read")
+            print("Editorial container read timed out; retrying that same lookup once.", flush=True)
+            continue
+        except (OSError, RuntimeError, subprocess.CalledProcessError):
+            mark(out, "fail-editorial-container-query")
+            raise
+        data = Path(value)
+        temporary = data / "tmp"
+        if not (data.is_absolute() and ".." not in data.parts and
+                any(parent.name.casefold() == device.casefold() for parent in data.parents) and
+                data.is_dir() and temporary.is_dir() and
+                not any(part.is_symlink() for part in (temporary, data, *data.parents))):
+            mark(out, "fail-editorial-container-invalid")
+            raise RuntimeError("missing disposable container")
+        return data
+    raise RuntimeError("editorial container lookup did not finish")
+
+
 def run(work, out):
-    app, vision = build(work, out)
     device = boot_phone(out, exact_runtime=BASELINE_RUNTIME)
     installed = False
     try:
+        # Match the green 18.5 settings/locale order: inspect the clean
+        # simulator first, compile second, then install once. A successful
+        # app-list query is phase two after bootstatus; no fixed sleep or
+        # substitute app data is used to infer Simulator readiness.
         require_clean_home_app(device, out)
+        app, vision = build(work, out)
         install_home_app(device, app, out, legacy=True)
         installed = True
-        data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=25))
+        data = read_editorial_container(device, out)
         temporary = data / "tmp"
-        require(data.is_absolute() and temporary.is_dir() and not temporary.is_symlink(), "missing disposable container")
         source = temporary / FIXTURE
         require(not source.exists() and not source.is_symlink(), "stale editorial WAV")
+        marker = temporary / "qa-editorial-stage"
+        require(not any(path.name.startswith("qa-editorial-") for path in temporary.iterdir()), "stale editorial evidence")
         with wave.open(str(source), "wb") as audio:
             audio.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
             audio.writeframes(bytes(22050 * 12 * 2))
         original = hashlib.sha256(source.read_bytes()).hexdigest()
-        marker = temporary / "qa-editorial-stage"
-        require(not any(path.name.startswith("qa-editorial-") for path in temporary.iterdir()), "stale editorial evidence")
         ticket = secrets.token_hex(16)
         sim("ui", device, "appearance", "light", timeout=25)
         sim("ui", device, "content_size", "large", timeout=25)

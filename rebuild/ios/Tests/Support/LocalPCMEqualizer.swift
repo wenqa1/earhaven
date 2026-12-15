@@ -213,3 +213,104 @@ struct LocalPCMEqualizer {
         }
     }
 }
+
+/// Test-support admission contract for a possible first-party near-ear EQ.
+/// No AVPlayer, audio session, file, persistence or UI changes. Facts must be
+/// resampled by a trusted main-actor host; this does not prove a safe output.
+enum LocalPCMEqualizerAdmission {
+    typealias Preset = LocalPCMEqualizer.Preset
+
+    enum Rate: Int { case hz44100 = 44100, hz48000 = 48000 }
+
+    struct ManagedWave: Equatable {
+        // Only the exact, unprotected, private catalog copy after validating
+        // ordinary RIFF/WAVE 16-bit stereo PCM; never a merely file:// provider URL.
+        let trackID: UUID
+        let itemGeneration: UUID
+        let sourceRate: Rate
+    }
+
+    enum Output: Equatable { case wiredHeadphones, usbAudio, other }
+
+    struct Route: Equatable {
+        // A fresh opaque value on every route notification, even when
+        // reconnecting the same kind of output. No persistent port identifier.
+        let generation: UUID
+        let output: Output
+        let outputCount: Int
+    }
+
+    struct NearEarQualification: Equatable {
+        // Represents independently verified receiver-side evidence for this
+        // specific route and source rate. An installed tap is not evidence.
+        let route: Route
+        let sourceRate: Rate
+    }
+
+    struct Snapshot: Equatable {
+        // Invalidate on any loss of authorisation/foreground/pause or new
+        // explicit selection, even if the later visible state looks the same.
+        var intentGeneration: UUID
+        var media: ManagedWave? = nil
+        var route: Route? = nil
+        var nearEarQualification: NearEarQualification? = nil
+        var foreground = false
+        var pausedWithoutPendingIntent = false
+        var allowsExternalPlayback = true
+        var externalPlaybackActive = false
+        var audioMixIsEmpty = false
+    }
+
+    enum Intent {
+        case none
+        case explicitConfirmation(preset: Preset, snapshot: Snapshot)
+    }
+
+    enum Refusal: Equatable {
+        case disabled, noConfirmation, original, unqualifiedPreset, stale
+        case notParked, externalPlayback, occupiedMix, unverifiedMedia, unqualifiedRoute
+    }
+
+    struct Candidate: Equatable {
+        // The existing adapter owns cancellation and final item/mix
+        // comparison. This value only bounds the facts it may act on.
+        fileprivate let snapshot: Snapshot
+    }
+
+    enum Decision: Equatable {
+        case original(Refusal)
+        case candidate(Candidate)
+    }
+
+    static func evaluate(_ intent: Intent, observed: Snapshot, developerOptIn: Bool = false) -> Decision {
+        guard developerOptIn else { return .original(.disabled) }
+        guard case let .explicitConfirmation(preset, confirmed) = intent else {
+            return .original(.noConfirmation)
+        }
+        // Bind the actual gesture to all facts, not a persisted preset or a generation alone.
+        guard confirmed == observed else { return .original(.stale) }
+        guard preset != .original else { return .original(.original) }
+        // The current receiver proof has a reference only for near-ear.
+        guard preset == .nearEar else { return .original(.unqualifiedPreset) }
+        guard observed.foreground, observed.pausedWithoutPendingIntent else { return .original(.notParked) }
+        guard !observed.allowsExternalPlayback, !observed.externalPlaybackActive else {
+            return .original(.externalPlayback)
+        }
+        guard observed.audioMixIsEmpty else { return .original(.occupiedMix) }
+        guard let media = observed.media else { return .original(.unverifiedMedia) }
+        guard let route = observed.route, route.outputCount == 1,
+              route.output == .wiredHeadphones || route.output == .usbAudio,
+              let qualification = observed.nearEarQualification,
+              qualification.route == route, qualification.sourceRate == media.sourceRate else {
+            return .original(.unqualifiedRoute)
+        }
+        return .candidate(Candidate(snapshot: observed))
+    }
+
+    /// Check after every suspension and immediately before attachment.
+    /// Losing admission isn't proof of an instant dry transition or permission
+    /// to detach a live mix, change the route, or resume playback.
+    static func stillEligible(_ candidate: Candidate, live: Snapshot, developerOptIn: Bool = false) -> Bool {
+        developerOptIn && live == candidate.snapshot
+    }
+}

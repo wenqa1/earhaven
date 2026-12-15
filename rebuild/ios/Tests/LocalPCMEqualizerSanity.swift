@@ -7,7 +7,94 @@ import Foundation
         originalAndInvalid()
         partitionIsolationAndReset()
         referenceResponseAndBounds()
+        routeAndItemAdmission()
         print("Local PCM EQ: verified preset responses, finite rail, exact bypass, stereo isolation and reset passed")
+    }
+
+    private static func routeAndItemAdmission() {
+        typealias Gate = LocalPCMEqualizerAdmission
+        let epoch = UUID(), item = UUID(), track = UUID()
+        let output = Gate.Route(generation: UUID(), output: .wiredHeadphones, outputCount: 1)
+        let known = Gate.NearEarQualification(route: output, sourceRate: .hz48000)
+        let wave = Gate.ManagedWave(trackID: track, itemGeneration: item, sourceRate: .hz48000)
+        let ready = Gate.Snapshot(intentGeneration: epoch, media: wave, route: output,
+                                 nearEarQualification: known, foreground: true,
+                                 pausedWithoutPendingIntent: true, allowsExternalPlayback: false,
+                                 audioMixIsEmpty: true)
+        let tap = Gate.Intent.explicitConfirmation(preset: .nearEar, snapshot: ready)
+        precondition(Gate.evaluate(tap, observed: ready) == .original(.disabled))
+        precondition(Gate.evaluate(.none, observed: ready, developerOptIn: true) == .original(.noConfirmation))
+        let unobserved = Gate.Snapshot(intentGeneration: epoch)
+        precondition(Gate.evaluate(.explicitConfirmation(preset: .nearEar, snapshot: unobserved), observed: unobserved,
+                                   developerOptIn: true) == .original(.notParked))
+        for preset in EQ.Preset.allCases where preset != .nearEar {
+            let intent = Gate.Intent.explicitConfirmation(preset: preset, snapshot: ready)
+            precondition(Gate.evaluate(intent, observed: ready, developerOptIn: true) ==
+                         .original(preset == .original ? .original : .unqualifiedPreset))
+        }
+        guard case let .candidate(candidate) = Gate.evaluate(tap, observed: ready, developerOptIn: true)
+        else { preconditionFailure("eligible synthetic engineering fixture rejected") }
+        precondition(Gate.stillEligible(candidate, live: ready, developerOptIn: true))
+        precondition(!Gate.stillEligible(candidate, live: ready)) // opt-in withdrawn
+
+        let nonLocal = Gate.Route(generation: output.generation, output: .other, outputCount: 1)
+        let aggregate = Gate.Route(generation: output.generation, output: .wiredHeadphones, outputCount: 2)
+        let replug = Gate.Route(generation: UUID(), output: .wiredHeadphones, outputCount: 1)
+        let otherRate = Gate.ManagedWave(trackID: track, itemGeneration: item, sourceRate: .hz44100)
+        let denials: [(Gate.Refusal, (inout Gate.Snapshot) -> Void)] = [
+            (.stale, { $0.intentGeneration = UUID() }),
+            (.notParked, { $0.foreground = false }),
+            (.notParked, { $0.pausedWithoutPendingIntent = false }),
+            (.externalPlayback, { $0.allowsExternalPlayback = true }),
+            (.externalPlayback, { $0.externalPlaybackActive = true }),
+            (.occupiedMix, { $0.audioMixIsEmpty = false }),
+            (.unverifiedMedia, { $0.media = nil }), // temporary, network, video or unprobed asset
+            (.unqualifiedRoute, { $0.route = nil }),
+            (.unqualifiedRoute, { $0.nearEarQualification = nil }),
+            (.unqualifiedRoute, { // a claimed qualification cannot make an unsupported output eligible
+                $0.route = nonLocal
+                $0.nearEarQualification = .init(route: nonLocal, sourceRate: .hz48000)
+            }),
+            (.unqualifiedRoute, { // aggregate output never passes
+                $0.route = aggregate
+                $0.nearEarQualification = .init(route: aggregate, sourceRate: .hz48000)
+            }),
+            (.unqualifiedRoute, { $0.route = replug }), // prior wired approval must not follow a replug
+            (.unqualifiedRoute, { $0.media = otherRate }),
+        ]
+        for (reason, change) in denials {
+            var snapshot = ready
+            change(&snapshot)
+            precondition(!Gate.stillEligible(candidate, live: snapshot, developerOptIn: true))
+            precondition(Gate.evaluate(tap, observed: snapshot, developerOptIn: true) == .original(.stale))
+            if reason != .stale {
+                let newGesture = Gate.Intent.explicitConfirmation(preset: .nearEar, snapshot: snapshot)
+                precondition(Gate.evaluate(newGesture, observed: snapshot, developerOptIn: true) == .original(reason))
+            }
+        }
+
+        var replacement = ready
+        replacement.media = .init(trackID: track, itemGeneration: UUID(), sourceRate: .hz48000)
+        precondition(Gate.evaluate(tap, observed: replacement, developerOptIn: true) == .original(.stale))
+        precondition(!Gate.stillEligible(candidate, live: replacement, developerOptIn: true))
+        replacement = ready
+        replacement.media = .init(trackID: UUID(), itemGeneration: item, sourceRate: .hz48000)
+        precondition(Gate.evaluate(tap, observed: replacement, developerOptIn: true) == .original(.stale))
+        precondition(!Gate.stillEligible(candidate, live: replacement, developerOptIn: true))
+
+        // A new, qualified USB route still cannot revive a former intent.
+        let usb = Gate.Route(generation: UUID(), output: .usbAudio, outputCount: 1)
+        replacement = ready
+        replacement.intentGeneration = UUID()
+        replacement.media = otherRate
+        replacement.route = usb
+        replacement.nearEarQualification = .init(route: usb, sourceRate: .hz44100)
+        precondition(Gate.evaluate(tap, observed: replacement, developerOptIn: true) == .original(.stale))
+        precondition(!Gate.stillEligible(candidate, live: replacement, developerOptIn: true))
+        let fresh = Gate.Intent.explicitConfirmation(preset: .nearEar, snapshot: replacement)
+        guard case .candidate = Gate.evaluate(fresh, observed: replacement, developerOptIn: true)
+        else { preconditionFailure("qualified USB fixture rejected after explicit new confirmation") }
+        print("EQ admission contract: no passive opt-in, blocked/stale cases and fresh qualified route passed (synthetic)")
     }
 
     private static func originalAndInvalid() {
