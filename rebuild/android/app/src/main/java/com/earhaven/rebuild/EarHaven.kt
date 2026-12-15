@@ -257,17 +257,11 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     ) {
                         item("header") {
                             if (section == Section.Settings) {
-                                SettingsMasthead()
+                                SectionMasthead(stringResource(section.title))
                                 return@item
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("EARHAVEN", style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
-                                        color = MaterialTheme.colorScheme.primary)
-                                    Text(stringResource(section.title), modifier = Modifier.semantics { heading() },
-                                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                                }
+                                SectionMasthead(stringResource(section.title), Modifier.weight(1f))
                                 if (section == Section.Library) {
                                     Box {
                                         FilledIconButton(onClick = { importOptions = true }, modifier = Modifier.size(48.dp)) {
@@ -357,12 +351,17 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                             }
                             if (feed.isNotEmpty()) {
                                 item("summary") {
-                                    Text(
-                                        text = if (feed.size == 1) stringResource(R.string.one_track)
-                                            else stringResource(R.string.count, feed.size),
-                                        modifier = Modifier.fillMaxWidth().semantics { heading() },
-                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(Modifier.size(24.dp, 2.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                                        Text(
+                                            text = if (feed.size == 1) stringResource(R.string.one_track)
+                                                else stringResource(R.string.count, feed.size),
+                                            modifier = Modifier.weight(1f).semantics { heading() },
+                                            style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                             items(feed, key = { it.id.value }) { track ->
@@ -564,7 +563,7 @@ private fun LibraryFilter(view: LibraryView, change: (LibraryView) -> Unit) {
                 LibraryView.entries.forEach { LibraryTab(it, view, Modifier.fillMaxWidth(), true, change) }
             }
         } else {
-            Row(group) {
+            Row(group, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 LibraryView.entries.forEach { LibraryTab(it, view, Modifier.weight(1f), false, change) }
             }
         }
@@ -578,26 +577,29 @@ private fun LibraryTab(
 ) {
     val active = tab == view
     val colors = MaterialTheme.colorScheme
+    val ink = when {
+        !active -> colors.onSurfaceVariant
+        stacked -> colors.primary
+        LocalHomeGlass.current.translucent -> colors.onSurface
+        else -> colors.onSecondaryContainer
+    }
+    val surface = if (stacked) modifier else modifier.homeGlassTab(active)
     Box(
-        modifier.selectable(active, role = Role.Tab, onClick = { change(tab) }).heightIn(min = 48.dp),
+        surface.selectable(active, role = Role.Tab, onClick = { change(tab) }).heightIn(min = 48.dp),
         contentAlignment = if (stacked) Alignment.CenterStart else Alignment.Center,
     ) {
         Text(
             stringResource(tab.label),
             Modifier.padding(horizontal = if (stacked) 14.dp else 4.dp, vertical = 10.dp),
-            color = if (active) colors.primary else colors.onSurfaceVariant,
+            color = ink,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             textAlign = if (stacked) TextAlign.Start else TextAlign.Center,
         )
-        if (stacked) {
-            if (active) Box(Modifier.width(3.dp).height(26.dp).background(colors.primary, CircleShape))
-        } else {
-            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = colors.outlineVariant)
-            if (active) {
-                Box(Modifier.align(Alignment.BottomCenter).width(36.dp).height(3.dp)
-                    .background(colors.primary, CircleShape))
-            }
+        if (active) {
+            val mark = if (stacked) Modifier.size(3.dp, 26.dp)
+                else Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(24.dp, 2.dp)
+            Box(mark.background(ink, CircleShape))
         }
     }
 }
@@ -764,24 +766,33 @@ private fun TrackRow(
     val active = playing && selected
     val menu = place != null || remove != null
     val controls = 1 + (if (editTags != null) 1 else 0) + (if (menu) 1 else 0)
-    val actions: @Composable RowScope.() -> Unit = {
+    val actions: @Composable (Boolean) -> Unit = { tagsInMenu ->
         FavoriteButton(
             track, favorite, onFavorite, title = title,
             tint = if (favorite) colors.primary else colors.onSurfaceVariant,
         )
-        if (editTags != null) {
+        if (editTags != null && !tagsInMenu) {
             IconButton(onClick = editTags, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.Label, stringResource(R.string.user_tags_edit_track, title), Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (menu) {
-            var expanded by remember(track.id, place != null, remove != null) { mutableStateOf(false) }
+            var expanded by remember(track.id, place != null, remove != null, tagsInMenu) { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.queue_track_actions, title), tint = colors.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    if (editTags != null && tagsInMenu) {
+                        val label = stringResource(R.string.user_tags_edit_track, title)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.user_tags_title), Modifier.clearAndSetSemantics {}) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(20.dp)) },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+                            onClick = { expanded = false; editTags() },
+                        )
+                    }
                     if (place != null) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.queue_add_next)) },
@@ -793,7 +804,7 @@ private fun TrackRow(
                         )
                     }
                     if (remove != null) {
-                        if (place != null) HorizontalDivider()
+                        if (place != null || tagsInMenu) HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.remove)) },
                             onClick = { expanded = false; remove() },
@@ -804,8 +815,13 @@ private fun TrackRow(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Keep enough width for a recognisable title, even with all three actions present.
-        val stacked = largeText || maxWidth < (60 + 48 * controls + 112 * fontScale).dp
+        // Reserve 60dp for the sleeve and gap, 48dp per action. At 360dp an
+        // existing overflow can give the title 164dp instead of just 116dp.
+        val tagsInMenu = editTags != null && menu && !largeText &&
+            maxWidth >= (60 + 48 * 2 + 144 * fontScale).dp &&
+            maxWidth < (60 + 48 * 3 + 168 * fontScale).dp
+        val inlineControls = if (tagsInMenu) controls - 1 else controls
+        val stacked = largeText || maxWidth < (60 + 48 * inlineControls + 112 * fontScale).dp
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
@@ -825,7 +841,7 @@ private fun TrackRow(
                             title, style = MaterialTheme.typography.titleMedium,
                             color = if (selected) colors.primary else colors.onSurface,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = if (largeText) 4 else 2, overflow = TextOverflow.Ellipsis,
+                            maxLines = if (largeText) 4 else if (tagsInMenu) 3 else 2, overflow = TextOverflow.Ellipsis,
                         )
                         val credits = tags?.credits
                         if (credits != null) {
@@ -837,9 +853,9 @@ private fun TrackRow(
                         }
                     }
                 }
-                if (!stacked) actions()
+                if (!stacked) actions(tagsInMenu)
             }
-            if (stacked) Row(Modifier.align(Alignment.End), content = actions)
+            if (stacked) Row(Modifier.align(Alignment.End)) { actions(false) }
             HorizontalDivider(Modifier.padding(start = 60.dp), color = colors.outlineVariant.copy(alpha = .55f))
         }
     }
@@ -864,16 +880,16 @@ internal fun timeLabel(ms: Long): String {
 }
 
 @Composable
-private fun SettingsMasthead() {
+private fun SectionMasthead(title: String, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+    Column(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Default.GraphicEq, null, Modifier.size(18.dp), tint = colors.primary)
             Text(stringResource(R.string.app_name), color = colors.primary, style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold, letterSpacing = 1.25.sp)
         }
-        Text(stringResource(R.string.settings), Modifier.semantics { heading() },
+        Text(title, Modifier.semantics { heading() },
             color = colors.onBackground, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
             fontSize = 38.sp, lineHeight = 44.sp)
     }

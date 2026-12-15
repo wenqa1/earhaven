@@ -849,6 +849,27 @@ def main(serial, apk, out):
         if os.environ.get("EARHAVEN_ANDROID_TAG_PROOF") == "true":
             stage = "tag-editor-and-cold-reopen"
             tag_proof()
+            stage = "compact-tags"
+            layout(360, 900, 1.0)
+            more, editor = "More options for QA-Tide-A", "Edit tags for QA-Tide-A"
+
+            def compact(n):
+                return (find(n, "Search library") and find(n, "QA-Tide-A") and find(n, "QA-Tide-B")
+                        and not find(n, editor) and not find(n, "Track tags")
+                        and len(find(n, more, area=lambda b: 260 <= b[0] < b[2] <= 360)) == 1)
+
+            capture("08-compact-library", compact)
+            frame = (out / "08-compact-library.png").read_bytes()
+            if struct.unpack(">II", frame[16:24]) != (360, 900):
+                raise RuntimeError("Compact Library did not reach the requested width")
+            click(more)
+            click(editor)
+            capture("09-compact-tag-entry", lambda n: find(n, "Track tags") and tag_checked(n, "QuietQA") is True)
+            click("Done")
+            wait(compact, "Compact tag dismissal did not return to the two tracks")
+            layout(1280, 900, 1.0)
+            wait(lambda n: find(n, editor, area=lambda b: b[0] > 640) and find(n, "Search library"),
+                 "Wide Library did not restore its inline tag action")
         stage = "search-and-play"
         click("Search library")
         sh("input", "text", "QA-Tide")
