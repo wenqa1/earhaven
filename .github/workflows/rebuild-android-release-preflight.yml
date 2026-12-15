@@ -36,7 +36,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # AGP 9 creates unit tests only for the default tested build type unless enabled here.
           bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain \
+            -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
             :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
           python3 -B ../ci/check_migration_junit.py app/build/test-results/testReleaseUnitTest \
             com.earhaven.rebuild.LocalLibraryStoreTest com.earhaven.rebuild.LanguageTest
