@@ -96,6 +96,10 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
     if sh("settings", "get", "global", "airplane_mode_on").strip() != b"1":
         raise RuntimeError("Failed to take the isolated AVD offline")
     layout(540, 1200, 1.0)
+    density = dict(re.findall(rb"(?m)^(Physical|Override) density: ([0-9]+)[ \r]*$",
+                              sh("wm", "density")))
+    if density.get(b"Override", density.get(b"Physical")) != b"160":
+        raise RuntimeError("App volume pointer geometry requires an effective density of 160 dpi")
 
     def system_music():
         try:
@@ -193,8 +197,11 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
             if direction * shift < .003:
                 raise RuntimeError(f"{label}: saved percentage changed but the rendered thumb did not follow")
 
-    def log_gesture(kind, bounds, start, end):
-        gestures.append({"input": kind, "bounds": bounds, "start": start, "end": end})
+    def log_gesture(kind, bounds, start, end, *, pointer_x_bounds=None):
+        row = {"input": kind, "bounds": bounds, "start": start, "end": end}
+        if pointer_x_bounds is not None:
+            row["pointer_x_bounds"] = pointer_x_bounds
+        gestures.append(row)
         (out / "app-volume-gestures.json").write_text(json.dumps(gestures, indent=2) + "\n")
 
     def swipe_to_slider_interior(fraction):
@@ -208,13 +215,19 @@ def app_volume_proof(out, *, adb, sh, layout, wait, click, capture, find, box, r
         sh("input", "swipe", str(start), str(y), str(end), str(y), "620")
 
     def tap_slider_edge(*, upper):
-        slider = _volume_controls(volume_nodes(), box)[0]
+        slider, decrease, increase = _volume_controls(volume_nodes(), box)
         left, top, right, bottom = box(slider)
-        # Both end stops are inset from the outer hit box. Tap beyond the rendered
-        # thumb centre, but keep the pointer inside the slider on both ends.
-        x, y = (right - 5 if upper else left + 5), (top + bottom) // 2
-        log_gesture("tap near upper rail edge" if upper else "tap near lower rail edge",
-                    (left, top, right, bottom), (x, y), (x, y))
+        # Material3 1.4.0 Slider.kt applies AccessibilityUtil.kt's
+        # IncreaseHorizontalSemanticsBounds (10dp per side) before pointer input.
+        # At 160dpi the fine-step row in the same Column confirms the real x bounds.
+        pointer_left, pointer_right = box(decrease)[0], box(increase)[2]
+        if pointer_left - left != 10 or right - pointer_right != 10:
+            raise RuntimeError("App volume slider bounds do not match the padded Material3 geometry")
+        # SliderState uses half the 4dp handle at each pointer edge for its range.
+        x, y = (pointer_right - 2 if upper else pointer_left + 2), (top + bottom) // 2
+        log_gesture("tap at upper handle centre" if upper else "tap at lower handle centre",
+                    (left, top, right, bottom), (x, y), (x, y),
+                    pointer_x_bounds=(pointer_left, pointer_right))
         sh("input", "tap", str(x), str(y))
 
     launch()
