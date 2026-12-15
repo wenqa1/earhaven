@@ -8,7 +8,12 @@ internal const val MAX_LOCAL_USER_TAGS = 128
 internal const val MAX_LOCAL_TAGGED_TRACKS = 256
 internal const val MAX_LOCAL_TAG_SELECTION = 128
 
-@JvmInline internal value class LocalUserTagId(val value: UUID)
+@JvmInline internal value class LocalUserTagId(val value: UUID) {
+    companion object {
+        fun parse(raw: String): LocalUserTagId? = runCatching { UUID.fromString(raw) }
+            .getOrNull()?.takeIf { it.toString() == raw }?.let { LocalUserTagId(it) }
+    }
+}
 @JvmInline internal value class LocalCreatorId(val value: UUID)
 internal data class LocalUserTag(val id: LocalUserTagId, val name: String)
 internal data class LocalTrackOrganization(val creatorId: LocalCreatorId? = null, val tagIds: Set<LocalUserTagId> = emptySet())
@@ -18,7 +23,11 @@ internal data class LocalTagSnapshot(
     val version: Int = LOCAL_TAG_SCHEMA_VERSION,
     val tags: List<LocalUserTag> = emptyList(),
     val tracks: Map<LocalTrackId, LocalTrackOrganization> = emptyMap(),
-)
+) {
+    // The caller supplies exact library IDs. Display names and source locations are not identity.
+    fun matchesLibraryFilter(selection: LocalUserTagId?, trackId: LocalTrackId?): Boolean =
+        selection == null || (trackId != null && tracks[trackId]?.tagIds?.contains(selection) == true)
+}
 
 internal sealed interface LocalTagEdit {
     data class Create(val id: LocalUserTagId, val name: String) : LocalTagEdit

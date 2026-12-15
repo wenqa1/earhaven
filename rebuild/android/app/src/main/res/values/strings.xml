@@ -245,4 +245,13 @@
     <string name="backup_preview_unsupported">This backup format or version is not supported for preview.</string>
     <string name="backup_preview_invalid">This file is not a valid EarHaven backup or playlist JSON.</string>
     <string name="backup_preview_limit">This file exceeds the preview limits. No changes were made.</string>
+    <string name="library_tag_filter">Filter by tag</string>
+    <string name="library_tag_filter_all">No tag filter</string>
+    <string name="library_tag_filter_selected">Tag: %1$s</string>
+    <string name="library_tag_filter_clear">Clear tag filter</string>
+    <string name="library_tag_filter_loading">Checking tags…</string>
+    <string name="library_tag_filter_previous">Tags are unavailable. Showing the last confirmed filter. Clear it or restart EarHaven to try again.</string>
+    <string name="library_tag_filter_pending">Tags are unavailable. Clear the filter to show tracks, or restart EarHaven to try again.</string>
+    <string name="library_tag_filter_unavailable">Tags are unavailable. You can still play music. Restart EarHaven to try tags again.</string>
+    <string name="library_tag_filter_no_matches">No tracks with this tag in this view.</string>
 </resources>

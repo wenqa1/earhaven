@@ -79,6 +79,30 @@ class LocalUserTagEditsTest {
         rejected(base, LocalTagEdit.SetMembership(dream, List(MAX_LOCAL_TAG_SELECTION + 1) { a }, true), LocalTagIssue.Capacity)
     }
 
+    @Test fun libraryFilterIntersectsExactIdsWithoutChangingScopeOrderOrRename() {
+        val members = accepted(base, LocalTagEdit.SetMembership(dream, listOf(a, b), true)).snapshot
+        val replacement = track(999)
+        val visible = listOf(replacement, b, a)
+        assertEquals(listOf(b, a), visible.filter { members.matchesLibraryFilter(dream, it) })
+        assertEquals(visible, visible.filter { members.matchesLibraryFilter(null, it) })
+        assertFalse(members.matchesLibraryFilter(dream, null))
+        assertFalse(members.matchesLibraryFilter(newTag, a))
+        assertTrue(members.matchesLibraryFilter(null, null))
+        assertEquals(dream, LocalUserTagId.parse(dream.value.toString()))
+        assertNull(LocalUserTagId.parse("1-0-0-0-1"))
+        assertNull(LocalUserTagId.parse("AAAAAAAA-0000-0000-0000-000000000001"))
+
+        val favoritesScope = visible.filter { it in setOf(a, replacement) }
+        val textHits = setOf(a, replacement)
+        assertEquals(listOf(a), favoritesScope.filter { members.matchesLibraryFilter(dream, it) && it in textHits })
+        val renamed = accepted(members, LocalTagEdit.Rename(dream, "夜航")).snapshot
+        assertTrue(renamed.matchesLibraryFilter(dream, a))
+        val removed = accepted(renamed, LocalTagEdit.SetMembership(dream, listOf(a), false)).snapshot
+        assertFalse(removed.matchesLibraryFilter(dream, a))
+        assertTrue(removed.matchesLibraryFilter(dream, b))
+        assertFalse(removed.matchesLibraryFilter(dream, replacement))
+    }
+
     private fun tag(id: Int) = LocalUserTagId(UUID(0, id.toLong()))
     private fun track(id: Int) = checkNotNull(LocalTrackId.parse(UUID(0, id.toLong()).toString()))
     private fun accepted(before: LocalTagSnapshot, e: LocalTagEdit) =

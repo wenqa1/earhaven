@@ -245,4 +245,13 @@
     <string name="backup_preview_unsupported">暂不支持预览这份备份的格式或版本。</string>
     <string name="backup_preview_invalid">这不是一份有效的 EarHaven 备份或歌单 JSON。</string>
     <string name="backup_preview_limit">这份文件超出预览限制，没有进行任何更改。</string>
+    <string name="library_tag_filter">按标签筛选</string>
+    <string name="library_tag_filter_all">不限标签</string>
+    <string name="library_tag_filter_selected">标签：%1$s</string>
+    <string name="library_tag_filter_clear">清除标签筛选</string>
+    <string name="library_tag_filter_loading">正在读取标签…</string>
+    <string name="library_tag_filter_previous">暂时读不到标签，仍按上一次确认的结果筛选。可清除筛选，或重启 EarHaven 后再试。</string>
+    <string name="library_tag_filter_pending">暂时读不到标签。可清除筛选以显示曲目，或重启 EarHaven 后再试。</string>
+    <string name="library_tag_filter_unavailable">暂时读不到标签，仍可正常播放。重启 EarHaven 后可再试。</string>
+    <string name="library_tag_filter_no_matches">当前列表里没有带此标签的曲目。</string>
 </resources>

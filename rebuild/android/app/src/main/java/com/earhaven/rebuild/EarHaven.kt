@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,12 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
     var playlistDialog by remember { mutableStateOf<LocalPlaylistDialog?>(null) }
     var removal by remember { mutableStateOf<Track?>(null) }
     var tagTrack by remember { mutableStateOf<Track?>(null) }
+    var tagFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedTag = remember(tagFilterKey) { tagFilterKey?.let { LocalUserTagId.parse(it) } }
+    val canBrowseTags = section == Section.Library && libraryView != LibraryView.Playlists
+    LaunchedEffect(canBrowseTags) {
+        if (canBrowseTags) model.loadUserTags()
+    }
     var query by rememberSaveable { mutableStateOf("") }
     val search = remember(query) { LibrarySearch(query) }
     val state by model.audio.state.collectAsStateWithLifecycle()
@@ -100,6 +107,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             if (result == SnackbarResult.ActionPerformed) {
                 libraryView = LibraryView.All
                 query = ""
+                tagFilterKey = null
                 section = Section.Library
             }
         }
@@ -193,10 +201,14 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                 val browsingPlaylists = section == Section.Library && libraryView == LibraryView.Playlists
                 val favorites = section == Section.Library && libraryView == LibraryView.Favorites
                 val scope = if (favorites) tracks.filter(model::isFavorite) else tracks
+                val tags = model.userTagSnapshot
+                val taggedScope = if (canBrowseTags && selectedTag != null) {
+                    scope.filter { tags?.matchesLibraryFilter(selectedTag, it.id) == true }
+                } else scope
                 val feed = when {
                     section == Section.Listen -> tracks.take(3)
-                    search.isEmpty -> scope
-                    else -> scope.filter { search.matches(it.title, model.tagsFor(it)) }
+                    search.isEmpty -> taggedScope
+                    else -> taggedScope.filter { search.matches(it.title, model.tagsFor(it)) }
                 }
                 val scroll = when {
                     browsingPlaylists -> key(playlistKey) { rememberLazyListState() }
@@ -277,21 +289,32 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                 }
                             }
                             if (section == Section.Library) {
+                                if (tracks.isNotEmpty() && (!favorites || scope.isNotEmpty())) {
+                                    item("search") { LibrarySearchBar(query, onChange = { query = it }) }
+                                }
+                                if (tags?.tags?.isNotEmpty() == true || selectedTag != null || model.userTagsUnavailable) {
+                                    item("tag-filter") {
+                                        LibraryTagFilter(
+                                            snapshot = tags, selection = selectedTag,
+                                            unavailable = model.userTagsUnavailable,
+                                            choose = { tagFilterKey = it?.value?.toString() },
+                                        )
+                                    }
+                                }
                                 when {
                                     favorites && scope.isEmpty() -> item("empty-favorites") {
-                                        EmptyFavorites { libraryView = LibraryView.All; query = "" }
+                                        EmptyFavorites { libraryView = LibraryView.All; query = ""; tagFilterKey = null }
                                     }
                                     tracks.isEmpty() -> item("empty") { EmptyLibrary(pick) }
-                                    else -> {
-                                        item("search") { LibrarySearchBar(query, onChange = { query = it }) }
-                                        if (!search.isEmpty && feed.isEmpty()) {
-                                            if (model.hasPendingTags(scope)) {
-                                                item("reading-track-tags") { Hint(stringResource(R.string.library_reading_tags)) }
-                                            } else {
-                                                item("no-matches") { NoSearchMatches { query = "" } }
-                                            }
-                                        }
+                                    selectedTag != null && tags != null && taggedScope.isEmpty() ->
+                                        item("no-tag-matches") { Hint(stringResource(R.string.library_tag_filter_no_matches)) }
+                                    selectedTag != null && tags == null -> Unit // The filter row explains loading or failure.
+                                    !search.isEmpty && feed.isEmpty() -> if (model.hasPendingTags(taggedScope)) {
+                                        item("reading-track-tags") { Hint(stringResource(R.string.library_reading_tags)) }
+                                    } else {
+                                        item("no-matches") { NoSearchMatches { query = "" } }
                                     }
+                                    else -> Unit
                                 }
                             }
                             if (feed.isNotEmpty()) {
@@ -310,6 +333,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                             TextButton(onClick = {
                                                 libraryView = LibraryView.All
                                                 query = ""
+                                                tagFilterKey = null
                                                 section = Section.Library
                                             }) {
                                                 Text(stringResource(R.string.all_tracks))
@@ -501,6 +525,69 @@ private fun LibrarySearchBar(query: String, onChange: (String) -> Unit) {
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
     )
+}
+
+@Composable
+private fun LibraryTagFilter(
+    snapshot: LocalTagSnapshot?, selection: LocalUserTagId?, unavailable: Boolean,
+    choose: (LocalUserTagId?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = snapshot?.tags?.firstOrNull { it.id == selection }
+    val status = current?.name ?: stringResource(R.string.library_tag_filter_all)
+    if (unavailable || snapshot == null) {
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val detail = when {
+                    !unavailable -> R.string.library_tag_filter_loading
+                    selection == null -> R.string.library_tag_filter_unavailable
+                    snapshot != null -> R.string.library_tag_filter_previous
+                    else -> R.string.library_tag_filter_pending
+                }
+                Hint(stringResource(detail))
+                current?.let { Text(it.name, style = MaterialTheme.typography.titleSmall) }
+                if (selection != null) {
+                    TextButton(onClick = { choose(null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.library_tag_filter_clear))
+                    }
+                }
+            }
+        }
+        return
+    }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { stateDescription = status },
+        ) {
+            Icon(Icons.Default.Label, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            val title = if (current == null) stringResource(R.string.library_tag_filter)
+                else stringResource(R.string.library_tag_filter_selected, current.name)
+            Text(title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(
+            expanded = expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 420.dp),
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_tag_filter_clear)) },
+                modifier = Modifier.semantics { selected = selection == null },
+                onClick = { expanded = false; choose(null) },
+            )
+            snapshot.tags.forEach { tag ->
+                val active = selection == tag.id
+                DropdownMenuItem(
+                    text = { Text(tag.name, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = if (active) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                    modifier = Modifier.semantics { selected = active },
+                    onClick = { expanded = false; choose(tag.id) },
+                )
+            }
+        }
+    }
 }
 
 @Composable
