@@ -120,6 +120,13 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
     home_png, first_pixels = native_pixels(out / (PREVIEWS[0] + ".png"), appearance_frame)
     wait(home, "Listen content changed before explicit Play")
 
+    if os.environ.get("EARHAVEN_ANDROID_HOME_LARGE") == "true":
+        from android_home_large import prove_large_home
+        prove_large_home(out, first_title, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+                         find=find, box=box, idle=idle, stage=stage, appearance_frame=appearance_frame)
+        wait(lambda n: home(n) and featured(n)[1] == first_title and touch(n, "Play") == play_bounds,
+             "Home did not restore the original title and Play position at 1×")
+
     def inside_play(b):
         return play_bounds[0] <= b[0] < b[2] <= play_bounds[2] and play_bounds[1] <= b[1] < b[3] <= play_bounds[3]
 
