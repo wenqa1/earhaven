@@ -48,10 +48,11 @@ jobs:
           trace="$(mktemp "$RUNNER_TEMP/earhaven-gradle.XXXXXX")"
           trap 'rm -f "$trace"' EXIT
           if bash ./gradlew "${args[@]}" 2>&1 | tee "$trace"; then exit 0; fi
-          # A fresh hosted runner sometimes cannot resolve the published Kotlin marker.
-          # Retry that exact pre-compilation failure once; do not retry tests or lint.
-          missing="Plugin [id: 'org.jetbrains.kotlin.android', version: '2.5.0', apply: false] was not found"
-          if ! grep -Fq "$missing" "$trace" || grep -q '^> Task :app:' "$trace"; then exit 1; fi
+          # Retry only the pinned Kotlin resolution failure before any app task.
+          missing_marker="Plugin [id: 'org.jetbrains.kotlin.android', version: '2.5.0', apply: false] was not found"
+          missing_module="Plugin [id: 'org.jetbrains.kotlin.android', version: '2.5.0', artifact: 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0', apply: false] was not found"
+          if ! grep -Fq -e "$missing_marker" -e "$missing_module" "$trace" ||
+             grep -q '^> Task :app:' "$trace"; then exit 1; fi
           echo "::warning::Retrying Kotlin plugin resolution once on unchanged versions."
           sleep 8
           bash ./gradlew --refresh-dependencies "${args[@]}"

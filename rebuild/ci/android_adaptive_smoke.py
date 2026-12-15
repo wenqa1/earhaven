@@ -105,7 +105,7 @@ def rgb_change(first, second):
     return sum(abs(a - b) for p, q in zip(first, second) for a, b in zip(p, q)) / (3 * len(first))
 
 
-def thumb_fraction(rgb, bounds):
+def thumb_center(rgb, bounds):
     # The tall thumb crosses rows outside the track and tick marks. Inspect both
     # sides of that vertical feature, not color (disabled thumb uses different ink).
     left, top, right, bottom = bounds
@@ -121,10 +121,26 @@ def thumb_fraction(rgb, bounds):
                 sum(abs(a - b) for a, b in zip(center, rgb(x + 6, y + dy))),
             ))
         return sorted(rows)[2]
-    x, strength = max(((x, score(x)) for x in range(left, right)), key=lambda n: n[1])
+    scores = {x: score(x) for x in range(left, right)}
+    peak = max(scores, key=scores.get)
+    strength = scores[peak]
     if strength < 20:
         raise RuntimeError("No distinct native slider thumb found")
-    return (x - left) / (right - left)
+    low = high = peak
+    while low > left and scores[low - 1] >= .90 * strength:
+        low -= 1
+    while high < right - 1 and scores[high + 1] >= .90 * strength:
+        high += 1
+    return (low + high) / 2
+
+
+def thumb_fraction(rgb, bounds):
+    # The 1x, 160dpi proof uses the Material slider's painted path, not
+    # its outer 44px accessibility touch box. At the real 0/100 ends
+    # photographed on this AVD the thumb is centered 12px in from each edge.
+    # A single 5% step is >22px, far larger than the allowed error below.
+    left, _, right, _ = bounds
+    return (thumb_center(rgb, bounds) - left - 12) / (right - left - 24)
 
 
 def main(serial, apk, out):
@@ -471,8 +487,9 @@ def main(serial, apk, out):
             left, top, right, bottom = box(slider(nodes, label))
             # Slider semantics include an outer touch region. A tap at the
             # edge needn't hit the track; drag from the actual native thumb.
-            before = thumb_fraction(frame(), (left, top, right, bottom))
-            start = round(left + before * (right - left))
+            rgb = frame()
+            before = thumb_fraction(rgb, (left, top, right, bottom))
+            start = round(thumb_center(rgb, (left, top, right, bottom)))
             y = (top + bottom) // 2
             end = min(538, right + 14) if to_end else max(1, left - 14)
             sh("input", "swipe", str(start), str(y), str(end), str(y), "650")
