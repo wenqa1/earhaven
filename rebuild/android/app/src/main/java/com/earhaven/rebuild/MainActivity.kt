@@ -250,11 +250,18 @@ internal class ListeningModel(private val app: Application) {
         private set
     private var sourceQueueOrder: List<LocalTrackId>? = null
     private var generation = 0L
+    private var queueDecoder: QueueDecoderBinding<LocalTrackId>? = null
     private var advanceEnabled = false
+    var sleepTimer by mutableStateOf<SleepTimerPlan?>(null)
+        private set
+    private var sleepWake: Job? = null
+    private var sleepRemoteBlocked = false
     @Volatile private var interaction = 0L
     val selected: Track? get() = trackFor(queue?.current)
-    val previous: Track? get() = trackFor(queue?.manualNeighbor(-1, playbackMode))
-    val next: Track? get() = trackFor(queue?.manualNeighbor(1, playbackMode))
+    private val manualPlaybackMode: PlaybackMode get() =
+        (sleepTimer as? SleepTimerPlan.FinishQueue)?.timer?.manualMode(queue, playbackMode) ?: playbackMode
+    val previous: Track? get() = trackFor(queue?.manualNeighbor(-1, manualPlaybackMode))
+    val next: Track? get() = trackFor(queue?.manualNeighbor(1, manualPlaybackMode))
     val upcoming: List<Track> get() = queue?.upcoming?.mapNotNull(::trackFor).orEmpty()
 
     private fun trackFor(id: LocalTrackId?) = tracks.firstOrNull { it.id == id }
@@ -350,6 +357,7 @@ internal class ListeningModel(private val app: Application) {
         scope.launch {
             var previous = AudioState()
             audio.state.collect { state ->
+                retargetQueueSleep(state)
                 if (state.generation == generation && state.generation == resumePendingGeneration) {
                     if (state.error || state.resumeRejected) {
                         resumePendingGeneration = null
@@ -725,11 +733,6 @@ internal class ListeningModel(private val app: Application) {
         ImportAttempt(outcome, track)
     }
 
-    var sleepTimer by mutableStateOf<SleepTimerPlan?>(null)
-        private set
-    private var sleepWake: Job? = null
-    private var sleepRemoteBlocked = false
-
     fun setSleepCountdown(minutes: Int): Boolean {
         if (!inForeground || selected == null || consumeSleepTimer()) return false
         val timer = SleepTimerReducer.countdown(SystemClock.elapsedRealtime(), minutes) ?: return false
@@ -759,6 +762,38 @@ internal class ListeningModel(private val app: Application) {
         return true
     }
 
+    private fun readyQueueDecoder(state: AudioState): QueueDecoderBinding<LocalTrackId>? {
+        if (state.preparing || state.error || state.resumeRejected || state.durationMs <= 0L) return null
+        return queueDecoder?.takeIf { it.confirms(queue, state.generation) }
+    }
+
+    fun canArmQueueSleep(state: AudioState): Boolean =
+        inForeground && state.positionMs < state.durationMs && readyQueueDecoder(state) != null
+
+    fun setFinishQueue(): Boolean {
+        val state = audio.state.value
+        if (consumeSleepTimer() || !canArmQueueSleep(state)) return false
+        val ready = readyQueueDecoder(state) ?: return false
+        val timer = FinishQueueTimer.arm(queue, ready.generation) ?: return false
+        clearSleepUi()
+        audio.setSleepDeadline(null)
+        sleepTimer = SleepTimerPlan.FinishQueue(timer)
+        return true
+    }
+
+    private fun retargetQueueSleep(state: AudioState) {
+        val current = (sleepTimer as? SleepTimerPlan.FinishQueue)?.timer ?: return
+        val ready = readyQueueDecoder(state) ?: return
+        val rebound = current.retarget(queue, ready.generation) ?: return
+        if (rebound !== current) sleepTimer = SleepTimerPlan.FinishQueue(rebound)
+    }
+
+    private fun commitNewQueue(committed: PlaybackQueue<LocalTrackId>) {
+        queue = committed
+        val armed = (sleepTimer as? SleepTimerPlan.FinishQueue)?.timer ?: return
+        if (armed.keepFor(committed) == null) clearSleepUi()
+    }
+
     fun cancelSleepTimer() {
         if (consumeSleepTimer()) return
         clearSleepUi()
@@ -776,11 +811,15 @@ internal class ListeningModel(private val app: Application) {
         val decision = SleepTimerReducer.observe(old, SystemClock.elapsedRealtime(), naturalEof)
         if (!decision.pause) return false
         if (old is SleepTimerPlan.Countdown) audio.consumeSleepDeadline(old.deadlineMs)
+        pauseForSleep()
+        return true
+    }
+
+    private fun pauseForSleep() {
         sleepRemoteBlocked = true
         clearSleepUi()
         pausePlayback()
         notice = R.string.sleep_timer_ended
-        return true
     }
 
     private fun checkpoint(value: LocalPlaybackCheckpoint?, force: Boolean = false) {
@@ -907,7 +946,7 @@ internal class ListeningModel(private val app: Application) {
             checkpointIssue = R.string.resume_unavailable
             return false
         }
-        queue = PlaybackQueue.from(ready.orderedIds, ready.currentId) ?: return false
+        commitNewQueue(PlaybackQueue.from(ready.orderedIds, ready.currentId) ?: return false)
         playbackMode = PlaybackMode.InOrder
         sourceQueueOrder = null
         stagedCheckpoint = null
@@ -1080,7 +1119,7 @@ internal class ListeningModel(private val app: Application) {
             sourceQueueOrder == order && activePlaylistOrigin == origin
         if (!keepShuffle) {
             val fresh = PlaybackQueue.from(order, track.id) ?: return false
-            queue = if (playbackMode == PlaybackMode.Shuffle) fresh.shuffledUpcoming(Random.nextLong()) else fresh
+            commitNewQueue(if (playbackMode == PlaybackMode.Shuffle) fresh.shuffledUpcoming(Random.nextLong()) else fresh)
             sourceQueueOrder = order
         }
         activePlaylistOrigin = origin
@@ -1133,7 +1172,7 @@ internal class ListeningModel(private val app: Application) {
 
     private fun move(direction: Int, deliberateStart: Boolean = false): Boolean {
         if (consumeSleepTimer()) return false
-        val target = queue?.step(direction, playbackMode) ?: return false
+        val target = queue?.step(direction, manualPlaybackMode) ?: return false
         return openQueueTarget(target, deliberateStart)
     }
 
@@ -1166,8 +1205,12 @@ internal class ListeningModel(private val app: Application) {
     }
 
     private fun openCurrent(deliberateStart: Boolean, restore: LocalPlaybackCheckpoint? = null) {
-        val track = selected ?: return
+        val committed = queue ?: return
+        val track = trackFor(committed.current) ?: return
         val request = ++generation
+        val binding = QueueDecoderBinding(committed, request)
+        // A later same-track selection may replace the queue without opening another decoder.
+        queueDecoder = binding
         resumePendingGeneration = if (restore != null) request else null
         sleepTimer = SleepTimerReducer.retarget(sleepTimer, request)
         advanceEnabled = true
@@ -1181,6 +1224,24 @@ internal class ListeningModel(private val app: Application) {
                 ) {
                     if (consumeSleepTimer(naturalEof = request)) {
                         captureCheckpoint(audio.state.value.copy(positionMs = 0), force = true)
+                        return@launch
+                    }
+                    if (sleepTimer is SleepTimerPlan.FinishQueue) {
+                        // A short file may finish before the StateFlow collector observes readiness.
+                        // Its decoder state must still match the original binding and current queue.
+                        retargetQueueSleep(audio.state.value)
+                        val armed = (sleepTimer as SleepTimerPlan.FinishQueue).timer
+                        when (val decision = armed.observe(queue, binding.naturalEof())) {
+                            FinishQueueDecision.Ignore -> Unit // Never fall back to repeat on a stale event.
+                            FinishQueueDecision.Pause -> {
+                                pauseForSleep()
+                                captureCheckpoint(audio.state.value.copy(positionMs = 0), force = true)
+                            }
+                            is FinishQueueDecision.Advance -> {
+                                advanceEnabled = false
+                                openQueueTarget(decision.target, deliberateStart = false)
+                            }
+                        }
                         return@launch
                     }
                     advanceEnabled = false
@@ -1207,6 +1268,7 @@ internal class ListeningModel(private val app: Application) {
                 if (removal != null && !persistCatalog(removal.snapshot)) return@withLock
                 if (selected?.id == current.id) {
                     cancelSleepTimer()
+                    queueDecoder = null
                     generation++
                     advanceEnabled = false
                     audio.stop()

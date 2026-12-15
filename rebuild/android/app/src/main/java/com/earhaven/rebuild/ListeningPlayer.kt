@@ -231,7 +231,7 @@ internal fun NowPlaying(
                     Spacer(Modifier.height(20.dp))
                     Transport(model, state, toggle, glass, rim)
                     QueueEntry(model, track)
-                    PlayerModeAndTimer(model)
+                    PlayerModeAndTimer(model, state)
                     model.importProgress?.let { ImportBatchProgress(model, it) }
                 }
             }
@@ -258,7 +258,7 @@ private fun playerUtilityFill(glassEnabled: Boolean): Color =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerModeAndTimer(model: ListeningModel) {
+private fun PlayerModeAndTimer(model: ListeningModel, state: AudioState) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.playback_mode_title)
     val mode = model.playbackMode
@@ -270,7 +270,7 @@ private fun PlayerModeAndTimer(model: ListeningModel) {
         }) {
             Text(status, color = Color.White)
         }
-        SleepTimerControls(model, Modifier)
+        SleepTimerControls(model, state, Modifier)
     }
     if (open) {
         AlertDialog(
@@ -305,7 +305,7 @@ private fun PlayerModeAndTimer(model: ListeningModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
+private fun SleepTimerControls(model: ListeningModel, state: AudioState, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val plan = model.sleepTimer
     var now by remember(plan) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -322,6 +322,7 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
             stringResource(R.string.sleep_timer_remaining, String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60))
         }
         is SleepTimerPlan.FinishTrack -> stringResource(R.string.sleep_timer_end_track)
+        is SleepTimerPlan.FinishQueue -> stringResource(R.string.sleep_timer_end_queue)
         null -> stringResource(R.string.sleep_timer_none)
     }
     val label = stringResource(R.string.sleep_timer_title)
@@ -346,6 +347,7 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
                     Text(status, style = MaterialTheme.typography.titleMedium)
                     if (plan is SleepTimerPlan.Countdown) Text(stringResource(R.string.sleep_timer_countdown_hint))
                     if (plan is SleepTimerPlan.FinishTrack) Text(stringResource(R.string.sleep_timer_end_track_hint))
+                    if (plan is SleepTimerPlan.FinishQueue) Text(stringResource(R.string.sleep_timer_end_queue_hint))
                     Text(stringResource(R.string.sleep_timer_minutes), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (minutes in SLEEP_TIMER_PRESETS) {
@@ -354,8 +356,15 @@ private fun SleepTimerControls(model: ListeningModel, modifier: Modifier) {
                             }
                         }
                     }
-                    OutlinedButton(onClick = { model.setFinishThisTrack() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.sleep_timer_end_track))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { model.setFinishThisTrack() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.sleep_timer_end_track))
+                        }
+                        OutlinedButton(
+                            onClick = { if (model.setFinishQueue()) open = false else startFailed = true },
+                            enabled = model.canArmQueueSleep(state),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.sleep_timer_end_queue)) }
                     }
                     Text(stringResource(R.string.sleep_timer_custom), style = MaterialTheme.typography.labelLarge)
                     OutlinedTextField(

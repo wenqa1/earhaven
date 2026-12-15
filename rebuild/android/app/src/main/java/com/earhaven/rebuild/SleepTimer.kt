@@ -25,6 +25,7 @@ internal fun parseCustomSleepTimerMinutes(raw: String): Int? {
 internal sealed interface SleepTimerPlan {
     data class Countdown(val deadlineMs: Long) : SleepTimerPlan
     data class FinishTrack(val generation: Long) : SleepTimerPlan
+    data class FinishQueue(val timer: FinishQueueTimer) : SleepTimerPlan
 }
 
 internal data class SleepTimerDecision(val plan: SleepTimerPlan?, val pause: Boolean = false)
@@ -48,7 +49,7 @@ internal object SleepTimerReducer {
         val ended = when (plan) {
             is SleepTimerPlan.Countdown -> remainingMs(plan, nowMs) == 0L
             is SleepTimerPlan.FinishTrack -> naturalEofGeneration == plan.generation
-            null -> false
+            is SleepTimerPlan.FinishQueue, null -> false
         }
         return if (ended) SleepTimerDecision(null, pause = true) else SleepTimerDecision(plan)
     }

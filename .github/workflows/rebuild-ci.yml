@@ -75,6 +75,7 @@ jobs:
           com.earhaven.rebuild.PlaybackQueueTest
           com.earhaven.rebuild.PlaybackModeTest
           com.earhaven.rebuild.FinishQueueTimerTest
+          com.earhaven.rebuild.QueueDecoderBindingTest
           com.earhaven.rebuild.ListeningLayoutTest
           com.earhaven.rebuild.PortableTrackMatchingTest
           com.earhaven.rebuild.PortablePreviewDecoderTest

@@ -10,6 +10,18 @@ internal sealed interface FinishQueueDecision<out T : Any> {
     data class Advance<T : Any>(val target: PlaybackQueue<T>) : FinishQueueDecision<T>
 }
 
+/** Capture the committed identity at open, not from whichever queue exists when the callback arrives. */
+internal class QueueDecoderBinding<T : Any>(committed: PlaybackQueue<T>, val generation: Long) {
+    private val identity = committed.identity
+    private val trackId = committed.current
+
+    fun confirms(committed: PlaybackQueue<T>?, readyGeneration: Long): Boolean =
+        generation > 0L && readyGeneration == generation &&
+            committed != null && committed.identity === identity && committed.current == trackId
+
+    fun naturalEof() = QueueEndEvent(QueueEndEventKind.NaturalEof, identity, generation, trackId)
+}
+
 /** Pure, process-only policy. The transport still owns completion validation and callback deduplication. */
 internal class FinishQueueTimer private constructor(
     private val queueIdentity: PlaybackQueueIdentity, private val generation: Long,
