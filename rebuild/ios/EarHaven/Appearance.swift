@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 enum InterfaceLanguage: String {
@@ -147,6 +148,19 @@ struct AppearanceSheet: View {
             }
         }
         .tint(palette.accent(in: scheme))
+        .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            let directory = FileManager.default.temporaryDirectory
+            if ProcessInfo.processInfo.arguments.contains("--earhaven-appearance-proof"),
+               FileManager.default.fileExists(atPath: directory.appendingPathComponent("eh-appearance-opt-in").path) {
+                let code = "\(style.rawValue) \(palette.rawValue) \(scheme == .dark ? "dark" : "light")\n"
+                try? code.write(
+                    to: directory.appendingPathComponent("eh-appearance-mounted"),
+                    atomically: true, encoding: .utf8
+                )
+            }
+            #endif
+        }
     }
 
     private var choices: some View {
@@ -156,14 +170,14 @@ struct AppearanceSheet: View {
                 ForEach(ThemeStyle.allCases, id: \.self) { option in
                     let selected = style == option
                     Button { style = option } label: {
-                        Text(option.title)
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background {
-                                let shape = RoundedRectangle(cornerRadius: option.radius, style: .continuous)
-                                shape.fill(Color.secondary.opacity(0.09))
-                                if selected { shape.strokeBorder(.tint, lineWidth: 2) }
-                            }
+                        VStack(alignment: .leading, spacing: 8) {
+                            StyleSwatch(style: option, accent: palette.accent(in: scheme), selected: selected)
+                            Text(option.title)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -180,7 +194,11 @@ struct AppearanceSheet: View {
                                 .frame(width: 36, height: 36)
                                 .overlay {
                                     if selected {
-                                        Image(systemName: "checkmark").font(.body.bold()).foregroundColor(.white)
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.black)
+                                            .frame(width: 19, height: 19)
+                                            .background(Color.white, in: Circle())
                                     }
                                 }
                             Text(option.title).font(.subheadline)
@@ -229,6 +247,67 @@ struct AppearanceSheet: View {
                 .accessibilityLabel(Text(title))
                 .accessibilityValue(percentage)
         }
+    }
+}
+
+/// Small, non-interactive composition showing what each layout actually changes.
+private struct StyleSwatch: View {
+    let style: ThemeStyle
+    let accent: Color
+    let selected: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: min(style.radius, 15), style: .continuous)
+        let base = Color(uiColor: .secondarySystemGroupedBackground)
+        return ZStack(alignment: .topTrailing) {
+            ZStack {
+                shape.fill(base)
+                switch style {
+                case .mist:
+                    LinearGradient(colors: [accent.opacity(0.60), accent.opacity(0.09), accent.opacity(0.36)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Capsule().fill(.regularMaterial)
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1) }
+                        .frame(width: 47, height: 16)
+                        .rotationEffect(.degrees(-12))
+                        .offset(x: -9, y: 5)
+                case .recordRoom:
+                    LinearGradient(colors: [accent.opacity(0.68), accent.opacity(0.19)],
+                                   startPoint: .bottomTrailing, endPoint: .topLeading)
+                    ZStack {
+                        Circle().fill(Color(white: 0.12))
+                        ForEach(0..<3, id: \.self) { index in
+                            Circle().strokeBorder(.white.opacity(0.32), lineWidth: 1)
+                                .scaleEffect(0.47 + CGFloat(index) * 0.18)
+                        }
+                        Circle().fill(accent).frame(width: 9, height: 9)
+                    }
+                    .frame(width: 38, height: 38)
+                    .offset(x: -10)
+                case .minimal:
+                    shape.fill(accent.opacity(0.08))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Capsule().fill(accent).frame(width: 36, height: 4)
+                        Capsule().fill(Color.secondary.opacity(0.48)).frame(width: 22, height: 3)
+                    }
+                    .offset(x: -9, y: 4)
+                }
+            }
+            .clipShape(shape)
+
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                    .frame(width: 20, height: 20)
+                    .background(scheme == .dark ? Color.white : Color.black, in: Circle())
+                    .padding(5)
+            }
+        }
+        .overlay { shape.strokeBorder(selected ? Color.primary : Color.secondary.opacity(0.27), lineWidth: selected ? 2 : 1) }
+        .frame(height: 58)
+        .accessibilityHidden(true)
     }
 }
 
