@@ -11,7 +11,7 @@ jobs:
   gain-baseline:
     # The marker is separate from the regular iOS build, homepage, layout, locale and video proofs.
     if: ${{ contains(github.event.head_commit.message, '[ios-gain-18]') }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 23
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -19,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the GitHub-hosted arm64 Xcode 16.4 and iOS 18.5 SDK
+      - name: Require the GitHub-hosted Intel Xcode 16.4 and iOS 18.5 SDK
         timeout-minutes: 2
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           test -d "$DEVELOPER_DIR"
           sw_vers -productVersion
           printf 'Runner image version: %s\n' "${ImageVersion:-unknown}"

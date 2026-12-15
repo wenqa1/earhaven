@@ -19,7 +19,7 @@ FIXTURE = "夜灯来信.wav"
 SHOTS = ("01-home-glass-default", "02-home-glass-off")
 FAILURES = {"fail-runtime", "fail-dirty", "fail-listen", "fail-library", "fail-now-playing",
             "fail-return-listen", "fail-settings", "fail-default", "fail-persist", "fail-dismiss",
-            "fail-quiet", "fail-ack", "fail-interrupted"}
+            "fail-quiet", "fail-ack", "fail-interrupted", "fail-legacy-tab-scope", "fail-legacy-tab-normal"}
 
 
 def instrument(folder):
@@ -130,6 +130,7 @@ def instrument(folder):
     fallback = '        .overlay { rim(in: shape) }\n    }\n\n    private func rim'
     native_bar = "            content\n        } else {"
     old_bar = "                .toolbarBackground(.visible, for: .tabBar)"
+    scoped_bar = "            guard let bar = owningTabBar() else { return }"
     edit("HomeGlassControls.swift", [
         (native_button + "\n        } else {", observe(native_button, '''.task { @MainActor in
     if HomeGlassProbe.enabled { HomeGlassProbe.buttons[emphasis] = .native }
@@ -143,6 +144,7 @@ def instrument(folder):
         (old_bar, observe(old_bar, '''.task(id: translucent) { @MainActor in
     if HomeGlassProbe.enabled { HomeGlassProbe.bar = translucent ? .material : .opaque }
 }''')),
+        (scoped_bar, observe(scoped_bar, "if HomeGlassProbe.enabled { HomeGlassProbe.legacyTabBar = bar }")),
     ])
 
 
@@ -187,6 +189,11 @@ class LegacyTabContrast:
             values[name] = (backing + 0.05) / (text + 0.05)
         return values
 
+    def backing_luminance(self):
+        sample = sorted(pixel for _, background in self.regions.values() for pixel in background)
+        require(sample, "legacy tab background pixels missing")
+        return sample[len(sample) // 2]
+
     @staticmethod
     def passes(values):
         return all(values[name] >= minimum for name, (*_, minimum) in TAB_ROLES.items())
@@ -210,6 +217,7 @@ def observe(device, temporary, out, work, mode):
     stage = temporary / "qa-home-glass-stage"
     before = None
     contrast = []
+    backings = []
     deadline = time.monotonic() + 170
     for label in (*SHOTS, "pass"):
         mark(out, "waiting-" + label)
@@ -241,7 +249,12 @@ def observe(device, temporary, out, work, mode):
             if not legacy.passes(ratios):
                 mark(out, "fail-legacy-tab-contrast: " + summary)
                 raise RuntimeError("native legacy tab contrast below required minimum")
-            contrast.append(summary)
+            backing = legacy.backing_luminance()
+            if backings and backing - backings[0] < 0.04:
+                mark(out, "fail-legacy-tab-backing: same opaque-looking bar in both settings")
+                raise RuntimeError("native legacy bar material/off backgrounds did not differ")
+            backings.append(backing)
+            contrast.append(summary + f"; background luminance={backing:.3f}")
         before = pixels
         (temporary / ("qa-home-glass-ack-" + label)).touch(exist_ok=False)
 

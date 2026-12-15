@@ -109,8 +109,8 @@ struct HomeGlassTabSurface: ViewModifier {
                 .toolbarBackground(.visible, for: .tabBar)
                 .background {
                     if #unavailable(iOS 26.0) {
-                        LegacyHomeTabContrast()
-                            .frame(width: 0, height: 0)
+                        LegacyHomeTabContrast(translucent: translucent)
+                            .frame(width: 1, height: 1)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -119,13 +119,16 @@ struct HomeGlassTabSurface: ViewModifier {
     }
 }
 
-/// Adjust only the native tab bar that contains this screen. A global appearance
-/// proxy would also affect tab bars EarHaven does not own.
+/// Use the actual legacy home bar, not a global appearance proxy. Explicit item
+/// colors survive UIKit's material rendering where the default tint does not.
 private struct LegacyHomeTabContrast: UIViewControllerRepresentable {
+    // Keep this input to reconcile UIKit whenever the SwiftUI backing changes.
+    let translucent: Bool
+
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.updateTint()
+        controller.scheduleTint()
     }
 
     final class Controller: UIViewController {
@@ -137,28 +140,94 @@ private struct LegacyHomeTabContrast: UIViewControllerRepresentable {
             return UIColor(red: gray, green: gray, blue: gray, alpha: 1)
         }
 
+        private var pending = false
+
+        private final class Anchor: UIView {
+            weak var owner: Controller?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                if window != nil { owner?.scheduleTint() }
+            }
+        }
+
         override func loadView() {
-            let anchor = UIView(frame: .zero)
+            let anchor = Anchor(frame: .zero)
+            anchor.owner = self
             anchor.isUserInteractionEnabled = false
             anchor.accessibilityElementsHidden = true
             view = anchor
         }
 
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            if parent != nil { updateTint() }
-        }
-
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            updateTint()
+            scheduleTint()
         }
 
-        func updateTint() {
-            guard let bar = tabBarController?.tabBar,
-                  bar.unselectedItemTintColor != Self.inactiveTint else { return }
-            // Leave selected tint and both standard/scroll-edge backgrounds alone.
-            bar.unselectedItemTintColor = Self.inactiveTint
+        func scheduleTint() {
+            // SwiftUI applies toolbarBackground in its view update. Follow that
+            // update once, without observing every layout or altering navigation.
+            guard !pending else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pending = false
+                self.updateTint()
+            }
+        }
+
+        private func owningTabBar() -> UITabBar? {
+            guard let anchor = viewIfLoaded, let window = anchor.window else { return nil }
+            func eligible(_ bar: UITabBar) -> Bool {
+                bar.window === window && bar.items?.count == 3 && !bar.isHidden
+            }
+            if let bar = tabBarController?.tabBar, eligible(bar) { return bar }
+
+            // SwiftUI can host the embedded controller outside the tab
+            // controller chain. Scope fallback to direct siblings along this
+            // screen's ancestors, never other windows or unrelated descendants.
+            var ancestor = anchor.superview
+            while let container = ancestor, container !== window {
+                let bars = container.subviews.compactMap { $0 as? UITabBar }.filter(eligible)
+                if bars.count > 1 { return nil }
+                if let bar = bars.first { return bar }
+                ancestor = container.superview
+            }
+            return nil
+        }
+
+        private static func normalStates(_ appearance: UITabBarAppearance) -> [UITabBarItemStateAppearance] {
+            [appearance.stackedLayoutAppearance.normal, appearance.inlineLayoutAppearance.normal,
+             appearance.compactInlineLayoutAppearance.normal]
+        }
+
+        private static func adjusting(_ appearance: UITabBarAppearance?) -> UITabBarAppearance? {
+            guard let appearance,
+                  normalStates(appearance).contains(where: {
+                      $0.iconColor != inactiveTint ||
+                          ($0.titleTextAttributes[.foregroundColor] as? UIColor) != inactiveTint
+                  }),
+                  let copy = appearance.copy() as? UITabBarAppearance else { return nil }
+
+            for state in normalStates(copy) {
+                state.iconColor = inactiveTint
+                state.titleTextAttributes[.foregroundColor] = inactiveTint
+            }
+            return copy
+        }
+
+        private func updateTint() {
+            guard let bar = owningTabBar() else { return }
+            // Copy live styles and leave material, shadow, fonts, selection and
+            // inherited scroll-edge styles alone.
+            if let appearance = Self.adjusting(bar.standardAppearance) { bar.standardAppearance = appearance }
+            if let appearance = Self.adjusting(bar.scrollEdgeAppearance) { bar.scrollEdgeAppearance = appearance }
+
+            // An item's optional style can take precedence over the bar's.
+            for item in bar.items ?? [] {
+                if let appearance = Self.adjusting(item.standardAppearance) { item.standardAppearance = appearance }
+                if let appearance = Self.adjusting(item.scrollEdgeAppearance) { item.scrollEdgeAppearance = appearance }
+            }
         }
     }
 }

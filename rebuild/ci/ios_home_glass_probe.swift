@@ -15,6 +15,7 @@ enum HomeGlassProbe {
     static var rendered: Screen?
     static var buttons = [HomeGlassButtonStyle.Emphasis: Mode]()
     static var bar: Mode?
+    static weak var legacyTabBar: UITabBar?
     static var controls = Set<Control>()
     static var toggle: Binding<Bool>?
     static var closeSettings: (() -> Void)?
@@ -46,7 +47,7 @@ enum HomeGlassProbe {
             guard savedPreference == nil else { throw Failure(step: "dirty") }
 
             try await verifyHome(expected, quiet: quiet, showAll: showAll, select: select)
-            try await capture("01-home-glass-default")
+            try await capture("01-home-glass-default", legacy: expected == .material)
 
             openSettings()
             try await wait("settings") { toggle != nil && closeSettings != nil }
@@ -59,7 +60,7 @@ enum HomeGlassProbe {
             try await wait("dismiss") { self.toggle == nil && self.closeSettings == nil }
 
             try await verifyHome(.opaque, quiet: quiet, showAll: showAll, select: select)
-            try await capture("02-home-glass-off")
+            try await capture("02-home-glass-off", legacy: expected == .material)
             guard quiet(), (savedPreference as? Bool) == false
             else { throw Failure(step: "quiet") }
             try write("pass")
@@ -89,12 +90,36 @@ enum HomeGlassProbe {
             buttons[.icon] == mode && bar == mode
     }
 
-    private static func capture(_ label: String) async throws {
+    private static func capture(_ label: String, legacy: Bool) async throws {
         // Settle the native tab/sheet animation before allowing the host frame.
         try await Task.sleep(nanoseconds: 850_000_000)
+        if legacy { try verifyLegacyAppearance() }
         try write(label)
         let ack = directory.appendingPathComponent("qa-home-glass-ack-" + label)
         try await wait("ack", ticks: 1150) { FileManager.default.fileExists(atPath: ack.path) }
+    }
+
+    private static func verifyLegacyAppearance() throws {
+        guard let bar = legacyTabBar, bar.window != nil, bar.items?.count == 3,
+              let selected = bar.selectedItem else { throw Failure(step: "legacy-tab-scope") }
+
+        let traits = bar.traitCollection
+        let expected: CGFloat = traits.userInterfaceStyle == .dark ? 0.82 : 0.30
+        func matches(_ color: UIColor?) -> Bool {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard let color, color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            else { return false }
+            return [r, g, b].allSatisfy { abs($0 - expected) < 0.03 } && a > 0.98
+        }
+        let standard = selected.standardAppearance ?? bar.standardAppearance
+        let edge = selected.scrollEdgeAppearance ?? bar.scrollEdgeAppearance
+        for appearance in [standard, edge ?? standard] {
+            let states = [appearance.stackedLayoutAppearance.normal, appearance.inlineLayoutAppearance.normal,
+                          appearance.compactInlineLayoutAppearance.normal]
+            guard states.allSatisfy({
+                matches($0.iconColor) && matches($0.titleTextAttributes[.foregroundColor] as? UIColor)
+            }) else { throw Failure(step: "legacy-tab-normal") }
+        }
     }
 
     private static func wait(_ step: String, ticks: Int = 220, _ ready: () -> Bool) async throws {
