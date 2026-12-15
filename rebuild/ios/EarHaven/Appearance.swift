@@ -93,6 +93,7 @@ struct AppearanceSheet: View {
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @AppStorage("appearance.language") private var language: InterfaceLanguage = .system
+    @ScaledMetric(relativeTo: .subheadline) private var choiceColumnMinimum: CGFloat = 94
     private var glass = GlassOptions()
 
     init(playerLayout: PlayerLayout, applyPlayerLayout: @escaping (PlayerLayout) -> Void,
@@ -180,10 +181,16 @@ struct AppearanceSheet: View {
         }
     }
 
+    private var choiceColumns: [GridItem] {
+        // At accessibility sizes keep the full row for the translated label.
+        if dynamicTypeSize.isAccessibilitySize { return [GridItem(.flexible(minimum: 0), spacing: 8)] }
+        return [GridItem(.adaptive(minimum: choiceColumnMinimum), spacing: 8)]
+    }
+
     private var choices: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("settings.style").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 8)], spacing: 12) {
+            LazyVGrid(columns: choiceColumns, spacing: 12) {
                 ForEach(ThemeStyle.allCases, id: \.self) { option in
                     let selected = style == option
                     Button { style = option } label: {
@@ -201,7 +208,7 @@ struct AppearanceSheet: View {
                 }
             }
             Text("settings.palette").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 8)], spacing: 14) {
+            LazyVGrid(columns: choiceColumns, spacing: 14) {
                 ForEach(Palette.allCases, id: \.self) { option in
                     let selected = palette == option
                     Button { palette = option } label: {
@@ -218,7 +225,10 @@ struct AppearanceSheet: View {
                                             .background(Color.white, in: Circle())
                                     }
                                 }
-                            Text(option.title).font(.subheadline)
+                            Text(option.title)
+                                .font(.subheadline)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
