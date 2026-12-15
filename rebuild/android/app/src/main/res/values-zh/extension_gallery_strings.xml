@@ -1,7 +1,7 @@
 <resources>
     <string name="extension_gallery_title">内置扩展</string>
-    <string name="extension_gallery_entry_hint">预览 EarHaven 随附的播放器布局。</string>
-    <string name="extension_gallery_scope">这些布局随 EarHaven 提供，可离线使用。只改变外观，不读取你的文件。</string>
+    <string name="extension_gallery_entry_hint">浏览 EarHaven 随附的主题和播放器布局。</string>
+    <string name="extension_gallery_scope">这些预设随 EarHaven 提供，可离线使用。只改变外观，不读取你的文件。</string>
     <string name="extension_gallery_built_in">已内置</string>
     <string name="extension_gallery_applied">当前应用</string>
     <string name="extension_gallery_not_applied">未应用</string>

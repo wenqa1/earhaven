@@ -1,7 +1,7 @@
 <resources>
     <string name="extension_gallery_title">Built-in extensions</string>
-    <string name="extension_gallery_entry_hint">Preview the player layouts that come with EarHaven.</string>
-    <string name="extension_gallery_scope">These layouts come with EarHaven and work offline. They only change appearance and never access your files.</string>
+    <string name="extension_gallery_entry_hint">Browse the themes and player layouts included with EarHaven.</string>
+    <string name="extension_gallery_scope">These presets come with EarHaven and work offline. They only change appearance and never access your files.</string>
     <string name="extension_gallery_built_in">Built in</string>
     <string name="extension_gallery_applied">Currently applied</string>
     <string name="extension_gallery_not_applied">Not applied</string>

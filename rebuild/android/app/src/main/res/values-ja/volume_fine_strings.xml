@@ -1,0 +1,4 @@
+<resources>
+    <string name="volume_fine_decrease">アプリの音量を1パーセントポイント下げる</string>
+    <string name="volume_fine_increase">アプリの音量を1パーセントポイント上げる</string>
+</resources>

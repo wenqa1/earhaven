@@ -1,0 +1,15 @@
+<resources>
+    <string name="moonlit_cove_heading">テーマ</string>
+    <string name="moonlit_cove_name">月明かりの入り江</string>
+    <string name="moonlit_cove_summary">潮のような涼しげな色合いに、青緑のアクセントを添えます。</string>
+    <string name="moonlit_cove_preview">テーマのプレビュー</string>
+    <string name="moonlit_cove_preview_hint">これは見本です。適用すると端末の外観に従い、保存した配色、ガラスの設定、言語、再生状態は変わりません。カバーもそのままです。</string>
+    <string name="moonlit_cove_light">ライトのプレビュー</string>
+    <string name="moonlit_cove_dark">ダークのプレビュー</string>
+    <string name="moonlit_cove_high">高コントラストのプレビュー</string>
+    <string name="moonlit_cove_sample">静かな海辺</string>
+    <string name="moonlit_cove_accent">アクセント色の見本</string>
+    <string name="moonlit_cove_apply">テーマを適用する</string>
+    <string name="moonlit_cove_restore">自分の外観設定に戻す</string>
+    <string name="moonlit_cove_selection_changed">適用中のテーマが変わりました。一覧に戻って、もう一度プレビューしてください。</string>
+</resources>

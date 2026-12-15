@@ -1,0 +1,4 @@
+<resources>
+    <string name="volume_fine_decrease">降低應用程式音量 1 個百分點</string>
+    <string name="volume_fine_increase">提高應用程式音量 1 個百分點</string>
+</resources>

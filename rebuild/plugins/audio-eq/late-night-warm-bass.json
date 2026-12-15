@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioEq",
+  "id": "audioeq.samples.late-night-warm-bass",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "深夜低频",
+    "zh-Hant": "深夜低頻",
+    "en-GB": "Late-night Warm Bass",
+    "en-US": "Late-night Warm Bass",
+    "ja": "深夜のあたたかい低音",
+    "ko": "늦은 밤 저음"
+  },
+  "eq": {
+    "preampDbTenths": -90,
+    "filters": [
+      {
+        "type": "peak",
+        "frequencyHz": 42,
+        "gainDbTenths": -20,
+        "qMilli": 1100
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 130,
+        "gainDbTenths": 60,
+        "qMilli": 750
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 2500,
+        "gainDbTenths": -16,
+        "qMilli": 1200
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 6300,
+        "gainDbTenths": -20,
+        "qMilli": 1000
+      }
+    ]
+  }
+}

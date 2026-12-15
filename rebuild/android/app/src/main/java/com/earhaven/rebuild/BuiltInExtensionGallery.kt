@@ -27,7 +27,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 @Composable
-internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference) {
+internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference, theme: MoonlitCovePreference) {
     var open by remember { mutableStateOf(false) }
     val title = stringResource(R.string.extension_gallery_title)
     OutlinedCard(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
@@ -44,18 +44,27 @@ internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference) {
             }
         }
     }
-    if (open) BuiltInExtensionGallery(layout, close = { open = false })
+    if (open) BuiltInExtensionGallery(layout, theme, close = { open = false })
 }
 
 @Composable
-private fun BuiltInExtensionGallery(layout: PlayerLayoutPreference, close: () -> Unit) {
+private fun BuiltInExtensionGallery(
+    layout: PlayerLayoutPreference, theme: MoonlitCovePreference, close: () -> Unit,
+) {
     // Previews live only in this dialog. They neither set nor reuse the real player's draft.
     var draft by remember { mutableStateOf<BuiltInLayoutDraft?>(null) }
+    var themeDraft by remember { mutableStateOf<Boolean?>(null) }
     val listScroll = rememberScrollState()
     val applied = layout.selection.saved
     val galleryTitle = stringResource(R.string.extension_gallery_title)
     Dialog(
-        onDismissRequest = { if (draft == null) close() else draft = null },
+        onDismissRequest = {
+            when {
+                themeDraft != null -> themeDraft = null
+                draft != null -> draft = null
+                else -> close()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -81,7 +90,19 @@ private fun BuiltInExtensionGallery(layout: PlayerLayoutPreference, close: () ->
                     }
                     HorizontalDivider()
                     val pending = draft
-                    if (pending == null) {
+                    val themeAtOpen = themeDraft
+                    if (themeAtOpen != null) {
+                        MoonlitCovePreview(
+                            appliedAtOpen = themeAtOpen,
+                            current = theme.applied,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            close = { themeDraft = null },
+                            confirm = { enabled ->
+                                if (theme.applied == themeAtOpen) theme.select(enabled)
+                                themeDraft = null
+                            },
+                        )
+                    } else if (pending == null) {
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(listScroll).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -101,6 +122,9 @@ private fun BuiltInExtensionGallery(layout: PlayerLayoutPreference, close: () ->
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) { Text(stringResource(R.string.extension_gallery_restore)) }
                             }
+                            Text(stringResource(R.string.moonlit_cove_heading), Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium)
+                            MoonlitCoveCard(theme.applied) { themeDraft = theme.applied }
                         }
                     } else {
                         key(pending) {

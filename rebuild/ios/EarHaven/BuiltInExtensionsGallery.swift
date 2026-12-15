@@ -34,6 +34,7 @@ private struct BuiltInExtensionsGallery: View {
     private enum Route: Hashable {
         case detail(PlayerLayout)
         case restore(disabling: PlayerLayout?)
+        case moonlitCove
     }
 
     let apply: (PlayerLayout) -> Void
@@ -70,7 +71,33 @@ private struct BuiltInExtensionsGallery: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("extensionGallery.reset")
             }
+
+            themeEntry
         }
+    }
+
+    private var themeEntry: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("builtinTheme.section").font(.headline).accessibilityAddTraits(.isHeader)
+            NavigationLink(value: Route.moonlitCove) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("builtinTheme.moonlitCove", systemImage: "paintpalette")
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("builtinTheme.previewLabel").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .surface()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("builtinTheme.open")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func directoryCard(for layout: PlayerLayout) -> some View {
@@ -93,6 +120,10 @@ private struct BuiltInExtensionsGallery: View {
         switch route {
         case .detail(let layout): detailScreen(layout)
         case .restore(let disabling): restoreScreen(disabling: disabling)
+        case .moonlitCove:
+            GalleryPage(title: "builtinTheme.moonlitCove", close: { dismiss() }) {
+                MoonlitCovePreview()
+            }
         }
     }
 

@@ -1,0 +1,4 @@
+<resources>
+    <string name="volume_fine_decrease">앱 볼륨 1 퍼센트포인트 낮추기</string>
+    <string name="volume_fine_increase">앱 볼륨 1 퍼센트포인트 높이기</string>
+</resources>

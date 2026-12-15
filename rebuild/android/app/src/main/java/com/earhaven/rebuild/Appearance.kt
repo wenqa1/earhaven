@@ -72,6 +72,7 @@ internal fun ListeningTheme(
     palette: Palette,
     style: ThemeStyle,
     glass: GlassTuning,
+    moonlitCove: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -122,14 +123,18 @@ internal fun ListeningTheme(
         )
         ThemeStyle.Minimal -> listOf(background, background)
     }
-    MaterialTheme(colorScheme = scheme, shapes = shapes) {
+    val moonlit = if (moonlitCove) MoonlitCove.colors(dark, moonlitSystemHighContrast()) else null
+    val appliedScheme = moonlit?.let(scheme::withMoonlitCove) ?: scheme
+    MaterialTheme(colorScheme = appliedScheme, shapes = shapes) {
         CompositionLocalProvider(
             LocalStyle provides style,
             LocalFinish provides finish,
-            LocalContentColor provides foreground,
+            LocalContentColor provides appliedScheme.onSurface,
         ) {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(wash))) {
-                AmbientLight(palette, style, dark, finish.blurDp)
+            val backdrop = if (moonlit == null) Brush.linearGradient(wash)
+            else Brush.linearGradient(listOf(appliedScheme.background, appliedScheme.background))
+            Box(Modifier.fillMaxSize().background(backdrop)) {
+                if (moonlit == null) AmbientLight(palette, style, dark, finish.blurDp)
                 content()
             }
         }

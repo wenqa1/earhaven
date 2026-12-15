@@ -58,6 +58,56 @@ private struct ListeningGainSheet: View {
     private var gain: ListeningGain { playback.listeningGain }
     private var value: Int { gain.previewPercent(for: owner) ?? gain.savedPercent }
 
+    private var fineAdjustment: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                stepButton(-1)
+                readout
+                stepButton(1)
+            }
+            VStack(spacing: 8) {
+                readout
+                HStack(spacing: 12) {
+                    stepButton(-1)
+                    stepButton(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var readout: some View {
+        Text(verbatim: listeningGainValue(value, locale: locale))
+            .font(.title.monospacedDigit())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityHidden(true)
+    }
+
+    private func stepButton(_ delta: Int) -> some View {
+        let decreasing = delta < 0
+        return Button {
+            // Read the live draft so rapid taps still move exactly one point each.
+            guard let current = playback.listeningGain.previewPercent(for: owner) else { return }
+            playback.previewListeningGain(Double(current + delta), owner: owner)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: decreasing ? "minus" : "plus")
+                Text(verbatim: listeningGainValue(1, locale: locale)).monospacedDigit()
+            }
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
+        .disabled(!gain.isEditing(owner) || !(0...100).contains(value + delta))
+        .accessibilityLabel(Text(decreasing
+            ? LocalizedStringKey("listeningGain.decreaseOne")
+            : LocalizedStringKey("listeningGain.increaseOne")))
+        .accessibilityValue(Text(verbatim: listeningGainValue(value, locale: locale)))
+        .accessibilityIdentifier(decreasing ? "listeningGain.decreaseOne" : "listeningGain.increaseOne")
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -65,9 +115,7 @@ private struct ListeningGainSheet: View {
                     Text("listeningGain.help")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: listeningGainValue(value, locale: locale))
-                        .font(.title.monospacedDigit())
-                        .accessibilityHidden(true)
+                    fineAdjustment
                     Slider(value: Binding(
                         get: { Double(value) },
                         set: { playback.previewListeningGain($0, owner: owner) }

@@ -1,0 +1,15 @@
+<resources>
+    <string name="moonlit_cove_heading">主题</string>
+    <string name="moonlit_cove_name">月光湾</string>
+    <string name="moonlit_cove_summary">像夜潮一样清凉，用青绿色点亮操作。</string>
+    <string name="moonlit_cove_preview">预览主题</string>
+    <string name="moonlit_cove_preview_hint">这只是示例。应用后跟随设备外观，保留原有配色、玻璃效果、语言和播放状态，不更改播放器封面。</string>
+    <string name="moonlit_cove_light">浅色预览</string>
+    <string name="moonlit_cove_dark">深色预览</string>
+    <string name="moonlit_cove_high">高对比度预览</string>
+    <string name="moonlit_cove_sample">安静的海岸</string>
+    <string name="moonlit_cove_accent">强调色示例</string>
+    <string name="moonlit_cove_apply">应用主题</string>
+    <string name="moonlit_cove_restore">恢复我的外观</string>
+    <string name="moonlit_cove_selection_changed">当前主题已变更，请返回后重新预览。</string>
+</resources>

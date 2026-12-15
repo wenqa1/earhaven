@@ -1,7 +1,7 @@
 <resources>
     <string name="extension_gallery_title">內建擴充功能</string>
-    <string name="extension_gallery_entry_hint">預覽 EarHaven 隨附的播放器版面。</string>
-    <string name="extension_gallery_scope">這些版面隨 EarHaven 提供，可離線使用。只變更外觀，不會存取你的檔案。</string>
+    <string name="extension_gallery_entry_hint">瀏覽 EarHaven 隨附的主題與播放器版面。</string>
+    <string name="extension_gallery_scope">這些預設隨 EarHaven 提供，可離線使用。只變更外觀，不會存取你的檔案。</string>
     <string name="extension_gallery_built_in">已內建</string>
     <string name="extension_gallery_applied">已套用</string>
     <string name="extension_gallery_not_applied">未套用</string>

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "theme",
+  "id": "theme.example.moonlit-cove",
+  "name": {"zh-Hans": "月光湾", "en": "Moonlit Cove"},
+  "style": "mist",
+  "light": {
+    "background": "#F1F7F7",
+    "foreground": "#102D37",
+    "accent": "#176570",
+    "onAccent": "#FFFFFF"
+  },
+  "dark": {
+    "background": "#0C202A",
+    "foreground": "#EBF7F7",
+    "accent": "#80D5D4",
+    "onAccent": "#082B32"
+  }
+}

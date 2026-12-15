@@ -1,7 +1,7 @@
 <resources>
     <string name="extension_gallery_title">内蔵拡張機能</string>
-    <string name="extension_gallery_entry_hint">EarHaven に付属するプレーヤーのレイアウトを確認できます。</string>
-    <string name="extension_gallery_scope">EarHaven に付属するレイアウトはオフラインで使えます。表示だけを変更し、ファイルにはアクセスしません。</string>
+    <string name="extension_gallery_entry_hint">EarHaven に付属するテーマとプレーヤーのレイアウトを確認できます。</string>
+    <string name="extension_gallery_scope">EarHaven に付属するプリセットはオフラインで使えます。表示だけを変更し、ファイルにはアクセスしません。</string>
     <string name="extension_gallery_built_in">内蔵</string>
     <string name="extension_gallery_applied">現在適用中</string>
     <string name="extension_gallery_not_applied">未適用</string>

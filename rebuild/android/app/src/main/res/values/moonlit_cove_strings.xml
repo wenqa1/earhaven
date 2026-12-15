@@ -1,0 +1,15 @@
+<resources>
+    <string name="moonlit_cove_heading">Themes</string>
+    <string name="moonlit_cove_name">Moonlit Cove</string>
+    <string name="moonlit_cove_summary">Cool tidal colors, with a clear teal accent.</string>
+    <string name="moonlit_cove_preview">Preview theme</string>
+    <string name="moonlit_cove_preview_hint">This is a sample. Applying uses the device’s appearance and keeps your saved palette, glass, language and playback. Player artwork is unchanged.</string>
+    <string name="moonlit_cove_light">Light preview</string>
+    <string name="moonlit_cove_dark">Dark preview</string>
+    <string name="moonlit_cove_high">High-contrast preview</string>
+    <string name="moonlit_cove_sample">A quiet shoreline</string>
+    <string name="moonlit_cove_accent">Accent sample</string>
+    <string name="moonlit_cove_apply">Apply theme</string>
+    <string name="moonlit_cove_restore">Return to my appearance</string>
+    <string name="moonlit_cove_selection_changed">The active theme changed. Go back and open the preview again.</string>
+</resources>

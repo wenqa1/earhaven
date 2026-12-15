@@ -132,10 +132,11 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
     val addVideo = rememberSavedVideoPicker(model)
     val toggle = model::toggle
     val playerLayout = rememberPlayerLayoutPreference()
+    val moonlitCove = rememberMoonlitCovePreference()
     val previewContext = playingPage != null || model.localVideo != null
     LaunchedEffect(previewContext) { if (!previewContext) playerLayout.cancel() }
 
-    ListeningTheme(model.palette, model.style, model.glass) {
+    ListeningTheme(model.palette, model.style, model.glass, moonlitCove = moonlitCove.applied) {
         // Behind the transparent scaffold, including the status and navigation bars.
         if (playingPage != null) {
             PlayerBackdrop(playingPage, model.palette, playerLayout.visible, model.glass, model.style)
@@ -284,7 +285,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                             }
                         }
                         if (section == Section.Settings) {
-                            item("settings") { Preferences(model, playerLayout) }
+                            item("settings") { Preferences(model, playerLayout, moonlitCove) }
                         } else if (browsingPlaylists) {
                             localPlaylistItems(
                                 model, playlistId, sortingPlaylist,
@@ -760,7 +761,9 @@ internal fun timeLabel(ms: Long): String {
 }
 
 @Composable
-private fun Preferences(model: ListeningModel, playerLayout: PlayerLayoutPreference) {
+private fun Preferences(
+    model: ListeningModel, playerLayout: PlayerLayoutPreference, moonlitCove: MoonlitCovePreference,
+) {
     val compactLabels = LocalConfiguration.current.locales[0].language == "zh"
     DisposableEffect(model) {
         onDispose { model.saveGlass() }
@@ -867,7 +870,7 @@ private fun Preferences(model: ListeningModel, playerLayout: PlayerLayoutPrefere
             Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) { AppVolumeControl(model) }
         }
         Hint(stringResource(R.string.playback_hint))
-        BuiltInExtensionsSetting(playerLayout)
+        BuiltInExtensionsSetting(playerLayout, moonlitCove)
         WebDavAddressPreview()
         SettingTitle(stringResource(R.string.backup_preview_title))
         PortableBackupPreviewCard()
@@ -881,9 +884,32 @@ private fun AppVolumeControl(model: ListeningModel) {
         stringResource(R.string.app_volume), model.appVolume / 100f, true,
         model::previewAppVolume, model::saveAppVolume, steps = 0,
     )
+    AppVolumeFineControls(model)
     Hint(stringResource(R.string.app_volume_hint))
 }
 
+@Composable
+private fun AppVolumeFineControls(model: ListeningModel) {
+    val lower = stringResource(R.string.volume_fine_decrease)
+    val higher = stringResource(R.string.volume_fine_increase)
+    fun step(delta: Int) {
+        val current = model.appVolume
+        val next = (current + delta).coerceIn(0, 100)
+        if (next == current) return
+        model.previewAppVolume(next / 100f)
+        model.saveAppVolume()
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { step(-1) }, enabled = model.appVolume > 0,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = lower },
+        ) { Text("−1%", Modifier.clearAndSetSemantics {}) }
+        OutlinedButton(
+            onClick = { step(1) }, enabled = model.appVolume < 100,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = higher },
+        ) { Text("+1%", Modifier.clearAndSetSemantics {}) }
+    }
+}
 @Composable
 internal fun AppVolumeButton(
     model: ListeningModel, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current,

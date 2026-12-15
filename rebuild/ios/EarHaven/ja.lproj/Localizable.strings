@@ -261,6 +261,8 @@
 "listeningGain.title" = "アプリの音量";
 "listeningGain.help" = "端末の音量は変えずに、EarHaven の音声と動画の音量を調整します。試しに調整し、適用すると保存されます。";
 "listeningGain.apply" = "音量を適用";
+"listeningGain.decreaseOne" = "アプリの音量を1ポイント下げる";
+"listeningGain.increaseOne" = "アプリの音量を1ポイント上げる";
 
 "extensionGallery.title" = "内蔵の拡張機能";
 "extensionGallery.intro" = "これらのレイアウトは EarHaven に含まれています。ダウンロードや購入は不要です。";
@@ -274,3 +276,13 @@
 "extensionGallery.illustrative" = "これはイメージです。メディアを開いたり、再生を始めたりすることはありません。";
 "extensionGallery.disable" = "このレイアウトを無効にする";
 "extensionGallery.restoreHelp" = "確定すると「カバーに没入」に戻ります。テーマと現在の再生内容は変わりません。";
+
+"builtinTheme.section" = "テーマ";
+"builtinTheme.moonlitCove" = "月明かりの入り江";
+"builtinTheme.previewLabel" = "プレビューのみ";
+"builtinTheme.previewOnly" = "サンプルの色は現在の外観に反映されません。";
+"builtinTheme.previewAppearance" = "外観のプレビュー";
+"builtinTheme.light" = "ライト";
+"builtinTheme.dark" = "ダーク";
+"builtinTheme.exampleControl" = "コントロール例";
+"builtinTheme.unavailable" = "プレビューを表示できません。現在の外観は変更されていません。";

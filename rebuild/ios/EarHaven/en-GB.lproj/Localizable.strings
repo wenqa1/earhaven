@@ -261,6 +261,8 @@
 "listeningGain.title" = "App volume";
 "listeningGain.help" = "Adjust the sound of audio and video in EarHaven without changing device volume. Try a level, then apply it to keep it.";
 "listeningGain.apply" = "Apply volume";
+"listeningGain.decreaseOne" = "Decrease app volume by one percentage point";
+"listeningGain.increaseOne" = "Increase app volume by one percentage point";
 
 "extensionGallery.title" = "Built-in extensions";
 "extensionGallery.intro" = "These layouts are included with EarHaven. No downloads or purchases are needed.";
@@ -274,3 +276,13 @@
 "extensionGallery.illustrative" = "This illustration does not open media or start playback.";
 "extensionGallery.disable" = "Disable this layout";
 "extensionGallery.restoreHelp" = "Confirm to return to Immersive cover. Your theme and playback stay unchanged.";
+
+"builtinTheme.section" = "Themes";
+"builtinTheme.moonlitCove" = "Moonlit Cove";
+"builtinTheme.previewLabel" = "Preview only";
+"builtinTheme.previewOnly" = "These sample colours do not change your current appearance.";
+"builtinTheme.previewAppearance" = "Preview appearance";
+"builtinTheme.light" = "Light";
+"builtinTheme.dark" = "Dark";
+"builtinTheme.exampleControl" = "Example control";
+"builtinTheme.unavailable" = "The preview is unavailable. Your appearance is unchanged.";

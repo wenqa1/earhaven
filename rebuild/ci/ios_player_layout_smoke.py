@@ -26,7 +26,7 @@ SHOTS = ("01-immersive", "02-compact", "03-lyrics-first")
 STEPS = {"cold", "import", "attach-lyrics", "start", "immersive", "preview-cancel", "preview-exit",
          "compact", "lyrics-first", "reset"}
 REASONS = {"ack", "startup", "state", "import", "lyrics", "playing", "identity", "paused",
-           "render", "settings", "preference", "operation", "action-snapshot",
+           "render", "settings", "preference", "operation", "settings-selection",
            "rendered-preference", "persisted-preference"}
 WIDTH, HEIGHT = 72, 156
 
@@ -112,35 +112,61 @@ def instrument(folder):
             }
 """ + backdrop),
     ])
-    picker = '            .accessibilityIdentifier("playerLayout.picker")'
     state = "    private var selection: PlayerLayout { draft ?? applied }"
+    draft = "    @State private var draft: PlayerLayout?"
     selection = """            Picker("playerLayout.title", selection: Binding(
                 get: { selection }, set: { draft = $0 }
             )) {"""
-    menu_button = """    private func layoutButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {"""
-    action = "        .accessibilityIdentifier(id)"
+    settings_tail = """        .surface()
+    }
+
+    private func layoutButton("""
     banner = '        .accessibilityIdentifier("playerLayout.livePreview")'
     cue = '                    Text(verbatim: lines.prefix(3).joined(separator: "\\n"))'
     edit("PlayerLayoutViews.swift", [
+        (draft, draft + """
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var qaSettingsMount = UUID()
+    #endif
+"""),
         (state, state + """
     private var layoutBinding: Binding<PlayerLayout> {
         Binding(get: { selection }, set: { draft = $0 })
-    }"""),
+    }
+
+    @MainActor private func submitLayoutPreview(_ value: PlayerLayout) {
+        previewOnPlayer?(value)
+    }
+
+    @MainActor private func submitLayoutApply(_ value: PlayerLayout) {
+        apply(value)
+        draft = nil
+    }
+
+    @MainActor private func submitLayoutReset() {
+        submitLayoutApply(.immersive)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor private func registerLayoutProbeSettings() {
+        let preview: ((PlayerLayout) -> Void)? = previewOnPlayer == nil ? nil : submitLayoutPreview
+        let mount = PlayerLayoutProbe.SettingsMount(id: qaSettingsMount, picker: layoutBinding, applied: applied,
+                                                    preview: preview, apply: submitLayoutApply, reset: submitLayoutReset)
+        PlayerLayoutProbe.noteSettings(mount)
+    }
+    #endif
+"""),
         (selection, '            Picker("playerLayout.title", selection: layoutBinding) {'),
-        (picker, mods(picker, """.onAppear { PlayerLayoutProbe.notePicker(layoutBinding) }
-.onDisappear { PlayerLayoutProbe.notePicker(nil) }""")),
-        (menu_button, """    @MainActor
-    private func layoutButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
-        #if DEBUG && targetEnvironment(simulator)
-        let receipt = PlayerLayoutProbe.ActionReceipt(selection: selection, applied: applied)
-        #endif
-        return Button(action: action) {"""),
-        (action, mods(action, """.task(id: receipt) {
-    guard !Task.isCancelled else { return }
-    PlayerLayoutProbe.noteButton(id, receipt: receipt, action: action)
-}
-.onDisappear { PlayerLayoutProbe.removeButton(id, receipt: receipt) }""")),
+        ('''            if let previewOnPlayer {
+                layoutButton("playerLayout.preview", id: "playerLayout.preview") { previewOnPlayer(selection) }''',
+         '''            if previewOnPlayer != nil {
+                layoutButton("playerLayout.preview", id: "playerLayout.preview") { submitLayoutPreview(selection) }'''),
+        ('layoutButton("playerLayout.apply", id: "playerLayout.apply") { apply(selection); draft = nil }',
+         'layoutButton("playerLayout.apply", id: "playerLayout.apply") { submitLayoutApply(selection) }'),
+        ('layoutButton("playerLayout.reset", id: "playerLayout.reset") { apply(.immersive); draft = nil }',
+         'layoutButton("playerLayout.reset", id: "playerLayout.reset") { submitLayoutReset() }'),
+        (settings_tail, mods("        .surface()", """.onAppear(perform: registerLayoutProbeSettings)
+.onDisappear { PlayerLayoutProbe.removeSettings(qaSettingsMount) }""") + "\n    }\n\n    private func layoutButton("),
         (banner, mods(banner, """.onAppear { PlayerLayoutProbe.noteBanner(layout, apply: apply, cancel: cancel) }
 .onChange(of: layout) { PlayerLayoutProbe.noteBanner($0, apply: apply, cancel: cancel) }
 .onDisappear { PlayerLayoutProbe.removeBanner(layout) }""")),

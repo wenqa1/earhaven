@@ -261,6 +261,8 @@
 "listeningGain.title" = "应用内音量";
 "listeningGain.help" = "仅调整静听内音频和视频的声音，不改变设备音量。可试听，应用后才保存。";
 "listeningGain.apply" = "应用音量";
+"listeningGain.decreaseOne" = "将应用内音量降低 1 个百分点";
+"listeningGain.increaseOne" = "将应用内音量提高 1 个百分点";
 
 "extensionGallery.title" = "内置扩展";
 "extensionGallery.intro" = "这些布局已随静听内置，无需下载或购买。";
@@ -274,3 +276,13 @@
 "extensionGallery.illustrative" = "示意图不会打开媒体或开始播放。";
 "extensionGallery.disable" = "停用此布局";
 "extensionGallery.restoreHelp" = "确认后恢复「沉浸封面」，不会改变主题或当前播放。";
+
+"builtinTheme.section" = "主题";
+"builtinTheme.moonlitCove" = "月光湾";
+"builtinTheme.previewLabel" = "仅预览";
+"builtinTheme.previewOnly" = "示例颜色不会更改你当前的外观。";
+"builtinTheme.previewAppearance" = "预览外观";
+"builtinTheme.light" = "浅色";
+"builtinTheme.dark" = "深色";
+"builtinTheme.exampleControl" = "示例控件";
+"builtinTheme.unavailable" = "暂时无法预览，当前外观不变。";

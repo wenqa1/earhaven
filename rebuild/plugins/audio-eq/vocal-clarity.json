@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioEq",
+  "id": "audioeq.samples.vocal-clarity",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "清晰人声",
+    "zh-Hant": "清晰人聲",
+    "en-GB": "Vocal Clarity",
+    "en-US": "Vocal Clarity",
+    "ja": "声をくっきり",
+    "ko": "목소리 선명도"
+  },
+  "eq": {
+    "preampDbTenths": -90,
+    "filters": [
+      {
+        "type": "peak",
+        "frequencyHz": 200,
+        "gainDbTenths": -45,
+        "qMilli": 1000
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 2400,
+        "gainDbTenths": 40,
+        "qMilli": 1000
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 4500,
+        "gainDbTenths": 20,
+        "qMilli": 1150
+      }
+    ]
+  }
+}

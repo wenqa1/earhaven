@@ -1,0 +1,4 @@
+<resources>
+    <string name="volume_fine_decrease">Decrease app volume by 1 percentage point</string>
+    <string name="volume_fine_increase">Increase app volume by 1 percentage point</string>
+</resources>

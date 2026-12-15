@@ -1,0 +1,15 @@
+<resources>
+    <string name="moonlit_cove_heading">테마</string>
+    <string name="moonlit_cove_name">달빛 만</string>
+    <string name="moonlit_cove_summary">차분한 바닷빛에 또렷한 청록색 포인트를 더합니다.</string>
+    <string name="moonlit_cove_preview">테마 미리보기</string>
+    <string name="moonlit_cove_preview_hint">미리보기 전용 예시입니다. 적용하면 기기의 화면 모드를 따르며, 저장한 색상과 유리 효과, 언어, 재생 상태를 유지합니다. 플레이어의 표지도 그대로입니다.</string>
+    <string name="moonlit_cove_light">라이트 미리보기</string>
+    <string name="moonlit_cove_dark">다크 미리보기</string>
+    <string name="moonlit_cove_high">고대비 미리보기</string>
+    <string name="moonlit_cove_sample">고요한 해안</string>
+    <string name="moonlit_cove_accent">강조색 예시</string>
+    <string name="moonlit_cove_apply">테마 적용</string>
+    <string name="moonlit_cove_restore">내 화면 설정으로 되돌리기</string>
+    <string name="moonlit_cove_selection_changed">현재 적용된 테마가 변경되었습니다. 목록으로 돌아가 다시 미리 보세요.</string>
+</resources>

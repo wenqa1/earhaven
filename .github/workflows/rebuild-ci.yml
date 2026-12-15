@@ -43,6 +43,8 @@ jobs:
           for layout in plugins/player-layout/*.json; do python3 -B plugins/player-layout/validate_player_layout.py < "$layout"; done
           python3 -B -m unittest discover -s plugins/player-layout
           python3 -B -m unittest discover -s plugins/catalog
+          for preset in plugins/audio-eq/*.json; do python3 -B plugins/audio-eq/validate_audio_eq.py < "$preset"; done
+          python3 -B -m unittest discover -s plugins/audio-eq
       - name: Build a disposable debug package and run checks
         working-directory: rebuild/android
         shell: bash
@@ -96,6 +98,7 @@ jobs:
           com.earhaven.rebuild.CountdownFadeTest
           com.earhaven.rebuild.PlayerLayoutPresetTest
           com.earhaven.rebuild.BuiltInLayoutDraftTest
+          com.earhaven.rebuild.MoonlitCoveTokensTest
       - name: Verify the playback service packaged in the debug APK
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive library on a clean emulator
@@ -173,7 +176,7 @@ jobs:
     if: github.ref == 'refs/heads/6.3achonggou'
     # Use the proven standard Intel queue by default; [ios-arm] requests ARM explicitly.
     runs-on: ${{ contains(github.event.head_commit.message, '[ios-arm]') && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-locales]') && 35 || 25 }}
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-minimum-16]') && 45 || contains(github.event.head_commit.message, '[ios-locales]') && 35 || 25 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -312,6 +315,22 @@ jobs:
           swiftc -parse-as-library rebuild/ios/EarHaven/ListeningGain.swift rebuild/ios/EarHaven/SleepTimer.swift \
             rebuild/ios/Tests/ListeningGainSanity.swift -o "$RUNNER_TEMP/eh-listening-gain-sanity"
           "$RUNNER_TEMP/eh-listening-gain-sanity"
+      - name: Check first-party theme decoder with the shared v1 sample
+        run: |
+          swiftc -parse-as-library rebuild/ios/EarHaven/MoonlitCoveTheme.swift \
+            rebuild/ios/Tests/MoonlitCoveThemeSanity.swift -o "$RUNNER_TEMP/eh-moonlit-cove-sanity"
+          cmp rebuild/plugins/theme/moonlit-cove.json rebuild/ios/EarHaven/moonlit-cove.json
+          "$RUNNER_TEMP/eh-moonlit-cove-sanity" rebuild/plugins/theme/moonlit-cove.json
+      - name: Verify resolved iOS 16.0 Debug and Release settings
+        run: |
+          set -euo pipefail
+          for config in Debug Release; do
+            xcodebuild -project rebuild/ios/EarHaven.xcodeproj -scheme EarHaven \
+              -configuration "$config" -destination 'generic/platform=iOS Simulator' \
+              CODE_SIGNING_ALLOWED=NO -showBuildSettings -json > "$RUNNER_TEMP/eh-ios-$config-settings.json"
+            python3 -B rebuild/ci/check_ios_minimum.py settings "$RUNNER_TEMP/eh-ios-$config-settings.json" \
+              --configuration "$config" --platform iphonesimulator
+          done
       - name: Build new app for the iOS Simulator SDK
         id: ios_build
         working-directory: rebuild/ios
@@ -321,6 +340,26 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/EarHavenRebuildDerivedData" \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Verify iOS 16.0 on the packaged Debug simulator app
+        run: >-
+          python3 -B rebuild/ci/check_ios_minimum.py package
+          "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app"
+          --platform iphonesimulator
+      - name: Build and verify the iOS 16.0 Release simulator package
+        if: contains(github.event.head_commit.message, '[ios-minimum-16]')
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          xcodebuild -project rebuild/ios/EarHaven.xcodeproj -scheme EarHaven \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/EarHavenRebuildDerivedData" CODE_SIGNING_ALLOWED=NO build
+          python3 -B rebuild/ci/check_ios_minimum.py package \
+            "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Release-iphonesimulator/EarHaven.app" \
+            --platform iphonesimulator
+      - name: Verify the bundled first-party theme sample is unchanged
+        run: >-
+          cmp rebuild/plugins/theme/moonlit-cove.json
+          "$RUNNER_TEMP/EarHavenRebuildDerivedData/Build/Products/Debug-iphonesimulator/EarHaven.app/moonlit-cove.json"
       - name: Verify the background mode packaged in the simulator app
         run: >-
           python3 -B rebuild/ci/check_background.py ios

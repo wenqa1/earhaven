@@ -1,0 +1,4 @@
+<resources>
+    <string name="volume_fine_decrease">降低应用音量 1 个百分点</string>
+    <string name="volume_fine_increase">提高应用音量 1 个百分点</string>
+</resources>

@@ -261,6 +261,8 @@
 "listeningGain.title" = "App 音量";
 "listeningGain.help" = "只調整靜聽內的音訊和影片，不會改變裝置音量。可先試聽，套用後才會儲存。";
 "listeningGain.apply" = "套用音量";
+"listeningGain.decreaseOne" = "將 App 音量降低 1 個百分點";
+"listeningGain.increaseOne" = "將 App 音量提高 1 個百分點";
 
 "extensionGallery.title" = "內建擴充功能";
 "extensionGallery.intro" = "這些版面已內建於靜聽，無須下載或購買。";
@@ -274,3 +276,13 @@
 "extensionGallery.illustrative" = "這是示意圖，不會開啟媒體或開始播放。";
 "extensionGallery.disable" = "停用此版面";
 "extensionGallery.restoreHelp" = "確認後將回復「沉浸封面」。主題與目前播放的內容不受影響。";
+
+"builtinTheme.section" = "主題";
+"builtinTheme.moonlitCove" = "月光灣";
+"builtinTheme.previewLabel" = "僅供預覽";
+"builtinTheme.previewOnly" = "這些示例色彩不會更改目前的外觀。";
+"builtinTheme.previewAppearance" = "預覽外觀";
+"builtinTheme.light" = "淺色";
+"builtinTheme.dark" = "深色";
+"builtinTheme.exampleControl" = "示例控制項";
+"builtinTheme.unavailable" = "目前無法預覽，外觀保持不變。";

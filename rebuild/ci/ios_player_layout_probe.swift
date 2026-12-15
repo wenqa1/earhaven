@@ -29,15 +29,16 @@ enum PlayerLayoutProbe {
         let cancel: () -> Void
     }
 
-    struct ActionReceipt: Hashable {
-        let selection: PlayerLayout
+    struct SettingsMount {
+        let id: UUID
+        let picker: Binding<PlayerLayout>
         let applied: PlayerLayout
+        let preview: ((PlayerLayout) -> Void)?
+        let apply: (PlayerLayout) -> Void
+        let reset: () -> Void
     }
 
-    private struct Control {
-        let receipt: ActionReceipt
-        let action: () -> Void
-    }
+    private enum SettingsCommand { case preview, apply, reset }
 
     private struct Failure: Error { let reason: String }
     static let enabled = ProcessInfo.processInfo.arguments.contains("--qa-player-layout")
@@ -51,8 +52,7 @@ enum PlayerLayoutProbe {
     private static var immersiveArt: URL?
     private static var compactArt: URL?
     private static var lyric: (URL, String)?
-    private static var picker: Binding<PlayerLayout>?
-    private static var controls: [String: Control] = [:]
+    private static var settings: SettingsMount?
     private static var reportedApplied: PlayerLayout?
     private static var banner: Banner?
 
@@ -81,20 +81,16 @@ enum PlayerLayoutProbe {
         else if lyric?.0 == track && lyric?.1 == line { lyric = nil }
     }
 
-    static func notePicker(_ binding: Binding<PlayerLayout>?) {
-        if enabled { picker = binding }
+    static func noteSettings(_ mount: SettingsMount) {
+        if enabled { settings = mount }
+    }
+
+    static func removeSettings(_ id: UUID) {
+        if settings?.id == id { settings = nil }
     }
 
     static func noteApplied(_ layout: PlayerLayout) {
         if enabled { reportedApplied = layout }
-    }
-
-    static func noteButton(_ id: String, receipt: ActionReceipt, action: @escaping () -> Void) {
-        if enabled { controls[id] = Control(receipt: receipt, action: action) }
-    }
-
-    static func removeButton(_ id: String, receipt: ActionReceipt) {
-        if controls[id]?.receipt == receipt { controls[id] = nil }
     }
 
     static func noteBanner(_ layout: PlayerLayout, apply: @escaping () -> Void, cancel: @escaping () -> Void) {
@@ -131,27 +127,44 @@ enum PlayerLayoutProbe {
     }
 
     private static func openSettings(_ host: Host) async throws {
+        // Never reuse a dismissed sheet or its state storage.
+        try await wait("settings") { !host.state().settingsVisible && settings == nil }
         host.openSettings()
         try await wait("settings") {
-            host.state().settingsVisible && picker != nil &&
-                controls["playerLayout.preview"] != nil && controls["playerLayout.apply"] != nil &&
-                controls["playerLayout.reset"] != nil
+            host.state().settingsVisible && settings?.preview != nil &&
+                settings?.applied == reportedApplied
         }
     }
 
     private static func choose(_ layout: PlayerLayout) async throws {
-        guard let picker else { throw Failure(reason: "settings") }
-        picker.wrappedValue = layout
-        try await wait("settings") { picker.wrappedValue == layout }
+        guard let mount = settings else { throw Failure(reason: "settings") }
+        mount.picker.wrappedValue = layout
+        try await wait("settings-selection") {
+            settings?.id == mount.id && settings?.picker.wrappedValue == layout
+        }
     }
 
-    private static func tapAction(_ id: String, selection: PlayerLayout) async throws {
-        guard let applied = reportedApplied else { throw Failure(reason: "rendered-preference") }
-        let receipt = ActionReceipt(selection: selection, applied: applied)
-        try await wait("action-snapshot") { controls[id]?.receipt == receipt }
-        guard let control = controls[id], control.receipt == receipt
-        else { throw Failure(reason: "action-snapshot") }
-        control.action()
+    private static func useSelection(_ command: SettingsCommand,
+                                     expected: PlayerLayout, host: Host) throws {
+        guard host.state().settingsVisible, let mount = settings, mount.applied == reportedApplied
+        else { throw Failure(reason: "settings") }
+
+        // Use the actual current Picker binding and the exact typed handler
+        // used by the scratch copy's real button. No stored draft snapshot.
+        let selection = mount.picker.wrappedValue
+        try require(selection == expected, "settings-selection")
+        switch command {
+        case .preview:
+            guard selection != mount.applied, let preview = mount.preview
+            else { throw Failure(reason: "settings-selection") }
+            preview(selection)
+        case .apply:
+            try require(selection != mount.applied, "settings-selection")
+            mount.apply(selection)
+        case .reset:
+            try require(mount.applied != .immersive || selection != .immersive, "settings-selection")
+            mount.reset()
+        }
     }
 
     private static func saved() -> String? {
@@ -260,7 +273,7 @@ enum PlayerLayoutProbe {
             try require(initialPreference == nil || initialPreference == PlayerLayout.immersive.rawValue, "preference")
             try await openSettings(host)
             try await choose(.compact)
-            try await tapAction("playerLayout.preview", selection: .compact)
+            try useSelection(.preview, expected: .compact, host: host)
             try await wait("render") { rendered(.compact, .compact) && compactArt == first }
             try require(reportedApplied == .immersive && saved() == initialPreference && quiet(1), "paused")
             guard let cancel = banner?.cancel else { throw Failure(reason: "render") }
@@ -271,7 +284,7 @@ enum PlayerLayoutProbe {
             stage = "preview-exit"
             try await openSettings(host)
             try await choose(.lyricsFirst)
-            try await tapAction("playerLayout.preview", selection: .lyricsFirst)
+            try useSelection(.preview, expected: .lyricsFirst, host: host)
             try await wait("lyrics") { rendered(.lyricsFirst, .lyricsFirst) && lyric?.0 == first && lyric?.1 == firstLine }
             guard let close = audio?.close else { throw Failure(reason: "render") }
             close()
@@ -283,7 +296,7 @@ enum PlayerLayoutProbe {
             stage = "compact"
             try await openSettings(host)
             try await choose(.compact)
-            try await tapAction("playerLayout.apply", selection: .compact)
+            try useSelection(.apply, expected: .compact, host: host)
             try await waitPreference(.compact)
             host.closeSettings()
             try await waitClean(.compact)
@@ -300,7 +313,7 @@ enum PlayerLayoutProbe {
             defer { playObserver.cancel() }
             try await openSettings(host)
             try await choose(.lyricsFirst)
-            try await tapAction("playerLayout.preview", selection: .lyricsFirst)
+            try useSelection(.preview, expected: .lyricsFirst, host: host)
             try await wait("render") { rendered(.lyricsFirst, .lyricsFirst) }
             try require(saved() == PlayerLayout.compact.rawValue, "preference")
             guard let apply = banner?.apply else { throw Failure(reason: "render") }
@@ -325,7 +338,7 @@ enum PlayerLayoutProbe {
             let resetObserver = playback.$playing.sink { if $0 { unexpectedPlay = true } }
             defer { resetObserver.cancel() }
             try await openSettings(host)
-            try await tapAction("playerLayout.reset", selection: .lyricsFirst)
+            try useSelection(.reset, expected: .lyricsFirst, host: host)
             try await waitPreference(.immersive)
             host.closeSettings()
             try await waitClean(.immersive)

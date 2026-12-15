@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioEq",
+  "id": "audioeq.samples.soft-sibilance",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "柔化齿音",
+    "zh-Hant": "柔化齒音",
+    "en-GB": "Soft Sibilance",
+    "en-US": "Soft Sibilance",
+    "ja": "歯擦音をやわらげる",
+    "ko": "치찰음 완화"
+  },
+  "eq": {
+    "preampDbTenths": -30,
+    "filters": [
+      {
+        "type": "peak",
+        "frequencyHz": 3200,
+        "gainDbTenths": -15,
+        "qMilli": 1000
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 6800,
+        "gainDbTenths": -55,
+        "qMilli": 2100
+      }
+    ]
+  }
+}

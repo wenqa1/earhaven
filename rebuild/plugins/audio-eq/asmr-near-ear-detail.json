@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioEq",
+  "id": "audioeq.samples.asmr-near-ear-detail",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "ASMR 近耳细节",
+    "zh-Hant": "ASMR 近耳細節",
+    "en-GB": "ASMR Near-ear Detail",
+    "en-US": "ASMR Near-ear Detail",
+    "ja": "ASMR 耳もとディテール",
+    "ko": "ASMR 근접 디테일"
+  },
+  "eq": {
+    "preampDbTenths": -95,
+    "filters": [
+      {
+        "type": "peak",
+        "frequencyHz": 100,
+        "gainDbTenths": -35,
+        "qMilli": 1100
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 2800,
+        "gainDbTenths": 25,
+        "qMilli": 1200
+      },
+      {
+        "type": "peak",
+        "frequencyHz": 5500,
+        "gainDbTenths": 36,
+        "qMilli": 800
+      }
+    ]
+  }
+}
