@@ -202,4 +202,83 @@ class LocalLibraryStoreTest {
         failCommit = false
         assertEquals(v1, LocalLibraryStore(prefs).read())
     }
+
+    private val movieUri = "content://provider.one/document/film%20with%20sound.mp4"
+    private fun movie(uri: String = movieUri, grant: VideoReadGrant = VideoReadGrant.Acquired) =
+        LocalTrackReference(LocalTrackId.create(), LocalAudioSource.Direct(uri, grant), "same.mp4")
+
+    @Test fun videoV3PreservesV2IdsTreeFavoritesAndExactGrantsThroughRestart() {
+        val tree = LocalTreeLease(LocalTreeLeaseId.create(), "content://provider.one/tree/albums", true)
+        val child = LocalTrackReference(LocalTrackId.create(), LocalAudioSource.TreeChild(tree.id, "A"), "a.mp3")
+        val direct = LocalTrackReference(LocalTrackId.create(), original, "a.mp3")
+        val audio = LocalLibrarySnapshot(listOf(child, direct), setOf(direct.id), listOf(tree))
+        val store = LocalLibraryStore(prefs)
+        assertTrue(store.save(audio))
+        val video = movie()
+        val another = movie("content://provider.two/document/other", VideoReadGrant.Adopted)
+        val mixed = audio.copy(tracks = listOf(video, another) + audio.tracks, favorites = audio.favorites + video.id)
+        assertTrue(store.save(mixed))
+        assertEquals(3, JSONObject(disk[LOCAL_LIBRARY_KEY] as String).getInt("version"))
+        restart()
+        val reopened = LocalLibraryStore(prefs)
+        assertEquals(mixed, reopened.read())
+        assertEquals(setOf(child.id, direct.id), mixed.retainedIdsWithReadGrants(setOf(tree.readGrantUri, original)))
+        assertEquals(setOf(video.id), mixed.retainedIdsWithReadGrants(setOf(movieUri)))
+        assertNull(mixed.withoutTrack(another.id).releaseAfterCommit)
+        assertEquals(movieUri, mixed.withoutTrack(video.id).releaseAfterCommit)
+        val removed = mixed.withoutTrack(video.id).snapshot.withoutTrack(another.id).snapshot
+        assertEquals(audio, removed)
+        assertTrue(reopened.save(removed))
+        assertEquals(3, JSONObject(disk[LOCAL_LIBRARY_KEY] as String).getInt("version"))
+        restart()
+        assertEquals(audio, LocalLibraryStore(prefs).read())
+    }
+
+    @Test fun audioAndVideoCannotAliasOneUriEvenUnderDifferentGrantOwnership() {
+        val store = LocalLibraryStore(prefs)
+        val audio = LocalTrackReference(LocalTrackId.create(), movieUri, "unchanged")
+        val video = movie()
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(audio, video))))
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(video, movie(grant = VideoReadGrant.Adopted)))))
+        assertFalse(store.save(LocalLibrarySnapshot(listOf(movie("content://provider/tree/music")))))
+        assertEquals(0, commits)
+    }
+
+    @Test fun v2CannotSmuggleVideoAndV3RejectsMissingOrUnknownOwnership() {
+        assertTrue(LocalLibraryStore(prefs).save(LocalLibrarySnapshot(listOf(movie()))))
+        val good = disk[LOCAL_LIBRARY_KEY] as String
+        fun source(root: JSONObject) = root.getJSONArray("tracks").getJSONObject(0).getJSONObject("source")
+        val invalid = listOf(
+            JSONObject(good).put("version", 2),
+            JSONObject(good).put("version", 4),
+            JSONObject(good).apply { source(this).remove("mayRelease") },
+            JSONObject(good).apply { source(this).put("mayRelease", "yes") },
+            JSONObject(good).apply { source(this).put("kind", "web") },
+            JSONObject(good).apply { source(this).put("url", "https://example.invalid/") },
+        )
+        for (bad in invalid) {
+            seed(LOCAL_LIBRARY_KEY, bad.toString())
+            val store = LocalLibraryStore(prefs)
+            assertNull(store.read())
+            assertFalse(store.save(LocalLibrarySnapshot()))
+            assertEquals(bad.toString(), disk[LOCAL_LIBRARY_KEY])
+        }
+        assertEquals(1, commits)
+    }
+
+    @Test fun failedVideoCommitNeverReplacesAudioOrFavoriteOnDisk() {
+        val legacy = LocalTrackReference(LocalTrackId.create(), original, "old")
+        val audio = LocalLibrarySnapshot(listOf(legacy), setOf(legacy.id))
+        val store = LocalLibraryStore(prefs)
+        assertTrue(store.save(audio))
+        val old = disk[LOCAL_LIBRARY_KEY]
+        failCommit = true
+        assertFalse(store.save(audio.copy(tracks = listOf(movie(), legacy))))
+        assertNotEquals(memory[LOCAL_LIBRARY_KEY], old)
+        assertNull(store.read())
+        assertFalse(store.save(LocalLibrarySnapshot()))
+        assertEquals(old, disk[LOCAL_LIBRARY_KEY])
+        restart()
+        assertEquals(audio, LocalLibraryStore(prefs).read())
+    }
 }

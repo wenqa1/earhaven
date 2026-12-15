@@ -169,7 +169,14 @@ internal data class Track(
     val id: LocalTrackId, val uri: Uri, val title: String, val retained: Boolean,
     val source: LocalAudioSource = LocalAudioSource.Direct(uri.toString()),
     val readGrant: String = uri.toString(),
-)
+) {
+    val isLocalVideo: Boolean get() = (source as? LocalAudioSource.Direct)?.video != null
+    val sourceLabel: Int get() = when {
+        isLocalVideo -> R.string.video_title
+        retained -> R.string.local_audio
+        else -> R.string.temporary
+    }
+}
 internal data class LocalPlaylistMember(val trackId: LocalTrackId, val track: Track?)
 
 internal const val EFFECT_INTERVALS = 20
@@ -717,6 +724,79 @@ internal class ListeningModel(private val app: Application) {
         }
     }
 
+    var checkingVideo by mutableStateOf(false)
+        private set
+
+    // A library mutation, never an instruction to replace the queue or start playback.
+    fun importLocalVideo(uri: Uri, flags: Int, fallback: String) {
+        if (checkingVideo || importProgress != null || folderCommitting) {
+            notice = R.string.import_busy
+            return
+        }
+        if (!allowLibraryEdit()) return
+        val locator = uri.toString()
+        val prior = tracks.firstOrNull { it.uri == uri }
+        val blocked = when (SavedVideoPolicy.admission(locator, prior?.source, tracks.size)) {
+            VideoAdmission.Invalid -> R.string.video_unavailable
+            VideoAdmission.Full -> R.string.limit
+            VideoAdmission.Conflict -> R.string.video_conflict
+            else -> null
+        }
+        if (blocked != null || flags and READ == 0) {
+            notice = blocked ?: R.string.video_grant_missing
+            return
+        }
+        checkingVideo = true
+        scope.launch {
+            try {
+                // A slow document provider cannot block favorites or catalog removal while probing.
+                val name = inspectPickedVideo(resolver, uri, fallback)
+                if (name == null) {
+                    notice = R.string.video_unavailable
+                    return@launch
+                }
+                libraryWrites.withLock {
+                    if (!allowLibraryEdit()) return@withLock
+                    val current = tracks.firstOrNull { it.uri == uri }
+                    if (current != prior || importProgress != null || folderCommitting) {
+                        // A removal, another import or a conflicting URI won the race. Never resurrect it.
+                        notice = R.string.video_retry
+                        return@withLock
+                    }
+                    if (current == null && tracks.size >= MAX_LOCAL_TRACKS) {
+                        notice = R.string.limit
+                        return@withLock
+                    }
+                    val previousGrant = (current?.source as? LocalAudioSource.Direct)?.video
+                    val grant = withContext(Dispatchers.IO) {
+                        retainVideoRead(resolver, uri, flags, previousGrant, validated = true)
+                    }
+                    if (grant == null) {
+                        notice = R.string.video_grant_missing
+                        return@withLock
+                    }
+                    val source = LocalAudioSource.Direct(locator, grant)
+                    val updated = current?.copy(source = source)
+                        ?: Track(LocalTrackId.create(), uri, name, retained = true, source = source)
+                    if (updated != current) {
+                        val index = current?.let { tracks.indexOf(it) } ?: 0
+                        val next = tracks.toMutableList().apply {
+                            if (current == null) add(index, updated) else set(index, updated)
+                        }
+                        // A failed commit may have changed the process map. Do not release a grant
+                        // that a recovered snapshot might still own or publish an uncommitted track.
+                        if (!persistLibrary(next, favoriteIds)) return@withLock
+                        if (current == null) tracks.add(index, updated) else tracks[index] = updated
+                    }
+                    forgetTags(updated.id)
+                    notice = if (current == null) R.string.video_added else R.string.video_existing
+                }
+            } finally {
+                checkingVideo = false
+            }
+        }
+    }
+
     private data class ImportAttempt(val outcome: LocalImportOutcome, val track: Track? = null)
 
     // Keep picker order for newly added items without moving existing ones.
@@ -730,8 +810,10 @@ internal class ListeningModel(private val app: Application) {
         if (!allowLibraryEdit()) return@withLock ImportAttempt(LocalImportOutcome.StorageBlocked)
         val locator = uri.toString()
         if (!validLocalAudioReference(locator)) return@withLock ImportAttempt(LocalImportOutcome.Failed)
-        val index = tracks.indexOfFirst { it.source == LocalAudioSource.Direct(locator) }
+        val index = tracks.indexOfFirst { (it.source as? LocalAudioSource.Direct)?.uri == locator }
         val prior = tracks.getOrNull(index)
+        // Do not downgrade a saved video or turn audio-picker re-selection into autoplay.
+        if (prior?.isLocalVideo == true) return@withLock ImportAttempt(LocalImportOutcome.Failed)
         if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
             return@withLock ImportAttempt(LocalImportOutcome.Capacity)
         }
@@ -1206,6 +1288,49 @@ internal class ListeningModel(private val app: Application) {
     }
 
     // Edits, manual skips and natural completion consult the current queue snapshot.
+    fun canPlaceUpcoming(track: Track): Boolean = queue?.canPlaceUpcoming(track.id) == true
+
+    fun placeUpcoming(track: Track, placement: QueuePlacement) {
+        val snapshot = queue ?: return
+        if (!inForeground || localVideo != null || !allowLibraryEdit() ||
+            !snapshot.canPlaceUpcoming(track.id) || trackFor(track.id) != track) return
+        val window = access.window
+        scope.launch {
+            // A tree child uses the root's persisted grant. Permission alone does not
+            // prove that the document still exists. Never prepare a decoder to check it.
+            val readable = withContext(Dispatchers.IO) {
+                runCatching {
+                    validLocalAudioReference(track.uri.toString()) &&
+                        (!track.retained || resolver.persistedUriPermissions.any {
+                            it.isReadPermission && it.uri.toString() == track.readGrant
+                        }) && resolver.openAssetFileDescriptor(track.uri, "r")?.use { true } == true
+                }.getOrDefault(false)
+            }
+            if (!inForeground || access.window != window || localVideo != null) return@launch
+            // Do not apply a delayed picker action to a new playhead, source or order.
+            if (queue !== snapshot || trackFor(track.id) != track) {
+                notice = R.string.queue_changed
+                return@launch
+            }
+            if (!readable) {
+                notice = R.string.error_read
+                return@launch
+            }
+            val edited = snapshot.placeUpcoming(track.id, placement, parkedCheckpointIds, MAX_LOCAL_TRACKS)
+            when {
+                edited == null -> notice = R.string.queue_full
+                edited === snapshot -> notice = R.string.queue_same
+                else -> {
+                    queue = edited
+                    // A now-readable restored entry must not reappear after a later removal.
+                    parkedCheckpointIds = parkedCheckpointIds - track.id
+                    captureCheckpoint(audio.state.value, force = true)
+                    notice = R.string.queue_updated
+                }
+            }
+        }
+    }
+
     fun moveUpcoming(track: Track, direction: Int) {
         if (inForeground) {
             queue = queue?.moveUpcoming(track.id, direction)
@@ -1273,7 +1398,8 @@ internal class ListeningModel(private val app: Application) {
         resumePendingGeneration = if (restore != null) request else null
         sleepTimer = SleepTimerReducer.retarget(sleepTimer, request)
         advanceEnabled = true
-        audio.open(track.uri, track.title, deliberateStart = deliberateStart, generation = request, checkpoint = restore) {
+        audio.open(track.uri, track.title, deliberateStart = deliberateStart, generation = request,
+            checkpoint = restore, savedVideo = track.isLocalVideo) {
             // The audio worker posts only natural completions. Recheck the session and
             // user intent on main: a skip, pause, seek or backgrounding may have won.
             val event = interaction

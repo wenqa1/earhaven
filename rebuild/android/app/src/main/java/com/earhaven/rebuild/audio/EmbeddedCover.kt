@@ -125,7 +125,7 @@ private suspend fun <T> readGrantedMetadata(
  * A read budget limits metadata scanning before embeddedPicture creates its byte array. Random
  * access still allows an MP4 tag at the end of a long track. Respect a provider's subfile range.
  */
-private class BoundedMetadataSource(
+internal class BoundedMetadataSource(
     private val asset: AssetFileDescriptor,
     private val signal: CancellationSignal,
     limit: Int,

@@ -127,6 +127,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
         }
     }
     val pickVideo = rememberLocalVideoPicker(model)
+    val addVideo = rememberSavedVideoPicker(model)
     val toggle = model::toggle
 
     ListeningTheme(model.palette, model.style, model.glass) {
@@ -240,6 +241,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                         DropdownMenu(expanded = importOptions, onDismissRequest = { importOptions = false }) {
                                             DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose_files)) },
                                                 onClick = { importOptions = false; pick() })
+                                            DropdownMenuItem(text = { Text(stringResource(R.string.video_add)) },
+                                                enabled = !model.checkingVideo && model.importProgress == null &&
+                                                    model.libraryNotice == null && !model.folderCommitting,
+                                                onClick = { importOptions = false; addVideo() })
                                             DropdownMenuItem(text = { Text(stringResource(R.string.video_open)) },
                                                 onClick = { importOptions = false; pickVideo() })
                                             DropdownMenuItem(text = { Text(stringResource(R.string.folder_choose)) },
@@ -249,6 +254,9 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     }
                                 }
                             }
+                        }
+                        if (section == Section.Library && model.checkingVideo) {
+                            item("checking-video") { Hint(stringResource(R.string.video_checking)) }
                         }
                         if (section != Section.Settings) model.importProgress?.let { progress ->
                             item("import-progress") {
@@ -361,6 +369,9 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     },
                                     favorite = model.isFavorite(track),
                                     onFavorite = { model.toggleFavorite(track) },
+                                    place = if (section == Section.Library && model.canPlaceUpcoming(track)) {
+                                        { position -> model.placeUpcoming(track, position) }
+                                    } else null,
                                     editTags = if (section == Section.Library && track.retained) ({ tagTrack = track }) else null,
                                     remove = if (section == Section.Library && !favorites) ({ removal = track }) else null,
                                 )
@@ -392,7 +403,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             AlertDialog(
                 onDismissRequest = { removal = null },
                 title = { Text(stringResource(R.string.remove_title)) },
-                text = { Text(stringResource(R.string.remove_hint)) },
+                text = { Text(stringResource(if (track.isLocalVideo) R.string.video_remove_hint else R.string.remove_hint)) },
                 confirmButton = {
                     TextButton(onClick = { model.remove(track); removal = null }) {
                         Text(stringResource(R.string.remove_confirm))
@@ -653,6 +664,7 @@ internal fun FavoriteButton(
 private fun TrackRow(
     track: Track, selected: Boolean, playing: Boolean, tags: LocalTrackTags?, play: () -> Unit,
     favorite: Boolean, onFavorite: () -> Unit, remove: (() -> Unit)?, editTags: (() -> Unit)?,
+    place: ((QueuePlacement) -> Unit)?,
 ) {
     val title = audioDisplayTitle(track.title, tags)
     val largeText = LocalDensity.current.fontScale >= 1.5f
@@ -679,8 +691,8 @@ private fun TrackRow(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (credits == null || !track.retained) {
-                        Hint(stringResource(if (track.retained) R.string.local_audio else R.string.temporary))
+                    if (credits == null || !track.retained || track.isLocalVideo) {
+                        Hint(stringResource(track.sourceLabel))
                     }
                 }
             }
@@ -691,9 +703,31 @@ private fun TrackRow(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (remove != null) {
-                IconButton(onClick = remove) {
-                    Icon(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove))
+            if (place != null || remove != null) {
+                var expanded by remember(track.id, place != null, remove != null) { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.queue_track_actions, title))
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        if (place != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.queue_add_next)) },
+                                onClick = { expanded = false; place(QueuePlacement.Next) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.queue_add_end)) },
+                                onClick = { expanded = false; place(QueuePlacement.End) },
+                            )
+                        }
+                        if (remove != null) {
+                            if (place != null) HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.remove)) },
+                                onClick = { expanded = false; remove() },
+                            )
+                        }
+                    }
                 }
             }
         }

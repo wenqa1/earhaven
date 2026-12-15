@@ -24,6 +24,9 @@ import com.earhaven.rebuild.SleepPlaybackGate
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import com.earhaven.rebuild.SavedPictureRoute
+import com.earhaven.rebuild.SavedVideoPolicy
+import com.earhaven.rebuild.inspectSavedVideo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,11 +96,12 @@ class AudioController internal constructor(
     internal fun open(
         uri: Uri, label: String, deliberateStart: Boolean = false,
         generation: Long = 0, checkpoint: LocalPlaybackCheckpoint? = null,
+        savedVideo: Boolean = false,
         onCompleted: (() -> Unit)? = null,
     ) {
         if (closed.get()) return
         val token = if (deliberateStart) sleepGate.tokenForDeliberateStart() else null
-        val restoredOutputs = if (checkpoint != null) headphoneOutputs() else emptySet()
+        val restoredOutputs = if (checkpoint != null || savedVideo) headphoneOutputs() else emptySet()
         val signal = CancellationSignal()
         source.getAndSet(signal)?.cancel()
         // Publish before a service can observe an old error/paused state during a retry.
@@ -109,7 +113,7 @@ class AudioController internal constructor(
             output.value = AudioState(title = label, preparing = true, generation = generation)
             try {
                 require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank())
-                val next = Session(label, signal, generation, checkpoint, restoredOutputs, onCompleted)
+                val next = Session(label, signal, generation, checkpoint, restoredOutputs, savedVideo, onCompleted)
                 session = next
                 next.prepare(uri)
             } catch (_: Exception) {
@@ -173,6 +177,23 @@ class AudioController internal constructor(
         }
     }
 
+    /** No open(), seek(), focus acquisition or playback intent when toggling the picture. */
+    internal fun showSavedPicture(generation: Long, target: Surface) = command {
+        attachPicture(generation, target)
+    }
+
+    internal fun hideSavedPicture(target: Surface, afterDetach: () -> Unit) {
+        val queued = worker.post {
+            try {
+                // Even a cancelled session may still own this surface until release() runs.
+                session?.detachPicture(target)
+            } finally {
+                afterDetach()
+            }
+        }
+        if (!queued) afterDetach()
+    }
+
     private fun command(action: Session.() -> Unit) {
         if (!closed.get()) worker.post { session?.handle(action) }
     }
@@ -197,6 +218,7 @@ class AudioController internal constructor(
         private val generation: Long,
         private val checkpoint: LocalPlaybackCheckpoint?,
         private val restoredOutputs: Set<Int>,
+        private val savedVideo: Boolean,
         private val onCompleted: (() -> Unit)?,
     ) {
         // A new video surface is not a play request, even after rotation.
@@ -207,6 +229,23 @@ class AudioController internal constructor(
         private var awaitingRestore = false
         private var firstStart = true
         private var pictureRatio: Float? = null
+        private val route = SavedPictureRoute<Surface>(generation)
+
+        fun attachPicture(request: Long, target: Surface) {
+            if (!savedVideo || !plan.ready || resumeRejected || awaitingRestore || !target.isValid) return
+            if (route.attach(request, target)) player.setSurface(target)
+        }
+
+        fun detachPicture(target: Surface) {
+            if (!route.detach(target)) return
+            try {
+                player.setSurface(null)
+            } catch (_: Exception) {
+                // A broken decoder must release its target before the UI recycles it.
+                if (closed.get() || signal.isCanceled) release() else fail(label, generation)
+            }
+        }
+
         private var resumeRejected = false
         private val restoreTimeout = Runnable { handle { if (awaitingRestore) rejectResume() } }
 
@@ -258,10 +297,10 @@ class AudioController internal constructor(
         }
 
         fun prepare(uri: Uri) {
-            if (picture != null) {
+            if (picture != null || savedVideo) {
                 check(LocalVideoPolicy.accepts(app.contentResolver.getType(uri)))
                 signal.throwIfCanceled()
-                player.setSurface(picture)
+                if (picture != null) player.setSurface(picture)
             }
             player.setAudioAttributes(attributes)
             player.setOnErrorListener { _, _, _ ->
@@ -272,6 +311,14 @@ class AudioController internal constructor(
                 handle {
                     val duration = player.duration.toLong()
                     plan.prepared(duration)
+                    if (savedVideo) {
+                        // A player prepared without a picture can report zero video dimensions.
+                        // The aspect comes from the same descriptor inspected before preparation.
+                        val streams = checkNotNull(player.trackInfo)
+                        check(duration > 0L && pictureRatio != null &&
+                            streams.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO } &&
+                            streams.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO })
+                    }
                     if (picture != null) {
                         val tracks = checkNotNull(player.trackInfo)
                         pictureRatio = checkNotNull(LocalVideoPolicy.aspect(
@@ -337,6 +384,7 @@ class AudioController internal constructor(
             // Use a descriptor only: never fall back to treating the URI as a path or URL.
             checkNotNull(app.contentResolver.openAssetFileDescriptor(uri, "r", signal)).use { file ->
                 signal.throwIfCanceled()
+                if (savedVideo) pictureRatio = inspectSavedVideo(file, signal)
                 if (file.declaredLength < 0) {
                     player.setDataSource(file.fileDescriptor)
                 } else {
@@ -365,6 +413,17 @@ class AudioController internal constructor(
                 if (takeFocus()) {
                     if (!sleepGate.permitsAudio()) {
                         pauseForSleep()
+                        return
+                    }
+                    // A saved movie can spend time in the provider and two metadata readers.
+                    // Do not begin on the speaker if the route was lost during that work.
+                    if (firstStart && savedVideo && checkpoint == null &&
+                        !SavedVideoPolicy.allowsFirstPlay(restoredOutputs, headphoneOutputs())
+                    ) {
+                        abandonFocus()
+                        plan.pause()
+                        firstStart = false // a subsequent explicit Play may use the new route
+                        publish()
                         return
                     }
                     if (firstStart && restoredOutputs.isNotEmpty() && headphoneOutputs().none { it in restoredOutputs }) {

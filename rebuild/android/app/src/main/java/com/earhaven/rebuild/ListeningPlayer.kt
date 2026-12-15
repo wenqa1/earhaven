@@ -180,6 +180,15 @@ internal fun NowPlaying(
     val glass = lerp(Color(0xFF080C17), model.palette.seed, .16f)
         .copy(alpha = if (model.glass.enabled) .18f + .36f * finish.opacity else 1f)
     val rim = BorderStroke(1.dp, Color.White.copy(alpha = .10f + .36f * finish.edge))
+    // Never restore visible video after rotation, navigation or switching tracks.
+    var watching by remember(track.id, state.generation) { mutableStateOf(false) }
+    val picture = state.pictureRatio?.takeIf {
+        track.isLocalVideo && !state.preparing && !state.error && !state.resumeRejected &&
+            model.localVideo == null && model.audio.state.value.generation == state.generation
+    }
+    if (picture != null && watching) {
+        SavedVideoDialog(model, track, state, picture, toggle) { watching = false }
+    }
     var showingLyrics by rememberSaveable { mutableStateOf(false) }
     if (showingLyrics) {
         LocalLyricsDialog(model = model, track = track, actualPositionMs = state.confirmedPositionMs, close = { showingLyrics = false })
@@ -221,6 +230,13 @@ internal fun NowPlaying(
                             tint = Color.White,
                             title = model.displayTitle(track),
                         )
+                    }
+                    if (picture != null) {
+                        TextButton(onClick = { watching = true },
+                            modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)
+                                .background(glass, CircleShape).border(rim, CircleShape)) {
+                            Text(stringResource(R.string.video_watch), color = Color.White)
+                        }
                     }
                     if (state.error || state.resumeRejected) {
                         Text(
@@ -476,7 +492,7 @@ private fun TrackHeading(track: Track, tags: LocalTrackTags?) {
         Text(it, Modifier.padding(top = 5.dp), color = Color.White.copy(alpha = .90f),
             style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    val source = stringResource(if (track.retained) R.string.local_audio else R.string.temporary)
+    val source = stringResource(track.sourceLabel)
     Text(
         if (format == null) source else "$source  ·  $format", Modifier.padding(top = 5.dp),
         color = Color.White.copy(alpha = .80f), style = MaterialTheme.typography.bodyLarge,
@@ -546,7 +562,7 @@ private fun GlassIcon(
 }
 
 @Composable
-private fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
+internal fun SeekBar(track: Track, state: AudioState, seek: (Long) -> Unit) {
     val duration = state.durationMs
     var drag by remember(track.id, duration) { mutableStateOf<Float?>(null) }
     val current = drag?.let { (it * duration).toLong() } ?: state.positionMs

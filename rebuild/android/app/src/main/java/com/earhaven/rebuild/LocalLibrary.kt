@@ -36,8 +36,11 @@ internal value class LocalTreeLeaseId private constructor(val value: String) {
 /** This is the exact user-selected SAF root, not a document, title or filesystem path. */
 internal data class LocalTreeLease(val id: LocalTreeLeaseId, val readGrantUri: String, val mayRelease: Boolean)
 
+// A pre-existing read grant may belong to another feature. Never release an adopted grant.
+internal enum class VideoReadGrant { Acquired, Adopted }
+
 internal sealed interface LocalAudioSource {
-    data class Direct(val uri: String) : LocalAudioSource
+    data class Direct(val uri: String, val video: VideoReadGrant? = null) : LocalAudioSource
     data class TreeChild(val leaseId: LocalTreeLeaseId, val documentId: String) : LocalAudioSource
 }
 
@@ -71,7 +74,7 @@ internal data class LocalLibrarySnapshot(
         val dependentTrees = retained.mapNotNull { (it.source as? LocalAudioSource.TreeChild)?.leaseId }.toSet()
         val next = copy(tracks = retained, favorites = favorites - id, trees = trees.filter { it.id in dependentTrees })
         val allowedRelease = when (val source = removed.source) {
-            is LocalAudioSource.Direct -> !validLocalTreeGrant(source.uri) &&
+            is LocalAudioSource.Direct -> source.video != VideoReadGrant.Adopted && !validLocalTreeGrant(source.uri) &&
                 trees.none { it.readGrantUri == source.uri && !it.mayRelease }
             is LocalAudioSource.TreeChild -> trees.any { it.id == source.leaseId && it.mayRelease }
         }
@@ -104,7 +107,8 @@ internal class LocalLibraryStore(
 ) {
     private var blocked = false
     private var loaded = false
-    private var v2 = false
+    // Reading or editing an audio-only v1/v2 catalog never upgrades it to v3.
+    private var versionFloor = 1
 
     fun read(): LocalLibrarySnapshot? = runCatching {
         check(!blocked)
@@ -135,18 +139,23 @@ internal class LocalLibraryStore(
         check(!blocked)
         if (!loaded) check(read() != null)
         validate(snapshot)
-        val writeV2 = v2 || snapshot.trees.isNotEmpty()
+        val version = maxOf(versionFloor, when {
+            snapshot.tracks.any { (it.source as? LocalAudioSource.Direct)?.video != null } -> 3
+            snapshot.trees.isNotEmpty() -> 2
+            else -> 1
+        })
+        val structured = version >= 2
         val rows = JSONArray()
         snapshot.tracks.forEach { track ->
             val row = JSONObject().put("id", track.id.value).put("title", track.title)
-            if (writeV2) row.put("source", encodeSource(track.source))
+            if (structured) row.put("source", encodeSource(track.source))
             else row.put("uri", checkNotNull(track.directUri))
             rows.put(row)
         }
         val favorites = JSONArray()
         snapshot.favorites.forEach { favorites.put(it.value) }
-        val root = JSONObject().put("version", if (writeV2) 2 else 1).put("tracks", rows).put("favorites", favorites)
-        if (writeV2) {
+        val root = JSONObject().put("version", version).put("tracks", rows).put("favorites", favorites)
+        if (structured) {
             val trees = JSONArray()
             snapshot.trees.forEach {
                 trees.put(JSONObject().put("id", it.id.value).put("readGrantUri", it.readGrantUri).put("mayRelease", it.mayRelease))
@@ -157,12 +166,17 @@ internal class LocalLibraryStore(
         require(encoded.length <= MAX_LOCAL_CATALOG_BYTES && encoded.encodeToByteArray().size <= MAX_LOCAL_CATALOG_BYTES)
         val committed = runCatching { preferences.edit().putString(LOCAL_LIBRARY_KEY, encoded).commit() }.getOrDefault(false)
         // An ambiguous disk result never lets this process change the catalog or release a grant.
-        if (committed) v2 = writeV2 else blocked = true
+        if (committed) versionFloor = version else blocked = true
         committed
     }.getOrDefault(false)
 
     private fun encodeSource(source: LocalAudioSource): JSONObject = when (source) {
-        is LocalAudioSource.Direct -> JSONObject().put("kind", "direct").put("uri", source.uri)
+        is LocalAudioSource.Direct -> if (source.video == null) {
+            JSONObject().put("kind", "direct").put("uri", source.uri)
+        } else {
+            JSONObject().put("kind", "mp4").put("uri", source.uri)
+                .put("mayRelease", source.video == VideoReadGrant.Acquired)
+        }
         is LocalAudioSource.TreeChild -> JSONObject().put("kind", "treeChild")
             .put("leaseId", source.leaseId.value).put("documentId", source.documentId)
     }
@@ -170,21 +184,21 @@ internal class LocalLibraryStore(
     private fun decode(encoded: String): LocalLibrarySnapshot {
         require(encoded.length <= MAX_LOCAL_CATALOG_BYTES && encoded.encodeToByteArray().size <= MAX_LOCAL_CATALOG_BYTES)
         val root = parse(encoded) as JSONObject
-        val version = root.get("version")
-        require(version == 1 || version == 2)
-        val opensV2 = version == 2
-        if (opensV2) root.requireKeys("version", "tracks", "favorites", "trees")
+        val version = root.get("version") as Int
+        require(version in 1..3)
+        val structured = version >= 2
+        if (structured) root.requireKeys("version", "tracks", "favorites", "trees")
         else root.requireKeys("version", "tracks", "favorites")
         val tracks = root.getJSONArray("tracks")
         val favorites = root.getJSONArray("favorites")
-        val trees = if (opensV2) root.getJSONArray("trees") else JSONArray()
+        val trees = if (structured) root.getJSONArray("trees") else JSONArray()
         require(tracks.length() <= MAX_LOCAL_TRACKS && favorites.length() <= MAX_LOCAL_TRACKS && trees.length() <= MAX_LOCAL_TRACKS)
         val snapshot = LocalLibrarySnapshot(
             tracks = List(tracks.length()) { index ->
                 val row = tracks.getJSONObject(index)
-                if (opensV2) {
+                if (structured) {
                     row.requireKeys("id", "title", "source")
-                    LocalTrackReference(parseId(row.string("id")), decodeSource(row.getJSONObject("source")), row.string("title"))
+                    LocalTrackReference(parseId(row.string("id")), decodeSource(row.getJSONObject("source"), version), row.string("title"))
                 } else {
                     row.requireKeys("id", "title", "uri")
                     LocalTrackReference(parseId(row.string("id")), row.string("uri"), row.string("title"))
@@ -199,11 +213,17 @@ internal class LocalLibraryStore(
         )
         require(snapshot.favorites.size == favorites.length())
         validate(snapshot)
-        v2 = opensV2
+        versionFloor = version
         return snapshot
     }
 
-    private fun decodeSource(row: JSONObject): LocalAudioSource = when (row.string("kind")) {
+    private fun decodeSource(row: JSONObject, version: Int): LocalAudioSource = when (row.string("kind")) {
+        "mp4" -> {
+            require(version == 3)
+            row.requireKeys("kind", "uri", "mayRelease")
+            val grant = if (row.get("mayRelease") as Boolean) VideoReadGrant.Acquired else VideoReadGrant.Adopted
+            LocalAudioSource.Direct(row.string("uri"), grant)
+        }
         "direct" -> { row.requireKeys("kind", "uri"); LocalAudioSource.Direct(row.string("uri")) }
         "treeChild" -> {
             row.requireKeys("kind", "leaseId", "documentId")
@@ -215,7 +235,10 @@ internal class LocalLibraryStore(
     private fun validate(snapshot: LocalLibrarySnapshot) {
         require(snapshot.tracks.size <= MAX_LOCAL_TRACKS && snapshot.trees.size <= MAX_LOCAL_TRACKS)
         val ids = snapshot.tracks.mapTo(mutableSetOf()) { it.id }
-        val sources = snapshot.tracks.mapTo(mutableSetOf()) { it.source }
+        // Ownership and media type must never manufacture a second identity for one URI.
+        val sources = snapshot.tracks.mapTo(mutableSetOf()) { track ->
+            (track.source as? LocalAudioSource.Direct)?.copy(video = null) ?: track.source
+        }
         require(ids.size == snapshot.tracks.size && sources.size == snapshot.tracks.size)
         require(ids.containsAll(snapshot.favorites))
         val leaseIds = snapshot.trees.mapTo(mutableSetOf()) { it.id }
@@ -225,7 +248,10 @@ internal class LocalLibraryStore(
         snapshot.tracks.forEach { track ->
             require(track.title.isNotBlank())
             when (val source = track.source) {
-                is LocalAudioSource.Direct -> require(validLocalAudioReference(source.uri))
+                is LocalAudioSource.Direct -> {
+                    require(validLocalAudioReference(source.uri))
+                    if (source.video != null) require(!validLocalTreeGrant(source.uri))
+                }
                 is LocalAudioSource.TreeChild -> {
                     require(validOpaqueDocumentId(source.documentId))
                     used += source.leaseId
