@@ -1,0 +1,66 @@
+name: EarHaven iOS EQ player callback proof (iOS 18.5 simulator)
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  eq-player:
+    # Disposable simulator only, with a separate explicit Play handshake for the synthetic WAV.
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-eq-player-18]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the GitHub-hosted Intel Xcode 16.4 and iOS 18.5 SDK
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          sw_vers -productVersion
+          printf 'Runner image version: %s\n' "${ImageVersion:-unknown}"
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\n' "$xcode_version"
+          IFS= read -r xcode_line <<< "$xcode_version"
+          test "$xcode_line" = 'Xcode 16.4'
+          sdk_version="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          printf 'Simulator SDK: %s\n' "$sdk_version"
+          test "$sdk_version" = '18.5'
+      - name: Verify a real AVPlayerItem pre-effects tap on a private stereo fixture
+        id: eq
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/earhaven-ios-eq-player-18-5"
+          if [[ -e "$out" || -L "$out" ]]; then
+            printf '%s\n' 'Refusing to reuse an old evidence directory.' >&2
+            exit 1
+          fi
+          publish_stage() {
+            if [[ -f "$out/stage.txt" && ! -L "$out/stage.txt" ]]; then
+              printf 'have_stage=true\n' >> "$GITHUB_OUTPUT"
+            fi
+          }
+          trap publish_stage EXIT
+          python3 -B rebuild/ci/test_ios_eq_player_smoke.py
+          python3 -B rebuild/ci/ios_eq_player_smoke.py "$out"
+      - name: Save iOS 18.5 EQ scalar status only
+        if: ${{ !cancelled() && steps.eq.outputs.have_stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-eq-player-ios-18-5-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/earhaven-ios-eq-player-18-5/stage.txt
+          if-no-files-found: warn
+          retention-days: 2
