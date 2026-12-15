@@ -21,8 +21,10 @@ BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
-def appearance_frame(raw):
+def appearance_frame(raw, *, dimensions=(540, 1200)):
     """Decode the bounded RGB/RGBA PNG returned by Android screencap -p."""
+    if dimensions not in ((540, 1200), (540, 1440), (420, 1200)):
+        raise RuntimeError("Unsupported native capture size")
     if not raw.startswith(PNG) or len(raw) > 6 * 1024 * 1024:
         raise RuntimeError("Appearance capture did not return a bounded native PNG")
     width, height, channels, offset = 0, 0, 0, len(PNG)
@@ -41,10 +43,10 @@ def appearance_frame(raw):
             if offset != len(PNG) or size != 13:
                 raise RuntimeError("Appearance PNG header is malformed")
             width, height, depth, color, compression, filter_kind, interlace = struct.unpack(">IIBBBBB", chunk)
-            if (width, height) != (540, 1200) or depth != 8 or color not in (2, 6) or any(
+            if (width, height) != dimensions or depth != 8 or color not in (2, 6) or any(
                 (compression, filter_kind, interlace)
             ):
-                raise RuntimeError("Appearance capture is not the expected native 540x1200 RGB/RGBA PNG")
+                raise RuntimeError("Appearance capture is not the expected native RGB/RGBA PNG")
             channels = 4 if color == 6 else 3
         elif kind == b"IDAT":
             image.extend(chunk)
@@ -173,9 +175,15 @@ def main(serial, apk, out):
     def sh(*args):
         return adb("shell", *args)
 
-    if adb("emu", "avd", "name").decode().splitlines()[0].strip() != "eh-adaptive":
-        raise SystemExit("Refusing emulator other than eh-adaptive")
-    if b"package:" in sh("pm", "list", "packages", APP):
+    api29 = os.environ.get("EARHAVEN_ANDROID_API29_LOCALE_PROOF") == "true"
+    expected_avd = "eh-locales-api29" if api29 else "eh-adaptive"
+    if adb("emu", "avd", "name").decode().splitlines()[0].strip() != expected_avd:
+        raise SystemExit("Refusing unexpected AVD")
+    if api29:
+        from android_api29_locale_smoke import check_target, prove_locales
+        check_target(serial, sh)
+    packages = sh("pm", "list", "packages", APP).strip()
+    if b"package:" in packages or (api29 and packages):
         raise SystemExit("Refusing non-clean installation")
 
     def layout(width, height, scale):
@@ -737,6 +745,12 @@ def main(serial, apk, out):
         sh("input", "keyevent", "82")
         sh("settings", "put", "system", "accelerometer_rotation", "0")
         sh("settings", "put", "system", "user_rotation", "0")
+        if api29:
+            stage = "api29-locales-standalone"
+            prove_locales(out, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+                          find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
+                          appearance_frame=appearance_frame)
+            return
         if os.environ.get("EARHAVEN_ANDROID_APP_VOLUME_PROOF") == "true":
             stage = "app-volume-standalone"
             from android_app_volume_smoke import app_volume_proof

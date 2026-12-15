@@ -1,0 +1,113 @@
+name: EarHaven Android 10 local language persistence
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  api29-locales:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[android-api29-locales]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 37
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+      - name: Require a disposable hosted runner and exact Android 10 image
+        id: target
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/earhaven-locales-api29"
+          mkdir "$out"
+          echo 'have_stage=true' >> "$GITHUB_OUTPUT"
+          blocked() { printf 'BLOCKED: %s\n' "$1" | tee "$out/api29-status.txt"; exit 1; }
+          test "$RUNNER_ENVIRONMENT" = github-hosted || blocked "not a hosted runner"
+          test -c /dev/kvm || blocked "KVM unavailable"
+          sudo chown "$(id -u):$(id -g)" /dev/kvm || blocked "KVM access unavailable"
+          image='system-images;android-29;google_apis;x86_64'
+          sdkmanager --list --include_obsolete > "$RUNNER_TEMP/api29-catalog.txt" || blocked "SDK catalog unavailable"
+          awk -F'|' -v target="$image" '{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); if ($1==target) found=1} END{exit !found}' \
+            "$RUNNER_TEMP/api29-catalog.txt" || blocked "exact Android 29 Google APIs x86_64 image unavailable"
+          sdkmanager --install emulator "$image" || blocked "exact Android 29 image could not be installed"
+          export PATH="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator:$PATH"
+          emulator -accel-check || blocked "KVM acceleration unavailable"
+          echo 'build-debug-apk' > "$out/api29-status.txt"
+      - name: Verify the host checks and build the disposable debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s rebuild/qa -p test_android_api29_locale.py
+          (cd rebuild/android && bash ./gradlew --no-daemon --no-parallel --max-workers=2 --console=plain :app:assembleDebug)
+          apk=rebuild/android/app/build/outputs/apk/debug/app-debug.apk
+          python3 -B rebuild/ci/check_background.py android "$apk"
+          test "$(apkanalyzer manifest min-sdk "$apk")" = 29
+      - name: Cold reopen all six choices and System on one clean API 29 emulator
+        id: proof
+        timeout-minutes: 16
+        env:
+          EARHAVEN_ANDROID_API29_LOCALE_PROOF: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/earhaven-locales-api29"
+          echo 'prepare-dedicated-device' > "$out/api29-status.txt"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/eh-locales-api29-avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_AVD_HOME"
+          export PATH="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator:$PATH"
+          mkdir "$ANDROID_AVD_HOME"
+          avdmanager create avd -n eh-locales-api29 -k 'system-images;android-29;google_apis;x86_64' <<< no
+          devices="$(adb devices)"
+          if grep -q '^emulator-5558[[:space:]]' <<< "$devices"; then
+            echo 'BLOCKED: API 29 serial already in use' > "$out/api29-status.txt"; exit 1
+          fi
+          emulator -avd eh-locales-api29 -port 5558 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
+            -accel on -gpu software > "$RUNNER_TEMP/eh-api29-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          echo 'boot-dedicated-device' > "$out/api29-status.txt"
+          timeout 180 adb -s emulator-5558 wait-for-device
+          for tries in {1..90}; do
+            kill -0 "$pid"
+            [ "$(adb -s emulator-5558 shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          test "$(adb -s emulator-5558 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          echo 'check-clean-runtime-and-install' > "$out/api29-status.txt"
+          python3 -B rebuild/ci/android_adaptive_smoke.py emulator-5558 rebuild/android/app/build/outputs/apk/debug/app-debug.apk "$out"
+          grep -q '^pass: API 29 ' "$out/api29-status.txt"
+          test -s "$out/verified/api29-locales.json"
+          for name in cold-{zh-Hans,zh-Hant,en-GB,en-US,ja,ko,system} large-{system,en-GB}; do
+            test -s "$out/verified/$name.png"
+          done
+      - name: Save only status (including blocked prerequisites)
+        if: ${{ !cancelled() && steps.target.outputs.have_stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-api29-locale-status-${{ github.sha }}
+          path: ${{ runner.temp }}/earhaven-locales-api29/api29-status.txt
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save only checked empty-app screenshots and observations
+        if: ${{ success() && steps.proof.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-api29-locales-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/earhaven-locales-api29/verified/api29-locales.json
+            ${{ runner.temp }}/earhaven-locales-api29/verified/cold-*.png
+            ${{ runner.temp }}/earhaven-locales-api29/verified/large-*.png
+          if-no-files-found: error
+          retention-days: 2
