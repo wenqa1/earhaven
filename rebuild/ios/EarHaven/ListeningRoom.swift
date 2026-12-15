@@ -1671,6 +1671,7 @@ private struct ImmersivePlayer: View {
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2) // Keep serif ink inside the visible title frame.
                 .accessibilityLabel(Text(verbatim: title))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("player.immersiveTitle")

@@ -1,6 +1,7 @@
 """Independent editorial preview on the existing clean, offline API 35 adaptive AVD."""
 import hashlib
 import json
+import os
 import shlex
 import tempfile
 import time
@@ -166,6 +167,10 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
     (out / "editorial-visual-observations.json").write_text(json.dumps(observations, indent=2) + "\n", encoding="utf-8")
     (out / "editorial-screenshots.sha256").write_text("".join(
         f"{sha}  {name}.png\n" for name, sha in observations["samples"].items()), encoding="ascii")
+    if os.environ.get("EARHAVEN_ANDROID_EDITORIAL_WATCH") == "true":
+        from android_editorial_watch import prove_watch
+        prove_watch(out, adb=adb, sh=sh, wait=wait, click=click, capture=capture, find=find, box=box,
+                    choose=choose, resumed_package=resumed_package, appearance_frame=appearance_frame, folder=folder)
     stage("pass")
     (out / "EDITORIAL-PASS.txt").write_text(
         "Native idle content-backed Listen and actual paused immersive player; original PNG pair and WAV bytes verified.\n",
