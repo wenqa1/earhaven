@@ -69,10 +69,14 @@
 | [0d9b6bd · iPhone 模拟器](https://github.com/wenqa1/earhaven/actions/runs/49565602929/job/152616836678) | iOS 18.5 制品 `16895180479`：新版设置和 0% 音量编辑器原图，脚本核验 1% 端点、取消、应用、重启保存及系统音量未变。没有发起播放。 | 有声端到端播放、真机触控或最低系统交互。 |
 | [68f6301 · Android API 35](https://github.com/wenqa1/earhaven/actions/runs/49568671934/job/152627849740) | 制品 `16893593167`：实际导入后等提示消失再拍，复核首页、显式播放、暂停及原始片段。Android 和 iOS 标准构建均过。 | 其他尺寸和外观组合的完整视觉验收。 |
 | [68f6301 · iPad 模拟器](https://github.com/wenqa1/earhaven/actions/runs/49568671934/job/152627850287) | 制品 `16895029981`：2064×2752 简中双栏，当前项和下一首可见；同一浅色胶囊区域的选中字对比从旧图约 1.29:1 变为新图 8.48:1。无内嵌封面时使用新的夜景。 | 狭窄窗口、多任务、VoiceOver 或所有配色。 |
+| [8f12326 · Android 10](https://github.com/wenqa1/earhaven/actions/runs/49572479854/job/152641469439) | API 29 洁净模拟器验证六种语言与跟随系统，冷启动后保留选择；英国英语和跟随系统另测 2 倍字体。制品 `16897805051` 记录判定，`16897800111` 含九张原图。 | 其他语言的 2 倍字体组合、实声、TalkBack 或真机。 |
+| [ae70d66 · Android 未签名 Release](https://github.com/wenqa1/earhaven/actions/runs/49574611892/job/152649110981) | 制品 `16898016333` 核对 APK 为 0.1.0 (1)、最低 API 29、目标 API 37，生产包不可调试、无签名标记。包 SHA-256：`29da07fc57065633b2a027184d1988047e7ebd8d3a42100543cdafad2a7883bf`。 | 安装、真机运行、签名、商店或许可验收。 |
+| [ae70d66 · iOS 未签名 Release 与媒体隐私](https://github.com/wenqa1/earhaven/actions/runs/49574611383/job/152649110628) | Debug/Release 模拟器包均为最低 16.0；制品 `16898104225` 记录模拟器媒体元数据在播放、暂停、暂停切曲及继续播放后仍通过隐私检查。 | iOS 16.0 真机运行、签名归档、播放听感、蓝牙或实际锁屏展示。 |
+| [dd6d3be · Android 持久视频](https://github.com/wenqa1/earhaven/actions/runs/49579680265/job/152667309670) | 复核制品 `16902030604`：通过系统选择器入库，重开后保留收藏；从仅听切到画面、再切回，时钟连续且青橙画面按时间变化；暂停切换停在 23 秒，原音频停在 12 秒、下一首不变，无音轨样本被拒且原始文件摘要未变。 | 设备重启、撤销授权、后台、实际听感或物理设备；此处新视频测试图使用合成色块，不作 UI 交付。 |
 
 - iPhone 首页/播放器不能沿用旧版外观证据。[0d9 的 OCR 诊断](https://github.com/wenqa1/earhaven/actions/runs/49565603123/job/152616838121)记录了长标题最后一行边缘，诊断原图不算通过；`8f12326`增加真实内边距，不降低 OCR、对比度和触控判定。
 - [Android 10 的 0d9 记录](https://github.com/wenqa1/earhaven/actions/runs/49565603046/job/152616837007)跑到了大字分支，在设置 2 倍字号后发现系统语言存储变化；没有完整的通过制品。`8f12326`只在洁净测试机安装应用前让系统稳定字号配置，不改语言偏好，安装后仍严格比较语言存储。
-- [0fb70b8 的未签名 Android Release](https://github.com/wenqa1/earhaven/actions/runs/49551507782/job/152566742505)仅是重做前的打包预检；后续应用源文件变更，旧 APK 摘要不覆盖当前界面。iOS Debug 的部署目标读数也不能代替当前未签名 Release 包或实际的 iOS 16.0 设备。下一候选要分别看两平台的具体预检结论。
+- [0fb70b8 的未签名 Android Release](https://github.com/wenqa1/earhaven/actions/runs/49551507782/job/152566742505)仅是重做前的打包预检；后续应用源文件变更，旧 APK 摘要不覆盖当前界面。iOS Debug 的部署目标读数也不能代替当前未签名 Release 包或实际的 iOS 16.0 设备。后续候选应核对是否与上表所验收提交的生产源文件一致，并重跑受影响的打包检查。
 
 ## 复测起点：只用自制样本
 

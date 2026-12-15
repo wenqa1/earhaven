@@ -54,21 +54,44 @@ class IOSVideoBaselineTests(unittest.TestCase):
             self.assertEqual((device, output), (PINNED, self.output))
             self.events.append("clean")
 
-        def prove(scratch, output, *, existing_phone):
+        hashes = {"staged": "digest"}
+
+        def prepare(scratch, output):
+            self.assertEqual((scratch, output), (self.work, self.output))
+            self.events.append("fixtures")
+            return hashes
+
+        def prove(scratch, output, *, hashes, existing_phone):
             self.assertEqual((scratch, output, existing_phone), (self.work, self.output, PINNED))
+            self.assertEqual(hashes, {"staged": "digest"})
             self.events.append("prove")
 
-        with patch.object(locale, "available_phones", return_value=phones), \
+        with patch.object(video, "prepare_fixtures", side_effect=prepare), \
+                patch.object(locale, "available_phones", return_value=phones), \
                 patch.object(locale.subprocess, "run", side_effect=start), \
                 patch.object(video, "require_clean_baseline_app", side_effect=clean), \
                 patch.object(video, "prove", side_effect=prove), \
                 patch.object(video, "shutdown", side_effect=lambda device: self.events.append(device) or True):
             video.run(self.work, self.output, ios_18_baseline=True)
-        self.assertEqual(self.events, ["boot", "clean", "prove", PINNED])
+        self.assertEqual(self.events, ["fixtures", "boot", "clean", "prove", PINNED])
+
+    def test_fixture_failure_does_not_touch_simulator_or_build(self):
+        for stage in ("make_video_fixtures", "check_inputs"):
+            with self.subTest(stage=stage), patch.object(video, "boot_phone") as boot, \
+                    patch.object(video, "prove") as prove, patch.object(video, "shutdown") as shutdown, \
+                    patch.object(video, "make_video_fixtures", return_value={}), \
+                    patch.object(video, stage, side_effect=RuntimeError("bad synthetic fixture")), \
+                    self.assertRaisesRegex(RuntimeError, "bad synthetic fixture"):
+                video.run(self.work, self.output, ios_18_baseline=True)
+            boot.assert_not_called()
+            prove.assert_not_called()
+            shutdown.assert_not_called()
+            self.assertEqual((self.output / "stage.txt").read_text(), "verify-synthetic-inputs\n")
 
     def test_newer_available_phone_does_not_fallback(self):
         phones = {PLATFORM + "26-2": [record(NEWER)], PLATFORM + "18-5": [record(PINNED, state="Booted")]}
-        with patch.object(locale, "available_phones", return_value=phones), \
+        with patch.object(video, "prepare_fixtures"), \
+                patch.object(locale, "available_phones", return_value=phones), \
                 patch.object(locale.subprocess, "run") as boot, patch.object(video, "prove") as prove, \
                 self.assertRaisesRegex(RuntimeError, "missing shutdown"):
             video.run(self.work, self.output, ios_18_baseline=True)
@@ -77,7 +100,7 @@ class IOSVideoBaselineTests(unittest.TestCase):
         self.assertEqual((self.output / "stage.txt").read_text(), "fail-no-idle-ios-18-5-phone\n")
 
     def test_dirty_phone_is_not_built_or_modified(self):
-        with patch.object(video, "boot_phone", return_value=PINNED) as boot, \
+        with patch.object(video, "prepare_fixtures"), patch.object(video, "boot_phone", return_value=PINNED) as boot, \
                 patch.object(locale, "sim", side_effect=RuntimeError("not empty")), \
                 patch.object(video, "shutdown", return_value=True) as shutdown, \
                 patch.object(video, "prove") as prove, self.assertRaisesRegex(RuntimeError, "not empty"):
@@ -88,17 +111,20 @@ class IOSVideoBaselineTests(unittest.TestCase):
         self.assertEqual((self.output / "stage.txt").read_text(), "fail-ios-18-5-clean-preflight\n")
 
     def test_capture_error_survives_unconfirmed_shutdown(self):
-        with patch.object(video, "boot_phone", return_value=PINNED), \
+        with patch.object(video, "prepare_fixtures"), patch.object(video, "boot_phone", return_value=PINNED), \
                 patch.object(video, "require_clean_baseline_app"), patch.object(video, "shutdown", return_value=False), \
                 patch.object(video, "prove", side_effect=RuntimeError("visible frame did not match marker")), \
                 self.assertRaisesRegex(RuntimeError, "visible frame did not match marker"):
             video.run(self.work, self.output, ios_18_baseline=True)
 
     def test_existing_default_receives_no_preselected_device(self):
-        with patch.object(video, "prove") as prove, patch.object(video, "boot_phone") as preflight:
+        hashes = {"staged": "digest"}
+        with patch.object(video, "prepare_fixtures", return_value=hashes) as prepare, \
+                patch.object(video, "prove") as prove, patch.object(video, "boot_phone") as preflight:
             video.run(self.work, self.output)
         preflight.assert_not_called()
-        prove.assert_called_once_with(self.work, self.output)
+        prepare.assert_called_once_with(self.work, self.output)
+        prove.assert_called_once_with(self.work, self.output, hashes=hashes)
 
     def test_video_container_guards_remain_active_on_pinned_device(self):
         # Keep the real staging, source/copy verification and cleanup; substitute only
@@ -148,12 +174,13 @@ class IOSVideoBaselineTests(unittest.TestCase):
                         patch.object(video, "instrument"), patch.object(video.subprocess, "run") as build, \
                         patch.object(video, "phone") as create, patch.object(video, "sim", side_effect=sim), \
                         patch.object(video, "observe", side_effect=observe):
+                    hashes = video.prepare_fixtures(scratch, self.output)
                     if message is None:
-                        video.prove(scratch, self.output, existing_phone=PINNED)
+                        video.prove(scratch, self.output, hashes=hashes, existing_phone=PINNED)
                         self.assertIn("pass: iOS 18.5 baseline", (self.output / "stage.txt").read_text())
                     else:
                         with self.assertRaisesRegex(RuntimeError, message):
-                            video.prove(scratch, self.output, existing_phone=PINNED)
+                            video.prove(scratch, self.output, hashes=hashes, existing_phone=PINNED)
                     create.assert_not_called()
                     check.assert_called_once_with(scratch)
                     build.assert_called_once()

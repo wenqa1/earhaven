@@ -107,7 +107,7 @@ extension Playback {
 """)
 
 
-def show_build_diagnostics(log):
+def show_build_diagnostics(log, tool):
     """Stream the whole local log; output only bounded, sanitized diagnostics and tail."""
     error = re.compile(r"(?:^|[\s:])(?:fatal\s+)?error:\s", re.I)
     note = re.compile(r"(?:^|[\s:])note:\s", re.I)
@@ -148,14 +148,52 @@ def show_build_diagnostics(log):
                 last.append(current)
             elif current and number - current[0] <= 8 and len(current[1]) < 3 and note.search(line):
                 current[1].append(display)
-    print(f"xcodebuild: found {count} compiler error line(s); first/last groups follow.", flush=True)
+    print(f"{tool}: found {count} compiler error line(s); first/last groups follow.", flush=True)
     groups = dict(first + list(last))
     for number, lines in sorted(groups.items()):
         for line in lines:
-            print(f"xcodebuild diagnostic L{number}: {line}", flush=True)
-    print("xcodebuild: short sanitized tail follows.", flush=True)
+            print(f"{tool} diagnostic L{number}: {line}", flush=True)
+    print(f"{tool}: short sanitized tail follows.", flush=True)
     for number, line in tail:
-        print(f"xcodebuild tail L{number}: {line}", flush=True)
+        print(f"{tool} tail L{number}: {line}", flush=True)
+
+
+def run_build_command(cmd, cwd, log, out, stage, tool, timeout):
+    mark(out, stage)
+    try:
+        with log.open("wb") as stream:
+            try:
+                proc = subprocess.Popen(cmd, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError:
+                mark(out, "fail-" + stage + "-start")
+                raise
+            try:
+                code = proc.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                mark(out, "fail-" + stage + "-timeout-or-interrupted")
+                stop_build_group(proc)
+                raise
+            if code:
+                mark(out, "fail-" + stage + "-exit")
+                stop_build_group(proc)
+                raise subprocess.CalledProcessError(code, cmd)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        if log.is_file():
+            show_build_diagnostics(log, tool)
+        raise
+
+
+def build_vision(work, out):
+    # This executable uses the runner's Vision framework, not the Simulator.
+    # Finish its independent host-only check before booting an iPhone.
+    vision = work / "editorial-vision"
+    cmd = ["xcrun", "--sdk", "macosx", "swiftc", "-Onone",
+           HERE / "ios_editorial_visual_ocr.swift", "-o", vision]
+    run_build_command(cmd, work, work / "swiftc-vision.log", out, "build-offline-vision-check", "host swiftc", 75)
+    if not (vision.is_file() and not vision.is_symlink() and os.access(vision, os.X_OK)):
+        mark(out, "fail-offline-vision-output")
+        raise RuntimeError("host Vision helper executable missing after build")
+    return vision
 
 
 def build(work, out):
@@ -163,36 +201,14 @@ def build(work, out):
     mark(out, "instrument-editorial-debug")
     shutil.copytree(HERE.parent / "ios", project)
     instrument(project / "EarHaven")
-    vision = work / "editorial-vision"
-    mark(out, "build-offline-vision-check")
-    subprocess.run(["xcrun", "swiftc", "-O", HERE / "ios_editorial_visual_ocr.swift", "-o", vision],
-                   check=True, timeout=75)
     cmd = ["xcodebuild", "-hideShellScriptEnvironment", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
            "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator", "-jobs", "2",
            "-derivedDataPath", str(derived), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"]
-    log = work / "xcodebuild.log"
-    mark(out, "build-editorial-after-clean-simulator")
-    try:
-        with log.open("wb") as stream:
-            proc = subprocess.Popen(cmd, cwd=project, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
-            try:
-                code = proc.wait(timeout=540)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                mark(out, "fail-editorial-build-timeout-or-interrupted")
-                stop_build_group(proc)
-                raise
-            if code:
-                mark(out, "fail-editorial-build-exit")
-                stop_build_group(proc)
-                raise subprocess.CalledProcessError(code, cmd)
-    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
-        if log.is_file():
-            show_build_diagnostics(log)
-        raise
+    run_build_command(cmd, project, work / "xcodebuild.log", out,
+                      "build-editorial-after-clean-simulator", "xcodebuild", 540)
     app = derived / "Build/Products/Debug-iphonesimulator/EarHaven.app"
     require(app.is_dir(), "editorial simulator app missing after Xcode completed")
-    return app, vision
-
+    return app
 
 def bounded(path, limit):
     if path.is_symlink():
@@ -439,6 +455,7 @@ def read_editorial_container(device, out):
 
 
 def run(work, out):
+    vision = build_vision(work, out)
     device = boot_phone(out, exact_runtime=BASELINE_RUNTIME)
     installed = False
     try:
@@ -447,7 +464,7 @@ def run(work, out):
         # app-list query is phase two after bootstatus; no fixed sleep or
         # substitute app data is used to infer Simulator readiness.
         require_clean_home_app(device, out)
-        app, vision = build(work, out)
+        app = build(work, out)
         install_home_app(device, app, out, legacy=True)
         installed = True
         data = read_editorial_container(device, out)

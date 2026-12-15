@@ -192,15 +192,7 @@ def preflight_ios_18_phone(output):
             print("Simulator shutdown could not be confirmed after baseline capture.", flush=True)
 
 
-def run(scratch, output, *, ios_18_baseline=False):
-    if ios_18_baseline:
-        with preflight_ios_18_phone(output) as device:
-            prove(scratch, output, existing_phone=device)
-    else:
-        prove(scratch, output)
-
-
-def prove(scratch, output, *, existing_phone=None):
+def prepare_fixtures(scratch, output):
     (output / "stage.txt").write_text("verify-synthetic-inputs\n", encoding="utf-8")
     sys.path.insert(0, str(HERE.parent / "qa"))
     from make_fixtures import tone
@@ -209,6 +201,21 @@ def prove(scratch, output, *, existing_phone=None):
     wav = scratch / "QA-Audio.wav"
     tone(wav, 330, 12)
     hashes[wav.name] = hashlib.sha256(wav.read_bytes()).hexdigest()
+    return hashes
+
+
+def run(scratch, output, *, ios_18_baseline=False):
+    # Complete CPU-heavy generation and verification before booting any simulator.
+    hashes = prepare_fixtures(scratch, output)
+    if ios_18_baseline:
+        print("Synthetic inputs verified; starting the iOS 18.5 clean preflight.", flush=True)
+        with preflight_ios_18_phone(output) as device:
+            prove(scratch, output, hashes=hashes, existing_phone=device)
+    else:
+        prove(scratch, output, hashes=hashes)
+
+
+def prove(scratch, output, *, hashes, existing_phone=None):
     (output / "stage.txt").write_text("verify-instrumented-build\n", encoding="utf-8")
     project = scratch / "ios"
     shutil.copytree(HERE.parent / "ios", project)
