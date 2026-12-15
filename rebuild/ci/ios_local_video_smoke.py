@@ -146,7 +146,7 @@ def screen_matches(png, expected, label, *, read_rgb=None):
             and count(12, 148, 0.52, 0.94, bright) > 48)
 
 
-def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=None):
+def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=None, capture_stage=None):
     marker = data / "tmp" / "qa-stage"
     for label, expected in SHOTS + [("pass", None)]:
         (output / "stage.txt").write_text("awaiting-" + label + "\n", encoding="utf-8")
@@ -165,6 +165,9 @@ def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=N
             raise RuntimeError("native stage timeout")
         if label == "pass":
             return
+        if capture_stage is not None:
+            capture_stage(device, data, output, scratch, label, expected)
+            continue
         (output / "stage.txt").write_text("capture-" + label + "\n", encoding="utf-8")
         png = scratch / (label + ".png")
         for _ in range(4):

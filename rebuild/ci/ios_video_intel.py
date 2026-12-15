@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 import ios_local_video_smoke as video
 
@@ -171,6 +172,94 @@ def diagnose_pixels(temp):
     write_report(info, report)
 
 
+def capture_with_deadline(device, data, output, scratch, label, expected, *, read_rgb, on_rejected_audio):
+    """Observe one already-present Intel marker; never spend its Swift ACK window twice."""
+    deadline = time.monotonic() + 26.0
+    video.mark(output, "capture-" + label)
+    marker = data / "tmp" / "qa-stage"
+
+    def fail(reason):
+        video.mark(output, f"fail-screenshot-{reason}-{label}")
+        raise RuntimeError(f"native {label} screenshot {reason}") from None
+
+    def budget(limit):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            fail("deadline")
+        return min(limit, remaining)
+
+    def current():
+        budget(26.0)
+        try:
+            stage = checked_file(marker, 64)
+        except (OSError, RuntimeError):
+            fail("marker")
+        if stage != label.encode("ascii"):
+            fail("marker")
+        budget(26.0)
+
+    def sample_bytes(png):
+        try:
+            raw = checked_file(png, CAPTURES[label + ".png"])
+        except (OSError, RuntimeError):
+            fail("invalid-png")
+        if not (raw.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR") and
+                raw.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+            fail("invalid-png")
+        return raw
+
+    for attempt in range(1, 5):
+        time.sleep(budget(.45))
+        current()
+        png = scratch / f"{label}-read-{attempt}.png"
+        if png.exists() or png.is_symlink():
+            fail("stale")
+        limit = budget(20.0)
+        try:
+            video.sim("io", device, "screenshot", png, timeout=limit)
+        except (OSError, subprocess.SubprocessError):
+            fail("read")
+        current()
+        raw = sample_bytes(png)
+        limit = budget(8.0)
+        try:
+            # Read only; the unmodified pixel oracle sees the genuine screenshot.
+            accepted = video.screen_matches(png, expected, label,
+                                            read_rgb=lambda source: read_rgb(source, timeout=limit))
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            fail("decode")
+        current()
+        if not accepted:
+            continue
+        if sample_bytes(png) != raw:
+            fail("changed-png")
+
+        final = output / (label + ".png")
+        created = False
+        try:
+            with final.open("xb") as image:
+                created = True
+                image.write(raw)
+            current()
+            (data / "tmp" / ("qa-ack-" + label)).touch(exist_ok=False)
+        except (OSError, RuntimeError) as error:
+            if created:
+                final.unlink(missing_ok=True)
+            if isinstance(error, OSError):
+                fail("ack")
+            raise
+        return
+
+    # As before, only four shape/color rejections can produce this diagnostic.
+    video.mark(output, "fail-frame-" + label)
+    if label == "audio":
+        try:
+            on_rejected_audio(png)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print("Could not preserve the rejected audio diagnostic: " + type(error).__name__, flush=True)
+    raise RuntimeError("visible frame did not match marker")
+
+
 def intel_capture(temp):
     out = temp / "eh-ios-video-intel-candidate"
     out.mkdir(exist_ok=False)
@@ -196,17 +285,18 @@ def intel_capture(temp):
         subprocess.run([str(reader), "--self-test"], check=True, timeout=8)
         last_rgb = b""
 
-        def read_rgb(png):
+        def read_rgb(png, *, timeout):
             nonlocal last_rgb
-            last_rgb = subprocess.check_output([str(reader), str(png)], timeout=8)
+            last_rgb = subprocess.check_output([str(reader), str(png)], timeout=timeout)
             return last_rgb
 
         def on_rejected_audio(png):
             preserve_rejected_audio(temp, png, last_rgb, fixture)
 
+        capture_stage = partial(capture_with_deadline, read_rgb=read_rgb, on_rejected_audio=on_rejected_audio)
         with video.preflight_ios_18_phone(out) as device:
             video.prove(scratch, out, hashes=hashes, existing_phone=device, intel_build=True,
-                        capture_observer=partial(video.observe, read_rgb=read_rgb, on_rejected_audio=on_rejected_audio))
+                        capture_observer=partial(video.observe, capture_stage=capture_stage))
     video.require((out / "stage.txt").read_text(encoding="utf-8").startswith("pass: iOS 18.5 baseline; "),
                   "native simulator stage never completed")
     publish_digest(seal(out, "native-intel-ios18-samples", CAPTURES, fixture))

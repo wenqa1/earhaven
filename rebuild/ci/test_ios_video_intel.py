@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -157,6 +158,159 @@ class IntelProofTests(unittest.TestCase):
         self.assertEqual(result["disposition"], "failed-not-preview")
         self.assertFalse((self.root / "eh-ios-video-intel-verified").exists())
 
+
+
+class BoundedScreenshotTests(unittest.TestCase):
+    PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDRmock\x00\x00\x00\x00IEND\xaeB\x60\x82"
+
+    def setUp(self):
+        stage = tempfile.TemporaryDirectory()
+        self.addCleanup(stage.cleanup)
+        self.root = Path(stage.name)
+        self.out, self.data, self.scratch = [self.root / part for part in ("out", "app", "scratch")]
+        self.out.mkdir()
+        self.scratch.mkdir()
+        self.marker = self.data / "tmp" / "qa-stage"
+        self.marker.parent.mkdir(parents=True)
+        self.marker.write_text("cyan", encoding="ascii")
+        self.clock, self.calls, self.reads, self.rejected = 0.0, [], [], []
+
+    def elapsed(self, seconds):
+        self.clock += seconds
+
+    def sim(self, action, device, command, path, *, timeout):
+        self.assertEqual((action, device, command), ("io", "pinned-device", "screenshot"))
+        self.assertFalse(path.exists())
+        self.calls.append((path, timeout))
+        path.write_bytes(self.PNG)
+
+    def read_rgb(self, path, *, timeout):
+        self.assertIn(path, [p for p, _ in self.calls])
+        self.reads.append(timeout)
+        return b"native rgb unit-test placeholder"
+
+    def capture(self, *, label="cyan", read=None, screenshot=None, accept=True):
+        def check(png, expected, actual_label, *, read_rgb):
+            self.assertEqual(actual_label, label)
+            self.assertEqual(expected, split.video.CYAN if label == "cyan" else None)
+            read_rgb(png)
+            return accept
+
+        with patch.object(split.time, "monotonic", side_effect=lambda: self.clock), \
+                patch.object(split.time, "sleep", side_effect=self.elapsed), \
+                patch.object(split.video, "sim", side_effect=screenshot or self.sim), \
+                patch.object(split.video, "screen_matches", side_effect=check):
+            split.capture_with_deadline("pinned-device", self.data, self.out, self.scratch, label,
+                                        split.video.CYAN if label == "cyan" else None,
+                                        read_rgb=read or self.read_rgb, on_rejected_audio=self.rejected.append)
+
+    def rejected_with(self, stage, **kwargs):
+        with self.assertRaises(RuntimeError):
+            self.capture(**kwargs)
+        self.assertEqual((self.out / "stage.txt").read_text(), stage + "\n")
+        self.assertFalse((self.out / "cyan.png").exists())
+        self.assertFalse((self.data / "tmp" / "qa-ack-cyan").exists())
+
+    def test_budget_covers_slow_read_decode_copy_and_ack(self):
+        def screenshot(*args, **kwargs):
+            self.sim(*args, **kwargs)
+            self.elapsed(19.0)
+
+        def read(path, *, timeout):
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 26 - self.clock)
+            self.elapsed(timeout - .1)
+            return self.read_rgb(path, timeout=timeout)
+
+        self.capture(screenshot=screenshot, read=read)
+        self.assertEqual([timeout for _, timeout in self.calls], [20.0])
+        self.assertAlmostEqual(self.reads[0], 6.55)
+        self.assertLess(self.clock, 26)
+        self.assertEqual((self.out / "cyan.png").read_bytes(), self.PNG)
+        self.assertTrue((self.data / "tmp" / "qa-ack-cyan").is_file())
+
+    def test_timed_out_read_is_terminal_even_with_partial_png(self):
+        def timeout(*args, **kwargs):
+            self.sim(*args, **kwargs)
+            args[3].write_bytes(self.PNG[:16])
+            raise subprocess.TimeoutExpired("mock simctl", kwargs["timeout"])
+
+        self.rejected_with("fail-screenshot-read-cyan", screenshot=timeout)
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.reads)
+
+    def test_marker_must_match_before_any_capture_and_before_ack(self):
+        self.marker.write_text("restored", encoding="ascii")
+        self.rejected_with("fail-screenshot-marker-cyan")
+        self.assertFalse(self.calls)
+        self.marker.write_text("cyan", encoding="ascii")
+
+        def change_marker(path, *, timeout):
+            self.marker.write_text("fail-audio-control", encoding="ascii")
+            return self.read_rgb(path, timeout=timeout)
+
+        self.rejected_with("fail-screenshot-marker-cyan", read=change_marker)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_expiry_after_true_pixel_check_never_acknowledges(self):
+        def expire(path, *, timeout):
+            value = self.read_rgb(path, timeout=timeout)
+            self.elapsed(26)
+            return value
+
+        self.rejected_with("fail-screenshot-deadline-cyan", read=expire)
+
+    def test_expiry_during_candidate_copy_removes_unacknowledged_output(self):
+        actual_open = Path.open
+        target = self.out / "cyan.png"
+
+        def slow_open(path, *args, **kwargs):
+            stream = actual_open(path, *args, **kwargs)
+            if path == target:
+                self.elapsed(26)
+            return stream
+
+        with patch.object(Path, "open", slow_open):
+            self.rejected_with("fail-screenshot-deadline-cyan")
+
+    def test_changed_marker_during_candidate_copy_removes_output(self):
+        actual_open = Path.open
+        target = self.out / "cyan.png"
+
+        def racing_open(path, *args, **kwargs):
+            stream = actual_open(path, *args, **kwargs)
+            if path == target:
+                self.marker.write_text("orange", encoding="ascii")
+            return stream
+
+        with patch.object(Path, "open", racing_open):
+            self.rejected_with("fail-screenshot-marker-cyan")
+
+    def test_missing_invalid_and_stale_png_never_get_read_as_good(self):
+        def absent(*args, **kwargs):
+            pass
+
+        self.rejected_with("fail-screenshot-invalid-png-cyan", screenshot=absent)
+
+        def invalid(*args, **kwargs):
+            self.sim(*args, **kwargs)
+            args[3].write_bytes(self.PNG[:-2])
+
+        self.rejected_with("fail-screenshot-invalid-png-cyan", screenshot=invalid)
+        self.assertFalse(self.reads)
+        (self.scratch / "cyan-read-1.png").write_bytes(self.PNG)
+        self.rejected_with("fail-screenshot-stale-cyan")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_audio_four_pixel_mismatches_retain_only_last_failed_original(self):
+        self.marker.write_text("audio", encoding="ascii")
+        with self.assertRaisesRegex(RuntimeError, "visible frame did not match marker"):
+            self.capture(label="audio", accept=False)
+        self.assertEqual([p.name for p, _ in self.calls], [f"audio-read-{i}.png" for i in range(1, 5)])
+        self.assertEqual(self.rejected, [self.calls[-1][0]])
+        self.assertEqual((self.out / "stage.txt").read_text(), "fail-frame-audio\n")
+        self.assertFalse((self.out / "audio.png").exists())
+        self.assertFalse((self.data / "tmp" / "qa-ack-audio").exists())
 
 
 if __name__ == "__main__":
