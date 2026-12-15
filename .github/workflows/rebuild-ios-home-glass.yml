@@ -1,0 +1,45 @@
+name: EarHaven iOS home glass
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  homepage:
+    if: ${{ contains(github.event.head_commit.message, '[ios-home-glass]') != contains(github.event.head_commit.message, '[ios-home-glass-18]') }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios-home-glass-18]') && 'macos-15' || 'macos-26-intel' }}
+    timeout-minutes: 23
+    env:
+      EARHAVEN_HOME_GLASS_MODE: ${{ contains(github.event.head_commit.message, '[ios-home-glass-18]') && 'material' || 'native' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native simulator home, glass default and off
+        shell: bash
+        timeout-minutes: 21
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if [[ "$EARHAVEN_HOME_GLASS_MODE" == material ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            test "$(uname -m)" = arm64
+            test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 18.5
+          else
+            [[ "$(xcrun --sdk iphonesimulator --show-sdk-version)" == 26.* ]]
+          fi
+          xcodebuild -version
+          python3 -B rebuild/ci/ios_home_glass_smoke.py "$RUNNER_TEMP/earhaven-ios-home-glass" "$EARHAVEN_HOME_GLASS_MODE"
+      - name: Save home glass evidence, never an app binary
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-home-glass-${{ env.EARHAVEN_HOME_GLASS_MODE }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/earhaven-ios-home-glass/stage.txt
+            ${{ runner.temp }}/earhaven-ios-home-glass/*.png
+          if-no-files-found: ignore
+          retention-days: 2

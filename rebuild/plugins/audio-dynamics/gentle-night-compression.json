@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioDynamics",
+  "id": "audiodynamics.samples.gentle-night-compression",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "夜间轻压缩",
+    "zh-Hant": "夜間輕壓縮",
+    "en-US": "Gentle Night Compression",
+    "en-GB": "Gentle Night Compression",
+    "ja": "夜のやさしい圧縮",
+    "ko": "야간 부드러운 압축"
+  },
+  "dynamics": {
+    "mode": "nightCompression",
+    "thresholdDbfsTenths": -180,
+    "ratioMilli": 1800,
+    "attackMs": 18,
+    "releaseMs": 240
+  }
+}

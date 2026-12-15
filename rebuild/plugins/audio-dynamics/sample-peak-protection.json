@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioDynamics",
+  "id": "audiodynamics.samples.sample-peak-protection",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "采样峰值保护",
+    "zh-Hant": "取樣峰值防護",
+    "en-US": "Sample Peak Protection",
+    "en-GB": "Sample Peak Protection",
+    "ja": "サンプルピーク保護",
+    "ko": "샘플 피크 보호"
+  },
+  "dynamics": {
+    "mode": "samplePeakProtection",
+    "ceilingDbfsTenths": -15,
+    "releaseMs": 130
+  }
+}

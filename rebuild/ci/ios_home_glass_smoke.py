@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""A synchronized native simulator pair from the real Listen view, not UI taps."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
+                              require_clean_app, require_clean_baseline_app, shutdown, sim)
+from ios_player_layout_smoke import WIDTH, has_content, thumbnail
+
+HERE = Path(__file__).resolve().parent
+FIXTURE = "夜灯来信.wav"
+SHOTS = ("01-home-glass-default", "02-home-glass-off")
+FAILURES = {"fail-runtime", "fail-dirty", "fail-listen", "fail-library", "fail-now-playing",
+            "fail-return-listen", "fail-settings", "fail-default", "fail-persist", "fail-dismiss",
+            "fail-quiet", "fail-ack", "fail-interrupted"}
+
+
+def instrument(folder):
+    """Touch only a scratch Debug copy; reject drift in exact production anchors."""
+    def edit(name, changes, appendix=""):
+        path = folder / name
+        source = path.read_text(encoding="utf-8")
+        for anchor, replacement in changes:
+            require(source.count(anchor) == 1, "home glass proof anchor drift: " + name)
+            source = source.replace(anchor, replacement, 1)
+        path.write_text(source + appendix, encoding="utf-8")
+
+    def observe(anchor, lines):
+        line = anchor.rsplit("\n", 1)[-1]
+        indent = line[:len(line) - len(line.lstrip())]
+        return (anchor + "\n" + indent + "#if DEBUG && targetEnvironment(simulator)\n" +
+                "\n".join(indent + line for line in lines.splitlines()) +
+                "\n" + indent + "#endif")
+
+    root = "    var body: some View {\n        presentedContent\n    }"
+    tabs = "        .modifier(HomeGlassTabSurface())"
+    settings = '                            .accessibilityLabel("settings.title")'
+    play = '''                        Button { start(track, in: visible) } label: {
+                            Label("action.play", systemImage: "play.fill")
+                        }
+                        .buttonStyle(HomeGlassButtonStyle(.primary))'''
+    show_all = '''                Button("action.showAll") { showAll() }
+                    .buttonStyle(HomeGlassButtonStyle())'''
+    edit("ListeningRoom.swift", [
+        (root, '''    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        presentedContent.task { await qaHomeGlass() }
+        #else
+        presentedContent
+        #endif
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func qaHomeGlass() async {
+        await HomeGlassProbe.run(
+            quiet: { !playback.loading && playback.current == nil && !playback.playing &&
+                playback.tracks.count == 1 && playback.tracks.first?.lastPathComponent == "夜灯来信.wav" },
+            openSettings: { showingAppearance = true }, showAll: showAll,
+            select: { selection in
+                switch selection {
+                case .listen: page = .listen
+                case .library: page = .library
+                case .playing: page = .playing
+                }
+            }
+        )
+    }
+    #endif
+'''),
+        (tabs, observe(tabs, '''.task(id: page == target) { @MainActor in
+    guard HomeGlassProbe.enabled, page == target else { return }
+    switch target {
+    case .listen: HomeGlassProbe.rendered = .listen
+    case .library: HomeGlassProbe.rendered = .library
+    case .playing: HomeGlassProbe.rendered = .playing
+    }
+}''')),
+        (settings, observe(settings, '''.onAppear { if target == .listen { HomeGlassProbe.note(.settings, visible: true) } }
+.onDisappear { if target == .listen { HomeGlassProbe.note(.settings, visible: false) } }''')),
+        (play, observe(play,
+                                     '''.onAppear { HomeGlassProbe.note(.play, visible: true) }
+.onDisappear { HomeGlassProbe.note(.play, visible: false) }''')),
+        (show_all, observe(show_all,
+                                             '''.onAppear { HomeGlassProbe.note(.showAll, visible: true) }
+.onDisappear { HomeGlassProbe.note(.showAll, visible: false) }''')),
+    ], "\n" + (HERE / "ios_home_glass_probe.swift").read_text(encoding="utf-8"))
+
+    loaded = '''        .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            let directory = FileManager.default.temporaryDirectory'''
+    end = '''        }
+    }
+
+    private var '''
+    appearance = (folder / "Appearance.swift").read_text(encoding="utf-8")
+    require(appearance.count('Toggle("settings.glass", isOn: glass.$enabled)') == 1 and
+            appearance.count('Button("action.done") { dismiss() }') == 1,
+            "home glass Toggle/Done anchors drifted")
+    begin = appearance.find(loaded)
+    rest = appearance[begin:] if begin >= 0 else ""
+    index = rest.find(end)
+    require(index > 0, "home glass appearance mount anchor drifted")
+    unmount = rest[:index] + """        }
+        #if DEBUG && targetEnvironment(simulator)
+        .onDisappear {
+            guard HomeGlassProbe.enabled else { return }
+            HomeGlassProbe.toggle = nil
+            HomeGlassProbe.closeSettings = nil
+        }
+        #endif
+    }
+
+    private var """
+    edit("Appearance.swift", [(rest[:index] + end, unmount.replace(loaded,
+         loaded.replace("            let directory",
+         """            if HomeGlassProbe.enabled {
+                HomeGlassProbe.toggle = glass.$enabled
+                HomeGlassProbe.closeSettings = { dismiss() }
+            }
+            let directory"""), 1))])
+
+    native_button = '            .overlay { rim(in: shape) }'
+    fallback = '        .overlay { rim(in: shape) }\n    }\n\n    private func rim'
+    native_bar = "            content\n        } else {"
+    old_bar = "                .toolbarBackground(.visible, for: .tabBar)"
+    edit("HomeGlassControls.swift", [
+        (native_button + "\n        } else {", observe(native_button, '''.task { @MainActor in
+    if HomeGlassProbe.enabled { HomeGlassProbe.buttons[emphasis] = .native }
+}''') + "\n        } else {"),
+        (fallback, observe("        .overlay { rim(in: shape) }", '''.task(id: usesGlass) { @MainActor in
+    if HomeGlassProbe.enabled { HomeGlassProbe.buttons[emphasis] = usesGlass ? .material : .opaque }
+}''') + "\n    }\n\n    private func rim"),
+        (native_bar, observe("            content", '''.task { @MainActor in
+    if HomeGlassProbe.enabled { HomeGlassProbe.bar = .native }
+}''') + "\n        } else {"),
+        (old_bar, observe(old_bar, '''.task(id: translucent) { @MainActor in
+    if HomeGlassProbe.enabled { HomeGlassProbe.bar = translucent ? .material : .opaque }
+}''')),
+    ])
+
+
+def changed_body(a, b):
+    # Ignore clock, Dynamic Island and home indicator. The real branch and
+    # mounted quick actions are the assertions; this just rejects stale images.
+    start, end = 17 * WIDTH, 143 * WIDTH
+    return sum(abs(x - y) >= 8 for x, y in zip(a[start:end], b[start:end])) >= 25
+
+
+def read_signal(path):
+    if path.is_symlink() or not path.is_file():
+        return ""
+    with path.open("rb") as source:
+        return source.read(65).decode("ascii")
+
+
+def observe(device, temporary, out, work, mode):
+    stage = temporary / "qa-home-glass-stage"
+    before = None
+    deadline = time.monotonic() + 170
+    for label in (*SHOTS, "pass"):
+        mark(out, "waiting-" + label)
+        while time.monotonic() < deadline:
+            value = read_signal(stage)
+            if value.startswith("fail-"):
+                require(value in FAILURES, "invalid native home glass failure marker")
+                mark(out, value)
+                raise RuntimeError("native home glass check: " + value)
+            if value == label:
+                break
+            time.sleep(0.25)
+        else:
+            mark(out, "fail-wait-" + label)
+            raise RuntimeError("missing fresh home glass stage: " + label)
+        if label == "pass":
+            break
+        path = work / (label + ".png")
+        sim("io", device, "screenshot", path, timeout=28)
+        pixels = thumbnail(path)
+        if not has_content(pixels) or (before is not None and not changed_body(before, pixels)):
+            mark(out, "fail-visible-" + label)
+            raise RuntimeError("home glass frame is blank or stale")
+        before = pixels
+        (temporary / ("qa-home-glass-ack-" + label)).touch(exist_ok=False)
+
+    runtime = read_signal(temporary / "qa-home-glass-runtime")
+    require((mode == "native" and re.fullmatch(r"26\.\d+(?:\.\d+)?", runtime)) or
+            (mode == "material" and runtime == "18.5"), "unexpected simulator runtime receipt")
+    return runtime
+
+
+def run(work, out, mode):
+    project, build = work / "ios", work / "derived"
+    exact_runtime = BASELINE_RUNTIME if mode == "material" else None
+    device = boot_phone(out, exact_runtime=exact_runtime)
+    installed = False
+    try:
+        mark(out, "clean-simulator")
+        if exact_runtime:
+            require_clean_baseline_app(device, out)
+        else:
+            require_clean_app(device, timeout=45)
+        mark(out, "build-instrumented-debug-app")
+        shutil.copytree(HERE.parent / "ios", project)
+        instrument(project / "EarHaven")
+        subprocess.run(["xcodebuild", "-quiet", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
+                        "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+                        "-derivedDataPath", str(build), "CODE_SIGNING_ALLOWED=NO", "build"],
+                       cwd=project, check=True, timeout=420)
+        mark(out, "install-simulator-app")
+        sim("install", device, build / "Build/Products/Debug-iphonesimulator/EarHaven.app", timeout=45)
+        installed = True
+        data = Path(sim("get_app_container", device, BUNDLE, "data", timeout=25))
+        require(data.is_absolute() and (data / "tmp").is_dir(), "missing disposable app container")
+        temporary = data / "tmp"
+        library = data / "Library/Application Support/Audio"
+        library.mkdir(parents=True, exist_ok=False)
+        sys.path.insert(0, str(HERE.parent / "qa"))
+        from make_fixtures import tone
+        source = work / FIXTURE
+        tone(source, 330, 8)
+        expected_hash = hashlib.sha256(source.read_bytes()).digest()
+        shutil.copyfile(source, library / FIXTURE)
+        for name in ("qa-home-glass-stage", "qa-home-glass-runtime",
+                     *("qa-home-glass-ack-" + shot for shot in SHOTS)):
+            path = temporary / name
+            require(not path.exists() and not path.is_symlink(), "stale home glass probe signal")
+        (temporary / "qa-home-glass-opt-in").touch(exist_ok=False)
+        sim("ui", device, "appearance", "light", timeout=25)
+        sim("ui", device, "content_size", "large", timeout=25)
+        sim("status_bar", device, "override", "--time", "9:41", "--dataNetwork", "wifi", timeout=25)
+
+        mark(out, "launch-home-glass-probe")
+        try:
+            sim("launch", device, BUNDLE, "--qa-home-glass", "--qa-home-glass-" + mode,
+                "-AppleLanguages", '("zh-Hans")', "-AppleLocale", "zh_CN", timeout=75)
+        except subprocess.TimeoutExpired:
+            # Never launch a second app process; require a marker from this launch.
+            value = read_signal(temporary / "qa-home-glass-stage")
+            if value not in {"started", SHOTS[0], *FAILURES}:
+                mark(out, "fail-launch-unconfirmed")
+                raise
+        runtime = observe(device, temporary, out, work, mode)
+        require(hashlib.sha256(source.read_bytes()).digest() == expected_hash and
+                hashlib.sha256((library / FIXTURE).read_bytes()).digest() == expected_hash,
+                "synthetic fixture bytes changed")
+        # Publish the pair only after all semantic and image checks pass.
+        for label in SHOTS:
+            shutil.copyfile(work / (label + ".png"), out / (label + ".png"))
+        mark(out, f"pass: iOS {runtime} simulator {mode} default and opaque off, same mounted Listen "
+                  "quick actions, native TabView routes, real settings binding persisted with no playback; "
+                  "not taps, physical hardware, VoiceOver or OS accessibility preference coverage.")
+    finally:
+        if installed:
+            try:
+                sim("uninstall", device, BUNDLE, timeout=25)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Could not uninstall the temporary home glass probe app.", flush=True)
+        if not shutdown(device):
+            print("Could not confirm simulator shutdown.", flush=True)
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 3 and sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and sys.argv[2] in {"native", "material"}, "requires an opt-in hosted home glass lane")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    out = Path(sys.argv[1]).resolve()
+    require(out.parent == temp, "use a new output directory immediately under RUNNER_TEMP")
+    out.mkdir(exist_ok=False)
+    with tempfile.TemporaryDirectory(prefix="earhaven-home-glass-", dir=temp) as work:
+        run(Path(work), out, sys.argv[2])

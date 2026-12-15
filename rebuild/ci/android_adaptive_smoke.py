@@ -737,6 +737,13 @@ def main(serial, apk, out):
         sh("input", "keyevent", "82")
         sh("settings", "put", "system", "accelerometer_rotation", "0")
         sh("settings", "put", "system", "user_rotation", "0")
+        if os.environ.get("EARHAVEN_ANDROID_HOME_GLASS_PROOF") == "true":
+            stage = "home-glass-standalone"
+            from android_home_glass_smoke import home_glass_proof
+            home_glass_proof(out, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+                             find=find, box=box, tag_checked=tag_checked, resumed_package=resumed_package,
+                             appearance_frame=appearance_frame)
+            return
         with tempfile.TemporaryDirectory() as tmp:
             dest = "/sdcard/Download/" + FIXTURE
             sh("mkdir", "-p", dest)

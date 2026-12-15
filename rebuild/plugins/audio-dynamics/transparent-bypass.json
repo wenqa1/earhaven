@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "audioDynamics",
+  "id": "audiodynamics.samples.transparent-bypass",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "原声旁路",
+    "zh-Hant": "原聲旁路",
+    "en-US": "Original Bypass",
+    "en-GB": "Original Bypass",
+    "ja": "原音バイパス",
+    "ko": "원음 그대로"
+  },
+  "dynamics": {
+    "mode": "bypass"
+  }
+}
