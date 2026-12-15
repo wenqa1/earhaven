@@ -137,7 +137,7 @@ struct ListeningRoom: View {
         // Regular iPad uses the OS floating capsule. SwiftUI's bottom tab
         // toolbar colors do not reliably style it; keep the system backing
         // and choose ink that reads on its actual light selection capsule.
-        if page == .library, usesSystemFloatingLibraryTab, scheme == .light {
+        if (page == .listen || page == .library), usesSystemFloatingLibraryTab, scheme == .light {
             return EditorialHomeColors.lightFloatingTabInk
         }
         return page == .listen || page == .library ? EditorialHomeColors.gold : palette.accent(in: scheme)
@@ -544,6 +544,16 @@ struct ListeningRoom: View {
         }
     }
 
+    // Reserve space below the wordmark, not over the title. On short screens
+    // or while a recovery/import needs attention, keep the next action in reach.
+    private func homeSceneDepth(in size: CGSize) -> CGFloat {
+        let resume = playback.savedCheckpoint != nil && (playback.current == nil || playback.restoringCheckpoint)
+        if playback.loading || playback.importStatus != nil || !playback.canEditLibrary || resume { return 52 }
+        if wantsSingleColumnForText || size.height < 440 { return 112 }
+        if playback.tracks.isEmpty { return min(460, size.width, size.height * 0.49) }
+        return min(396, size.width * 0.82, size.height * 0.395)
+    }
+
     private func screen<Content: View>(_ target: Page, @ViewBuilder content: @escaping (Bool) -> Content) -> some View {
         GeometryReader { bounds in
             let wide = target == .library && LibraryWorkspaceLayout.select(
@@ -573,6 +583,10 @@ struct ListeningRoom: View {
                                 .accessibilityLabel("settings.title")
                             }
                             .padding(.horizontal, target == .listen ? 24 : 0)
+                            .modifier(EditorialHomeMasthead(
+                                depth: target == .listen ? homeSceneDepth(in: bounds.size) : 0,
+                                track: target == .listen && !playback.loading ? (playback.current ?? playback.tracks.first) : nil
+                            ))
                         }
                         if playback.loading {
                             homepageStatus(target) { ProgressView("library.loading").surface() }
@@ -586,9 +600,10 @@ struct ListeningRoom: View {
                             if target == .library || playback.canEditLibrary || !playback.tracks.isEmpty { content(wide) }
                         }
                     }
-                    .frame(maxWidth: wide ? .infinity : 680)
+                    .frame(maxWidth: wide || target == .listen ? .infinity : 680)
                     .padding(.horizontal, target == .listen ? 0 : 20)
-                    .padding(.vertical, target == .listen ? 12 : 20)
+                    .padding(.top, target == .listen ? 0 : 20)
+                    .padding(.bottom, target == .listen ? 12 : 20)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -614,7 +629,7 @@ struct ListeningRoom: View {
         .modifier(HomeGlassTabSurface())
         .environment(\.editorialHome, target == .listen || target == .library)
         .environment(\.activeHomeTab, target == page)
-        .environment(\.systemFloatingLibraryTab, target == .library && usesSystemFloatingLibraryTab)
+        .environment(\.systemFloatingLibraryTab, (target == .listen || target == .library) && usesSystemFloatingLibraryTab)
     }
 
     @ViewBuilder private func homepageStatus<Content: View>(_ target: Page, @ViewBuilder content: () -> Content) -> some View {
@@ -622,6 +637,7 @@ struct ListeningRoom: View {
             // These pre-existing status views must remain readable over the film
             // canvas even when the rest of the app is in system Light mode.
             content().environment(\.colorScheme, .dark).padding(.horizontal, 24)
+                .frame(maxWidth: 680).frame(maxWidth: .infinity)
         } else {
             content()
         }
@@ -673,7 +689,13 @@ struct ListeningRoom: View {
 
     private func importNumber(_ count: Int) -> String { count.formatted(.number.locale(locale)) }
 
-    @ViewBuilder private var listen: some View {
+    private var listen: some View {
+        VStack(alignment: .leading, spacing: 20) { homeContent }
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var homeContent: some View {
         if let saved = playback.savedCheckpoint, playback.current == nil || playback.restoringCheckpoint {
             ResumeCheckpointCard(saved: saved) { page = .playing }
                 .environment(\.colorScheme, .dark)
@@ -681,8 +703,8 @@ struct ListeningRoom: View {
         }
 
         if playback.tracks.isEmpty {
-            EditorialHomeLead(track: nil, title: Text("home.quietTitle"),
-                              detail: Text("home.offlineHint"), eyebrow: "tab.listen") {
+            EditorialHomeLead(eyebrow: Text("tab.listen"), title: Text("home.quietTitle"),
+                              detail: Text("home.offlineHint")) {
                 Button { choosingFile = true } label: {
                     Label("action.import", systemImage: "arrow.down.to.line")
                 }
@@ -696,12 +718,10 @@ struct ListeningRoom: View {
                 let tags = playback.libraryTags(for: track)
                 let detail = tags.subtitle(for: track)
                 EditorialHomeLead(
-                    track: track,
-                    title: Text(verbatim: tags.displayTitle(for: track)),
-                    detail: detail.isEmpty
+                    eyebrow: detail.isEmpty
                         ? Text(AudioLibrary.isMovieCandidate(track) ? LocalizedStringKey("home.localVideo") : "home.localAudio")
                         : Text(verbatim: detail),
-                    eyebrow: playback.current == nil ? "tab.listen" : "tab.playing"
+                    title: Text(verbatim: tags.displayTitle(for: track))
                 ) {
                     if playback.current != nil {
                         Button { page = .playing } label: {
@@ -710,39 +730,76 @@ struct ListeningRoom: View {
                         .buttonStyle(HomeGlassButtonStyle(.primary))
                         .disabled(playback.restoringCheckpoint)
                         .accessibilityIdentifier("home.primaryAction")
+                        .accessibilityValue(Text(verbatim: tags.displayTitle(for: track)))
                     } else {
                         Button { start(track, in: visible) } label: {
                             Label("action.play", systemImage: "play.fill")
                         }
                         .buttonStyle(HomeGlassButtonStyle(.primary))
                         .accessibilityIdentifier("home.primaryAction")
+                        .accessibilityValue(Text(verbatim: tags.displayTitle(for: track)))
+                    }
+                    if playback.playlistTrackID(track) != nil {
+                        homeFavorite(track, title: tags.displayTitle(for: track))
                     }
                 }
             }
-        }
-
-
-        if !playback.tracks.isEmpty {
-            editorialHomeLibrary(Array(playback.tracks.prefix(3)))
+            editorialHomeLibrary(visible)
         }
     }
 
+    private func homeFavorite(_ track: URL, title: String) -> some View {
+        let favorite = playback.isFavorite(track)
+        return Button { Task { await playback.toggleFavorite(track) } } label: {
+            Image(systemName: favorite ? "heart.fill" : "heart")
+                .foregroundStyle(favorite ? EditorialHomeColors.gold : EditorialHomeColors.cream)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(HomeGlassButtonStyle(.icon))
+        .disabled(!playback.canEditLibrary || playback.importing || playback.restoringCheckpoint)
+        .accessibilityLabel(favorite ? Text("favorites.remove") : Text("favorites.add"))
+        .accessibilityValue(Text(verbatim: title))
+        .accessibilityAddTraits(favorite ? .isSelected : [])
+        .accessibilityIdentifier("home.favorite")
+    }
+
     private func editorialHomeLibrary(_ visible: [URL]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text("library.title")
-                    .font(.system(.title2, design: .serif, weight: .semibold))
-                    .foregroundStyle(EditorialHomeColors.cream)
-                    .accessibilityAddTraits(.isHeader)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+        let heading = wantsSingleColumnForText
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 12) {
+            heading {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("library.title")
+                        .font(.system(.title2, design: .serif, weight: .semibold))
+                        .foregroundStyle(EditorialHomeColors.cream)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: importNumber(playback.tracks.count))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(EditorialHomeColors.soft)
+                        .fixedSize()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
                 Button("action.showAll") { showAll() }
                     .buttonStyle(HomeGlassButtonStyle())
                     .accessibilityIdentifier("home.showLibrary")
             }
             ForEach(Array(visible.enumerated()), id: \.element) { index, track in
-                editorialHomeRow(track, order: index + 1, queue: visible)
+                // Before playback, the first row and the lead start the very
+                // same queue. Once playing, keep the row as a separate restart.
+                if index != 0 || playback.current != nil {
+                    editorialHomeRow(track, order: index + 1, queue: visible)
+                }
             }
+            Button { choosingFile = true } label: {
+                Label("action.import", systemImage: "plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(HomeGlassButtonStyle())
+            .disabled(playback.importing || !playback.canEditLibrary)
+            .accessibilityIdentifier("home.importMore")
         }
         .padding(.horizontal, 24)
     }
@@ -754,12 +811,7 @@ struct ListeningRoom: View {
         let symbol = AudioLibrary.isMovieCandidate(track) ? "film" : "music.note"
         return Button { start(track, in: queue) } label: {
             HStack(spacing: 13) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(current ? EditorialHomeColors.gold : EditorialHomeColors.soft)
-                    .frame(width: 38, height: 40)
-                    .background(EditorialHomeColors.cream.opacity(0.075), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
+                EditorialLibrarySleeve(symbol: symbol, active: current)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: tags.displayTitle(for: track))
                         .font(.subheadline.weight(.semibold))
@@ -1194,17 +1246,17 @@ struct ListeningRoom: View {
 
 /// The new listening canvas is presentation-only. It does not own playback, files or a queue.
 private struct EditorialHomeWordmark: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "waveform")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(EditorialHomeColors.gold)
-                .frame(width: 31, height: 31)
-                .background(EditorialHomeColors.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(scheme == .light ? EditorialHomeColors.lightFloatingTabInk : EditorialHomeColors.gold)
                 .accessibilityHidden(true)
             Text("brand")
                 .font(.system(.title2, design: .serif, weight: .semibold))
-                .foregroundStyle(EditorialHomeColors.cream)
+                .foregroundStyle(scheme == .light ? EditorialHomeColors.ink : EditorialHomeColors.cream)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }
@@ -1230,39 +1282,78 @@ private struct EditorialHomeCanvas: View {
     }
 }
 
-private struct EditorialHomeLead<Actions: View>: View {
+/// A single continuous photograph from the system-colored mist down to the
+/// listening canvas. The masthead measures its own height, even at AX sizes.
+private struct EditorialHomeMasthead: ViewModifier {
+    let depth: CGFloat
     let track: URL?
-    let title: Text
-    let detail: Text
-    let eyebrow: LocalizedStringKey
-    let actions: Actions
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
 
-    init(track: URL?, title: Text, detail: Text, eyebrow: LocalizedStringKey,
-         @ViewBuilder actions: () -> Actions) {
-        self.track = track
+    @ViewBuilder func body(content: Content) -> some View {
+        if depth > 0 {
+            let sky = Color(uiColor: .systemBackground)
+            let veil: Double = reduceTransparency || contrast == .increased ? 1 : 0.88
+            content
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+                .background {
+                    LinearGradient(colors: [sky, sky.opacity(veil)], startPoint: .top, endPoint: .bottom)
+                }
+                .padding(.bottom, depth)
+                .background {
+                    EditorialHomeArtwork(track: track)
+                        .opacity(style == .minimal ? 0.86 : 1)
+                        .overlay(alignment: .bottom) {
+                            LinearGradient(stops: [
+                                .init(color: sky.opacity(veil), location: 0),
+                                .init(color: .clear, location: 0.28),
+                                .init(color: .clear, location: 0.60),
+                                .init(color: EditorialHomeColors.ink, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                            .frame(height: depth)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private struct EditorialHomeLead<Actions: View>: View {
+    let eyebrow: Text
+    let title: Text
+    let detail: Text?
+    let actions: Actions
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(eyebrow: Text, title: Text, detail: Text? = nil, @ViewBuilder actions: () -> Actions) {
+        self.eyebrow = eyebrow
         self.title = title
         self.detail = detail
-        self.eyebrow = eyebrow
         self.actions = actions()
     }
 
-    private var isWide: Bool { sizeClass == .regular }
-    private var leadHeight: CGFloat { isWide ? 408 : 332 }
-    // Text always starts in the strong part of the scrim; at accessibility
-    // sizes it grows further down onto an opaque canvas, never over the photo.
-    private var copyStart: CGFloat { leadHeight * 0.61 }
-
     var body: some View {
+        let controls = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 10) {
-            Text(eyebrow)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(EditorialHomeColors.gold)
-                .tracking(1.4)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Capsule().fill(EditorialHomeColors.gold)
+                    .frame(width: 24, height: 2)
+                    .accessibilityHidden(true)
+                eyebrow
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(EditorialHomeColors.gold)
+                    .tracking(0.6)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             title
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))
                 .foregroundStyle(EditorialHomeColors.cream)
@@ -1270,36 +1361,18 @@ private struct EditorialHomeLead<Actions: View>: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home.featuredTitle")
                 .fixedSize(horizontal: false, vertical: true)
-            detail
-                .font(.subheadline)
-                .foregroundStyle(EditorialHomeColors.soft)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 490, alignment: .leading)
-            actions.padding(.top, 6)
+            if let detail {
+                detail
+                    .font(.subheadline)
+                    .foregroundStyle(EditorialHomeColors.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 490, alignment: .leading)
+            }
+            controls { actions }.padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
-        .padding(.top, copyStart)
         .padding(.bottom, 6)
-        .background(alignment: .top) {
-            EditorialHomeArtwork(track: track)
-                .frame(height: leadHeight)
-                .overlay(alignment: .top) {
-                    LinearGradient(stops: [
-                        .init(color: EditorialHomeColors.ink.opacity(0.45), location: 0),
-                        .init(color: .clear, location: 0.16),
-                        .init(color: .clear, location: 0.33),
-                        .init(color: EditorialHomeColors.ink.opacity(0.76), location: 0.53),
-                        .init(color: EditorialHomeColors.ink.opacity(reduceTransparency || contrast == .increased ? 1 : 0.94),
-                              location: 0.61),
-                        .init(color: EditorialHomeColors.ink, location: 0.78),
-                        .init(color: EditorialHomeColors.ink, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .opacity(style == .minimal ? 0.86 : 1)
-                .clipped()
-                .accessibilityHidden(true)
-        }
     }
 }
 
