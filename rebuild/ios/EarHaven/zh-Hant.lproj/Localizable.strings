@@ -291,3 +291,23 @@
 "home.offlineHint" = "帶上你的音訊或有聲 MP4，離線也能聽。";
 "home.localAudio" = "本機音訊";
 "home.localVideo" = "本機影片";
+
+/* Read-only backup preview */
+"backupPreview.title" = "備份預覽";
+"backupPreview.privacy" = "請選擇不超過 2 MiB 的 JSON 備份。此處僅顯示摘要，不會匯入內容，也不會變更檔案或曲庫。";
+"backupPreview.choose" = "選擇備份檔案";
+"backupPreview.reading" = "正在讀取備份…";
+"backupPreview.summaryHeading" = "備份內容";
+"backupPreview.fullV10" = "完整備份 · v10";
+"backupPreview.fullV11" = "完整備份 · v11";
+"backupPreview.playlistMirror" = "歌單備份 · v4";
+"backupPreview.customPlaylists" = "自建歌單";
+"backupPreview.skippedPlaylists" = "已略過的歌單";
+"backupPreview.offlinePlaylists" = "離線歌單";
+"backupPreview.favorites" = "收藏曲目";
+"backupPreview.offlineNotSupplied" = "此備份不含離線曲庫區段。";
+"backupPreview.offlineCountsNotSupplied" = "離線曲庫區段未提供歌單或收藏數量。";
+"backupPreview.problem.unreadable" = "無法讀取此檔案。請重新選擇或試試其他檔案。";
+"backupPreview.problem.unsupported" = "目前不支援此備份類型或版本。";
+"backupPreview.problem.invalid" = "這不是有效的靜聽備份。";
+"backupPreview.problem.limit" = "此備份超出預覽限制。";

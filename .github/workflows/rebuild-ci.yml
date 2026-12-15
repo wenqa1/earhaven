@@ -345,6 +345,12 @@ jobs:
           xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/QueueCheckpoint.swift \
             rebuild/ios/Tests/QueueCheckpointSanity.swift -o "$RUNNER_TEMP/eh-queue-checkpoint"
           "$RUNNER_TEMP/eh-queue-checkpoint"
+      - name: Check count-only local backup preview reader with native Swift
+        run: |
+          xcrun swiftc -swift-version 5 -warnings-as-errors -parse-as-library \
+            rebuild/ios/EarHaven/{PortableTrackMatching,PortablePreviewDecoder,PortablePreviewFileReader}.swift \
+            rebuild/ios/Tests/PortablePreviewFileReaderSanity.swift -o "$RUNNER_TEMP/eh-backup-preview-reader"
+          "$RUNNER_TEMP/eh-backup-preview-reader"
       - name: Rehearse cold restore of the rebuild's local catalog with native Swift
         run: |
           xcrun swiftc -swift-version 5 -warnings-as-errors -parse-as-library \

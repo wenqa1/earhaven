@@ -291,3 +291,23 @@
 "home.offlineHint" = "带上你的音频或有声 MP4，离线也能听。";
 "home.localAudio" = "本地音频";
 "home.localVideo" = "本地视频";
+
+/* Read-only backup preview */
+"backupPreview.title" = "备份预览";
+"backupPreview.privacy" = "请选择不超过 2 MiB 的 JSON 备份。这里只显示摘要，不会导入内容，也不会更改文件或曲库。";
+"backupPreview.choose" = "选择备份文件";
+"backupPreview.reading" = "正在读取备份…";
+"backupPreview.summaryHeading" = "备份内容";
+"backupPreview.fullV10" = "完整备份 · v10";
+"backupPreview.fullV11" = "完整备份 · v11";
+"backupPreview.playlistMirror" = "歌单备份 · v4";
+"backupPreview.customPlaylists" = "自建歌单";
+"backupPreview.skippedPlaylists" = "已跳过的歌单";
+"backupPreview.offlinePlaylists" = "离线歌单";
+"backupPreview.favorites" = "收藏曲目";
+"backupPreview.offlineNotSupplied" = "此备份不包含离线曲库部分。";
+"backupPreview.offlineCountsNotSupplied" = "离线曲库部分未提供歌单或收藏数。";
+"backupPreview.problem.unreadable" = "无法读取此文件。请重新选择或换一个文件。";
+"backupPreview.problem.unsupported" = "暂不支持这种备份类型或版本。";
+"backupPreview.problem.invalid" = "这不是有效的静听备份。";
+"backupPreview.problem.limit" = "此备份超出预览限制。";

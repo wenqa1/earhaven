@@ -291,3 +291,23 @@
 "home.offlineHint" = "Bring your own audio or MP4. Listen offline, any time.";
 "home.localAudio" = "Local audio";
 "home.localVideo" = "Local video";
+
+/* Read-only backup preview */
+"backupPreview.title" = "Backup preview";
+"backupPreview.privacy" = "Choose a JSON backup up to 2 MiB. This only shows a summary. Nothing is imported, and neither the file nor your library is changed.";
+"backupPreview.choose" = "Choose backup file";
+"backupPreview.reading" = "Reading backup…";
+"backupPreview.summaryHeading" = "Backup contents";
+"backupPreview.fullV10" = "Full backup · v10";
+"backupPreview.fullV11" = "Full backup · v11";
+"backupPreview.playlistMirror" = "Playlist backup · v4";
+"backupPreview.customPlaylists" = "Custom playlists";
+"backupPreview.skippedPlaylists" = "Skipped playlists";
+"backupPreview.offlinePlaylists" = "Offline playlists";
+"backupPreview.favorites" = "Favourite tracks";
+"backupPreview.offlineNotSupplied" = "The backup has no offline library section.";
+"backupPreview.offlineCountsNotSupplied" = "The offline library section doesn’t include playlist or favourite counts.";
+"backupPreview.problem.unreadable" = "Couldn’t read that file. Choose it again or try another one.";
+"backupPreview.problem.unsupported" = "This type or version of backup isn’t supported.";
+"backupPreview.problem.invalid" = "This file isn’t a valid EarHaven backup.";
+"backupPreview.problem.limit" = "This backup exceeds the preview limits.";

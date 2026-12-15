@@ -57,6 +57,8 @@
                 8123456700000000000000F6,
                 8123456700000000000000F8,
                 812345670000000000000100,
+                812345670000000000000106,
+                812345670000000000000108,
                 8123456700000000000000FA,
                 8123456700000000000000FC,
                 8123456700000000000000FE,
@@ -135,6 +137,8 @@
                 8123456700000000000000F7,
                 8123456700000000000000F9,
                 812345670000000000000101,
+                812345670000000000000107,
+                812345670000000000000109,
                 8123456700000000000000FB,
                 8123456700000000000000FD,
                 812345670000000000000050, 812345670000000000000091,
@@ -289,6 +293,10 @@
         8123456700000000000000F9 = { isa = PBXBuildFile; fileRef = 8123456700000000000000F8; };
         812345670000000000000100 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeGlassControls.swift; sourceTree = "<group>"; };
         812345670000000000000101 = { isa = PBXBuildFile; fileRef = 812345670000000000000100; };
+        812345670000000000000106 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortablePreviewFileReader.swift; sourceTree = "<group>"; };
+        812345670000000000000107 = { isa = PBXBuildFile; fileRef = 812345670000000000000106; };
+        812345670000000000000108 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortableBackupReviewScreen.swift; sourceTree = "<group>"; };
+        812345670000000000000109 = { isa = PBXBuildFile; fileRef = 812345670000000000000108; };
         8123456700000000000000FA = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlitCoveTheme.swift; sourceTree = "<group>"; };
         8123456700000000000000FB = { isa = PBXBuildFile; fileRef = 8123456700000000000000FA; };
         8123456700000000000000FC = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlitCovePreview.swift; sourceTree = "<group>"; };

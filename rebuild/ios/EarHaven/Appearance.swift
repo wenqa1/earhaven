@@ -156,6 +156,26 @@ struct AppearanceSheet: View {
 
                     ListeningGainButton().frame(maxWidth: .infinity, alignment: .leading).surface()
 
+                    NavigationLink {
+                        PortableBackupReviewScreen()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "doc.text.magnifyingglass").accessibilityHidden(true)
+                            Text("backupPreview.title")
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.forward")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("backupPreview.open")
+                    .surface()
+
                     BuiltInExtensionsLink(apply: applyPlayerLayout)
 
                     PlayerLayoutSettingsSection(applied: playerLayout, apply: applyPlayerLayout,

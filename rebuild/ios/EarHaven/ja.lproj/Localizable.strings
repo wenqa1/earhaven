@@ -291,3 +291,23 @@
 "home.offlineHint" = "音声や音声付き MP4 を追加して、オフラインでも楽しめます。";
 "home.localAudio" = "端末内の音声";
 "home.localVideo" = "端末内の動画";
+
+/* Read-only backup preview */
+"backupPreview.title" = "バックアップのプレビュー";
+"backupPreview.privacy" = "2 MiB 以下の JSON バックアップを選択してください。概要のみを表示します。データは取り込まれず、ファイルやライブラリは変更されません。";
+"backupPreview.choose" = "バックアップファイルを選択";
+"backupPreview.reading" = "バックアップを読み込み中…";
+"backupPreview.summaryHeading" = "バックアップの内容";
+"backupPreview.fullV10" = "完全バックアップ · v10";
+"backupPreview.fullV11" = "完全バックアップ · v11";
+"backupPreview.playlistMirror" = "プレイリストのバックアップ · v4";
+"backupPreview.customPlaylists" = "カスタムプレイリスト";
+"backupPreview.skippedPlaylists" = "スキップされたプレイリスト";
+"backupPreview.offlinePlaylists" = "オフラインプレイリスト";
+"backupPreview.favorites" = "お気に入りの曲";
+"backupPreview.offlineNotSupplied" = "このバックアップにオフラインライブラリの項目はありません。";
+"backupPreview.offlineCountsNotSupplied" = "オフラインライブラリの項目に、プレイリスト数やお気に入りの曲数が含まれていません。";
+"backupPreview.problem.unreadable" = "ファイルを読み込めませんでした。選び直すか、別のファイルをお試しください。";
+"backupPreview.problem.unsupported" = "このバックアップの種類またはバージョンには対応していません。";
+"backupPreview.problem.invalid" = "有効な EarHaven のバックアップではありません。";
+"backupPreview.problem.limit" = "このバックアップはプレビューの上限を超えています。";

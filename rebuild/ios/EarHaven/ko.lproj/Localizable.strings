@@ -291,3 +291,23 @@
 "home.offlineHint" = "오디오나 소리가 있는 MP4를 가져와 오프라인에서도 들어 보세요.";
 "home.localAudio" = "기기의 오디오";
 "home.localVideo" = "기기의 동영상";
+
+/* Read-only backup preview */
+"backupPreview.title" = "백업 미리 보기";
+"backupPreview.privacy" = "2 MiB 이하의 JSON 백업을 선택하세요. 요약만 표시됩니다. 데이터를 가져오거나 파일 또는 보관함을 변경하지 않습니다.";
+"backupPreview.choose" = "백업 파일 선택";
+"backupPreview.reading" = "백업 읽는 중…";
+"backupPreview.summaryHeading" = "백업 내용";
+"backupPreview.fullV10" = "전체 백업 · v10";
+"backupPreview.fullV11" = "전체 백업 · v11";
+"backupPreview.playlistMirror" = "재생목록 백업 · v4";
+"backupPreview.customPlaylists" = "사용자 재생목록";
+"backupPreview.skippedPlaylists" = "건너뛴 재생목록";
+"backupPreview.offlinePlaylists" = "오프라인 재생목록";
+"backupPreview.favorites" = "즐겨찾기 트랙";
+"backupPreview.offlineNotSupplied" = "이 백업에는 오프라인 보관함 섹션이 없습니다.";
+"backupPreview.offlineCountsNotSupplied" = "오프라인 보관함 섹션에 재생목록 또는 즐겨찾기 개수가 없습니다.";
+"backupPreview.problem.unreadable" = "파일을 읽을 수 없습니다. 다시 선택하거나 다른 파일을 사용하세요.";
+"backupPreview.problem.unsupported" = "지원하지 않는 백업 유형 또는 버전입니다.";
+"backupPreview.problem.invalid" = "유효한 EarHaven 백업이 아닙니다.";
+"backupPreview.problem.limit" = "이 백업은 미리 보기 한도를 초과합니다.";
