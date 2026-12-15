@@ -21,9 +21,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -31,6 +33,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,11 +66,10 @@ internal fun EditorialHome(
         val sceneHeight = minOf(maxWidth * 1.27f, maxHeight * when {
             checkpoint || importing != null -> .34f
             scale > 1.35f -> .40f
-            feed.isNotEmpty() -> .46f
+            feed.isNotEmpty() -> if (stacked) .39f else .44f
             stacked -> .54f
             else -> .63f
         }).coerceIn(164.dp, 670.dp)
-        val stackFeatured = scale > 1.35f || maxWidth < 356.dp
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
             item("scene") {
                 HomeScene(featured, sceneHeight, gutter, canImport, pickFolder)
@@ -81,35 +84,16 @@ internal fun EditorialHome(
             when {
                 checkpoint -> item("last-listening") { Box(inset) { ResumeCheckpointCard(model) } }
                 featured != null -> item("featured") {
-                    FeaturedTrack(model, featured, inset, stacked = stackFeatured) {
+                    FeaturedTrack(model, featured, inset, compact = stacked) {
                         model.start(featured, feed)
                     }
                 }
                 else -> item("welcome") {
                     Column(inset, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeTitle(stringResource(R.string.empty_title))
+                        HomeTitle(stringResource(R.string.empty_title), compact = stacked)
                         Text(stringResource(R.string.local_hint), style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant)
                     }
-                }
-            }
-            item("actions") {
-                val actions = inset.padding(top = 24.dp)
-                if (stacked) {
-                    Column(actions, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ImportAction(true, pick, Modifier.fillMaxWidth())
-                        ImportAction(false, pickVideo, Modifier.fillMaxWidth())
-                    }
-                } else {
-                    Row(actions, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ImportAction(true, pick, Modifier.weight(1f))
-                        ImportAction(false, pickVideo, Modifier.weight(1f))
-                    }
-                }
-            }
-            if (model.checkingVideo) {
-                item("checking-video") {
-                    Text(stringResource(R.string.video_checking), inset.padding(top = 8.dp), color = colors.onSurfaceVariant)
                 }
             }
             if (feed.isNotEmpty()) {
@@ -117,7 +101,8 @@ internal fun EditorialHome(
                     Row(inset.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(if (rows.isEmpty()) R.string.one_track else R.string.up_next),
                             Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.SemiBold)
                         TextButton(onClick = openLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.all_tracks))
                         }
@@ -125,6 +110,34 @@ internal fun EditorialHome(
                 }
                 items(rows, key = { it.id.value }) { track ->
                     HomeTrackRow(model, track, inset) { model.start(track, feed) }
+                }
+            }
+            item("actions") {
+                // Once there is a lead track, Play is the only primary action.
+                val actions = inset.padding(top = 24.dp)
+                val audio: @Composable (Modifier) -> Unit = { modifier ->
+                    HomeAction(stringResource(R.string.add_file), Icons.Default.MusicNote, pick,
+                        modifier, primary = featured == null && !checkpoint)
+                }
+                val video: @Composable (Modifier) -> Unit = { modifier ->
+                    HomeAction(stringResource(R.string.video_open), Icons.Default.Movie, pickVideo, modifier)
+                }
+                if (stacked) {
+                    Column(actions, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        audio(Modifier.fillMaxWidth())
+                        video(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    // Keep the two controls level when one localized label wraps.
+                    Row(actions.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        audio(Modifier.weight(1f).fillMaxHeight())
+                        video(Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+            if (model.checkingVideo) {
+                item("checking-video") {
+                    Text(stringResource(R.string.video_checking), inset.padding(top = 8.dp), color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -167,7 +180,9 @@ private fun HomeScene(
                 }
             }
             Text(stringResource(R.string.app_name), Modifier.weight(1f), color = Color(0xFFF7ECDD),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                style = if (LocalDensity.current.fontScale > 1.35f) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
             if (canImport) {
                 val glass = LocalHomeGlass.current
                 val tint = if (glass.translucent) Color.White.copy(alpha = .13f) else Color(0xFF172231)
@@ -181,50 +196,46 @@ private fun HomeScene(
 }
 
 @Composable
-private fun HomeTitle(title: String, limit: Int = Int.MAX_VALUE) {
+private fun HomeTitle(title: String, compact: Boolean, limit: Int = Int.MAX_VALUE) {
     Text(title, modifier = Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onBackground,
         fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
-        fontSize = 34.sp, lineHeight = 41.sp, letterSpacing = (-.5).sp,
-        maxLines = limit, overflow = TextOverflow.Ellipsis)
+        style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+        fontSize = if (compact) 31.sp else 35.sp, lineHeight = if (compact) 38.sp else 43.sp,
+        letterSpacing = (-.5).sp, maxLines = limit, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
 private fun FeaturedTrack(
-    model: ListeningModel, track: Track, modifier: Modifier, stacked: Boolean, play: () -> Unit,
+    model: ListeningModel, track: Track, modifier: Modifier, compact: Boolean, play: () -> Unit,
 ) {
     val title = model.displayTitle(track)
-    val copy: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            HomeTitle(title, limit = 3)
-            TrackCredit(model, track)
+    val colors = MaterialTheme.colorScheme
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(24.dp, 2.dp).background(colors.primary, CircleShape))
+            TrackCredit(model, track, featured = true)
         }
-    }
-    val controls: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FavoriteButton(track, model.isFavorite(track), { model.toggleFavorite(track) }, title = title)
-            FilledIconButton(onClick = play, modifier = Modifier.size(60.dp), shape = CircleShape) {
-                Icon(Icons.Default.PlayArrow, stringResource(R.string.play), Modifier.size(32.dp))
-            }
-        }
-    }
-    if (stacked) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            copy()
-            controls()
-        }
-    } else {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f)) { copy() }
-            controls()
+        Spacer(Modifier.height(8.dp))
+        HomeTitle(title, compact, limit = if (compact) 4 else 3)
+        Row(
+            Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            HomeAction(stringResource(R.string.play), Icons.Default.PlayArrow, play,
+                Modifier.weight(1f, fill = false).widthIn(min = 132.dp), primary = true)
+            FavoriteButton(track, model.isFavorite(track), { model.toggleFavorite(track) },
+                modifier = Modifier.size(52.dp).homeFinish(primary = false, shape = CircleShape), title = title)
         }
     }
 }
 
 @Composable
-private fun TrackCredit(model: ListeningModel, track: Track) {
+private fun TrackCredit(model: ListeningModel, track: Track, featured: Boolean = false) {
     val credit = if (track.retained && !track.isLocalVideo) model.tagsFor(track)?.credits else null
+    val colors = MaterialTheme.colorScheme
     Text(credit ?: stringResource(track.sourceLabel),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = if (featured) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
+        color = if (featured) colors.primary else colors.onSurfaceVariant,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
@@ -240,29 +251,30 @@ private fun HomeTrackRow(model: ListeningModel, track: Track, modifier: Modifier
                     onClick = play).heightIn(min = 72.dp).padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.MusicNote,
-                    contentDescription = null, tint = colors.primary)
+                LibrarySleeve(if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.MusicNote,
+                    seed = track.id.hashCode())
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     TrackCredit(model, track)
                 }
             }
-            FavoriteButton(track, model.isFavorite(track), { model.toggleFavorite(track) }, title = title)
+            val favorite = model.isFavorite(track)
+            FavoriteButton(track, favorite, { model.toggleFavorite(track) }, title = title,
+                tint = if (favorite) colors.primary else colors.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun ImportAction(audio: Boolean, pick: () -> Unit, modifier: Modifier) {
+private fun Modifier.homeFinish(primary: Boolean, shape: Shape): Modifier {
     val colors = MaterialTheme.colorScheme
     val glass = LocalHomeGlass.current
-    val shape = MaterialTheme.shapes.extraLarge
-    val base = if (audio) colors.primary else colors.surface
-    val text = if (audio) colors.onPrimary else colors.onSurface
+    val base = if (primary) colors.primary else colors.surface
+    val text = if (primary) colors.onPrimary else colors.onSurface
     // Tint towards white only on dark canvases. A light plug-in theme can pair
     // white lettering with a deep accent, so its highlight must instead darken.
-    val shine = if (text.luminance() > .5f && audio) Color.Black else Color.White
-    val strength = if (audio) .14f else .065f
+    val shine = if (text.luminance() > .5f && primary) Color.Black else Color.White
+    val strength = if (primary) .14f else .065f
     val skin = if (!glass.translucent) {
         Modifier.background(base, shape).border(1.dp, text.copy(alpha = .26f), shape)
     } else {
@@ -272,14 +284,24 @@ private fun ImportAction(audio: Boolean, pick: () -> Unit, modifier: Modifier) {
             .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .16f + glass.finish.edge * .42f),
                 text.copy(alpha = .10f), text.copy(alpha = .26f))), shape)
     }
+    return clip(shape).then(skin)
+}
+
+@Composable
+private fun HomeAction(
+    label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier, primary: Boolean = false,
+) {
+    val shape = MaterialTheme.shapes.extraLarge
+    val colors = MaterialTheme.colorScheme
+    val text = if (primary) colors.onPrimary else colors.onSurface
     Button(
-        onClick = pick, modifier = modifier.heightIn(min = 56.dp).clip(shape).then(skin),
+        onClick = onClick, modifier = modifier.heightIn(min = 56.dp).homeFinish(primary, shape),
         shape = shape, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = text),
         elevation = null, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Icon(if (audio) Icons.Default.MusicNote else Icons.Default.Movie, null, Modifier.size(20.dp))
+        Icon(icon, null, Modifier.size(if (primary) 24.dp else 20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(if (audio) R.string.add_file else R.string.video_open),
-            style = MaterialTheme.typography.titleSmall)
+        Text(label, textAlign = TextAlign.Center,
+            style = if (primary) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
     }
 }
