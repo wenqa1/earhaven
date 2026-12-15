@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "playerLayout",
+  "id": "playerlayout.samples.compact-controls",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "紧凑控制",
+    "en-US": "Compact Controls",
+    "en-GB": "Compact Controls",
+    "ja": "コンパクト操作",
+    "ko": "간편 조작"
+  },
+  "style": {
+    "artwork": "thumb",
+    "controls": "rail",
+    "panels": "solid",
+    "motion": "none"
+  },
+  "layouts": {
+    "compact": [
+      "identity",
+      "transport",
+      "media"
+    ],
+    "wide": {
+      "main": [
+        "identity",
+        "transport",
+        "media"
+      ],
+      "side": [
+        "queue"
+      ]
+    }
+  }
+}

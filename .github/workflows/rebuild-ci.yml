@@ -40,6 +40,8 @@ jobs:
           python3 -B -m unittest discover -s qa
           python3 -B plugins/theme/validate_theme.py < plugins/theme/moonlit-cove.json
           python3 -B -m unittest discover -s plugins/theme
+          for layout in plugins/player-layout/*.json; do python3 -B plugins/player-layout/validate_player_layout.py < "$layout"; done
+          python3 -B -m unittest discover -s plugins/player-layout
       - name: Build a disposable debug package and run checks
         working-directory: rebuild/android
         shell: bash

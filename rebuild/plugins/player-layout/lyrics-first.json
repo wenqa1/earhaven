@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "kind": "playerLayout",
+  "id": "playerlayout.samples.lyrics-first",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "歌词优先",
+    "en-US": "Lyrics First",
+    "en-GB": "Lyrics First",
+    "ja": "歌詞優先",
+    "ko": "가사 먼저"
+  },
+  "style": {
+    "artwork": "card",
+    "controls": "rail",
+    "panels": "inherit",
+    "motion": "none"
+  },
+  "layouts": {
+    "compact": [
+      "identity",
+      "lyrics",
+      "transport",
+      "media"
+    ],
+    "wide": {
+      "main": [
+        "identity",
+        "lyrics",
+        "transport",
+        "media"
+      ],
+      "side": [
+        "queue"
+      ]
+    }
+  }
+}

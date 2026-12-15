@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "kind": "playerLayout",
+  "id": "playerlayout.samples.immersive",
+  "revision": 1,
+  "name": {
+    "zh-Hans": "沉浸封面",
+    "en-US": "Immersive Cover",
+    "en-GB": "Immersive Cover",
+    "ja": "没入カバー",
+    "ko": "몰입 표지"
+  },
+  "style": {
+    "artwork": "hero",
+    "controls": "round",
+    "panels": "inherit",
+    "motion": "inherit"
+  },
+  "layouts": {
+    "compact": [
+      "media",
+      "identity",
+      "transport",
+      "lyrics",
+      "queue"
+    ],
+    "wide": {
+      "main": [
+        "media",
+        "identity",
+        "transport"
+      ],
+      "side": [
+        "lyrics",
+        "queue"
+      ]
+    }
+  }
+}
