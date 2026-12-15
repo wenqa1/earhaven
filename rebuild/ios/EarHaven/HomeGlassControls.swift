@@ -8,6 +8,7 @@ struct HomeGlassButtonStyle: ButtonStyle {
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     @AppStorage("appearance.style") private var style: ThemeStyle = .mist
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var glass = GlassOptions()
@@ -16,7 +17,7 @@ struct HomeGlassButtonStyle: ButtonStyle {
 
     private var frost: Double { glass.frost.isFinite ? min(max(glass.frost, 0), 1) : 0 }
     private var edge: Double { glass.edge.isFinite ? min(max(glass.edge, 0), 1) : 0 }
-    private var usesGlass: Bool { glass.active && frost > 0 }
+    private var usesGlass: Bool { glass.active && contrast != .increased && frost > 0 }
     private var accent: Color { palette.accent(in: scheme) }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -64,18 +65,21 @@ struct HomeGlassButtonStyle: ButtonStyle {
                 } else {
                     shape.fill(backing)
                 }
-                shape.fill(accent.opacity(emphasis == .primary ? 0.14 : 0.05))
+                if contrast != .increased {
+                    shape.fill(accent.opacity(emphasis == .primary ? 0.14 : 0.05))
+                }
             }
         }
         .overlay { rim(in: shape) }
     }
 
     private func rim(in shape: RoundedRectangle) -> some View {
-        shape.strokeBorder(
+        let outline = contrast == .increased ? Color.primary.opacity(0.62) : nil
+        return shape.strokeBorder(
             LinearGradient(
                 colors: [
-                    Color.white.opacity(usesGlass ? 0.14 + 0.46 * edge : 0.14),
-                    accent.opacity(emphasis == .primary ? 0.45 : 0.24)
+                    outline ?? Color.white.opacity(usesGlass ? 0.14 + 0.46 * edge : 0.14),
+                    outline ?? accent.opacity(emphasis == .primary ? 0.45 : 0.24)
                 ],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             ),
@@ -89,11 +93,12 @@ struct HomeGlassButtonStyle: ButtonStyle {
 /// Keep the system TabView, tags, safe area and VoiceOver. Prefer the iOS 26 tab bar,
 /// and give older systems a consistent material or opaque bar instead of restyling its items.
 struct HomeGlassTabSurface: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
     private var glass = GlassOptions()
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let translucent = glass.active && glass.frost.isFinite && glass.frost > 0
+        let translucent = glass.active && contrast != .increased && glass.frost.isFinite && glass.frost > 0
         if #available(iOS 26.0, *), translucent {
             content
         } else {
