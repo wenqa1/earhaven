@@ -185,12 +185,37 @@ def boot_phone(output, *, exact_runtime=None):
                 raise
 
 
-def require_clean_app(device, timeout=20):
-    raw = sim("listapps", device, timeout=timeout).encode("utf-8")
+def _require_clean_listing(raw):
     xml = subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", "-"],
-                                  input=raw, timeout=10)
+                                  input=raw.encode("utf-8"), timeout=10)
     apps = plistlib.loads(xml)
     require(isinstance(apps, dict) and BUNDLE not in apps, "simulator does not have a clean app slot")
+
+
+def require_clean_app(device, timeout=20):
+    _require_clean_listing(sim("listapps", device, timeout=timeout))
+
+
+def require_clean_baseline_app(device, output):
+    """Use only an empty app slot on the already-booted, exact baseline device."""
+    failure = "fail-ios-18-5-clean-preflight"
+    try:
+        try:
+            raw = sim("listapps", device, timeout=30)
+        except subprocess.TimeoutExpired:
+            mark(output, "retry-listapps-timeout")
+            print("Simulator app listing timed out; retrying the same device once (60s).", flush=True)
+            try:
+                raw = sim("listapps", device, timeout=60)
+            except subprocess.TimeoutExpired:
+                failure = "fail-listapps-timeout"
+                raise
+        # Validate the one completed response. Parsing errors and an existing app
+        # are terminal, never reasons to retry, uninstall, erase, or reset.
+        _require_clean_listing(raw)
+    except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
+        mark(output, failure)
+        raise
 
 
 def capture(device, data, out, fallback, deadline):
@@ -275,12 +300,7 @@ def run(tmp, output):
     try:
         mark(output, "verify-clean-simulator-container")
         if runtime:
-            try:
-                require_clean_app(device, timeout=30)
-            except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException,
-                    subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                mark(output, "fail-ios-18-5-clean-preflight")
-                raise
+            require_clean_baseline_app(device, output)
             print("iOS 18.5 baseline preflight passed; using the same simulator for capture.", flush=True)
             app = build_probe(tmp, output)
         else:

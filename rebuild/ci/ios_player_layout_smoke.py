@@ -17,7 +17,7 @@ import time
 import zlib
 
 from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
-                              require_clean_app, shutdown, sim, write_continuity_fixture)
+                              require_clean_baseline_app, shutdown, sim, write_continuity_fixture)
 
 HERE = Path(__file__).resolve().parent
 TRACKS = ("夜灯来信.wav", "暮潮余响.wav")
@@ -318,7 +318,7 @@ def run(scratch, output):
     installed = False
     try:
         mark(output, "verify-clean-simulator-container")
-        require_clean_app(device, timeout=30)
+        require_clean_baseline_app(device, output)
         mark(output, "verify-instrumented-build")
         project = scratch / "ios"
         shutil.copytree(HERE.parent / "ios", project)

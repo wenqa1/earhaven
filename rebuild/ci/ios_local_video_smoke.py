@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import plistlib
 import shutil
 import subprocess
 import sys
@@ -26,7 +25,7 @@ import time
 import uuid
 
 from check_video_fixtures import CYAN, ORANGE, check_inputs, decode, require
-from ios_locale_smoke import BASELINE_RUNTIME, boot_phone, mark, require_clean_app, shutdown
+from ios_locale_smoke import BASELINE_RUNTIME, boot_phone, mark, require_clean_baseline_app, shutdown
 from video_fixtures import make_video_fixtures
 
 HERE = Path(__file__).resolve().parent
@@ -185,12 +184,7 @@ def preflight_ios_18_phone(output):
     device = boot_phone(output, exact_runtime=BASELINE_RUNTIME)
     try:
         mark(output, "verify-clean-ios-18-5-simulator")
-        try:
-            require_clean_app(device, timeout=30)
-        except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException,
-                subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            mark(output, "fail-ios-18-5-clean-preflight")
-            raise
+        require_clean_baseline_app(device, output)
         print("iOS 18.5 clean preflight passed; building the disposable video probe.", flush=True)
         yield device
     finally:

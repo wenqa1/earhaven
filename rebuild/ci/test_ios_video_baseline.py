@@ -50,8 +50,8 @@ class IOSVideoBaselineTests(unittest.TestCase):
             self.assertTrue(options["check"])
             self.events.append("boot")
 
-        def clean(device, *, timeout):
-            self.assertEqual((device, timeout), (PINNED, 30))
+        def clean(device, output):
+            self.assertEqual((device, output), (PINNED, self.output))
             self.events.append("clean")
 
         def prove(scratch, output, *, existing_phone):
@@ -60,7 +60,7 @@ class IOSVideoBaselineTests(unittest.TestCase):
 
         with patch.object(locale, "available_phones", return_value=phones), \
                 patch.object(locale.subprocess, "run", side_effect=start), \
-                patch.object(video, "require_clean_app", side_effect=clean), \
+                patch.object(video, "require_clean_baseline_app", side_effect=clean), \
                 patch.object(video, "prove", side_effect=prove), \
                 patch.object(video, "shutdown", side_effect=lambda device: self.events.append(device) or True):
             video.run(self.work, self.output, ios_18_baseline=True)
@@ -78,7 +78,7 @@ class IOSVideoBaselineTests(unittest.TestCase):
 
     def test_dirty_phone_is_not_built_or_modified(self):
         with patch.object(video, "boot_phone", return_value=PINNED) as boot, \
-                patch.object(video, "require_clean_app", side_effect=RuntimeError("not empty")), \
+                patch.object(locale, "sim", side_effect=RuntimeError("not empty")), \
                 patch.object(video, "shutdown", return_value=True) as shutdown, \
                 patch.object(video, "prove") as prove, self.assertRaisesRegex(RuntimeError, "not empty"):
             video.run(self.work, self.output, ios_18_baseline=True)
@@ -89,7 +89,7 @@ class IOSVideoBaselineTests(unittest.TestCase):
 
     def test_capture_error_survives_unconfirmed_shutdown(self):
         with patch.object(video, "boot_phone", return_value=PINNED), \
-                patch.object(video, "require_clean_app"), patch.object(video, "shutdown", return_value=False), \
+                patch.object(video, "require_clean_baseline_app"), patch.object(video, "shutdown", return_value=False), \
                 patch.object(video, "prove", side_effect=RuntimeError("visible frame did not match marker")), \
                 self.assertRaisesRegex(RuntimeError, "visible frame did not match marker"):
             video.run(self.work, self.output, ios_18_baseline=True)
