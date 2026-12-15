@@ -65,7 +65,8 @@ import UIKit
             defer { token.cancel(); playback.pause() }
             let cases: [(InterfaceLanguage, String?, String)] = fallback
                 ? [(.system, nil, "fallback-ax"), (.korean, "ko", "ko-ax"), (.system, nil, "restore-ax")]
-                : [(.simplifiedChinese, "zh-Hans", "zh-Hans"), (.english, "en-US", "en-US"),
+                : [(.simplifiedChinese, "zh-Hans", "zh-Hans"), (.traditionalChinese, "zh-Hant", "zh-Hant"),
+                   (.english, "en-US", "en-US"),
                    (.britishEnglish, "en-GB", "en-GB"), (.japanese, "ja", "ja"),
                    (.korean, "ko", "ko"), (.system, nil, "system-GB")]
             for (choice, code, label) in cases {
@@ -76,9 +77,9 @@ import UIKit
                 let localeMatches = {
                     binding.wrappedValue == choice && observed?.identifier == target.identifier
                 }
-                try await wait(localeMatches() ? .progress : .locale) {
-                    localeMatches() && playback.elapsed >= start + 0.35
-                }
+                try await wait(.locale, localeMatches)
+                try await wait(.progress) { playback.elapsed >= start + 0.35 }
+                guard localeMatches() else { throw Failure.locale }
                 if choice != .system && UserDefaults.standard.string(forKey: "appearance.language") != choice.rawValue {
                     throw Failure.preference
                 }

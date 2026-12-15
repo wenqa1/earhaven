@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webdav_check_open">WebDAV 網址檢查 · 偵錯</string>
+    <string name="webdav_check_close">關閉網址檢查</string>
+    <string name="webdav_check_notice">只檢查網址格式，不會連線或儲存。請勿輸入帳號、密碼或存取權杖。</string>
+    <string name="webdav_check_field">HTTPS 伺服器及資料夾</string>
+    <string name="webdav_check_run">檢查格式</string>
+    <string name="webdav_check_valid">網址格式正確，未連線到伺服器。</string>
+    <string name="webdav_check_missing">請先輸入伺服器與資料夾的網址。</string>
+    <string name="webdav_check_too_long">網址過長。請輸入較短的網址。</string>
+    <string name="webdav_check_https">請輸入以 https:// 開頭的完整網址。不支援一般 HTTP。</string>
+    <string name="webdav_check_extras">請只輸入伺服器及資料夾的網址，移除登入資訊、查詢參數和片段。</string>
+    <string name="webdav_check_invalid">請確認主機、連接埠和資料夾設定。主機名稱請使用 ASCII 網域名稱或 IP 位址。</string>
+</resources>

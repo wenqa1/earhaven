@@ -23,6 +23,8 @@ HERE = Path(__file__).resolve().parent
 BUNDLE = "com.earhaven.rebuild"
 CAPTURE_BUDGET = 300
 CONTINUITY_SECONDS = CAPTURE_BUDGET + 60
+BASELINE_RUNTIME = "18-5"
+BASELINE_ENV = "EARHAVEN_IOS_LOCALE_BASELINE_RUNTIME"
 FAILURE_REASONS = {"startup", "baseline", "resources", "start", "locale", "progress", "preference",
                    "ack", "interruption", "identity", "regression", "io"}
 
@@ -67,7 +69,7 @@ def instrument(folder):
 
 def check_bundle(app):
     tables = {}
-    for code in ("en", "en-GB", "en-US", "zh-Hans", "ja", "ko"):
+    for code in ("en", "en-GB", "en-US", "zh-Hans", "zh-Hant", "ja", "ko"):
         folder = app / (code + ".lproj")
         table = folder / "Localizable.strings"
         require(table.is_file(), "missing bundled string table: " + code)
@@ -80,7 +82,10 @@ def check_bundle(app):
         require((tables[code]["settings.palette"], tables[code]["library.favorites"]) == (color, fav),
                 "regional spelling mismatch: " + code)
     require(tables["en-US"] == tables["en"], "US and default English resources must agree")
-    require(len({v["settings.language"] for v in tables.values()}) == 4, "missing localised language label")
+    require(len({v["settings.language"] for v in tables.values()}) == 5, "missing localised language label")
+    require(all(tables["zh-Hans"][key] != tables["zh-Hant"][key]
+                for key in ("settings.language", "settings.system", "settings.title")),
+            "Traditional Chinese must render distinct localized settings, not the Simplified table")
 
 
 def sim(*args, timeout=60):
@@ -126,18 +131,23 @@ def shutdown(device):
     return False
 
 
-def boot_phone(output):
-    mark(output, "select-host-simulator")
+def boot_phone(output, *, exact_runtime=None):
+    mark(output, "select-ios-18-5-baseline" if exact_runtime else "select-host-simulator")
     phones = list(candidates(available_phones()))
-    require(phones, "missing shutdown iPhone Pro Max on hosted runner")
+    if exact_runtime:
+        phones = [phone for phone in phones if phone[0] == exact_runtime]
+        if not phones:
+            mark(output, "fail-no-idle-ios-18-5-phone")
+    require(phones, "missing shutdown iPhone Pro Max on requested hosted runtime")
     attempts = [phones[0]]
-    retry = next((phone for phone in phones[1:] if phone[0] != phones[0][0]), None)
-    if retry is not None:
-        attempts.append(retry)
-    elif len(phones) > 1:
-        attempts.append(phones[1])
-    else:
-        attempts.append(phones[0])
+    if exact_runtime is None:
+        retry = next((phone for phone in phones[1:] if phone[0] != phones[0][0]), None)
+        if retry is not None:
+            attempts.append(retry)
+        elif len(phones) > 1:
+            attempts.append(phones[1])
+        else:
+            attempts.append(phones[0])
 
     for number, ((runtime, model, device), timeout) in enumerate(zip(attempts, (240, 180)), 1):
         mark(output, "boot-simulator-" + str(number))
@@ -161,8 +171,8 @@ def boot_phone(output):
                 raise
 
 
-def require_clean_app(device):
-    raw = sim("listapps", device, timeout=20).encode("utf-8")
+def require_clean_app(device, timeout=20):
+    raw = sim("listapps", device, timeout=timeout).encode("utf-8")
     xml = subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", "-"],
                                   input=raw, timeout=10)
     apps = plistlib.loads(xml)
@@ -179,7 +189,7 @@ def capture(device, data, out, fallback, deadline):
     marker.unlink(missing_ok=True)
     within_budget("ui", device, "content_size", "accessibility-extra-large" if fallback else "large")
     labels = (["fallback-ax", "ko-ax", "restore-ax"] if fallback else
-              ["zh-Hans", "en-US", "en-GB", "ja", "ko", "system-GB"])
+              ["zh-Hans", "zh-Hant", "en-US", "en-GB", "ja", "ko", "system-GB"])
     within_budget("launch", device, BUNDLE, "--earhaven-screenshot-settings",
         "--qa-fallback" if fallback else "--qa-primary", "-AppleLanguages",
         '("fr-FR","en-US")' if fallback else '("en-GB")', "-AppleLocale", "fr_FR" if fallback else "en_GB")
@@ -223,7 +233,7 @@ def write_continuity_fixture(tmp, target):
             track.writeframesraw(pcm)
 
 
-def run(tmp, output):
+def build_probe(tmp, output):
     mark(output, "build-instrumented-simulator-app")
     project = tmp / "ios"
     shutil.copytree(HERE.parent / "ios", project)
@@ -236,11 +246,31 @@ def run(tmp, output):
     app = build / "Build/Products/Debug-iphonesimulator/EarHaven.app"
     mark(output, "verify-bundled-localizations")
     check_bundle(app)
-    device = boot_phone(output)
+    return app
+
+
+def run(tmp, output):
+    runtime = os.environ.get(BASELINE_ENV)
+    require(runtime in (None, BASELINE_RUNTIME), "unsupported iOS locale baseline runtime")
+
+    # The older hosted lane is a bounded preflight first: take one already
+    # provisioned 18.5 phone and build only if its empty app slot is reachable.
+    app = None if runtime else build_probe(tmp, output)
+    device = boot_phone(output, exact_runtime=runtime)
     installed = False
     try:
         mark(output, "verify-clean-simulator-container")
-        require_clean_app(device)
+        if runtime:
+            try:
+                require_clean_app(device, timeout=30)
+            except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException,
+                    subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                mark(output, "fail-ios-18-5-clean-preflight")
+                raise
+            print("iOS 18.5 baseline preflight passed; using the same simulator for capture.", flush=True)
+            app = build_probe(tmp, output)
+        else:
+            require_clean_app(device)
         mark(output, "install-simulator-app")
         sim("install", device, app, timeout=45)
         installed = True
@@ -253,7 +283,8 @@ def run(tmp, output):
         for fallback in (False, True):
             capture(device, data, output, fallback, deadline)
         (output / "stage.txt").write_text(
-            "pass: native selector binding, inherited locale, GB/US resources, French to US resource "
+            ("pass: iOS 18.5 baseline; " if runtime else "pass: ")
+            + "native selector binding, inherited locale, GB/US resources, French to US resource "
             "fallback, AX size and playing-state continuity; not taps, VoiceOver or audible output.\n")
     finally:
         # Clean the temporary app, not the runner-provisioned device. Cleanup

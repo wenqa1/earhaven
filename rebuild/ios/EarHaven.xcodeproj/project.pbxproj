@@ -11,7 +11,7 @@
             compatibilityVersion = "Xcode 14.0";
             developmentRegion = en;
             hasScannedForEncodings = 0;
-            knownRegions = (en, "en-US", "en-GB", "zh-Hans", ja, ko, Base);
+            knownRegions = (en, "en-US", "en-GB", "zh-Hans", "zh-Hant", ja, ko, Base);
             mainGroup = 812345670000000000000002;
             productRefGroup = 812345670000000000000004;
             projectDirPath = "";
@@ -268,7 +268,7 @@
         812345670000000000000026 = { isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
         812345670000000000000027 = {
             isa = PBXVariantGroup;
-            children = (812345670000000000000031, 812345670000000000000032, 8123456700000000000000E2, 8123456700000000000000E3, 8123456700000000000000E4, 8123456700000000000000E5);
+            children = (812345670000000000000031, 812345670000000000000032, 8123456700000000000000EA, 8123456700000000000000E2, 8123456700000000000000E3, 8123456700000000000000E4, 8123456700000000000000E5);
             name = InfoPlist.strings;
             sourceTree = "<group>";
         };
@@ -278,9 +278,10 @@
         8123456700000000000000E5 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
         812345670000000000000031 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
         812345670000000000000032 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+        8123456700000000000000EA = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
         812345670000000000000028 = {
             isa = PBXVariantGroup;
-            children = (812345670000000000000033, 812345670000000000000034, 8123456700000000000000E9, 8123456700000000000000E6, 8123456700000000000000E7, 8123456700000000000000E8);
+            children = (812345670000000000000033, 812345670000000000000034, 8123456700000000000000EB, 8123456700000000000000E9, 8123456700000000000000E6, 8123456700000000000000E7, 8123456700000000000000E8);
             name = Localizable.strings;
             sourceTree = "<group>";
         };
@@ -290,6 +291,7 @@
         8123456700000000000000E8 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000033 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
         812345670000000000000034 = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+        8123456700000000000000EB = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
         812345670000000000000041 = { isa = PBXBuildFile; fileRef = 812345670000000000000021; };
         812345670000000000000084 = { isa = PBXBuildFile; fileRef = 812345670000000000000083; };
         812345670000000000000086 = { isa = PBXBuildFile; fileRef = 812345670000000000000085; };

@@ -6,6 +6,7 @@ import java.util.Locale
 internal enum class Language(val tag: String?, val autonym: String?) {
     System(null, null),
     Chinese("zh-Hans", "简体中文"),
+    TraditionalChinese("zh-Hant", "繁體中文"),
     BritishEnglish("en-GB", "English (UK)"),
     English("en-US", "English (US)"),
     Japanese("ja", "日本語"),
@@ -22,7 +23,9 @@ internal enum class Language(val tag: String?, val autonym: String?) {
             return when (override.language) {
                 "zh" -> when {
                     override.script == "Hans" -> Chinese
-                    override.script.isNotEmpty() || override.country in setOf("TW", "HK", "MO") -> System
+                    override.script == "Hant" -> TraditionalChinese
+                    override.script.isNotEmpty() -> System
+                    override.country in setOf("TW", "HK", "MO") -> TraditionalChinese
                     else -> Chinese
                 }
                 "en" -> when (override.country) {

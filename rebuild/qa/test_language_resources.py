@@ -25,7 +25,7 @@ class LanguageResources(unittest.TestCase):
             self.assertEqual(signature(original[key]), signature(value), key)
 
     def test_full_catalogs(self):
-        for suffix, code in (("zh", "zh-Hans"), ("ja", "ja"), ("ko", "ko")):
+        for suffix, code in (("zh", "zh-Hans"), ("b+zh+Hant", "zh-Hant"), ("ja", "ja"), ("ko", "ko")):
             with self.subTest(locale=code):
                 self.assert_format(android("values"), android("values-" + suffix))
                 self.assert_format(ios("en"), ios(code))
@@ -49,13 +49,23 @@ class LanguageResources(unittest.TestCase):
     def test_android_debug_webdav_catalogs(self):
         resources = ANDROID.with_name("debug") / "res"
         default = android_strings(read(resources / "values/webdav_check.xml"))[0]
-        for folder in ("values-zh", "values-en-rGB", "values-ja", "values-ko"):
+        for folder in ("values-zh", "values-b+zh+Hant", "values-en-rGB", "values-ja", "values-ko"):
             with self.subTest(folder=folder):
                 translated = android_strings(read(resources / folder / "webdav_check.xml"))[0]
                 self.assert_format(default, translated)
-        for folder in ("values", "values-zh", "values-en-rGB", "values-ja", "values-ko"):
+        for folder in ("values", "values-zh", "values-b+zh+Hant", "values-en-rGB", "values-ja", "values-ko"):
             with self.subTest(release_folder=folder):
                 self.assertFalse(default.keys() & android(folder).keys())
+
+    def test_android_traditional_chinese_catalog_has_separate_native_labels(self):
+        simplified, traditional = android("values-zh"), android("values-b+zh+Hant")
+        self.assertEqual((simplified["settings"], traditional["settings"]), ("设置", "設定"))
+        self.assertEqual((simplified["system_language"], traditional["system_language"]), ("跟随系统", "跟隨系統"))
+        self.assertEqual(traditional["app_name"], "靜聽")
+        base = ET.fromstring(read(ANDROID / "res/values/strings.xml"))
+        localized = ET.fromstring(read(ANDROID / "res/values-b+zh+Hant/strings.xml"))
+        self.assertEqual({n.get("name"): n.attrib for n in base.findall("string")},
+                         {n.get("name"): n.attrib for n in localized.findall("string")})
 
     def test_android_app_languages(self):
         manifest = ET.fromstring(read(ANDROID / "AndroidManifest.xml"))
@@ -63,12 +73,12 @@ class LanguageResources(unittest.TestCase):
         config = ET.fromstring(read(ANDROID / "res/xml/locale_config.xml"))
         self.assertEqual(config.tag, "locale-config")
         self.assertCountEqual([node.get(ANDROID_NS + "name") for node in config.findall("locale")],
-                              ["zh-Hans", "en-US", "en-GB", "ja", "ko"])
+                              ["zh-Hans", "zh-Hant", "en-US", "en-GB", "ja", "ko"])
 
     def test_ios_project_localizations(self):
         project = read(PROJECT / "project.pbxproj")
         self.assertIn("developmentRegion = en;", project)
-        for language in ("en", "en-GB", "en-US", "zh-Hans", "ja", "ko"):
+        for language in ("en", "en-GB", "en-US", "zh-Hans", "zh-Hant", "ja", "ko"):
             with self.subTest(locale=language):
                 table = "InfoPlist.strings"
                 self.assertIn("CFBundleDisplayName", ios(language, table))
@@ -76,17 +86,29 @@ class LanguageResources(unittest.TestCase):
                 self.assert_format(ios("en"), ios(language))
                 self.assertIn(f"{language}.lproj/Localizable.strings", project)
 
-    def test_ios_us_english_catalog_is_packaged_and_synced(self):
-        self.assertEqual(ios("en"), ios("en-US"))
+    def assert_ios_variant(self, language, table):
         project = read(PROJECT / "project.pbxproj")
-        us_reference = re.search(
-            r'([A-F0-9]{24})\s*=\s*\{[^{}]*\bname\s*=\s*"en-US";'
-            r'[^{}]*\bpath\s*=\s*"en-US\.lproj/Localizable\.strings";', project,
+        qualifier = re.escape(language)
+        filename = re.escape(table)
+        resource = re.search(
+            rf'([A-F0-9]{{24}})\s*=\s*\{{[^{{}}]*\bname\s*=\s*"{qualifier}";'
+            rf'[^{{}}]*\bpath\s*=\s*"{qualifier}\.lproj/{filename}";', project,
         )
-        self.assertIsNotNone(us_reference)
-        catalog_group = re.search(
-            r'\bisa\s*=\s*PBXVariantGroup;\s*children\s*=\s*\(([^)]*)\);\s*name\s*=\s*Localizable\.strings;',
+        self.assertIsNotNone(resource, f"{language}: {table} file reference")
+        group = re.search(
+            rf'\bisa\s*=\s*PBXVariantGroup;\s*children\s*=\s*\(([^)]*)\);\s*name\s*=\s*{filename};',
             project,
         )
-        self.assertIsNotNone(catalog_group)
-        self.assertIn(us_reference[1], re.findall(r"[A-F0-9]{24}", catalog_group[1]))
+        self.assertIsNotNone(group, f"{table} variant group")
+        self.assertIn(resource[1], re.findall(r"[A-F0-9]{24}", group[1]))
+
+    def test_ios_us_english_catalog_is_packaged_and_synced(self):
+        self.assertEqual(ios("en"), ios("en-US"))
+        self.assert_ios_variant("en-US", "Localizable.strings")
+
+    def test_ios_traditional_chinese_catalog_is_packaged_separately(self):
+        self.assert_ios_variant("zh-Hant", "InfoPlist.strings")
+        self.assert_ios_variant("zh-Hant", "Localizable.strings")
+        self.assertEqual(ios("zh-Hant", "InfoPlist.strings")["CFBundleDisplayName"], "靜聽")
+        self.assertEqual(ios("zh-Hant")["settings.title"], "外觀與語言")
+        self.assertEqual(ios("zh-Hans")["settings.title"], "外观与语言")

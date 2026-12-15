@@ -6,6 +6,7 @@ APP = "com.earhaven.rebuild"
 # Autonym, Settings tab, Follow System, palette heading, Pause action.
 EXPECTED = {
     "zh-Hans": ("简体中文", "设置", "跟随系统", "配色", "暂停"),
+    "zh-Hant": ("繁體中文", "設定", "跟隨系統", "配色", "暫停"),
     "en-GB": ("English (UK)", "Settings", "System default", "Colour palette", "Pause"),
     "en-US": ("English (US)", "Settings", "System default", "Color palette", "Pause"),
     "ja": ("日本語", "設定", "システム設定に従う", "カラーパレット", "一時停止"),
@@ -14,7 +15,7 @@ EXPECTED = {
 
 
 def radio_group(nodes, box, tag, large=False):
-    """Require exactly one selection and six full-sized, non-overlapping labelled rows."""
+    """Require exactly one selection and seven full-sized, non-overlapping labelled rows."""
     choices = {"": EXPECTED[tag or "en-US"][2], **{t: row[0] for t, row in EXPECTED.items()}}
     parents = {child: parent for parent in nodes for child in parent}
     bottom = 0
@@ -113,7 +114,7 @@ def locale_proof(first, second, out, *, sh, layout, wait, click, capture, find, 
 
     # Reopen each choice without writing preferences or injecting launch defaults.
     current = "ko"
-    for target in ("ja", "en-US", "en-GB", "zh-Hans", "", None):
+    for target in ("ja", "en-US", "en-GB", "zh-Hant", "zh-Hans", "", None):
         sh("am", "force-stop", APP)
         start = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
                    "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
@@ -146,6 +147,6 @@ def locale_proof(first, second, out, *, sh, layout, wait, click, capture, find, 
     capture("locale-large-return", lambda n: radio_group(n, box, "", True))
     check_override(sh, "")
     (out / "LOCALE-PASS.txt").write_text(
-        "Native API 35 en-US emulator: five choices plus System, checked localized headings, "
+        "Native API 35 en-US emulator: six choices plus System, checked localized headings, "
         "OS app override, force-stop persistence and 420dp 2x picker targets. "
         "No system locale changed; not a device, TalkBack or API 29 proof.\n")
