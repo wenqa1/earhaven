@@ -229,6 +229,44 @@ def distinct(frame, earlier):
     return sum(abs(a - b) >= 25 for a, b in zip(frame[first:end], earlier[first:end])) >= (end - first) * 0.035
 
 
+def valid_native_failure(value):
+    step, sep, reason = value.removeprefix("fail-").partition(":")
+    return value.startswith("fail-") and bool(sep) and step in STEPS and reason in REASONS
+
+
+def launch_layout(device, data, output):
+    tmp = data / "tmp"
+    marker = tmp / "qa-layout-stage"
+    signals = [marker, *(tmp / ("qa-layout-ack-" + label) for label in SHOTS)]
+    if any(path.exists() or path.is_symlink() for path in signals):
+        mark(output, "fail-stale-layout-marker")
+        raise RuntimeError("layout probe signals already present before launch")
+
+    mark(output, "launch-layout-probe")
+    try:
+        sim("launch", device, BUNDLE, "--qa-player-layout", "-AppleLanguages", '("zh-Hans")',
+            "-AppleLocale", "zh_CN", timeout=75)
+    except subprocess.TimeoutExpired:
+        # simctl may time out after dispatching the app. Do not launch again.
+        # Only a fresh first capture marker or a precise native failure can
+        # prove that the actual probe ran. Keep the usual observe checks.
+        try:
+            if marker.is_symlink() or not marker.is_file():
+                raise OSError("no new regular layout marker")
+            with marker.open("rb") as source:
+                value = source.read(65).decode("ascii")
+        except (OSError, UnicodeError):
+            value = ""
+        if value == SHOTS[0] or valid_native_failure(value):
+            print("Layout probe started despite the launch command timing out.", flush=True)
+            return
+        mark(output, "fail-layout-launch-unconfirmed")
+        raise
+    except subprocess.CalledProcessError:
+        mark(output, "fail-layout-launch")
+        raise
+
+
 def observe(device, data, output, scratch):
     marker = data / "tmp" / "qa-layout-stage"
     total_deadline = time.monotonic() + 300
@@ -239,8 +277,7 @@ def observe(device, data, output, scratch):
         while time.monotonic() < deadline:
             value = marker.read_text(encoding="utf-8") if marker.is_file() else ""
             if value.startswith("fail-"):
-                step, sep, reason = value[5:].partition(":")
-                require(sep and step in STEPS and reason in REASONS, "invalid native layout failure marker")
+                require(valid_native_failure(value), "invalid native layout failure marker")
                 mark(output, value)
                 raise RuntimeError("native layout transition failed: " + value)
             if value == label:
@@ -301,8 +338,7 @@ def run(scratch, output):
         for name in hashes:
             shutil.copyfile(scratch / name, data / "tmp" / name)
         sim("ui", device, "content_size", "large", timeout=30)
-        sim("launch", device, BUNDLE, "--qa-player-layout", "-AppleLanguages", '("zh-Hans")',
-            "-AppleLocale", "zh_CN", timeout=30)
+        launch_layout(device, data, output)
         observe(device, data, output, scratch)
 
         mark(output, "verify-original-and-copy-bytes")
