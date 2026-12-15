@@ -324,7 +324,7 @@ jobs:
           "$RUNNER_TEMP/eh-moonlit-cove-sanity" rebuild/plugins/theme/moonlit-cove.json
       - name: Test the isolated iOS local PCM equalizer reference
         run: |
-          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/EarHaven/LocalPCMEqualizer.swift \
+          xcrun swiftc -swift-version 5 -parse-as-library rebuild/ios/Tests/Support/LocalPCMEqualizer.swift \
             rebuild/ios/Tests/LocalPCMEqualizerSanity.swift -o "$RUNNER_TEMP/earhaven-pcm-eq-reference"
           "$RUNNER_TEMP/earhaven-pcm-eq-reference"
       - name: Verify resolved iOS 16.0 Debug and Release settings

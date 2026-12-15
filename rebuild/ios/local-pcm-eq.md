@@ -18,7 +18,7 @@
 
 ```sh
 swiftc -swift-version 5 -O -warnings-as-errors -parse-as-library \
-  rebuild/ios/EarHaven/LocalPCMEqualizer.swift \
+  rebuild/ios/Tests/Support/LocalPCMEqualizer.swift \
   rebuild/ios/Tests/LocalPCMEqualizerSanity.swift -o /tmp/eh-pcm-eq
 /tmp/eh-pcm-eq
 ```
