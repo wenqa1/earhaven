@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
 """Three actual SwiftUI audio layouts from one clean hosted iOS 18.5 simulator.
 
-The disposable Debug app exposes the real setting/action closures, mounted views,
-and the owned AVPlayer. This is not taps, screen-reader navigation, audible
-output, video layout coverage, iPad, or iOS 26 evidence.
+The disposable Debug app drives the mounted settings controls and a paused
+AVPlayer with synthetic silent inputs. No playback or session activation is
+requested. This is not tap, screen-reader, playing/audio, video or device proof.
 """
 import hashlib
 import os
 from pathlib import Path
+import secrets
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+import wave
 import zlib
 
 from ios_locale_smoke import (BASELINE_RUNTIME, BUNDLE, boot_phone, mark, require,
-                              require_clean_baseline_app, shutdown, sim, write_continuity_fixture)
+                              require_clean_baseline_app, shutdown, sim)
 
 HERE = Path(__file__).resolve().parent
 TRACKS = ("夜灯来信.wav", "暮潮余响.wav")
 LRC = "QA-Layouts.lrc"
 SHOTS = ("01-immersive", "02-compact", "03-lyrics-first")
-STEPS = {"cold", "import", "attach-lyrics", "start", "immersive", "preview-cancel", "preview-exit",
-         "compact", "lyrics-first", "reset"}
-REASONS = {"ack", "startup", "state", "import", "lyrics", "playing", "identity", "paused",
-           "render", "settings", "preference", "operation", "settings-selection",
-           "rendered-preference", "persisted-preference"}
+STEPS = {"cold", "import", "attach-lyrics", "park", "immersive", "preview-cancel", "preview-exit",
+         "compact", "lyrics-first", "reopen", "reset"}
+REASONS = {"ack", "startup", "state", "import", "lyrics", "identity", "paused", "launch", "park",
+           "render", "settings", "preference", "operation", "settings-selection", "settings-not-dismissed",
+           "rendered-preference", "persisted-preference", "settings-action-missing", "settings-action-rejected"}
 WIDTH, HEIGHT = 72, 156
 
 
@@ -127,6 +129,7 @@ def instrument(folder):
         (draft, draft + """
     #if DEBUG && targetEnvironment(simulator)
     @State private var qaSettingsMount = UUID()
+    @Environment(\\.isPresented) private var qaLayoutIsPresented
     #endif
 """),
         (state, state + """
@@ -149,23 +152,58 @@ def instrument(folder):
 
     #if DEBUG && targetEnvironment(simulator)
     @MainActor private func registerLayoutProbeSettings() {
-        let preview: ((PlayerLayout) -> Void)? = previewOnPlayer == nil ? nil : submitLayoutPreview
         let mount = PlayerLayoutProbe.SettingsMount(id: qaSettingsMount, picker: layoutBinding, applied: applied,
-                                                    preview: preview, apply: submitLayoutApply, reset: submitLayoutReset)
+                                                    selection: selection, canPreview: previewOnPlayer != nil)
         PlayerLayoutProbe.noteSettings(mount)
+    }
+
+    @MainActor private func receiveLayoutCommand(_ command: PlayerLayoutProbe.Command,
+                                                 _ kind: PlayerLayoutProbe.SettingsCommand,
+                                                 enabled: Bool, action: () -> Void) {
+        PlayerLayoutProbe.perform(command, kind: kind, mount: qaSettingsMount, selection: selection,
+                                  available: enabled && qaLayoutIsPresented, action: action)
     }
     #endif
 """),
         (selection, '            Picker("playerLayout.title", selection: layoutBinding) {'),
         ('''            if let previewOnPlayer {
-                layoutButton("playerLayout.preview", id: "playerLayout.preview") { previewOnPlayer(selection) }''',
+                layoutButton("playerLayout.preview", id: "playerLayout.preview") { previewOnPlayer(selection) }
+                    .disabled(selection == applied)
+            }
+            layoutButton("playerLayout.apply", id: "playerLayout.apply") { apply(selection); draft = nil }
+                .disabled(selection == applied)
+            layoutButton("playerLayout.reset", id: "playerLayout.reset") { apply(.immersive); draft = nil }
+                .disabled(applied == .immersive && selection == .immersive)''',
          '''            if previewOnPlayer != nil {
-                layoutButton("playerLayout.preview", id: "playerLayout.preview") { submitLayoutPreview(selection) }'''),
-        ('layoutButton("playerLayout.apply", id: "playerLayout.apply") { apply(selection); draft = nil }',
-         'layoutButton("playerLayout.apply", id: "playerLayout.apply") { submitLayoutApply(selection) }'),
-        ('layoutButton("playerLayout.reset", id: "playerLayout.reset") { apply(.immersive); draft = nil }',
-         'layoutButton("playerLayout.reset", id: "playerLayout.reset") { submitLayoutReset() }'),
+                layoutButton("playerLayout.preview", id: "playerLayout.preview") { submitLayoutPreview(selection) }
+                    .disabled(selection == applied)
+                    #if DEBUG && targetEnvironment(simulator)
+                    .onReceive(PlayerLayoutProbe.settingsCommands) { command in
+                        receiveLayoutCommand(command, .preview, enabled: selection != applied && previewOnPlayer != nil) {
+                            submitLayoutPreview(selection)
+                        }
+                    }
+                    #endif
+            }
+            layoutButton("playerLayout.apply", id: "playerLayout.apply") { submitLayoutApply(selection) }
+                .disabled(selection == applied)
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(PlayerLayoutProbe.settingsCommands) { command in
+                    receiveLayoutCommand(command, .apply, enabled: selection != applied) { submitLayoutApply(selection) }
+                }
+                #endif
+            layoutButton("playerLayout.reset", id: "playerLayout.reset") { submitLayoutReset() }
+                .disabled(applied == .immersive && selection == .immersive)
+                #if DEBUG && targetEnvironment(simulator)
+                .onReceive(PlayerLayoutProbe.settingsCommands) { command in
+                    receiveLayoutCommand(command, .reset, enabled: applied != .immersive || selection != .immersive) {
+                        submitLayoutReset()
+                    }
+                }
+                #endif'''),
         (settings_tail, mods("        .surface()", """.onAppear(perform: registerLayoutProbeSettings)
+.onChange(of: selection) { _ in registerLayoutProbeSettings() }
+.onChange(of: applied) { _ in registerLayoutProbeSettings() }
 .onDisappear { PlayerLayoutProbe.removeSettings(qaSettingsMount) }""") + "\n    }\n\n    private func layoutButton("),
         (banner, mods(banner, """.onAppear { PlayerLayoutProbe.noteBanner(layout, apply: apply, cancel: cancel) }
 .onChange(of: layout) { PlayerLayoutProbe.noteBanner($0, apply: apply, cancel: cancel) }
@@ -181,6 +219,20 @@ extension Playback {
     var qaLayoutPlayer: AVPlayer { player }
     var qaLayoutQueue: [URL] { queue.snapshot }
     var qaLayoutRequested: Bool { requestedPlayback }
+
+    // Only these two checked synthetic library entries in an empty, paused
+    // session. The real selection primitive never starts an AVAudioSession.
+    func qaParkLayoutFixture(_ source: [URL]) -> Bool {
+        guard foreground, !requestedPlayback, !remoteEnabled, player.rate == 0, player.currentItem == nil,
+              current == nil, queue.snapshot.isEmpty, tracks.count == 2,
+              source.map({ $0.lastPathComponent }) == ["夜灯来信.wav", "暮潮余响.wav"],
+              let first = source.first else { return false }
+        let ordered = PlaybackQueue(source: source, library: tracks)
+        guard ordered.snapshot == source else { return false }
+        replaceQueue(with: ordered)
+        select(first)
+        return true
+    }
 }
 #endif
 """)
@@ -279,59 +331,70 @@ def valid_native_failure(value):
     return value.startswith("fail-") and bool(sep) and step in STEPS and reason in REASONS
 
 
-def launch_layout(device, data, output):
-    tmp = data / "tmp"
-    marker = tmp / "qa-layout-stage"
-    signals = [marker, *(tmp / ("qa-layout-ack-" + label) for label in SHOTS)]
-    if any(path.exists() or path.is_symlink() for path in signals):
-        mark(output, "fail-stale-layout-marker")
-        raise RuntimeError("layout probe signals already present before launch")
+def receipt(path, phase, ticket):
+    if path.is_symlink():
+        raise RuntimeError("invalid layout signal path")
+    if not path.exists():
+        return ""
+    require(path.is_file(), "invalid layout signal path")
+    with path.open("rb") as f:
+        raw = f.read(129)
+    require(len(raw) <= 128, "invalid layout signal size")
+    observed, sep, value = raw.decode("ascii").partition(":")
+    require(sep and observed == ticket, "layout signal is not from this launch")
+    require(value in {"started", "pass-" + phase} or (phase == "edit" and value in SHOTS)
+            or valid_native_failure(value), "invalid layout signal")
+    return value
 
-    mark(output, "launch-layout-probe")
+
+def launch_layout(device, marker, output, phase, ticket, timeout):
+    mark(output, "launch-layout-" + phase)
     try:
-        sim("launch", device, BUNDLE, "--qa-player-layout", "-AppleLanguages", '("zh-Hans")',
-            "-AppleLocale", "zh_CN", timeout=75)
+        sim("launch", device, BUNDLE, "--qa-player-layout-" + phase, "--qa-layout-ticket=" + ticket,
+            "-AppleLanguages", '("zh-Hans")', "-AppleLocale", "zh_CN", timeout=timeout)
     except subprocess.TimeoutExpired:
-        # simctl may time out after dispatching the app. Do not launch again.
-        # Only a fresh first capture marker or a precise native failure can
-        # prove that the actual probe ran. Keep the usual observe checks.
+        # simctl may time out after dispatch. Do not retry a launch. Only this
+        # ticket's receipt (even a native failure) can prove the app was started.
         try:
-            if marker.is_symlink() or not marker.is_file():
-                raise OSError("no new regular layout marker")
-            with marker.open("rb") as source:
-                value = source.read(65).decode("ascii")
-        except (OSError, UnicodeError):
-            value = ""
-        if value == SHOTS[0] or valid_native_failure(value):
-            print("Layout probe started despite the launch command timing out.", flush=True)
-            return
-        mark(output, "fail-layout-launch-unconfirmed")
-        raise
+            value = receipt(marker, phase, ticket)
+        except (OSError, UnicodeError, RuntimeError):
+            mark(output, "fail-layout-launch-invalid-receipt")
+            raise
+        if not value:
+            mark(output, "fail-layout-launch-unconfirmed")
+            raise
+        print("Layout " + phase + ": simctl timed out, but the native task confirmed this launch.", flush=True)
     except subprocess.CalledProcessError:
         mark(output, "fail-layout-launch")
         raise
 
 
-def observe(device, data, output, scratch):
-    marker = data / "tmp" / "qa-layout-stage"
-    total_deadline = time.monotonic() + 300
+def observe(device, marker, output, scratch, phase, ticket, total_deadline):
+    captures = SHOTS if phase == "edit" else ()
     seen = []
-    for label in (*SHOTS, "pass"):
+    previous = "started"
+    for label in (*captures, "pass-" + phase):
         mark(output, "waiting-" + label)
         deadline = min(total_deadline, time.monotonic() + 100)
         while time.monotonic() < deadline:
-            value = marker.read_text(encoding="utf-8") if marker.is_file() else ""
+            try:
+                value = receipt(marker, phase, ticket)
+            except (RuntimeError, UnicodeError, OSError):
+                mark(output, "fail-layout-invalid-receipt")
+                raise
             if value.startswith("fail-"):
-                require(valid_native_failure(value), "invalid native layout failure marker")
                 mark(output, value)
                 raise RuntimeError("native layout transition failed: " + value)
             if value == label:
                 break
+            if value not in {"", previous}:
+                mark(output, "fail-layout-out-of-order")
+                raise RuntimeError("layout stages arrived out of order")
             time.sleep(0.2)
         else:
             mark(output, "fail-wait-" + label)
             raise RuntimeError("missing layout marker: " + label)
-        if label == "pass":
+        if label == "pass-" + phase:
             return
 
         png = scratch / (label + ".png")
@@ -339,19 +402,24 @@ def observe(device, data, output, scratch):
         remaining = total_deadline - time.monotonic()
         require(remaining > 0, "layout capture exceeded budget")
         sim("io", device, "screenshot", png, timeout=min(28, remaining))
+        require(receipt(marker, phase, ticket) == label, "layout changed during screenshot")
         frame = thumbnail(png)
         if not has_content(frame) or any(not distinct(frame, old) for old in seen):
             mark(output, "fail-visible-" + label)
             raise RuntimeError("native frame is blank or resembles an earlier layout")
         seen.append(frame)
         shutil.copyfile(png, output / png.name)
-        (data / "tmp" / ("qa-layout-ack-" + label)).touch(exist_ok=False)
+        ack = marker.parent / ("qa-layout-ack-" + label)
+        with ack.open("x", encoding="ascii") as signal:
+            signal.write(ticket)
+        previous = label
 
 
 def make_inputs(scratch):
-    write_continuity_fixture(scratch, scratch / TRACKS[0])
-    from make_fixtures import tone
-    tone(scratch / TRACKS[1], 440, 8)
+    for name, seconds in zip(TRACKS, (12, 8)):
+        with wave.open(str(scratch / name), "wb") as audio:
+            audio.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
+            audio.writeframes(bytes(2 * 22050 * seconds))
     (scratch / LRC).write_text("[00:00.00]潮声停在窗外\n[00:03.00]灯影落入深蓝\n", encoding="utf-8")
     return {name: hashlib.sha256((scratch / name).read_bytes()).hexdigest() for name in (*TRACKS, LRC)}
 
@@ -383,8 +451,24 @@ def run(scratch, output):
         for name in hashes:
             shutil.copyfile(scratch / name, data / "tmp" / name)
         sim("ui", device, "content_size", "large", timeout=30)
-        launch_layout(device, data, output)
-        observe(device, data, output, scratch)
+        phases = ("edit", "reopen")
+        markers = {phase: data / "tmp" / ("qa-layout-stage-" + phase) for phase in phases}
+        signals = (*markers.values(), *(data / "tmp" / ("qa-layout-ack-" + label) for label in SHOTS))
+        require(not any(path.exists() or path.is_symlink() for path in signals), "stale layout evidence")
+        deadline = time.monotonic() + 300
+
+        def remaining(cap):
+            left = deadline - time.monotonic()
+            require(left > 0, "layout verification total time budget elapsed")
+            return min(cap, left)
+
+        for phase in phases:
+            marker = markers[phase]
+            require(not (marker.exists() or marker.is_symlink()), "layout phase has stale evidence")
+            ticket = secrets.token_hex(16)
+            launch_layout(device, marker, output, phase, ticket, remaining(75))
+            observe(device, marker, output, scratch, phase, ticket, deadline)
+            sim("terminate", device, BUNDLE, timeout=remaining(30))
 
         mark(output, "verify-original-and-copy-bytes")
         library = data / "Library/Application Support/Audio"
@@ -394,9 +478,17 @@ def run(scratch, output):
             if name in TRACKS:
                 require(hashlib.sha256((library / name).read_bytes()).hexdigest() == digest,
                         "managed audio copy changed")
-        mark(output, "pass: iOS 18.5 baseline; three applied native audio layouts, private LRC cue changes, "
-                     "preview cancel/exit/commit, reset, stable AVPlayer item and queue, no autoplay; "
-                     "not taps, screen readers, audible output, MP4 or hardware.")
+        with (output / "screenshots.sha256").open("x", encoding="ascii") as manifest:
+            for label in SHOTS:
+                name = label + ".png"
+                digest = hashlib.sha256((output / name).read_bytes()).hexdigest()
+                require(digest == hashlib.sha256((scratch / name).read_bytes()).hexdigest(),
+                        "evidence PNG changed")
+                manifest.write(f"{digest}  {name}\n")
+        mark(output, "pass: iOS 18.5 baseline; three mounted native audio layouts, two paused LRC cues, "
+                     "preview cancel/exit/commit, cold persisted layout and independent reset, stable AVPlayer "
+                     "item and queue within each process. No playback requested; not taps, screen readers, "
+                     "playing or audible output, MP4, iPad or hardware.")
     finally:
         if installed:
             try:
