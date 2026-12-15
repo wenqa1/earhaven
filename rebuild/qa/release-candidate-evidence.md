@@ -22,6 +22,22 @@ python3 -B rebuild/ci/release_candidate_evidence.py --built-from "$BUILT_FROM" i
 
 **最终证据文件白名单：** 此收集器只允许 `release-evidence.json` 进入这一批证据；先确认命令退出码为 0，再保留该文件。APK/ZIP、源码目录、完整 Gradle/编译日志、工程用户设置、测试素材、不受控截图、缓存、签名材料均不随该 JSON 转交。脚本的 ZIP 结构安全检查不是运行时合规，也不是最终发行包的文件白名单。正式渠道需独立审批允许输出的确切文件名与摘要，核对 staging 目录无多余文件；本次不建立发布目录或上传。
 
+## 推送前：Git 源级变更台账
+
+在常规干净的 `6.3achonggou` 本地分支运行。将台账保存在仓库之外，不随本轮单件 `release-evidence.json` 证据混发：
+
+```sh
+python3 -B rebuild/ci/review_candidate_delta.py --head "$(git rev-parse --verify HEAD^{commit})" \
+  > "$WORK/candidate-delta.json"
+```
+
+- 比较锚点是暂存审查基线 `4ed36df33825d7254ff4b9988dd594a9c9fd072e`，要求已存在于本机且是候选祖先，不自动拉取或调整基线。工具拒绝脏工作树、分支不对、提交缩写和基线缺失，不写 Git。
+- `0` 表示只过源级检查，`3` 表示有待审项（仍输出带 HOLD 的台账），`1` 表示读不到有效输入。三种情况都不是发布/合并许可。对照 Android 的默认应用标识、版本、构建号和 iOS Debug、Release 各自的目标设置；最终 APK/AAB 或 Archive 仍须单独核验。
+- 工作流、本地 Actions/审核脚本、重构 CI 辅助文件、Android 各源集清单/配置 XML、iOS 隐私清单/能力/签名设置、主要平台构建配置改变即 HOLD，不靠猜测脚本里有没有 `publish`。依赖锁和签名交维护者单独决定，工具不读取密钥内容。无变化只是与此基线一致，不代表 GitHub 实际设置、远程 Action、所有执行路径或最终合并权限经过认证。
+- **在推送前运行**：离线台账不会接触 GitHub，也不会替你停止新工作流触发或更改 Actions/分支保护。看到 HOLD 则先核对变更，不更新锚点来躲检查。当前仍未发布，签名/上传须另获许可。
+
+回归：`python3 -B -m unittest discover -s rebuild/qa -p test_review_candidate_delta.py`。
+
 ## 依赖、许可与放行尚需另做
 
 - **解析结果不是源码清单。** 在已授权的干净候选构建中，保留 Gradle、AGP、JDK/SDK 版本和仓库/锁定记录。可用 `./gradlew --offline :app:dependencies --configuration releaseRuntimeClasspath` 回看该候选实际选中版本和来源链；检查是否有 `FAILED`、未解析、替换模块，记录变体，必要时补真实解析出的组件/工件哈希报告。离线缓存缺失即未验证，不得由 Debug、直接声明或空列表顶替。[Gradle 依赖报告说明](https://docs.gradle.org/current/userguide/viewing_debugging_dependencies.html)。
