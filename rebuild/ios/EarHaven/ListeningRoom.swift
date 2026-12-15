@@ -120,6 +120,29 @@ struct ListeningRoom: View {
         presentedContent
     }
 
+    private var isNativeiPad: Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        UIDevice.current.userInterfaceIdiom == .pad && !ProcessInfo.processInfo.isiOSAppOnMac
+        #else
+        false
+        #endif
+    }
+
+    private var usesSystemFloatingLibraryTab: Bool {
+        if #available(iOS 18.0, *), isNativeiPad, widthClass == .regular { return true }
+        return false
+    }
+
+    private var nativeTabSelectionColor: Color {
+        // Regular iPad uses the OS floating capsule. SwiftUI's bottom tab
+        // toolbar colors do not reliably style it; keep the system backing
+        // and choose ink that reads on its actual light selection capsule.
+        if page == .library, usesSystemFloatingLibraryTab, scheme == .light {
+            return EditorialHomeColors.lightFloatingTabInk
+        }
+        return page == .listen || page == .library ? EditorialHomeColors.gold : palette.accent(in: scheme)
+    }
+
     // Opaque View results bound the type-checking of each presentation layer.
     // Keep all presenters outside the track-keyed renderers.
     private var playbackRoutes: some View {
@@ -142,7 +165,7 @@ struct ListeningRoom: View {
                         .tabItem { Label("tab.playing", systemImage: "waveform") }.tag(Page.playing)
                 }
                 // Read the window's actual appearance, including simulator or system changes.
-                .tint(page == .listen || page == .library ? EditorialHomeColors.gold : palette.accent(in: scheme))
+                .tint(nativeTabSelectionColor)
             }
         }
     }
@@ -591,6 +614,7 @@ struct ListeningRoom: View {
         .modifier(HomeGlassTabSurface())
         .environment(\.editorialHome, target == .listen || target == .library)
         .environment(\.activeHomeTab, target == page)
+        .environment(\.systemFloatingLibraryTab, target == .library && usesSystemFloatingLibraryTab)
     }
 
     @ViewBuilder private func homepageStatus<Content: View>(_ target: Page, @ViewBuilder content: () -> Content) -> some View {
@@ -1004,6 +1028,7 @@ struct ListeningRoom: View {
                 ProgressView("resume.preparing")
             } else if let track = playback.current {
                 PlayerCover(track: track).id(track)
+                    .environment(\.editorialPlayerArtwork, isNativeiPad)
                     .frame(maxWidth: 220).frame(maxWidth: .infinity)
                 Text(verbatim: playback.libraryTags(for: track).displayTitle(for: track))
                     .font(.title3.weight(.semibold)).lineLimit(3)

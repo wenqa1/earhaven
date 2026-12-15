@@ -6,6 +6,7 @@ enum EditorialHomeColors {
     static let sky = Color(.sRGB, red: 31 / 255, green: 47 / 255, blue: 68 / 255)
     static let cream = Color(.sRGB, red: 247 / 255, green: 236 / 255, blue: 221 / 255)
     static let gold = Color(.sRGB, red: 255 / 255, green: 212 / 255, blue: 154 / 255)
+    static let lightFloatingTabInk = Color(.sRGB, red: 107 / 255, green: 66 / 255, blue: 29 / 255)
     static let soft = Color(.sRGB, red: 187 / 255, green: 184 / 255, blue: 184 / 255)
     static let rule = cream.opacity(0.13)
     static let chrome = Color(.sRGB, red: 24 / 255, green: 34 / 255, blue: 48 / 255)
@@ -19,6 +20,10 @@ private enum ActiveHomeTabKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+private enum SystemFloatingLibraryTabKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var editorialHome: Bool {
         get { self[EditorialHomeKey.self] }
@@ -28,6 +33,11 @@ extension EnvironmentValues {
     var activeHomeTab: Bool {
         get { self[ActiveHomeTabKey.self] }
         set { self[ActiveHomeTabKey.self] = newValue }
+    }
+
+    var systemFloatingLibraryTab: Bool {
+        get { self[SystemFloatingLibraryTabKey.self] }
+        set { self[SystemFloatingLibraryTabKey.self] = newValue }
     }
 }
 
@@ -147,12 +157,17 @@ struct HomeGlassTabSurface: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.editorialHome) private var editorial
     @Environment(\.activeHomeTab) private var active
+    @Environment(\.systemFloatingLibraryTab) private var systemFloatingLibraryTab
     private var glass = GlassOptions()
 
     @ViewBuilder
     func body(content: Content) -> some View {
         let translucent = glass.active && contrast != .increased && glass.frost.isFinite && glass.frost > 0
-        if #available(iOS 26.0, *), translucent && !editorial {
+        if systemFloatingLibraryTab {
+            // The regular iPad library uses native floating tab chrome. No
+            // appearance override, bridge or custom tab accessibility.
+            content
+        } else if #available(iOS 26.0, *), translucent && !editorial {
             content
         } else {
             let frost = glass.frost.isFinite ? min(max(glass.frost, 0), 1) : 0
