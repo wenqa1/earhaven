@@ -180,7 +180,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     )
                                     HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
                                 }
-                                Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
+                                // Let a wrapped label set the shared height; all tabs keep the same hit area.
+                                Row(
+                                    Modifier.fillMaxWidth().selectableGroup().padding(6.dp).height(IntrinsicSize.Min),
+                                ) {
                                     Section.entries.forEach { tab ->
                                         val active = section == tab
                                         val colors = MaterialTheme.colorScheme
@@ -192,12 +195,16 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                         Column(
                                             modifier = Modifier.weight(1f).homeGlassTab(active)
                                                 .selectable(active, role = Role.Tab, onClick = { section = tab })
-                                                .heightIn(min = 58.dp).padding(vertical = 7.dp),
+                                                .fillMaxHeight().heightIn(min = 58.dp).padding(vertical = 7.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                                         ) {
                                             Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
-                                            Text(stringResource(tab.title), color = color, style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                stringResource(tab.title), color = color,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                textAlign = TextAlign.Center,
+                                            )
                                         }
                                     }
                                 }
