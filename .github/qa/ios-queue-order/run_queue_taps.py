@@ -127,7 +127,7 @@ def run(work, record):
     binaries = arm.binaries(app)
     arm.require_arm_slices(app, binaries)
     record["cleanup"] = "unconfirmed"
-    with arm.fresh_phone(work) as udid:
+    with arm.fresh_phone(work, queue_receipt=record) as udid:
         with arm.lane.clean_install(udid, app, work, None) as data:
             mark(work, "seed")
             folder = seed(data, udid, samples)
@@ -143,7 +143,7 @@ def run(work, record):
             require(udid in installed.parts and installed.name == "EarHaven.app" and
                     installed.resolve(strict=True) == installed and arm.binaries(installed) == binaries,
                     "app bytes changed")
-    record["cleanup"] = "deleted"
+    require(record["cleanup"] == "deleted", "simulator removal not verified")
     mark(work, "attachments")
     export = work / "export"
     export.mkdir()

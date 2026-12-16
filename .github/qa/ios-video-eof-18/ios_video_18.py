@@ -112,8 +112,23 @@ def require_tools():
             "requires Xcode 16.4 (16F6) and iOS 18.5 on macOS 15")
 
 
+def confirm_named_boot(udid, name):
+    # The search term limits the response, not the identity check. Never
+    # trust a substring match or pick the first of multiple candidates.
+    raw = phone.sim("list", "--json", "devices", name, timeout=80)
+    devices = json.loads(raw, object_pairs_hook=intel.unique_pairs)["devices"]
+    require(isinstance(devices, dict) and all(isinstance(rows, list) for rows in devices.values()),
+            "invalid simulator inventory")
+    records = [(runtime, row) for runtime, rows in devices.items() for row in rows]
+    require(len(records) == 1, "missing or ambiguous named simulator")
+    runtime, row = records[0]
+    require(runtime == phone.RUNTIME and row["udid"].upper() == udid and row["name"] == name and
+            row["state"] == "Booted" and row["deviceTypeIdentifier"] == phone.MODEL and
+            row["isAvailable"] is True, "simulator identity or state changed")
+
+
 @contextmanager
-def fresh_phone(out):
+def fresh_phone(out, *, queue_receipt=None):
     mark(out, "inventory")
     inventory = json.loads(phone.sim("list", "--json", timeout=100))
     require(any(r["identifier"] == phone.RUNTIME and r["isAvailable"] and r["version"] == TOOLS["runtime"]
@@ -126,24 +141,44 @@ def fresh_phone(out):
     udid = phone.sim("create", name, phone.MODEL, phone.RUNTIME).upper()
     require(str(uuid.UUID(udid)).upper() == udid and udid not in existing, "not a new simulator")
     phone.check_device(udid, name, "Shutdown")
+    primary_pending = True
     try:
         mark(out, "boot")
         phone.sim("bootstatus", udid, "-b", timeout=325)
         mark(out, "confirm-boot-state")
-        phone.check_device(udid, name, "Booted")
+        if queue_receipt is None:
+            phone.check_device(udid, name, "Booted")
+        else:
+            confirm_named_boot(udid, name)
         mark(out, "simulator-display")
         phone.sim("ui", udid, "appearance", "light")
         phone.sim("ui", udid, "content_size", "large")
         yield udid
         mark(out, "cleanup")
+        primary_pending = False
     finally:
-        # Deleting this one newly-created device also removes all simulator overrides.
+        # Only the owned UDID is touched; use the full inventory to verify removal.
+        phase = "shutdown"
         try:
-            phone.sim("shutdown", udid)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            pass
-        phone.sim("delete", udid)
-        require(udid not in phone.device_rows(), "unconfirmed simulator deletion")
+            try:
+                phone.sim("shutdown", udid)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+            phase = "delete"
+            phone.sim("delete", udid)
+            phase = "confirm-delete"
+            require(udid not in phone.device_rows(), "unconfirmed simulator deletion")
+        except Exception as error:
+            if queue_receipt is None:
+                raise
+            queue_receipt.update(cleanup="unconfirmed", cleanupStage=phase, cleanupError=type(error).__name__)
+            # A cleanup-only failure must fail the run. Otherwise let the
+            # original exception propagate with its original stage intact.
+            if not primary_pending:
+                raise
+        else:
+            if queue_receipt is not None:
+                queue_receipt["cleanup"] = "deleted"
 
 
 def end_receipt(row, ticket):
