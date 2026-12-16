@@ -254,7 +254,12 @@ private fun HomeTrackRow(model: ListeningModel, track: Track, modifier: Modifier
                 LibrarySleeve(if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.MusicNote,
                     seed = track.id.hashCode())
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // In accessibility sizes keep the complete title in the scrolling list.
+                    val titleLines = if (LocalDensity.current.fontScale > 1.35f) Int.MAX_VALUE else 2
+                    Text(
+                        title, style = MaterialTheme.typography.titleMedium,
+                        maxLines = titleLines, overflow = TextOverflow.Ellipsis,
+                    )
                     TrackCredit(model, track)
                 }
             }
