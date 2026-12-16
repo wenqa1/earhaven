@@ -67,6 +67,18 @@ def _steady(first, second, bounds):
                     raise RuntimeError("Player changed during capture")
 
 
+def _lamplight(rgb, frame):
+    # This 540×1200, 2× WAV fixture has no embedded cover. Sample the cabin and
+    # its reflection separately; neither the header nor amber controls may count.
+    def warm(left, top, right, bottom):
+        pixels = (rgb(x, y) for y in range(top, bottom) for x in range(left, right))
+        return sum(r >= 78 and r - g >= 20 and g - b >= 10 for r, g, b in pixels)
+
+    return (max(frame[key][3] for key in ("status", "minimize", "options")) <= 155
+            and min(frame[key][1] for key in ("source", "favorite")) >= 242
+            and warm(375, 155, 425, 197) >= 32 and warm(383, 200, 416, 242) >= 64)
+
+
 def prove_large_player(out, title, paused, baseline, *, adb, sh, layout, wait, click, capture,
                        find, box, stage, resumed_package, appearance_frame):
     if (sh("getprop", "ro.build.version.sdk").strip() != b"35"
@@ -115,6 +127,8 @@ def prove_large_player(out, title, paused, baseline, *, adb, sh, layout, wait, c
         wait(lambda n: viewport(n) == frame, "Geometry changed after large player capture")
         other = appearance_frame(adb("exec-out", "screencap", "-p"), dimensions=SIZE)
         _steady(rgb, other, frame.values())
+        if name == "heading" and not all(_lamplight(image, frame) for image in (rgb, other)):
+            raise RuntimeError("The large player obscured the dusk light or reflection")
         config(240, 2.0)
         roles = ("title", "favorite", "play") if name == "heading" else ("play",)
         frames[name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bounds_px": frame,

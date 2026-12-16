@@ -96,18 +96,27 @@ internal fun PlayerBackdrop(
     }
 
     val split = splitSleeve()
+    val immersive = preset == PlayerLayoutPreset.Immersive
+    val cover = if (immersive) rememberPlayerCover(track) else null
+    val windowSize = LocalWindowInfo.current.containerSize
+    // A long, large-type title moves the controls up over the cabin. For the bundled
+    // 3:2 landscape only, show the full horizon in the space below the header.
+    val panorama = immersive && cover == null && with(LocalDensity.current) {
+        fontScale in 1.5f..2f && windowSize.width.toDp() in 320.dp..480.dp && windowSize.height > windowSize.width
+    }
     val tint = lerp(PlayerInk, palette.seed, .15f)
     val finish = tuning.finish(style)
     Box(Modifier.fillMaxSize().background(PlayerInk)) {
-        if (preset == PlayerLayoutPreset.Immersive) {
+        if (immersive) {
             // The photograph and its reflection breathe right to the edges. In landscape
             // the sleeve and control rail stay side by side instead of cropping the horizon.
-            val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val height = with(LocalDensity.current) { windowSize.height.toDp() }
             // Keep the focal point above the controls even on a shorter phone.
-            val sleeve = (height - 296.dp).coerceIn(height * .48f, height * .81f)
+            val sleeve = if (panorama) with(LocalDensity.current) { windowSize.width.toDp() * (2f / 3f) }
+                else (height - 296.dp).coerceIn(height * .48f, height * .81f)
             Box(if (split) Modifier.fillMaxHeight().fillMaxWidth(.56f)
                 else Modifier.fillMaxWidth().height(sleeve)) {
-                PlayerArtwork(track, Modifier.matchParentSize())
+                PlayerArtworkImage(cover, Modifier.matchParentSize())
                 val fade = if (split) Brush.horizontalGradient(
                     .60f to Color.Transparent, .89f to PlayerInk,
                 ) else Brush.verticalGradient(
@@ -132,35 +141,47 @@ internal fun PlayerBackdrop(
             }
         }
         // Protect status icons and text even over white artwork, at every text scale.
-        val header = with(LocalDensity.current) {
-            WindowInsets.safeDrawing.getTop(this) + (72.dp * fontScale.coerceAtLeast(1f)).toPx()
+        val scrim = with(LocalDensity.current) {
+            val inset = WindowInsets.safeDrawing.getTop(this)
+            if (panorama) Brush.verticalGradient(
+                listOf(PlayerInk.copy(alpha = .82f), Color.Transparent),
+                startY = inset + 72.dp.toPx(), endY = inset + 112.dp.toPx(),
+            ) else Brush.verticalGradient(
+                0f to PlayerInk.copy(alpha = .80f),
+                .48f to PlayerInk.copy(alpha = .70f),
+                1f to Color.Transparent,
+                endY = (inset + (72.dp * fontScale.coerceAtLeast(1f)).toPx()) / .48f,
+            )
         }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to PlayerInk.copy(alpha = .80f),
-            .48f to PlayerInk.copy(alpha = .70f),
-            1f to Color.Transparent,
-            endY = header / .48f,
-        )))
+        Box(Modifier.matchParentSize().background(scrim))
+    }
+}
+
+@Composable
+private fun rememberPlayerCover(track: Track?): ImageBitmap? {
+    val context = LocalContext.current.applicationContext
+    // Discard the old image before the next decoder starts, including a URI re-grant.
+    return key(track?.id, track?.uri) {
+        val cover by produceState<ImageBitmap?>(initialValue = null) {
+            if (track != null) value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
+        }
+        cover
     }
 }
 
 /** Shared with Listen. Only the bundled 3:2 photograph uses its off-centre focal point. */
 @Composable
 internal fun PlayerArtwork(track: Track?, modifier: Modifier) {
-    val context = LocalContext.current.applicationContext
-    val fallback = painterResource(R.drawable.editorial_dusk)
-    // Discard the old image before the next decoder starts, including a URI re-grant.
-    key(track?.id, track?.uri) {
-        val cover by produceState<ImageBitmap?>(initialValue = null) {
-            if (track != null) value = loadEmbeddedCover(context, track.uri)?.asImageBitmap()
-        }
-        val art = cover
-        if (art == null) {
-            Image(fallback, contentDescription = null,
-                alignment = BiasAlignment(.45f, 0f), contentScale = ContentScale.Crop, modifier = modifier)
-        } else {
-            Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
-        }
+    PlayerArtworkImage(rememberPlayerCover(track), modifier)
+}
+
+@Composable
+private fun PlayerArtworkImage(art: ImageBitmap?, modifier: Modifier) {
+    if (art == null) {
+        Image(painterResource(R.drawable.editorial_dusk), contentDescription = null,
+            alignment = BiasAlignment(.45f, 0f), contentScale = ContentScale.Crop, modifier = modifier)
+    } else {
+        Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
     }
 }
 
