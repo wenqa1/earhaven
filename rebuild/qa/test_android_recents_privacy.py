@@ -19,7 +19,10 @@ LAUNCHER = "com.google.android.apps.nexuslauncher"
 ENTRY = (b"   Entry token=99\n"
          b"    topApp=" + RECORD + b"\n"
          b"    snapshot=TaskSnapshot{ mId=999 mCaptureTime=1234567890 mTopActivityComponent=" + APP +
-         b" mSnapshot=HardwareBuffer@bb (270x600) mColorSpace=SRGB mRotation=0 mIsRealSnapshot=false mAppearance=0}\n")
+         b" mSnapshot=android.hardware.HardwareBuffer@bb (270x600) mColorSpace=sRGB IEC61966-2.1 (id=0, model=RGB)"
+         b" mOrientation=1 mRotation=0 mTaskSize=Point(540, 1200) mContentInsets=[0,0][0,0]"
+         b" mLetterboxInsets=[0,0][0,0] mIsLowResolution=false mIsRealSnapshot=false"
+         b" mWindowingMode=1 mAppearance=0 mIsTranslucent=false mHasImeSurface=false mInternalReferences=2\n")
 
 
 def cache(entry=ENTRY):
@@ -59,6 +62,29 @@ class TestRecents(unittest.TestCase):
     def test_fresh_theme_cache_has_positional_provenance(self):
         self.assertEqual(snapshot(cache()), (1_234_567_890, (270, 600), False))
         self.assertTrue(snapshot(cache(ENTRY.replace(b"mIsRealSnapshot=false", b"mIsRealSnapshot=true")))[2])
+
+    def test_documented_aosp15_tail_variants_are_both_unterminated(self):
+        record = gate.resumed(b"topResumedActivity=" + RECORD + b"\n")
+        facts = {}
+        early = cache()
+        qpr = cache(ENTRY.rstrip() + b" mUiMode=11\n")
+        for raw, fmt in ((early, "aosp15"), (qpr, "aosp15-qpr")):
+            self.assertEqual(gate.task_snapshot(raw, record, 1_230_000_000, 1_240_000_000,
+                                                observed=facts), (1_234_567_890, (270, 600), False))
+            self.assertEqual(facts["snapshot_line_format"], fmt)
+            self.assertTrue(snapshot(raw.replace(b" mIsRealSnapshot=false", b" mIsRealSnapshot=true"))[2])
+
+    def test_unknown_or_ambiguous_task_snapshot_grammar_cannot_pass(self):
+        record = gate.resumed(b"topResumedActivity=" + RECORD + b"\n")
+        facts = {}
+        for variant in (ENTRY.rstrip() + b"}\n", ENTRY.rstrip() + b" mUiMode=wrong\n",
+                        ENTRY.rstrip() + b" mUiMode=11 other=private-raw-data\n",
+                        ENTRY.replace(b" mInternalReferences=2", b" mInternalReferences=unknown")):
+            self.assertIsNone(gate.task_snapshot(cache(variant), record, 0, 2_000_000_000, observed=facts))
+            self.assertEqual(facts["observation"], "snapshot-line-unrecognized")
+            self.assertNotIn("private-raw-data", str(facts))
+        duplicate = ENTRY.replace(b" mIsRealSnapshot=false", b" mIsRealSnapshot=false mIsRealSnapshot=true")
+        self.assertIsNone(gate.task_snapshot(cache(duplicate), record, 0, 2_000_000_000, observed=facts))
 
     def test_cache_cannot_borrow_from_wrong_task_or_controller(self):
         for raw in (cache(ENTRY.replace(b"token=99", b"token=9")), cache(ENTRY.replace(b"topApp=", b"inactiveApp=")),

@@ -19,6 +19,11 @@ LAUNCHERS = {"com.google.android.apps.nexuslauncher", "com.android.launcher3"}
 TOP = re.compile(rb"(?m)^[ \t]*topResumedActivity[ \t]*[:=][ \t]*(ActivityRecord\{[^\r\n]{1,256}\})[ \t]*$")
 RECORD = re.compile(rb"ActivityRecord\{([a-f0-9]+) u0 (\S+) t([1-9][0-9]{0,8})\}")
 
+# AOSP Android 15 TaskSnapshot.toString() opens with "TaskSnapshot{" but
+# does not close it. Releases end with internal references; QPR adds UI mode.
+SNAPSHOT_TAIL = re.compile(
+    rb" mHasImeSurface=(?:true|false) mInternalReferences=-?\d{1,10}( mUiMode=[0-9a-f]{1,8})?\Z")
+
 
 class Blocked(RuntimeError):
     pass
@@ -113,12 +118,15 @@ def task_snapshot(raw, record, earliest, latest, *, observed=None, before_home=N
         return reject("cache-owner-not-matching" if RECORD.fullmatch(items[i + 1][7:])
                       else "cache-owner-format-unrecognized")
     body = items[i + 2]
-    if not body.startswith(b"snapshot=TaskSnapshot{") or not body.endswith(b"}"):
+    tail = SNAPSHOT_TAIL.search(body) if len(body) <= 1600 else None
+    if not body.startswith(b"snapshot=TaskSnapshot{ mId=") or tail is None:
         return reject("snapshot-line-unrecognized")
+    facts["snapshot_line_format"] = "aosp15-qpr" if tail[1] else "aosp15"
     detail = re.search(
         rb" mCaptureTime=(\d{1,20}) mTopActivityComponent=(\S+) mSnapshot=[^\r\n]{1,300}?"
         rb" \(([1-9]\d{1,3})x([1-9]\d{1,3})\) .{1,1000}? mIsRealSnapshot=(true|false)(?=[ }])", body)
-    if not detail:
+    if not detail or any(body.count(field) != 1 for field in (
+            b" mCaptureTime=", b" mTopActivityComponent=", b" mSnapshot=", b" mIsRealSnapshot=")):
         facts["has_capture_time"] = bool(re.search(rb" mCaptureTime=\d{1,20}(?=[ }])", body))
         facts["has_top_activity"] = bool(re.search(rb" mTopActivityComponent=\S+", body))
         facts["has_nonzero_buffer_size"] = bool(re.search(rb" \(([1-9]\d{1,3})x([1-9]\d{1,3})\) ", body))
