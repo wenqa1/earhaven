@@ -134,6 +134,8 @@ struct ListeningRoom: View {
         return false
     }
 
+    private var emptyPlayerInk: Color { palette.accent(in: scheme, smallLabel: true) }
+
     private var nativeTabSelectionColor: Color {
         // Regular iPad uses the OS floating capsule. SwiftUI's bottom tab
         // toolbar colors do not reliably style it; keep the system backing
@@ -141,7 +143,7 @@ struct ListeningRoom: View {
         if (page == .listen || page == .library), usesSystemFloatingLibraryTab, scheme == .light {
             return EditorialHomeColors.lightFloatingTabInk
         }
-        return page == .listen || page == .library ? EditorialHomeColors.gold : palette.accent(in: scheme)
+        return page == .listen || page == .library ? EditorialHomeColors.gold : emptyPlayerInk
     }
 
     // Opaque View results bound the type-checking of each presentation layer.
@@ -572,7 +574,7 @@ struct ListeningRoom: View {
                                     EditorialHomeWordmark()
                                 } else {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text("brand").font(.caption.bold()).foregroundStyle(.secondary)
+                                        Text("brand").font(.caption.bold()).foregroundStyle(emptyPlayerInk)
                                         Text(target.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                                     }
                                 }

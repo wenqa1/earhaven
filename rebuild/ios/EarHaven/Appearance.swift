@@ -15,7 +15,7 @@ enum Palette: String, CaseIterable {
         }
     }
 
-    func accent(in scheme: ColorScheme) -> Color {
+    func accent(in scheme: ColorScheme, smallLabel: Bool = false) -> Color {
         let rgb: Int
         switch self {
         case .pine: rgb = 0x54765F
@@ -28,6 +28,8 @@ enum Palette: String, CaseIterable {
 
         func channel(_ value: Int) -> Double {
             let intensity = Double(value & 0xFF) / 255
+            // Small labels need stronger ink on tinted backgrounds and the system tab material.
+            if smallLabel { return scheme == .dark ? 0.70 + 0.30 * intensity : 0.60 * intensity }
             return scheme == .dark ? 0.44 + 0.56 * intensity : intensity
         }
         return Color(red: channel(rgb >> 16), green: channel(rgb >> 8), blue: channel(rgb))

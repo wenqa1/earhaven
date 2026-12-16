@@ -23,7 +23,7 @@ import prepare_picker_cancel_pilot as template
 from ios_home_glass_smoke import stop_build_group
 from ios_player_layout_smoke import WIDTH, has_content, thumbnail
 
-APP_TREE = "58ad273af64cf4158d77d5f2da423b9758070315"
+APP_TREE = "1028ab457bd38c9d2095b7dcc5b01cb461117b88"
 DEVELOPER = "/Applications/Xcode_16.4.app/Contents/Developer"
 MODEL = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
