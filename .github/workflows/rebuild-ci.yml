@@ -120,6 +120,7 @@ jobs:
           EARHAVEN_ANDROID_APP_VOLUME_PROOF: ${{ contains(github.event.head_commit.message, '[android-app-volume]') }}
           EARHAVEN_ANDROID_PLAYER_EQ_PROOF: ${{ contains(github.event.head_commit.message, '[android-player-eq]') }}
           EARHAVEN_ANDROID_EDITORIAL_PREVIEW: ${{ contains(github.event.head_commit.message, '[android-editorial-preview]') }}
+          EARHAVEN_ANDROID_MOONLIT_QUEUE: ${{ contains(github.event.head_commit.message, '[android-moonlit-queue]') }}
           EARHAVEN_ANDROID_HOME_LARGE: ${{ contains(github.event.head_commit.message, '[android-home-large]') }}
           EARHAVEN_ANDROID_PLAYER_LARGE: ${{ contains(github.event.head_commit.message, '[android-player-large]') }}
           EARHAVEN_ANDROID_EDITORIAL_WATCH: ${{ contains(github.event.head_commit.message, '[android-editorial-watch]') }}
@@ -129,6 +130,13 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true ]]; then
+            markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
+            if [[ "$EARHAVEN_ANDROID_EDITORIAL_PREVIEW" != true || "$markers" != $'[android-editorial-preview]\n[android-moonlit-queue]' ]]; then
+              echo 'Use only [android-editorial-preview] [android-moonlit-queue].'
+              exit 1
+            fi
+          fi
           if [[ "$EARHAVEN_ANDROID_PLAYER_LARGE" == true && ( "$EARHAVEN_ANDROID_EDITORIAL_PREVIEW" != true || "$EARHAVEN_ANDROID_EDITORIAL_WATCH" == true || "$EARHAVEN_ANDROID_HOME_LARGE" == true ) ]]; then
             echo 'Use [android-player-large] with [android-editorial-preview] only.'
             exit 1
@@ -210,13 +218,20 @@ jobs:
           done
           test "$(adb -s emulator-5556 shell getprop sys.boot_completed | tr -d '\r')" = 1
           printf '%s\n' "$image" > "$out/image.txt"
-          python3 -B rebuild/ci/android_adaptive_smoke.py emulator-5556 rebuild/android/app/build/outputs/apk/debug/app-debug.apk "$out"
+          native_result=0
+          python3 -B rebuild/ci/android_adaptive_smoke.py emulator-5556 rebuild/android/app/build/outputs/apk/debug/app-debug.apk "$out" || native_result=$?
+          if [[ "$native_result" != 0 && "$EARHAVEN_ANDROID_MOONLIT_QUEUE" != true ]]; then exit "$native_result"; fi
           if [[ "$EARHAVEN_ANDROID_EDITORIAL_PREVIEW" == true ]]; then
             test -s "$out/EDITORIAL-PASS.txt"
             test -s "$out/editorial-visual-observations.json"
             test -s "$out/editorial-01-home.png"
             test -s "$out/editorial-02-immersive.png"
             (cd "$out" && sha256sum --strict --check editorial-screenshots.sha256)
+            if [[ "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true ]]; then echo "editorial_baseline=verified" >> "$GITHUB_OUTPUT"; fi
+          fi
+          if [[ "$native_result" != 0 ]]; then exit "$native_result"; fi
+          if [[ "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true ]]; then
+            python3 -B rebuild/ci/android_moonlit_queue.py "$out"
           fi
           if [[ "$EARHAVEN_ANDROID_PLAYER_LARGE" == true ]]; then
             for file in heading.png observations.json; do test -s "$out/large-player/$file"; done
@@ -282,7 +297,7 @@ jobs:
           retention-days: 2
 
       - name: Save measured Android editorial originals
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-editorial-preview]') && steps.adaptive_evidence.outcome == 'success' }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-editorial-preview]') && (steps.adaptive_evidence.outcome == 'success' || steps.adaptive_evidence.outputs.editorial_baseline == 'verified') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-android-editorial-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
@@ -292,6 +307,18 @@ jobs:
             ${{ runner.temp }}/eh-adaptive-evidence/editorial-screenshots.sha256
             ${{ runner.temp }}/eh-adaptive-evidence/editorial-visual-observations.json
             ${{ runner.temp }}/eh-adaptive-evidence/EDITORIAL-PASS.txt
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save the measured Android Moonlit Cove queue originals
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-editorial-preview]') && contains(github.event.head_commit.message, '[android-moonlit-queue]') && steps.adaptive_evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-moonlit-queue-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/light.png
+            ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/dark.png
+            ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/observations.json
+            ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/screenshots.sha256
           if-no-files-found: error
           retention-days: 2
       - name: Save the isolated Android 360dp player at font scale 2

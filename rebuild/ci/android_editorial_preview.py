@@ -189,3 +189,7 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
     (out / "EDITORIAL-PASS.txt").write_text(
         "Native idle content-backed Listen and actual paused immersive player; original PNG pair and WAV bytes verified.\n",
         encoding="ascii")
+    if os.environ.get("EARHAVEN_ANDROID_MOONLIT_QUEUE") == "true":
+        from android_moonlit_queue import prove
+        prove(out, first_title, next(t for t in TITLES if t != first_title), paused, parked=parked,
+              adb=adb, sh=sh, wait=wait, click=click, find=find, appearance_frame=appearance_frame, stage=stage)
