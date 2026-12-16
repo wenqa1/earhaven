@@ -140,6 +140,38 @@ def xcode(work, project, operation, destination, name, *opts):
     require(code == 0, "Xcode stage did not complete")
 
 
+def checked_binding(receipt, key, predicate):
+    try:
+        passed = predicate()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        receipt[key] = "error"
+        raise RuntimeError("could not verify " + key) from None
+    receipt[key] = "pass" if passed else "mismatch"
+    require(passed, "post-test binding mismatch: " + key)
+
+
+def verify_post_test_binding(device, data, library, media, hashed, app_hashes, receipt):
+    def lookup(kind):
+        try:
+            path = Path(phone.sim("get_app_container", device, phone.BUNDLE, kind))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            receipt[kind + "_lookup"] = "error"
+            raise RuntimeError("could not query " + kind + " container") from None
+        receipt[kind + "_lookup"] = "pass"
+        return path
+
+    current, installed = lookup("data"), lookup("app")
+    checked_binding(receipt, "data_container_exact", lambda: current == data)
+    checked_binding(receipt, "sole_fixture", lambda: {p.name for p in library.iterdir()} == {media.name})
+    checked_binding(receipt, "fixture_sha256", lambda: phone.sha(
+        intel.checked_file(media, intel.INPUTS["QA-Film.mp4"])) == hashed)
+    # Preserve the original exact ownership gate; record case-only mismatch separately.
+    receipt["app_device_casefold"] = any(part.casefold() == device.casefold() for part in installed.parts)
+    checked_binding(receipt, "app_device_exact", lambda: device in installed.parts)
+    checked_binding(receipt, "app_path_canonical", lambda: installed.resolve(strict=True) == installed)
+    checked_binding(receipt, "app_binary_digests", lambda: arm.binaries(installed) == app_hashes)
+
+
 def main():
     run = intel.identify_run()
     expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
@@ -206,7 +238,10 @@ def main():
                     state["dynamic_type_restore"] = "pending"
                     phone.sim("ui", device, "content_size", AX5, timeout=20)
                     require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 not confirmed")
+                state["title_run_checks"] = {}
                 for locale, method, title, ending in CASES:
+                    checks = {"xcuitest_passed": False, "binding": {}}
+                    state["title_run_checks"][locale] = checks
                     stage = "clean-install-" + locale
                     if not scene:
                         require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 changed")
@@ -226,12 +261,9 @@ def main():
                         xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={device}", locale,
                               "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{case}")
                         ident = phone.verify_result(bundle, case, device)
-                        current = Path(phone.sim("get_app_container", device, phone.BUNDLE, "data"))
-                        installed = Path(phone.sim("get_app_container", device, phone.BUNDLE, "app"))
-                        require(current == data and {p.name for p in library.iterdir()} == {media.name}
-                                and phone.sha(intel.checked_file(media, intel.INPUTS["QA-Film.mp4"])) == hashed
-                                and device in installed.parts and installed.resolve(strict=True) == installed
-                                and arm.binaries(installed) == app_hashes, "installed app or fixture changed")
+                        checks["xcuitest_passed"] = True
+                        stage = "posttest-binding-" + locale
+                        verify_post_test_binding(device, data, library, media, hashed, app_hashes, checks["binding"])
                         if scene:
                             stage = "scene-witness-" + locale
                             scene_probe.confirm(witness, intel.checked_file)
