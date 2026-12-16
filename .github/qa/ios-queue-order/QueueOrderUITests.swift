@@ -1,0 +1,123 @@
+import XCTest
+
+/// Normal launch only. No screenshot routes or production test controls.
+final class QueueOrderUITests: XCTestCase {
+    @MainActor
+    func testMoveUpcomingFromLibrary() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\"zh-Hans\")", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+        let library = app.tabBars.buttons["音乐库"]
+        let toggle = app.buttons["player.playPause"]
+        try await confirm("home") {
+            app.state == .runningForeground && app.tabBars.buttons["听歌"].isSelected &&
+            library.isHittable && !toggle.exists && app.buttons["home.primaryAction"].exists &&
+            app.buttons["home.primaryAction"].label == "播放"
+        }
+        library.tap()
+
+        // A favorite/menu button has the title as its value, not its label.
+        let neon = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                    "Neon Tides", "深海来信"))
+        let amber = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                     "Amber Avenue", "琥珀夜"))
+        try await confirm("library-tags") {
+            library.isSelected && app.textFields["library.searchField"].exists &&
+            neon.count == 1 && amber.count == 1 && ready(neon.firstMatch, in: app) &&
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "03-untagged")).count == 1
+        }
+        neon.firstMatch.tap()
+        let title = app.staticTexts["player.immersiveTitle"]
+        let seek = app.sliders["player.seek"]
+        let queue = app.buttons["播放队列"]
+        try await confirm("playing") {
+            toggle.exists && toggle.label == "暂停" && toggle.isHittable &&
+            seek.exists && seek.isEnabled && elapsed(seek) != nil
+        }
+        toggle.tap()
+        try await confirm("paused") {
+            toggle.label == "播放" && title.exists && title.label == "Neon Tides" &&
+            ready(queue, in: app) && queue.value as? String == "下一首 Amber Avenue" &&
+            elapsed(seek) != nil
+        }
+        // Read after pause settles. A zero clock would not detect a restart at zero.
+        try await Task.sleep(for: .milliseconds(550))
+        let time = try XCTUnwrap(elapsed(seek))
+        try await confirm("stable-pause") {
+            toggle.label == "播放" && elapsed(seek) == time && title.label == "Neon Tides"
+        }
+        queue.tap()
+
+        let done = app.navigationBars.buttons["完成"]
+        let up = app.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", "上移", "03-untagged.wav"))
+        let other = app.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", "上移", "02-encoded.m4a"))
+        try await confirm("queue-tags") {
+            done.exists && done.isHittable && app.staticTexts["接下来播放"].exists &&
+            row(app, "Neon Tides", "01-encoded.m4a") && row(app, "Amber Avenue", "02-encoded.m4a") &&
+            row(app, "03-untagged", "WAV") && up.count == 1 && other.count == 1
+        }
+        try await confirm("queue-before") {
+            ready(up.firstMatch, in: app) && !other.firstMatch.isEnabled &&
+            other.firstMatch.frame.maxY <= up.firstMatch.frame.minY
+        }
+        capture("Queue-Before")
+        up.firstMatch.tap()
+        try await confirm("queue-after") {
+            up.count == 1 && other.count == 1 && !up.firstMatch.isEnabled &&
+            ready(other.firstMatch, in: app) && up.firstMatch.frame.maxY <= other.firstMatch.frame.minY &&
+            row(app, "Neon Tides", "01-encoded.m4a") && done.isHittable
+        }
+        capture("Queue-After")
+        done.tap()
+        try await confirm("returned") {
+            !done.exists && app.state == .runningForeground && title.exists && title.label == "Neon Tides" &&
+            toggle.exists && toggle.label == "播放" && toggle.isHittable && queue.exists &&
+            queue.value as? String == "下一首 03-untagged" && elapsed(seek) == time
+        }
+        try await Task.sleep(for: .milliseconds(1200))
+        try await confirm("still-paused") {
+            toggle.label == "播放" && title.label == "Neon Tides" &&
+            queue.value as? String == "下一首 03-untagged" && elapsed(seek) == time
+        }
+    }
+
+    @MainActor private func elapsed(_ control: XCUIElement) -> String? {
+        guard control.exists, let text = control.value as? String,
+              text.range(of: "^0:(0[1-9]|1[0-9])$", options: .regularExpression) != nil else { return nil }
+        return text
+    }
+
+    @MainActor private func row(_ app: XCUIApplication, _ title: String, _ detail: String) -> Bool {
+        // SwiftUI combines both text lines into one accessibility element.
+        let query = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, detail))
+        return query.count == 1 && app.frame.contains(query.firstMatch.frame)
+    }
+
+    @MainActor private func ready(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists && element.isEnabled && element.isHittable else { return false }
+        let frame = element.frame
+        return min(frame.width, frame.height) >= 44 && app.frame.insetBy(dx: -1, dy: -1).contains(frame)
+    }
+
+    @MainActor private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor private func confirm(_ point: String, _ check: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let limit = clock.now.advanced(by: .seconds(15))
+        repeat {
+            if check() { return }
+            try await clock.sleep(for: .milliseconds(200))
+        } while clock.now < limit
+        XCTFail("[queue-tap:" + point + "]")
+        throw Failure.unconfirmed
+    }
+    private enum Failure: Error { case unconfirmed }
+}
