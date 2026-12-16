@@ -41,52 +41,56 @@ def navigation(nodes, tag, section, box, height):
     return boxes if all(height - 100 <= b[3] <= height for b in boxes) else None
 
 
-def scope_frame(nodes, tag, current, *, box, find, title):
+def scope_frame(nodes, tag, current, *, box, find, title, reject=lambda _reason: None):
     _, names, anchors = LABELS[tag]
     tabs = navigation(nodes, tag, 1, box, SIZE[1])
     headers = [b for b in find(nodes, LABELS[tag][0][1]) if b[1] < 250]
-    if not tabs or len(headers) != 1 or find(nodes, EXPECTED[tag][4]):
-        return None
+    if not tabs:
+        return reject("navigation")
+    if len(headers) != 1:
+        return reject("header")
+    if find(nodes, EXPECTED[tag][4]):
+        return reject("not-paused")
     before = headers[0][3]
     after = min(b[1] for b in tabs)
     body = find(nodes, anchors[current])
     if len(body) != 1 or any(find(nodes, a) for i, a in enumerate(anchors) if i != current):
-        return None
+        return reject("scope-body")
     if not find(nodes, title, area=lambda b: after - 205 <= b[1] < b[3] <= after):
-        return None  # Keep the same synthetic paused item; the list may need scrolling.
+        return reject("mini-player-title")
     after = min(after, body[0][1])
     parents = {child: parent for parent in nodes for child in parent}
     hits = []
     labels = []
     states = []
-    for name in names:
+    for index, name in enumerate(names):
         matching = [n for n in nodes if n.get("package") == APP and n.get("text") == name and
                     (rect := box(n)) and before <= rect[1] < rect[3] <= after]
         if len(matching) != 1:
-            return None
+            return reject(f"label-{index}")
         label = node = matching[0]
         while node is not None and node.get("package") == APP:
             if node.get("clickable") == "true" or selected(node):
                 break
             node = parents.get(node)
         if node is None or node.get("enabled") != "true" or not (rect := box(node)):
-            return None
+            return reject(f"enabled-target-{index}")
         l, t, r, b = rect
         if not (0 <= l < r <= SIZE[0] and before <= t < b <= after
                 and r - l >= MIN_TOUCH and b - t >= MIN_TOUCH):
-            return None
+            return reject(f"target-bounds-{index}")
         x, y, ink_right, ink_bottom = box(label)
         if not (l + 4 <= x < ink_right <= r - 4 and t + 4 <= y < ink_bottom <= b - 4):
-            return None  # Accessible bounds alone are not proof of all glyphs.
+            return reject(f"label-inset-{index}")
         hits.append(rect)
         labels.append((x, y, ink_right, ink_bottom))
         states.append(selected(node))
     if states != [i == current for i in range(3)]:
-        return None
+        return reject("selected-scope")
     for i, (l, t, r, b) in enumerate(hits):
         for p, q, s, z in hits[:i]:
             if not (z <= t or (q == t and s <= l)):
-                return None  # Unchanged app LTR order; a later row may use the whole width.
+                return reject(f"target-order-{i}")
     rows = len({b[1] for b in hits})
     if tag == "en-US" and rows != 1:
         raise RuntimeError("The previously verified en-US single filter row regressed")
@@ -157,21 +161,32 @@ def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage
             current_tag = tag
             layout_large()
 
-            def frame(n, current):
-                if resumed_package() == "earhaven":
-                    return scope_frame(n, tag, current, box=box, find=find, title=title)
+            def frame(n, current, reject=lambda _reason: None):
+                if resumed_package() != "earhaven":
+                    return reject("foreground")
+                return scope_frame(n, tag, current, box=box, find=find, title=title, reject=reject)
 
             def stable(current):
                 previous = None
+                verdict = "no-fresh-hierarchy"
+
+                def record(code):
+                    nonlocal verdict
+                    verdict = code
 
                 def same(n):
                     nonlocal previous
-                    a = frame(n, current)
-                    ok = a is not None and previous == a
+                    verdict_before = previous
+                    record("awaiting-stable-frame")
+                    a = frame(n, current, reject=record)
                     previous = a
-                    return ok
+                    return a is not None and a == verdict_before
 
-                wait(same, "Missing complete filter geometry or body in " + tag + "/" + SCOPES[current])
+                try:
+                    wait(same, "No stable Library evidence")
+                except RuntimeError:
+                    # Fixed structural codes only: never emit UI XML, app data or screenshots.
+                    raise RuntimeError(f"Library scope {tag}/{SCOPES[current]} rejected: {verdict}") from None
                 return previous
 
             baseline = stable(0)
