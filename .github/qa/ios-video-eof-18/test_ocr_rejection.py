@@ -25,7 +25,7 @@ def request(tmp, lines, role=FORMAT):
         return visual.text_areas("stub-Vision", tmp / "sample.png", dims, rects, tmp, calibration_ocr={})
 
 
-def fake_frame(roles):
+def fake_frame(roles, *, stray_title_pixel=False):
     # A valid tiny-on-disk PNG with known bright cores, NOT a device rendering.
     width, height = lane.DIMS
     pixels = bytearray((width * 3 + 1) * height)
@@ -37,6 +37,9 @@ def fake_frame(roles):
         for row in range(top, bottom):
             offset = row * (width * 3 + 1) + 1 + left * 3
             pixels[offset:offset + (right - left) * 3] = bytes([195]) * (right - left) * 3
+        if key == TITLE and stray_title_pixel:
+            offset = top * (width * 3 + 1) + 1 + (x - 10) * 3
+            pixels[offset:offset + 3] = bytes([195]) * 3
     def chunk(kind, value):
         return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
@@ -45,6 +48,49 @@ def fake_frame(roles):
 
 
 class FailureReasons(unittest.TestCase):
+    def test_title_line_context_keeps_strict_continuous_bounds(self):
+        # Geometric replay of the 18.5 calibration, not a native OCR result.
+        rects = {TITLE: (84, 1821, 565, 1943), FORMAT: (145, 1719, 220, 1760)}
+        crops = visual.calibration_crops(rects, lane.DIMS)
+        old = (78, 1815, 571, 1949)
+        self.assertEqual(crops[FORMAT], (139, 1713, 226, 1766))
+        self.assertEqual(crops[TITLE], (72, 1815, 577, 1949))
+        edges = [-0.1040685, 27.4844134, 491.1081151, 128.5155871]
+        with self.assertRaises(visual.OCRProofError):
+            visual.half_open_ink(edges, old, lane.DIMS, TITLE, 1)
+        # The same absolute line fits a fresh, wider crop without clipping.
+        dx = old[0] - crops[TITLE][0]
+        shifted = [edges[0] + dx, edges[1], edges[2] + dx, edges[3]]
+
+        def project(box):
+            return visual.half_open_ink(box, crops[TITLE], lane.DIMS, TITLE, 1)
+
+        self.assertEqual(project(shifted), (77, 1842, 570, 1944))
+        self.assertEqual(project([-0.00001, 0, 505.00001, 134]), crops[TITLE])
+        for bad in (edges, [-0.02, 0, 505, 134], [0, 0, 505.02, 134],
+                    [0, -1, 505, 134], [0, 0, 505, 135], [1, 0, 1, 2],
+                    [float("nan"), 0, 1, 2], [0, 0, float("inf"), 2]):
+            with self.subTest(edges=bad), self.assertRaises(RuntimeError):
+                project(bad)
+        with self.assertRaisesRegex(RuntimeError, "clipped WAV recognition"):
+            visual.calibration_crops(rects | {TITLE: (11, 1821, 565, 1943)}, lane.DIMS)
+
+    def test_new_context_cannot_supply_title_ink(self):
+        geometry = generic.geometry("a" * 32)
+        frame, _ = fake_frame(geometry["roles"], stray_title_pixel=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "qa-editorial-qa-audio.json").write_text(json.dumps(geometry))
+            dims, rects = visual.geometry(path, "qa-audio", geometry["ticket"])
+            png = path / "mock.png"
+            png.write_bytes(frame)
+            rows = {role: {"vision_crop": crop, "vision_box": rects[role]}
+                    for role, crop in visual.calibration_crops(rects, dims).items()}
+            with self.assertRaises(visual.OCRProofError) as err:
+                visual.calibration_pixels(png, dims, rects, rows)
+            self.assertEqual(err.exception.diagnostic["failed"], ["ink-containment"])
+            self.assertEqual(err.exception.diagnostic["role"], TITLE)
+
     def test_match_gate_unchanged_and_known_reasons_do_not_contain_text(self):
         exact = {"text": "WAV", "confidence": .40, "edges": [6, 6, 50, 29]}
         with tempfile.TemporaryDirectory() as tmp:

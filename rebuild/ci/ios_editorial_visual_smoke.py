@@ -340,11 +340,15 @@ def calibration_text_matches(role, text):
 
 
 def calibration_crops(rects, dimensions):
-    # Vision estimates the line, not the painted glyphs. Give each label
-    # 2pt of native context on this pinned @3x device, never clip an edge.
-    pad = 6
-    crops = {role: (x - pad, y - pad, r + pad, b + pad)
-             for role, (x, y, r, b) in rects.items() if role in CAL_TEXT}
+    # Vision's line estimate can extend past the large serif title's side
+    # bearings. Read 4pt of real context horizontally there, 2pt elsewhere
+    # (@3x). Never clamp a detection: the entire crop is also checked for
+    # bright pixels outside the original, unchanged native label.
+    crops = {}
+    for role, (x, y, r, b) in rects.items():
+        if role in CAL_TEXT:
+            dx = 12 if role == "player.immersiveTitle" else 6
+            crops[role] = (x - dx, y - 6, r + dx, b + 6)
     require(set(crops) == set(CAL_TEXT) and all(
         0 <= x < r <= dimensions[0] and 0 <= y < b <= dimensions[1] for x, y, r, b in crops.values()),
         "missing or clipped WAV recognition context")
