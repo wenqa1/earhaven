@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -212,14 +213,33 @@ internal fun NowPlaying(
     val split = immersive && splitSleeve()
     val heading: @Composable () -> Unit = {
         val favorite = model.isFavorite(track)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (preset == PlayerLayoutPreset.LyricsFirst && LocalDensity.current.fontScale <= 1.35f) {
-                PlayerArtwork(track, Modifier.size(60.dp).clip(MaterialTheme.shapes.medium))
-            }
-            Column(Modifier.weight(1f)) { TrackHeading(track, model.tagsFor(track), immersive) }
+        val save: @Composable (Modifier) -> Unit = { modifier ->
             FavoriteButton(track, favorite, onToggle = { model.toggleFavorite(track) },
-                modifier = Modifier, tint = if (favorite) PlayerAmber else PlayerIvory, title = model.displayTitle(track))
+                modifier = modifier, tint = if (favorite) PlayerAmber else PlayerIvory, title = model.displayTitle(track))
+        }
+        if (immersive && !split) {
+            // Keep the title as wide as the scrubber. The heart belongs to the short source line.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (LocalDensity.current.fontScale <= 1.35f) {
+                    Box(Modifier.size(24.dp, 2.dp).background(PlayerAmber, CircleShape))
+                }
+                TrackSource(track, Modifier.weight(1f))
+                save(Modifier.background(glass, CircleShape).border(rim, CircleShape))
+            }
+            TrackHeading(track, model.tagsFor(track), immersive, fullWidth = true)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (preset == PlayerLayoutPreset.LyricsFirst && LocalDensity.current.fontScale <= 1.35f) {
+                    PlayerArtwork(track, Modifier.size(60.dp).clip(MaterialTheme.shapes.medium))
+                }
+                Column(Modifier.weight(1f)) {
+                    TrackSource(track)
+                    TrackHeading(track, model.tagsFor(track), immersive)
+                }
+                save(Modifier)
+            }
         }
         if (picture != null) {
             TextButton(onClick = { watching = true }, modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp)
@@ -600,19 +620,26 @@ private fun PlayerHeader(
 }
 
 @Composable
-private fun TrackHeading(track: Track, tags: LocalTrackTags?, immersive: Boolean) {
+private fun TrackSource(track: Track, modifier: Modifier = Modifier) {
     val format = audioFileSuffix(track.title)
     val source = stringResource(track.sourceLabel)
     Text(
-        if (format == null) source else "$source  ·  $format",
+        if (format == null) source else "$source  ·  $format", modifier,
         color = PlayerAmber, style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Medium, letterSpacing = .9.sp,
     )
+}
+
+@Composable
+private fun TrackHeading(track: Track, tags: LocalTrackTags?, immersive: Boolean, fullWidth: Boolean = false) {
+    val style = if (immersive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall
     Text(
-        audioDisplayTitle(track.title, tags), Modifier.padding(top = 5.dp).semantics { heading() },
+        audioDisplayTitle(track.title, tags),
+        Modifier.padding(top = if (fullWidth) 0.dp else 5.dp).semantics { heading() },
         color = PlayerIvory, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
-        style = if (immersive) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
-        maxLines = 3, overflow = TextOverflow.Ellipsis,
+        style = if (fullWidth) style.copy(lineBreak = LineBreak.Heading) else style,
+        maxLines = if (fullWidth && LocalDensity.current.fontScale > 1.35f) Int.MAX_VALUE else 3,
+        overflow = TextOverflow.Ellipsis,
     )
     tags?.credits?.let {
         Text(it, Modifier.padding(top = 4.dp), color = PlayerMuted, style = MaterialTheme.typography.bodyLarge,
