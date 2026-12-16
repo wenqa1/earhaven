@@ -70,19 +70,65 @@ def vision(work):
     return binary
 
 
-def ocr_lines(report, width, height, locale, ending):
-    require(report["dimensions"] == [1320, 2868] and set(report["lines"]) == {"movie.header"}, "wrong OCR receipt")
+def ocr_lines(report, width, height, locale, ending, diagnostics=None):
+    if diagnostics is None:
+        diagnostics = {}
+
+    def check(ok, code):
+        if not ok:
+            diagnostics["status"] = code
+            raise RuntimeError("Vision observation rejected: " + code)
+
+    check(type(report) is dict and set(report) == {"dimensions", "lines"}, "report-shape")
+    check(report["dimensions"] == [1320, 2868], "image-dimensions")
+    check(type(report["lines"]) is dict and set(report["lines"]) == {"movie.header"}, "crop-label")
     lines = report["lines"]["movie.header"]
-    require(isinstance(lines, list) and 0 < len(lines) <= 24, "wrong OCR lines")
-    matches = []
+    check(type(lines) is list, "line-collection")
+    check(0 < len(lines) <= 24, "line-count")
+    diagnostics["observations"] = len(lines)
+    matches, outside = [], {}
+    outside_count = outside_high = 0
+    spill = 0.0
     for item in lines:
-        l, t, r, b = item["edges"]
+        check(type(item) is dict and set(item) == {"edges", "confidence", "text"}, "item-shape")
+        edges = item["edges"]
+        check(type(edges) is list and len(edges) == 4, "edge-shape")
+        check(all(type(v) in (int, float) for v in edges), "edge-type")
         conf, value = item["confidence"], item["text"]
-        require(all(type(v) in (int, float) and math.isfinite(v) for v in (l, t, r, b, conf))
-                and -0.125 <= l < r <= width + 0.125 and -0.125 <= t < b <= height + 0.125
-                and 0 <= conf <= 1 and isinstance(value, str) and 0 < len(value) <= 220, "invalid Vision observation")
+        check(type(conf) in (int, float), "confidence-type")
+        try:
+            finite_edges = all(math.isfinite(v) for v in edges)
+            finite_confidence = math.isfinite(conf)
+        except OverflowError:
+            check(False, "number-overflow")
+        check(finite_edges, "edge-nonfinite")
+        check(finite_confidence, "confidence-nonfinite")
+        check(0 <= conf <= 1, "confidence-range")
+        check(type(value) is str, "text-type")
+        check(bool(value), "text-empty")
+        check(len(value) <= 220, "text-size")
+        l, t, r, b = edges
+        check(l < r, "horizontal-order")
+        check(t < b, "vertical-order")
+        overflow = {"left": -l, "right": r - width, "top": -t, "bottom": b - height}
+        bad = {edge: n for edge, n in overflow.items() if n > .125}
+        if bad:
+            outside_count += 1
+            for side, pixels in bad.items():
+                outside[side] = outside.get(side, 0) + 1
+                spill = max(spill, pixels)
+            if conf >= .40:
+                outside_high += 1
+            continue
         if conf >= .40:
             matches.append(((t+b)/2, l, value))
+    if outside:
+        diagnostics.update(outside_sides=outside, outside_count=outside_count, outside_high_confidence=outside_high,
+                           largest_spill=next((label for limit, label in (
+                               (1, "lt-1px"), (4, "lt-4px"), (16, "lt-16px"), (64, "lt-64px"))
+                               if spill < limit), "ge-64px"))
+    # Diagnostics do not authorize dropping a row or tolerating a larger spill.
+    check(not outside, "out-of-crop")
     rows = []
     for y, x, value in sorted(matches):
         if not rows or y - rows[-1][0] >= 18:
@@ -90,10 +136,12 @@ def ocr_lines(report, width, height, locale, ending):
         rows[-1][1].append((x, value))
     combined = " ".join(v for _, parts in rows for _, v in sorted(parts))
     clean = (" ".join(re.findall("[A-Z]+", combined.upper())) if locale == "en-US" else re.sub(r"[\W_]+", "", combined))
-    return len(rows), clean.endswith(ending)
+    exact = clean.endswith(ending)
+    diagnostics.update(status="valid", visible_rows=len(rows), exact_ending=exact)
+    return len(rows), exact
 
 
-def verify_frames(export, case, device, locale, ending, binary, work):
+def verify_frames(export, case, device, locale, ending, binary, work, ocr_checks):
     record, = json.loads(intel.checked_file(export / "manifest.json", 256 << 10), object_pairs_hook=intel.unique_pairs)
     require(phone.recorded_case(record["testIdentifier"], case), "wrong attached test")
     entries = record["attachments"]
@@ -119,9 +167,21 @@ def verify_frames(export, case, device, locale, ending, binary, work):
         require(210 <= x and x+w <= 1110 and 192 <= y and y+h <= 2760 and w >= 360 and h >= 72, "title region outside safe frame")
         coordinates = work / (stem + ".json")
         coordinates.write_text(json.dumps({"movie.header": [x-6, y, w+12, h]}), encoding="ascii")
-        raw = phone.output(str(binary), str(png), str(coordinates), locale, timeout=55)
-        require(len(raw) <= 16 << 10, "Vision report exceeds bounds")
-        observations.append(ocr_lines(json.loads(raw, object_pairs_hook=intel.unique_pairs), w+12, h, locale, ending))
+        diagnostic = ocr_checks.setdefault(stem.removeprefix(locale + "-"), {})
+        try:
+            raw = phone.output(str(binary), str(png), str(coordinates), locale, timeout=55)
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            diagnostic["status"] = "vision-command"
+            raise RuntimeError("Vision command failed") from None
+        if len(raw) > 16 << 10:
+            diagnostic["status"] = "json-size"
+            raise RuntimeError("Vision JSON exceeds bounds")
+        try:
+            report = json.loads(raw, object_pairs_hook=intel.unique_pairs)
+        except (ValueError, RuntimeError):
+            diagnostic["status"] = "json-invalid"
+            raise RuntimeError("Vision JSON invalid") from None
+        observations.append(ocr_lines(report, w+12, h, locale, ending, diagnostic))
         result[stem + ".png"] = intel.checked_file(png, 12 << 20)
     require(max(count for count, _ in observations) >= 5 and any(ok for _, ok in observations),
             "exact title ending or five visible rows not confirmed")
@@ -355,7 +415,8 @@ def main():
                     export.mkdir()
                     phone.output("xcrun", "xcresulttool", "export", "attachments", "--test-id", ident,
                                  "--path", str(bundle), "--output-path", str(export), timeout=45)
-                    verified.update(verify_frames(export, case, device, locale, ending, reader, work))
+                    checks["vision"] = {}
+                    verified.update(verify_frames(export, case, device, locale, ending, reader, work, checks["vision"]))
             finally:
                 try:
                     if old_size is not None:
