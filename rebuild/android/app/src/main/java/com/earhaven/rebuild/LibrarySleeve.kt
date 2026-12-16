@@ -50,23 +50,25 @@ internal fun LibrarySleeve(
 
 @Composable
 internal fun LibraryBlank(
-    icon: ImageVector, title: String, hint: String, action: (@Composable () -> Unit)? = null,
+    icon: ImageVector, title: String, hint: String, actionFirst: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LibrarySleeve(icon, large = true)
+        LibrarySleeve(icon, large = !actionFirst)
         Text(
             title, Modifier.padding(top = 6.dp).semantics { heading() },
             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
+        if (actionFirst) action?.invoke()
         Text(
             hint, Modifier.widthIn(max = 340.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
-        action?.invoke()
+        if (!actionFirst) action?.invoke()
     }
 }

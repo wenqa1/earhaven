@@ -25,6 +25,14 @@ LABELS = {
 
 SCOPES = ("all", "favorites", "playlists")
 
+# The two actual overflowing locales in the prior API 35 run.
+PLAYLIST_LABELS = {
+    "ja": ("新規プレイリスト", "プレイリスト名", "プレイリストを作成", "キャンセル",
+           "プレイリストを作成して、好きな曲をまとめましょう。"),
+    "ko": ("새 플레이리스트", "플레이리스트 이름", "플레이리스트 만들기", "취소",
+           "플레이리스트를 만들어 함께 듣고 싶은 트랙을 모아 보세요."),
+}
+
 
 def selected(node):
     return node.get("selected") == "true" or (
@@ -97,6 +105,37 @@ def scope_frame(nodes, tag, current, *, box, find, title, reject=lambda _reason:
     return {"targets": hits, "text": labels, "rows": rows}
 
 
+def playlist_action_frame(nodes, tag, title, box, find):
+    action = PLAYLIST_LABELS[tag][0]
+    dock = _clickable(nodes, title, box, *SIZE)
+    button = _clickable(nodes, action, box, *SIZE)
+    heading = find(nodes, LABELS[tag][2][2])
+    labels = find(nodes, action)
+    if not dock or not button or len(heading) != 1 or len(labels) != 1:
+        return None
+    l, t, r, b = button[1]
+    x, y, u, v = labels[0]
+    if (min(r - l, b - t) < MIN_TOUCH or not heading[0][3] <= t < b <= dock[1][1] - 8
+            or not (l <= x < u <= r and t <= y < v <= b)):
+        return None
+    return {"button": button[1], "dock": dock[1]}
+
+
+def blank_playlist_dialog(nodes, tag, box, find):
+    action, name, create, cancel, _ = PLAYLIST_LABELS[tag]
+    if not all(find(nodes, x) for x in (action, name, create, cancel)) or not _clickable(nodes, cancel, box, *SIZE):
+        return False
+    parents = {child: parent for parent in nodes for child in parent}
+    for node in nodes:
+        if node.get("package") != APP or create not in (node.get("text"), node.get("content-desc")):
+            continue
+        while node is not None and node.get("package") == APP:
+            if node.get("enabled") == "false" and box(node):
+                return True
+            node = parents.get(node)
+    return False
+
+
 def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage,
           resumed_package, appearance_frame):
     if (sh("getprop", "ro.build.version.sdk").strip() != b"35"
@@ -107,6 +146,7 @@ def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage
     dest = out / "library-filters"
     dest.mkdir()
     records = {}
+    empty_playlist_checks = {}
     current_tag = "en-US"
 
     def config(height, dpi, scale):
@@ -204,7 +244,12 @@ def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage
                         raise RuntimeError("Returning to All did not restore the initial content layout")
                     continue
                 key = tag.lower() + "-" + scope
-                capture("library-filters/" + key, lambda n: frame(n, index) == observed)
+                verify_empty = index == 2 and tag in PLAYLIST_LABELS
+
+                def allowed(n):
+                    return frame(n, index) == observed and (
+                        not verify_empty or playlist_action_frame(n, tag, title, box, find) is not None)
+                nodes = capture("library-filters/" + key, allowed)
                 raw = (dest / (key + ".png")).read_bytes()
                 rgb = appearance_frame(raw, dimensions=SIZE)
                 if stable(index) != observed:
@@ -216,6 +261,44 @@ def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage
                     "sha256": hashlib.sha256(raw).hexdigest(),
                     "contrast_samples": [_contrast(rgb, rect, "title") for rect in observed["text"]],
                 }
+                if verify_empty:
+                    geometry = playlist_action_frame(nodes, tag, title, box, find)
+                    if geometry is None:
+                        raise RuntimeError("The empty playlist action is not fully visible")
+                    _steady(rgb, other, (geometry["button"],))
+                    stage("library-filters-" + tag + "-open-cancel-playlist")
+                    tap(geometry["button"])
+                    _, dialog = wait(lambda n: resumed_package() == "earhaven"
+                                     and blank_playlist_dialog(n, tag, box, find),
+                                     "New playlist did not open a blank form with Create disabled")
+                    cancel_target = _clickable(dialog, PLAYLIST_LABELS[tag][3], box, *SIZE)
+                    tap(cancel_target[1])
+                    wait(lambda n: allowed(n) and not find(n, PLAYLIST_LABELS[tag][1]),
+                         "Cancel did not dismiss the form and return to the same empty scope")
+                    if stable(index) != observed:
+                        raise RuntimeError("Cancelling changed the scope geometry")
+                    stage("library-filters-" + tag + "-read-playlist-help")
+                    hint = PLAYLIST_LABELS[tag][4]
+
+                    def visible_help(n):
+                        rects = find(n, hint)
+                        dock = _clickable(n, title, box, *SIZE)
+                        return (resumed_package() == "earhaven" and len(rects) == 1 and dock is not None
+                                and navigation(n, tag, 1, box, SIZE[1]) is not None
+                                and not find(n, EXPECTED[tag][4])
+                                and 60 <= rects[0][1] < rects[0][3] <= dock[1][1] - 18)
+
+                    _, tree = wait(lambda n: visible_help(n) or allowed(n), "Could not inspect playlist help")
+                    if not visible_help(tree):
+                        sh("input", "swipe", "16", "768", "16", "510", "650")
+                        wait(visible_help, "The complete playlist explanation was not reachable by scrolling")
+                        sh("input", "swipe", "16", "494", "16", "794", "650")
+                    if stable(index) != observed:
+                        raise RuntimeError("Returning from playlist help changed the scope or paused item")
+                    empty_playlist_checks[tag] = {"cta_bounds_px": geometry["button"],
+                                                 "mini_player_top_px": geometry["dock"][1],
+                                                 "blank_create_disabled_then_cancelled": True,
+                                                 "full_help_reachable": True}
             check_override(sh, tag)
             records[tag] = receipt
         stage("library-filters-return-system")
@@ -230,6 +313,7 @@ def prove(out, title, *, adb, sh, layout, wait, click, capture, find, box, stage
                  "Review original glyphs visually; not OCR for every script, VoiceOver, TalkBack, RTL or device proof.",
         "roundtrip": "All -> Favorites -> Playlists -> All per locale; restored system language.",
         "frames": records,
+        "empty_playlist_checks": empty_playlist_checks,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (dest / "screenshots.sha256").write_text("".join(
         f"{entry['sha256']}  {tag.lower()}-{scope}.png\n"

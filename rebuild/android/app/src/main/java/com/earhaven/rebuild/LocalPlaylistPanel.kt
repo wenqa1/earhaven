@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -49,22 +50,24 @@ internal fun LazyListScope.localPlaylistItems(
     val list = model.playlists.firstOrNull { it.id == id }
     if (list == null) {
         val empty = status == null && model.playlists.isEmpty()
-        if (empty) item("playlist-empty") {
-            LibraryBlank(
-                Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.playlists_empty),
-                stringResource(R.string.playlists_empty_hint),
-            )
-        }
-        item("playlist-new") {
-            Box(Modifier.fillMaxWidth(), contentAlignment = if (empty) Alignment.Center else Alignment.CenterStart) {
-                Button(
-                    onClick = { dialog(LocalPlaylistDialog.Name(null)) }, enabled = status == null,
-                    modifier = Modifier.heightIn(min = 48.dp),
+        if (empty) {
+            item("playlist-empty") {
+                val largeText = LocalDensity.current.fontScale >= 1.5f
+                LibraryBlank(
+                    Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.playlists_empty),
+                    stringResource(R.string.playlists_empty_hint), actionFirst = largeText,
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.playlists_new))
+                    // At regular type, retain the old 20dp gap after the explanation.
+                    NewPlaylistButton(
+                        enabled = status == null,
+                        modifier = Modifier.padding(top = if (largeText) 0.dp else 10.dp),
+                        open = { dialog(LocalPlaylistDialog.Name(null)) },
+                    )
                 }
+            }
+        } else {
+            item("playlist-new") {
+                NewPlaylistButton(enabled = status == null, open = { dialog(LocalPlaylistDialog.Name(null)) })
             }
         }
         items(model.playlists, key = { "playlist:" + it.id.value }) { row ->
@@ -204,6 +207,15 @@ internal fun LazyListScope.localPlaylistItems(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
             )
         }
+    }
+}
+
+@Composable
+private fun NewPlaylistButton(enabled: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
+    Button(onClick = open, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.playlists_new))
     }
 }
 
