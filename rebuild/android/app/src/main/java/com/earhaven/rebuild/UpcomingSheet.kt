@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,11 +54,19 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
     }
     if (!open) return
 
+    val sheetInk = MaterialTheme.colorScheme.onSurface
     ModalBottomSheet(
         onDismissRequest = { open = false },
+        // Keep even a fully expanded sheet below the dark player header's status strip.
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        properties = ModalBottomSheetProperties(
+            isAppearanceLightStatusBars = false,
+            // Preserve Material's content-based navigation icons over the sheet itself.
+            isAppearanceLightNavigationBars = sheetInk != Color.Transparent && sheetInk.luminance() <= .5f,
+        ),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = sheetInk,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
