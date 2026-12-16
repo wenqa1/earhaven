@@ -1,11 +1,13 @@
 """Hosted iOS 18.5 title pixels and real UI-test proof; no user inputs."""
 import hashlib
+import hmac
 import json
 import math
 import os
 from pathlib import Path
 import platform
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -150,7 +152,65 @@ def checked_binding(receipt, key, predicate):
     require(passed, "post-test binding mismatch: " + key)
 
 
-def verify_post_test_binding(device, data, library, media, hashed, app_hashes, receipt):
+def fresh_data(device, data, used):
+    root = Path.home() / "Library/Developer/CoreSimulator/Devices" / device / "data/Containers/Data/Application"
+    tmp = data / "tmp"
+    return (data.parent == root and re.fullmatch(phone.UUID, data.name) is not None
+            and data.name.upper() not in used and tmp.is_dir() and tmp.resolve(strict=True) == tmp)
+
+
+def absent(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def member(path, limit):
+    require(path.resolve(strict=True) == path and path.lstat().st_nlink == 1, "linked binding member")
+    return intel.checked_file(path, limit)
+
+
+def seed_scene(media, hashed, receipt):
+    checked_binding(receipt, "donor_fixture", lambda:
+                    list(media.parent.iterdir()) == [media]
+                    and phone.sha(member(media, intel.INPUTS["QA-Film.mp4"])) == hashed)
+    support = media.parent.parent
+    checked_binding(receipt, "donor_unclaimed", lambda: all(
+        absent(support / ("eh-movie-binding-" + s)) for s in ("challenge", "entry", "paused")))
+    challenge = secrets.token_bytes(16) + bytes.fromhex(hashed)
+    path = support / "eh-movie-binding-challenge"
+
+    def write_once():
+        with path.open("xb") as f:
+            f.write(challenge)
+        return member(path, 48) == challenge
+
+    checked_binding(receipt, "donor_challenge", write_once)
+    return challenge
+
+
+def check_scene_pair(current, media, challenge, receipt):
+    # No absolute path, nonce, file number or process key is exported. Both
+    # in-app checkpoints must describe THIS post-XCTest home and movie.
+    support = media.parent.parent
+    checked_binding(receipt, "challenge", lambda: member(support / "eh-movie-binding-challenge", 48) == challenge)
+
+    def verify():
+        start = member(support / "eh-movie-binding-entry", 32)
+        end = member(support / "eh-movie-binding-paused", 64)
+        if len(start) != 32 or len(end) != 64:
+            return False
+        key = end[:32]
+        identity = f"{current.name}:{current.lstat().st_ino}:{media.lstat().st_ino}".encode("ascii")
+        return all(hmac.compare_digest(mac, hmac.digest(key, phase + challenge + identity, "sha256"))
+                   for phase, mac in ((b"entry", start), (b"paused", end[32:])))
+
+    checked_binding(receipt, "movie_process_pair", verify)
+
+
+def verify_post_test_binding(device, data, library, media, hashed, app_hashes, receipt, *, scene=None):
     def lookup(kind):
         try:
             path = Path(phone.sim("get_app_container", device, phone.BUNDLE, kind))
@@ -161,7 +221,19 @@ def verify_post_test_binding(device, data, library, media, hashed, app_hashes, r
         return path
 
     current, installed = lookup("data"), lookup("app")
-    checked_binding(receipt, "data_container_exact", lambda: current == data)
+    if scene is None:
+        checked_binding(receipt, "data_container_exact", lambda: current == data)
+    else:
+        challenge, donor_stat, used = scene
+        receipt["data_container_exact"] = current == data
+        receipt["data_parent_exact"] = current.parent == data.parent
+        checked_binding(receipt, "current_data", lambda: current.parent == data.parent and fresh_data(device, current, used))
+        receipt["data_inode_unchanged"] = os.path.samestat(donor_stat, current.lstat())
+        checked_binding(receipt, "donor_retired", lambda: current == data or absent(data))
+        library = current / library.relative_to(data)
+        media = library / media.name
+        checked_binding(receipt, "current_library", lambda: library.resolve(strict=True) == library)
+        checked_binding(receipt, "single_link_movie", lambda: media.lstat().st_nlink == 1)
     checked_binding(receipt, "sole_fixture", lambda: {p.name for p in library.iterdir()} == {media.name})
     checked_binding(receipt, "fixture_sha256", lambda: phone.sha(
         intel.checked_file(media, intel.INPUTS["QA-Film.mp4"])) == hashed)
@@ -170,6 +242,9 @@ def verify_post_test_binding(device, data, library, media, hashed, app_hashes, r
     checked_binding(receipt, "app_device_exact", lambda: device in installed.parts)
     checked_binding(receipt, "app_path_canonical", lambda: installed.resolve(strict=True) == installed)
     checked_binding(receipt, "app_binary_digests", lambda: arm.binaries(installed) == app_hashes)
+    if scene is not None:
+        check_scene_pair(current, media, challenge, receipt)
+    return current
 
 
 def main():
@@ -227,6 +302,7 @@ def main():
             stage = "select-simulator"
             device = pick(available_phones(timeout=30))
             old_size = previous = None
+            used = set()
             verified = {}
             try:
                 stage = "boot-simulator"
@@ -247,15 +323,19 @@ def main():
                         require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 changed")
                     case = "MovieTitleUITests/" + method
                     with arm.lane.clean_install(device, app, work, previous) as data:
-                        previous = data
+                        binding = None
                         if scene:
-                            witness = scene_probe.new_witness(data)
+                            checked_binding(checks["binding"], "donor_data", lambda: fresh_data(device, data, used))
+                            witness = scene_probe.new_witness(data).relative_to(data)
                         library = data / "Library/Application Support/Audio"
                         require(library.resolve() == library and not library.exists(), "fixture library not new")
                         library.mkdir(parents=True)
                         media = library / (title + ".mp4")
                         with media.open("xb") as dest:
                             dest.write(sample)
+                        if scene:
+                            stage = "fixture-binding-" + locale
+                            binding = (seed_scene(media, hashed, checks["binding"]), data.lstat(), used)
                         bundle = work / (locale + ".xcresult")
                         stage = "test-" + locale
                         xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={device}", locale,
@@ -263,10 +343,12 @@ def main():
                         ident = phone.verify_result(bundle, case, device)
                         checks["xcuitest_passed"] = True
                         stage = "posttest-binding-" + locale
-                        verify_post_test_binding(device, data, library, media, hashed, app_hashes, checks["binding"])
+                        previous = verify_post_test_binding(device, data, library, media, hashed, app_hashes,
+                                                            checks["binding"], scene=binding)
                         if scene:
                             stage = "scene-witness-" + locale
-                            scene_probe.confirm(witness, intel.checked_file)
+                            scene_probe.confirm(previous / witness, intel.checked_file)
+                            used.update((data.name.upper(), previous.name.upper()))
                             state["movie_ax5_confirmed"].append(locale)
                     stage = "pixels-" + locale
                     export = work / (locale + "-attachments")

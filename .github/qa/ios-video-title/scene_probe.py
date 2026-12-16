@@ -27,13 +27,24 @@ def stage(work, test, receipt):
     payload = payload.replace(root, root + b"""
             .task(id: scenePhase) { if scenePhase == .active { MovieAX5.activate() } }""")
     payload = payload.replace(title, title + b"""
-                .onAppear { MovieAX5.observe(textSize, playback.playing) }
-                .onChange(of: textSize) { MovieAX5.observe($0, playback.playing) }
-                .onChange(of: playback.playing) { MovieAX5.observe(textSize, $0) }""") + PROBE
+                .onAppear { MovieAX5.observe(textSize, playback.playing, playback.current) }
+                .onChange(of: textSize) { MovieAX5.observe($0, playback.playing, playback.current) }
+                .onChange(of: playback.playing) { MovieAX5.observe(textSize, $0, playback.current) }""") + PROBE
     test = test.replace(launch, b'        app.launchArguments.append("--qa-movie-scene-ax5")\n' + launch)
+    entry = work / "EarHaven/EarHavenApp.swift"
+    if entry.resolve(strict=True) != entry or entry.stat().st_nlink != 1:
+        raise ValueError("expected disposable app entry")
+    app = entry.read_bytes()
+    start = b"                    await playback.openLibrary()"
+    if (sha256(app).hexdigest() != "815146ffe0ea7f4ca6bf93be905532dcc35421498a603ca8a12d3b770c8d41fd"
+            or app.count(start) != 1):
+        raise ValueError("unreviewed app entry")
+    app = app.replace(start, b"                    MovieBinding.begin()\n" + start) + BINDING
+    entry.write_bytes(app)
     source.write_bytes(payload)
     receipt.update(dynamic_type_scope="instrumented-window-scene", system_size_modified=False,
-                   staged_room_sha256=sha256(payload).hexdigest(), test_sha256=sha256(test).hexdigest())
+                   staged_app_sha256=sha256(app).hexdigest(), staged_room_sha256=sha256(payload).hexdigest(),
+                   test_sha256=sha256(test).hexdigest())
     return test
 
 
@@ -49,7 +60,9 @@ def confirm_build(products, test, output):
                 or output("xcrun", "lipo", "-archs", str(file)) != "arm64"):
             raise ValueError("unexpected scene build")
     payload = image.read_bytes()
-    if flag not in test.read_bytes() or flag not in payload or b"eh-movie-scene-size" not in payload:
+    required = (flag, b"eh-movie-scene-size", b"eh-movie-binding-challenge", b"eh-movie-binding-entry",
+                b"eh-movie-binding-paused")
+    if flag not in test.read_bytes() or not all(key in payload for key in required):
         raise ValueError("compiled scene probe missing")
 
 
@@ -81,12 +94,13 @@ private enum MovieAX5 {
         current.traitOverrides.preferredContentSizeCategory = target
     }
 
-    static func observe(_ size: DynamicTypeSize, _ playing: Bool) {
+    static func observe(_ size: DynamicTypeSize, _ playing: Bool, _ movie: URL?) {
         guard let scene, scene.activationState == .foregroundActive,
               scene.traitCollection.preferredContentSizeCategory == target,
               scene.keyWindow?.traitCollection.preferredContentSizeCategory == target,
               size == .accessibility5 else { fatalError("AX5 not observed") }
         played = played || playing
+        MovieBinding.observe(movie, pausedAfterPlayback: played && !playing)
         let status = playing ? "AX5-playing" : (played ? "AX5-paused" : "AX5-ready")
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("eh-movie-scene-size")
         do { try Data(status.utf8).write(to: file, options: .atomic) }
@@ -95,5 +109,93 @@ private enum MovieAX5 {
 }
 #else
 #error("Scene probe requires the disposable simulator Debug target")
+#endif
+"""
+
+
+# Only in the disposable scene build. The process key remains in memory until
+# after the AX5 movie view has observed both playing and paused in this process.
+BINDING = br"""
+#if DEBUG && targetEnvironment(simulator)
+import CryptoKit
+
+@MainActor
+enum MovieBinding {
+    private static let key = SymmetricKey(size: .bits256)
+    private static var initial: Snapshot?
+    private static var completed = false
+
+    private struct Snapshot: Equatable {
+        let support: URL
+        let movie: URL
+        let binding: Data
+    }
+
+    private static func proof(_ phase: String, _ value: Snapshot) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data(phase.utf8) + value.binding, using: key))
+    }
+
+    private static func inode(_ url: URL) throws -> UInt64 {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard let number = attrs[.systemFileNumber] as? NSNumber else { fatalError("Missing file identity") }
+        return number.uint64Value
+    }
+
+    private static func read(_ url: URL, limit: Int) throws -> Data {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attrs[.type] as? FileAttributeType == .typeRegular,
+              (attrs[.referenceCount] as? NSNumber)?.intValue == 1,
+              let size = (attrs[.size] as? NSNumber)?.intValue, (1...limit).contains(size)
+        else { fatalError("Unexpected binding file") }
+        let bytes = try Data(contentsOf: url)
+        guard bytes.count == size else { fatalError("Binding file changed") }
+        return bytes
+    }
+
+    private static func snapshot() throws -> Snapshot {
+        let files = FileManager.default
+        let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: false)
+        let root = support.deletingLastPathComponent().deletingLastPathComponent()
+        let folder = support.appendingPathComponent("Audio", isDirectory: true)
+        let movies = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        guard movies.count == 1, let movie = movies.first, movie.pathExtension == "mp4",
+              movie.resolvingSymlinksInPath().path == movie.path else { fatalError("Unexpected movie") }
+        let challenge = try read(support.appendingPathComponent("eh-movie-binding-challenge"), limit: 48)
+        let bytes = try read(movie, limit: 8 << 20)
+        guard challenge.count == 48, challenge.suffix(32) == Data(SHA256.hash(data: bytes))
+        else { fatalError("Movie challenge failed") }
+        let identity = "\(root.lastPathComponent):\(try inode(root)):\(try inode(movie))"
+        return Snapshot(support: support, movie: movie, binding: challenge + Data(identity.utf8))
+    }
+
+    static func begin() {
+        guard initial == nil, ProcessInfo.processInfo.arguments.contains("--qa-movie-scene-ax5")
+        else { fatalError("Unexpected movie startup") }
+        do {
+            let value = try snapshot()
+            let start = value.support.appendingPathComponent("eh-movie-binding-entry")
+            try proof("entry", value).write(to: start, options: .withoutOverwriting)
+            initial = value
+        } catch { fatalError("Cannot bind movie startup") }
+    }
+
+    static func observe(_ current: URL?, pausedAfterPlayback: Bool) {
+        guard let initial, current?.path == initial.movie.path else { fatalError("Unexpected movie selection") }
+        guard pausedAfterPlayback, !completed else { return }
+        do {
+            let value = try snapshot()
+            let start = value.support.appendingPathComponent("eh-movie-binding-entry")
+            guard value == initial, try read(start, limit: 32) == proof("entry", value)
+            else { fatalError("Movie binding changed") }
+            let end = value.support.appendingPathComponent("eh-movie-binding-paused")
+            let session = key.withUnsafeBytes { Data($0) }
+            try (session + proof("paused", value)).write(to: end, options: .withoutOverwriting)
+            completed = true
+        } catch { fatalError("Cannot bind paused movie") }
+    }
+}
+#else
+#error("Movie binding requires the disposable simulator Debug target")
 #endif
 """

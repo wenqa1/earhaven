@@ -16,7 +16,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "ios-empty-player"))
 import run_empty_player_test as template
 
-APP_TREE = "2d08abb349ddd179446312df0ae21458659db8de"
+APP_TREE = "0b33a8ed71e365cdaceddec2640ac5ad9a576d94"
 MARKER = "[ios-video-title-compile]"
 XCODE = "/Applications/Xcode_16.4.app/Contents/Developer"
 
@@ -92,7 +92,7 @@ def main():
                     stream.seek(max(0, stream.seek(0, 2) - (1 << 20)))
                     tail = stream.read()
                 # Only permit fixed-source line numbers: no paths, log text or build settings leave the runner.
-                for number in sorted(set(re.findall(rb"(?:EmptyPlayerUITests|ListeningRoom)\.swift:(\d{1,4}):\d{1,4}: error:", tail)))[:10]:
+                for number in sorted(set(re.findall(rb"(?:EmptyPlayerUITests|ListeningRoom|EarHavenApp)\.swift:(\d{1,4}):\d{1,4}: error:", tail)))[:10]:
                     print("Title build diagnostic line " + number.decode("ascii"), flush=True)
                 raise RuntimeError("Xcode did not build the test bundle")
             stage = "verify-test-binary"
