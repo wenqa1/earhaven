@@ -80,7 +80,7 @@ def instrument(root):
                     encoding="utf-8")
 
 
-def build(work, out):
+def build(work, out, *, instrument_app=instrument):
     vision = visual.build_vision(work, out)
     reader = work / "imageio"
     visual.run_build_command(["xcrun", "--sdk", "macosx", "swiftc", CI / "ios_video_intel_rgb.swift",
@@ -88,7 +88,7 @@ def build(work, out):
     subprocess.run([reader, "--self-test"], check=True, timeout=8)
     project = work / "ios"
     shutil.copytree(CI.parent / "ios", project)
-    instrument(project / "EarHaven")
+    instrument_app(project / "EarHaven")
     derived = work / "derived"
     print("Building disposable app before booting the exact Intel simulator.", flush=True)
     visual.run_build_command(
@@ -207,11 +207,11 @@ def wait_for(tmp, ticket, target, seconds):
     raise TimeoutError("timeout waiting for native WAV " + target)
 
 
-def launch(device, data, ticket, *, movie):
+def launch(device, data, ticket, *, movie, calibration_flag):
     tmp = data / "tmp"
     mode = ("--qa-local-video",) if movie else ()
     try:
-        sim("launch", device, BUNDLE, "--qa-editorial-visual", ticket, "--qa-audio-calibration-26", *mode,
+        sim("launch", device, BUNDLE, "--qa-editorial-visual", ticket, calibration_flag, *mode,
             "-AppleLanguages", '("zh-Hans")', "-AppleLocale", "zh_CN",
             "-appearance.language", "simplifiedChinese", timeout=75)
     except subprocess.TimeoutExpired:
@@ -221,7 +221,8 @@ def launch(device, data, ticket, *, movie):
     visual.signal(tmp / "qa-editorial-ready", ticket)
 
 
-def fresh_wav(device, data, ticket, movie, work, out, vision, read_rgb, reference, hashes):
+def fresh_wav(device, data, ticket, movie, work, out, vision, read_rgb, reference, hashes, *,
+              return_wav_timeout=38):
     name, second = ("audio", 6) if movie else ("calibration", 4)
     tmp, label = data / "tmp", visual.CAL_FRAME
     marker = tmp / "qa-editorial-stage"
@@ -231,10 +232,10 @@ def fresh_wav(device, data, ticket, movie, work, out, vision, read_rgb, referenc
             require(intel.checked_file(tmp / "qa-stage", 64) == b"audio", "movie driver left the WAV")
 
     mark(out, "waiting-for-" + name)
-    wait_for(tmp, ticket, label, 38 if movie else 145)
+    wait_for(tmp, ticket, label, return_wav_timeout if movie else 145)
     check_copies(data, hashes)
     dimensions, rects = visual.geometry(tmp, label, ticket)
-    require(dimensions == DIMS, "requires a 17 Pro Max portrait screenshot")
+    require(dimensions == DIMS, "requires a 1320x2868 portrait screenshot")
     receipt = tmp / ("qa-editorial-" + label + ".json")
     geometry = intel.checked_file(receipt, 4096)
     png = work / (name + ".png")
@@ -287,7 +288,9 @@ def check_copies(data, hashes):
             require(sha(intel.checked_file(copied, intel.INPUTS[name])) == digest, "private media changed")
 
 
-def two_launches(device, built, inputs, hashes, work, out):
+def two_launches(device, built, inputs, hashes, work, out, *,
+                 calibration_flag="--qa-audio-calibration-26", inspect_install=None,
+                 audio_stage_timeout=75, return_wav_timeout=38):
     app, reader, vision = built
     def read_rgb(png, *, timeout):
         return subprocess.check_output([reader, png], timeout=timeout)
@@ -307,7 +310,7 @@ def two_launches(device, built, inputs, hashes, work, out):
                 require(sha(raw) == digest, "changed source before staging media")
                 write_new(data / "tmp" / file, raw)
             mark(out, "launch-" + name)
-            launch(device, data, ticket, movie=bool(movie))
+            launch(device, data, ticket, movie=bool(movie), calibration_flag=calibration_flag)
             if not movie:
                 reference, result[name] = fresh_wav(device, data, ticket, False, work, out,
                                                     vision, read_rgb, None, selected)
@@ -315,14 +318,18 @@ def two_launches(device, built, inputs, hashes, work, out):
                 def capture(d, container, folder, stage, label, expected):
                     if label == "audio":
                         _, result["audio"] = fresh_wav(d, container, ticket, True, stage, folder,
-                                                       vision, read_rgb, reference, selected)
+                                                       vision, read_rgb, reference, selected,
+                                                       return_wav_timeout=return_wav_timeout)
                     else:
                         require((label, expected) in MOVIE, "unknown movie frame")
                         intel.capture_with_deadline(d, container, folder, stage, label, expected,
                                                     read_rgb=read_rgb, on_rejected_audio=None)
-                video.observe(device, data, out, work, capture_stage=capture)
+                video.observe(device, data, out, work, capture_stage=capture,
+                              audio_stage_timeout=audio_stage_timeout)
                 require(intel.checked_file(data / "tmp/qa-stage", 64) == b"pass", "missing movie post-ack")
             check_copies(data, selected)
+            if inspect_install is not None:
+                inspect_install(device, data, ticket, bool(movie))
     require(result["calibration"]["png"] != result["audio"]["png"], "duplicated calibration frame")
     return result
 

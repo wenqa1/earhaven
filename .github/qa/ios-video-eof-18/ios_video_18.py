@@ -1,0 +1,257 @@
+"""Isolated 18.5 Intel proof for the new artwork and a *natural* movie ending.
+
+Keep the old blue-sky oracle and 26.5 manual-next lane separate. Never treat
+a simulator image as physical, audible output, touch or release evidence.
+"""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import uuid
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "ios-video-current"))
+import ios_video_current as lane
+from ios_video_current import ROOT, intel, video, require, mark, write_new
+
+sys.path.insert(0, str(HERE.parent / "ios-empty-player"))
+import run_empty_player_test as phone
+from prepare_picker_cancel_pilot import git
+
+APP_TREE = "1028ab457bd38c9d2095b7dcc5b01cb461117b88"
+MARKER = "[ios-video-eof-18]"
+FLAG = "--qa-audio-calibration-18"
+# From restored ACK to audio marker: <=70 s for real EOF, then <=30 s for
+# the replacement WAV to play. Receipt wait starts only after that marker.
+AUDIO_STAGE_TIMEOUT = 110
+RETURN_WAV_TIMEOUT = 95
+KIND = "native-intel-ios18.5-editorial-eof"
+FINAL = "eh-ios-video-eof-18-verified"
+CANDIDATE = "eh-ios-video-eof-18-candidate"
+STAGE = "iOS 18.5 Simulator: WAV control, five MP4 scenes, natural EOF to WAV; pending Linux pixels."
+TOOLS = {"device": "iPhone 16 Pro Max", "runtime": "18.5", "simulator_sdk": "18.5",
+         "xcode": ["Xcode 16.4", "Build version 16F6"], "locale": "zh-Hans",
+         "appearance": "light", "dynamic_type": "large"}
+
+
+def source_checks():
+    run = intel.identify_run()
+    require(git(ROOT, "rev-parse", "HEAD").decode().strip() == run["sha"] and
+            git(ROOT, "rev-parse", "HEAD:rebuild/ios").decode().strip() == APP_TREE and
+            not git(ROOT, "status", "--porcelain", "--untracked-files=all", "--",
+                    "rebuild/ios", "rebuild/ci", "rebuild/qa", ".github/qa",
+                    ".github/workflows/rebuild-ios-video-eof-18.yml"), "dirty or different checkout")
+    require(video.SHOTS == [("cyan", video.CYAN), ("orange", video.ORANGE), ("expanded", video.ORANGE),
+                            ("listen", None), ("restored", video.CYAN), ("audio", None)], "movie sequence drift")
+
+
+def hosted(mode):
+    job, host, system = {"prepare": ("fixtures", "Linux", "linux"),
+                         "capture": ("native", "macOS", "darwin"),
+                         "verify": ("pixels", "Linux", "linux")}[mode]
+    expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": host,
+                "RUNNER_ARCH": "X64", "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": job}
+    require(all(os.environ.get(k) == v for k, v in expected.items()) and sys.platform == system and
+            platform.machine() == "x86_64" and ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(),
+            "wrong hosted phase")
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    require(event["after"] == event["head_commit"]["id"] == intel.identify_run()["sha"] and
+            re.findall(r"\[(?:ios|android)-[^\]\n]+\]", event["head_commit"]["message"], re.I) == [MARKER],
+            "expected this exact marked push only")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    require(ROOT != temp and ROOT not in temp.parents, "need isolated temporary directory")
+    return temp
+
+
+def instrument(root):
+    lane.instrument(root)
+    room = root / "ListeningRoom.swift"
+    body = room.read_text(encoding="utf-8")
+    changes = [
+        ("--qa-audio-calibration-26", FLAG),
+        ('let runtime = calibration ? "26.5" : "18.5"', 'let runtime = "18.5"'),
+        ('UIDevice.current.systemVersion == "26.5"', 'UIDevice.current.systemVersion == "18.5"'),
+        ('''            step = "audio-control"
+            playback.step(1)''', '''            step = "natural-end"
+            try await playToEnd(playback, item: item) { same() && visible() }
+            step = "audio-control"'''),
+        ("has stepped from the movie", "observed the movie reach natural EOF"),
+    ]
+    for anchor, replacement in changes:
+        require(body.count(anchor) == 1, "video 18.5 integration anchor drift")
+        body = body.replace(anchor, replacement)
+    room.write_text(body + "\n" + (HERE / "ios_video_18_eof.swift").read_text(encoding="utf-8"),
+                    encoding="utf-8")
+
+
+def require_tools():
+    require(os.environ.get("DEVELOPER_DIR") == "/Applications/Xcode_16.4.app/Contents/Developer" and
+            phone.output("sw_vers", "-productVersion").startswith("15.") and
+            phone.output("xcrun", "xcodebuild", "-version").splitlines() == TOOLS["xcode"] and
+            phone.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version") == TOOLS["simulator_sdk"] and
+            phone.RUNTIME == "com.apple.CoreSimulator.SimRuntime.iOS-18-5" and
+            phone.MODEL == "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max",
+            "requires Xcode 16.4 (16F6) and iOS 18.5 on Intel macOS 15")
+
+
+@contextmanager
+def fresh_phone(out):
+    mark(out, "inventory")
+    inventory = json.loads(phone.sim("list", "--json", timeout=100))
+    require(any(r["identifier"] == phone.RUNTIME and r["isAvailable"] and r["version"] == TOOLS["runtime"]
+                for r in inventory["runtimes"]) and
+            any(t["identifier"] == phone.MODEL and t["name"] == TOOLS["device"]
+                for t in inventory["devicetypes"]), "missing exact runtime or model")
+    existing = {row["udid"].upper() for rows in inventory["devices"].values() for row in rows}
+    mark(out, "create")
+    name = "EarHaven-Video18-" + uuid.uuid4().hex
+    udid = phone.sim("create", name, phone.MODEL, phone.RUNTIME).upper()
+    require(str(uuid.UUID(udid)).upper() == udid and udid not in existing, "not a new simulator")
+    phone.check_device(udid, name, "Shutdown")
+    try:
+        mark(out, "boot")
+        phone.sim("bootstatus", udid, "-b", timeout=325)
+        phone.check_device(udid, name, "Booted")
+        mark(out, "simulator-display")
+        phone.sim("ui", udid, "appearance", "light")
+        phone.sim("ui", udid, "content_size", "large")
+        yield udid
+        mark(out, "cleanup")
+    finally:
+        # Deleting this one newly-created device also removes all simulator overrides.
+        try:
+            phone.sim("shutdown", udid)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        phone.sim("delete", udid)
+        require(udid not in phone.device_rows(), "unconfirmed simulator deletion")
+
+
+def end_receipt(row, ticket):
+    fields = {"duration", "midpoint", "tail", "wallSeconds"}
+    require(set(row) == fields | {"ticket", "endEvents"} and row["ticket"] == ticket and
+            type(row["endEvents"]) is int and row["endEvents"] == 1 and
+            all(type(row[key]) in (float, int) for key in fields) and
+            abs(row["duration"] - 48) <= .1 and 23.5 <= row["midpoint"] <= 25.5 and
+            46 <= row["tail"] < row["duration"] and 45.8 <= row["wallSeconds"] <= 70,
+            "missing or inconsistent real-time natural end")
+    return row
+
+
+def binaries(app):
+    # Xcode 16 can place Debug app code in a dylib rather than the executable.
+    names = ["EarHaven"]
+    if (app / "EarHaven.debug.dylib").exists():
+        names.append("EarHaven.debug.dylib")
+    return {name: lane.sha(intel.checked_file(app / name, 256 << 20)) for name in names}
+
+
+def validate(proof, hashes):
+    builds = proof["binaries"]
+    require(proof["run"] == intel.identify_run() and proof["app_tree"] == APP_TREE and
+            proof["toolchain"] == TOOLS and proof["media"] == hashes and proof["cleanup"] == "deleted" and
+            proof["wait_budgets"] == {"audio_marker": AUDIO_STAGE_TIMEOUT, "wav_receipt": RETURN_WAV_TIMEOUT} and
+            set(builds) == {"built", "calibration", "audio"} and
+            builds["built"] == builds["calibration"] == builds["audio"] and
+            set(builds["built"]) in ({"EarHaven"}, {"EarHaven", "EarHaven.debug.dylib"}) and
+            all(intel.DIGEST.fullmatch(digest) for digest in builds["built"].values()),
+            "wrong run, toolchain, checkout, media, binary or cleanup")
+    end_receipt(proof["natural_end"], proof["waves"]["audio"]["geometry"]["ticket"])
+
+
+def capture(temp):
+    out = temp / CANDIDATE
+    out.mkdir(exist_ok=False)
+    mark(out, "toolchain")
+    require_tools()
+    inputs = temp / "eh-ios-video-intel-inputs"
+    fixture = os.environ["EXPECTED_FIXTURE_MANIFEST"]
+    media = intel.verify(inputs, "verified-synthetic-fixtures", intel.INPUTS, fixture)
+    with tempfile.TemporaryDirectory(prefix="earhaven-eof18-", dir=temp) as work:
+        built = lane.build(Path(work), out, instrument_app=instrument)
+        builds = {"built": binaries(built[0])}
+        proof = {"run": intel.identify_run(), "app_tree": APP_TREE, "toolchain": TOOLS,
+                 "media": media, "binaries": builds,
+                 "wait_budgets": {"audio_marker": AUDIO_STAGE_TIMEOUT, "wav_receipt": RETURN_WAV_TIMEOUT}}
+
+        def inspect(device, data, ticket, movie):
+            mark(out, "bind-executable-and-eof" if movie else "bind-control-executable")
+            installed = Path(phone.sim("get_app_container", device, lane.BUNDLE, "app", timeout=60))
+            require(installed.is_absolute() and installed.resolve(strict=True) == installed and
+                    any(part.upper() == device for part in installed.parts) and installed.name == "EarHaven.app",
+                    "unexpected app container")
+            role = "audio" if movie else "calibration"
+            builds[role] = binaries(installed)
+            require(builds[role] == builds["built"], "installed executable drift")
+            receipt = data / "tmp/qa-natural-end.json"
+            if movie:
+                row = json.loads(intel.checked_file(receipt, 1024), object_pairs_hook=intel.unique_pairs)
+                proof["natural_end"] = end_receipt(row, ticket)
+            else:
+                require(not receipt.exists() and not receipt.is_symlink(), "movie leaked into WAV control")
+
+        with fresh_phone(out) as device:
+            proof["waves"] = lane.two_launches(device, built, inputs, media, Path(work), out,
+                                               calibration_flag=FLAG, inspect_install=inspect,
+                                               audio_stage_timeout=AUDIO_STAGE_TIMEOUT,
+                                               return_wav_timeout=RETURN_WAV_TIMEOUT)
+    proof["cleanup"] = "deleted"
+    validate(proof, media)
+    source_checks()
+    write_new(out / "native.json", json.dumps(proof, sort_keys=True, allow_nan=False).encode("ascii"))
+    mark(out, STAGE)
+    intel.publish_digest(intel.seal(out, KIND, lane.LIMITS, fixture))
+
+
+def verify(temp):
+    source = temp / CANDIDATE
+    fixture = os.environ["EXPECTED_FIXTURE_MANIFEST"]
+    media = intel.verify(temp / "eh-ios-video-intel-inputs", "verified-synthetic-fixtures", intel.INPUTS, fixture)
+    hashes = intel.verify(source, KIND, lane.LIMITS, os.environ["EXPECTED_CAPTURE_MANIFEST"], fixture)
+    proof = json.loads(intel.checked_file(source / "native.json", lane.LIMITS["native.json"]),
+                       object_pairs_hook=intel.unique_pairs)
+    validate(proof, media)
+    require(intel.checked_file(source / "stage.txt", 1024) == (STAGE + "\n").encode(), "wrong native stage")
+    for label, expected in lane.MOVIE:
+        require(video.screen_matches(source / (label + ".png"), expected, label), "FFmpeg rejected " + label)
+    with tempfile.TemporaryDirectory(dir=temp) as work:
+        results = lane.verify_waves(source, proof["waves"], Path(work))
+    source_checks()
+    final = temp / FINAL
+    final.mkdir(exist_ok=False)
+    for name, digest in hashes.items():
+        data = intel.checked_file(source / name, lane.LIMITS[name])
+        require(lane.sha(data) == digest, "original changed during independent verification")
+        write_new(final / name, data)
+    write_new(final / "linux.json", json.dumps(results, sort_keys=True, allow_nan=False).encode("ascii"))
+    write_new(final / "verified.txt",
+              b"iOS 18.5 simulator, real-time MP4 EOF to WAV, independent Linux pixels. "
+              b"EditorialDusk only; legacy sky results are diagnostic in linux.json. "
+              b"Not iOS 26, taps, audible output, devices or release proof.\n")
+    intel.publish_digest(intel.seal(final, "independent-ffmpeg-ios18.5-editorial-eof",
+                                    lane.LIMITS | {"linux.json": 8192, "verified.txt": 256}, fixture))
+
+
+if __name__ == "__main__":
+    mode, = sys.argv[1:]
+    folder = hosted(mode)
+    source_checks()
+
+    def interrupt(*_):
+        raise InterruptedError
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
+    try:
+        {"prepare": intel.prepare, "capture": capture, "verify": verify}[mode](folder)
+    except Exception as error:
+        # Only stage.txt and the exception type are diagnostic. No private paths or rejected PNGs.
+        print("18.5 proof did not pass:", type(error).__name__, flush=True)
+        raise SystemExit(1)

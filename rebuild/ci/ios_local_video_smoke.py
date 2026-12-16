@@ -146,11 +146,12 @@ def screen_matches(png, expected, label, *, read_rgb=None):
             and count(12, 148, 0.52, 0.94, bright) > 48)
 
 
-def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=None, capture_stage=None):
+def observe(device, data, output, scratch, *, read_rgb=None, on_rejected_audio=None, capture_stage=None,
+            audio_stage_timeout=75):
     marker = data / "tmp" / "qa-stage"
     for label, expected in SHOTS + [("pass", None)]:
         (output / "stage.txt").write_text("awaiting-" + label + "\n", encoding="utf-8")
-        deadline = time.monotonic() + 75
+        deadline = time.monotonic() + (audio_stage_timeout if label == "audio" else 75)
         while time.monotonic() < deadline:
             stage = marker.read_text(encoding="utf-8") if marker.is_file() else ""
             if stage.startswith("fail-"):

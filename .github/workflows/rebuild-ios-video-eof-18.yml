@@ -1,0 +1,145 @@
+name: EarHaven editorial MP4 natural EOF to WAV (iOS 18.5 Intel)
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-video-eof-18]') && !contains(github.event.head_commit.message, '[ios-video-intel-26]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      id: ${{ steps.artifact.outputs.artifact-id }}
+      manifest: ${{ steps.prepare.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test isolation, then create and fully verify only the synthetic fixtures
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -q update
+            sudo apt-get -q install --yes --no-install-recommends ffmpeg
+          fi
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_video_intel.py
+          python3 -B -m unittest discover -s .github/qa/ios-video-current
+          python3 -B -m unittest discover -s .github/qa/ios-video-eof-18
+          python3 -B .github/qa/ios-video-eof-18/ios_video_18.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: artifact
+        with:
+          name: eh-video-eof18-synthetic-inputs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs/
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    needs: fixtures
+    runs-on: macos-15-intel
+    timeout-minutes: 39
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
+      INPUT_ID: ${{ needs.fixtures.outputs.id }}
+    outputs:
+      id: ${{ steps.candidate.outputs.artifact-id }}
+      manifest: ${{ steps.capture.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require a fresh same-attempt input
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test ! -e "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+          test ! -L "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fixtures.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs
+      - name: Prebuild once, verify WAV, then play real MP4 through natural EOF to WAV
+        id: capture
+        timeout-minutes: 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_video_baseline.py
+          python3 -B -m unittest discover -s rebuild/ci -p test_ios_simulator_discovery.py
+          python3 -B .github/qa/ios-video-eof-18/ios_video_18.py capture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: candidate
+        with:
+          name: eh-video-eof18-native-pending-pixels-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Retain only the failed stage; never upload unverified screenshots
+        if: ${{ !cancelled() && steps.capture.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eh-video-eof18-failure-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate/stage.txt
+          if-no-files-found: warn
+          retention-days: 1
+
+  pixels:
+    needs: [fixtures, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
+      EXPECTED_CAPTURE_MANIFEST: ${{ needs.native.outputs.manifest }}
+      INPUT_ID: ${{ needs.fixtures.outputs.id }}
+      NATIVE_ID: ${{ needs.native.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify exact upstream identities and clean destinations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_ID" =~ ^[1-9][0-9]*$ && "$NATIVE_ID" =~ ^[1-9][0-9]*$ && "$INPUT_ID" != "$NATIVE_ID" ]]
+          [[ "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ && "$EXPECTED_CAPTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          for name in eh-ios-video-intel-inputs eh-ios-video-eof-18-candidate; do
+            test ! -e "$RUNNER_TEMP/$name"
+            test ! -L "$RUNNER_TEMP/$name"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fixtures.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.native.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate
+      - name: Independently inspect the movie, artwork, glyph masks, controls and seek positions
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get -q update
+            sudo apt-get -q install --yes --no-install-recommends ffmpeg
+          fi
+          python3 -B .github/qa/ios-video-eof-18/ios_video_18.py verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios18-5-mp4-eof-wav-verified-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-eof-18-verified/
+          if-no-files-found: error
+          retention-days: 3
