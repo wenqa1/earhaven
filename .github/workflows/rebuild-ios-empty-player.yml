@@ -1,0 +1,36 @@
+name: EarHaven iOS empty-player taps (18.5)
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  empty-player:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-empty-player-18]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 34
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tap the native player tab with an empty and a populated library
+        id: capture
+        timeout-minutes: 31
+        shell: bash
+        run: python3 -B .github/qa/ios-empty-player/run_empty_player_test.py
+      - name: Save only verified originals and the fixed stage receipt
+        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-empty-player-18-5-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/earhaven-empty-player/stage.json
+            ${{ runner.temp }}/earhaven-empty-player/01-empty-library.png
+            ${{ runner.temp }}/earhaven-empty-player/02-populated-unselected.png
+          if-no-files-found: error
+          retention-days: 2

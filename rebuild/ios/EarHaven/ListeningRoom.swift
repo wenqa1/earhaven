@@ -24,6 +24,7 @@ struct ListeningRoom: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @AppStorage("appearance.palette") private var palette: Palette = .pine
     private enum LibraryScope: Hashable { case all, favorites, playlists }
     @State private var libraryScope: LibraryScope = .all
@@ -1125,24 +1126,50 @@ struct ListeningRoom: View {
     }
 
     private var emptyPlayer: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "headphones")
-                .font(.title2.weight(.medium))
-                .foregroundStyle(.tint)
-                .frame(width: 76, height: 76)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
-                .accessibilityHidden(true)
-            Text("player.empty").font(.headline)
-            if playback.tracks.isEmpty {
-                importButton
-            } else {
-                Button("tab.library") { page = .library }
-                    .buttonStyle(HomeGlassButtonStyle(.primary))
+        let needsImport = playback.tracks.isEmpty
+        let card = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return VStack(spacing: 0) {
+            if !wantsSingleColumnForText && heightClass != .compact {
+                EditorialHomeArtwork(track: nil)
+                    .frame(height: 164)
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [.clear, EditorialHomeColors.ink],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 52)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(needsImport ? LocalizedStringKey("library.empty") : "player.empty")
+                    .font(.system(.title2, design: .serif, weight: .semibold))
+                    .foregroundStyle(EditorialHomeColors.cream)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if needsImport {
+                    Text("library.hint")
+                        .font(.subheadline)
+                        .foregroundStyle(EditorialHomeColors.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    importButton
+                } else {
+                    Button { page = .library } label: {
+                        Label("tab.library", systemImage: "music.note.list").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(HomeGlassButtonStyle(.primary))
+                }
+            }
+            .padding(20)
         }
-        .frame(maxWidth: 340)
-        .multilineTextAlignment(.center)
-        .padding(.vertical, 22)
+        .frame(maxWidth: 420)
+        .background(EditorialHomeColors.ink)
+        .clipShape(card)
+        .overlay {
+            card.strokeBorder(EditorialHomeColors.rule, lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .environment(\.editorialHome, true)
         .frame(maxWidth: .infinity)
     }
 
