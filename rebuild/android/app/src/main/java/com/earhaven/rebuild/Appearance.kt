@@ -9,6 +9,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
@@ -275,6 +278,39 @@ internal fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Uni
         border = rim,
         content = content,
     )
+}
+
+/**
+ * A settings specimen, not a control. The pane uses the same finish as the UI
+ * so adjusting frost or edge changes the glass, not just the slider readouts.
+ */
+@Composable
+internal fun GlassFinishSample(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shade = lerp(colors.background, colors.primary, .08f)
+    val light = lerp(colors.surface, colors.primary, .84f)
+    val water = lerp(colors.surface, colors.primary, .31f)
+    Box(
+        modifier.fillMaxWidth().height(64.dp).clip(MaterialTheme.shapes.large)
+            .background(shade).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            if (size.minDimension <= 0f) return@Canvas
+            val w = size.width
+            val h = size.height
+            val ribbon = Path().apply {
+                moveTo(0f, .82f * h)
+                cubicTo(.20f * w, .97f * h, .23f * w, .08f * h, .48f * w, .42f * h)
+                cubicTo(.67f * w, .73f * h, .79f * w, .52f * h, w, .16f * h)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(ribbon, Brush.linearGradient(listOf(water, light, water)))
+        }
+        Panel(Modifier.fillMaxWidth(.68f).height(38.dp)) {}
+    }
 }
 
 @Composable

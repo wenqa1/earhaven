@@ -1044,6 +1044,9 @@ private fun Preferences(
                     modifier = Modifier.padding(vertical = 10.dp),
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .13f),
                 )
+                if (LocalDensity.current.fontScale < 1.5f && !moonlitSystemHighContrast()) {
+                    GlassFinishSample(Modifier.padding(bottom = 10.dp))
+                }
                 EffectControl(stringResource(R.string.glass_frost), tuning.frost, tuning.enabled,
                     model::previewFrost, model::saveGlass)
                 EffectControl(stringResource(R.string.glass_highlight), tuning.highlight, tuning.enabled,
