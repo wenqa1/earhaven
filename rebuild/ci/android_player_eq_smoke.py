@@ -95,7 +95,7 @@ def reading(nodes, current, draft, find, checked):
 
 def position(nodes, title, upcoming, playing, find):
     labels = ("Now playing", "Pause") if playing else ("Paused", "Play")
-    if (not all(find(nodes, t) for t in (*labels, title, "Up next: " + upcoming + ".wav", "Equalizer",
+    if (not all(find(nodes, t) for t in (*labels, title, "Up next: " + upcoming, "Equalizer",
                                          "App volume", "Playback position", "Minimize to library"))
             or any(find(nodes, t) for t in (APPLY, "Done", "Play" if playing else "Pause"))):
         return -1

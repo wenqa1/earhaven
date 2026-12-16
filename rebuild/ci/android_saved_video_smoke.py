@@ -78,7 +78,7 @@ def saved_video_proof(title, upcoming, out, *, adb, sh, layout, wait, click, cap
     layout(540, 1200, 1.0)
     wait(lambda n: find(n, title, area=bottom), "Missing initial narrow mini-player")
     click("Listen", last=True)
-    next_label = "Up next: " + upcoming + ".wav"
+    next_label = "Up next: " + upcoming
     _, nodes = wait(lambda n: find(n, next_label) and clock(n, 120) >= 0, "WAV player missing")
     if find(nodes, "Play"):
         click("Play")
@@ -93,7 +93,7 @@ def saved_video_proof(title, upcoming, out, *, adb, sh, layout, wait, click, cap
 
     def check_queue(name):
         click("Queue")
-        labels = ("Close queue", "Current track", title + ".wav", upcoming + ".wav",
+        labels = ("Close queue", "Current track", title, upcoming,
                   "Remove " + upcoming + ".wav from the queue")
         capture(name, lambda n: all(find(n, t) for t in labels) and not find(n, FILM)
                 and not find(n, MUTE))
@@ -137,7 +137,7 @@ def saved_video_proof(title, upcoming, out, *, adb, sh, layout, wait, click, cap
         if watching:
             labels += ("Listen only",)
         else:
-            labels += (FILM, "Local video", "Show video", favorite, "Up next: " + title + ".wav")
+            labels += (FILM, "Local video", "Show video", favorite, "Up next: " + title)
         return (all(find(n, text) for text in labels) and clock(n) >= 0 and not find(n, "Close video")
                 and not find(n, "Play" if playing else "Pause")
                 and not find(n, "Show video" if watching else "Listen only"))

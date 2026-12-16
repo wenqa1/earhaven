@@ -81,11 +81,8 @@ def prove(out, title, upcoming, paused, *, parked, adb, sh, wait, click, find, a
                 sh("input", "swipe", "500", "930", "500", "360", "460")
         click(label, area=visible)
 
-    def title_bounds(n, value):
-        return [b for label in (value, value + ".wav") for b in find(n, label)]
-
     def player(n):
-        return parked(n) and any(find(n, "Up next: " + label) for label in (upcoming, upcoming + ".wav"))
+        return parked(n) and find(n, "Up next: " + upcoming)
 
     def unchanged(n):
         return player(n) and audio_clock(n) == paused
@@ -137,10 +134,14 @@ def prove(out, title, upcoming, paused, *, parked, adb, sh, wait, click, find, a
 
             def on_screen(n):
                 labels = find(n, LABEL)
-                if len(labels) != 1 or not title_bounds(n, upcoming) or not find(n, "Close queue"):
+                if len(labels) != 1 or not find(n, upcoming) or not find(n, "Close queue"):
+                    return None
+                # These unique, untagged WAVs have no visible filename detail.
+                if (find(n, title + ".wav") or find(n, upcoming + ".wav")
+                        or not find(n, "Remove " + upcoming + ".wav from the queue")):
                     return None
                 label, = labels
-                titles = [b for b in title_bounds(n, title) if label[3] + 2 <= b[1] <= label[3] + 16]
+                titles = [b for b in find(n, title) if label[3] + 2 <= b[1] <= label[3] + 16]
                 if len(titles) != 1:
                     return None
                 png = adb("exec-out", "screencap", "-p")

@@ -474,7 +474,7 @@ def main(serial, apk, out):
         def player(nodes, playing):
             labels = ("Now playing", "Pause") if playing else ("Paused", "Play")
             pos, left = clock(nodes), clock(nodes, "−")
-            return (all(find(nodes, t) for t in (*labels, title, "Up next: " + upcoming + ".wav")) and
+            return (all(find(nodes, t) for t in (*labels, title, "Up next: " + upcoming)) and
                     pos > 0 and left > 0 and 119 <= pos + left <= 120)
 
         def focus(nodes, value):
@@ -600,7 +600,7 @@ def main(serial, apk, out):
         click("Listen", last=True)
 
         def parked(n):
-            return all(find(n, t) for t in (title, "Play", "Paused", "Up next: " + upcoming + ".wav"))
+            return all(find(n, t) for t in (title, "Play", "Paused", "Up next: " + upcoming))
 
         def clock(n):
             times = [x.get("text") for x in n if x.get("package") == APP and

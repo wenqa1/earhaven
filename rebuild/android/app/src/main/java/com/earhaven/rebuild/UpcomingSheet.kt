@@ -14,7 +14,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +42,7 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
             Text(title, color = PlayerIvory, style = MaterialTheme.typography.labelLarge)
             if (next != null) {
                 Text(
-                    stringResource(R.string.queue_next_title, next.title),
+                    stringResource(R.string.queue_next_title, model.displayTitle(next)),
                     color = PlayerMuted, style = MaterialTheme.typography.bodySmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -74,6 +73,8 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
         // The data is live, not a copy made when the sheet opened. Each action targets
         // the track identity rather than a position that may change during playback.
         val upcoming = model.upcoming
+        // Only cached names, including the current track when detecting collisions.
+        val titles = QueueTitles((upcoming + current).associate { it.id to model.displayTitle(it) })
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -91,11 +92,7 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    Text(
-                        current.title, color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
+                    QueueTitle(current, titles, current = true)
                 }
             }
             item("summary") {
@@ -108,7 +105,8 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
             }
             itemsIndexed(upcoming, key = { _, track -> track.id.value }) { index, track ->
                 QueueRow(
-                    track = track, canMoveUp = index > 0, canMoveDown = index < upcoming.lastIndex,
+                    track = track, titles = titles,
+                    canMoveUp = index > 0, canMoveDown = index < upcoming.lastIndex,
                     move = { direction -> model.moveUpcoming(track, direction) },
                     remove = { model.removeUpcoming(track) },
                 )
@@ -119,17 +117,38 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
 }
 
 @Composable
+private fun QueueTitle(
+    track: Track, titles: QueueTitles, modifier: Modifier = Modifier, current: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val largeText = LocalDensity.current.fontScale > 1.25f
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            titles.title(track.id),
+            color = if (current) colors.onPrimaryContainer else colors.onSurface,
+            style = if (current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = if (largeText) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+        )
+        titles.detail(track.id, track.title)?.let { filename ->
+            Text(
+                filename, color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (largeText) Int.MAX_VALUE else 1, overflow = TextOverflow.MiddleEllipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun QueueRow(
-    track: Track, canMoveUp: Boolean, canMoveDown: Boolean,
+    track: Track, titles: QueueTitles, canMoveUp: Boolean, canMoveDown: Boolean,
     move: (Int) -> Unit, remove: () -> Unit,
 ) {
     val label: @Composable (Modifier) -> Unit = { modifier ->
-        Text(
-            track.title, modifier.padding(horizontal = 4.dp),
-            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-            maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
+        QueueTitle(track, titles, modifier.padding(horizontal = 4.dp))
     }
+    // Keep the original filename in action labels; never target a track by its display name.
     val actions: @Composable () -> Unit = {
         Row {
             IconButton(enabled = canMoveUp, onClick = { move(-1) }) {

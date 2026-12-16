@@ -40,7 +40,7 @@ def player_layout_proof(
     layout(1280, 900, 1.0)
     click("Open player", area=lambda b: b[0] > 640)
     layout(540, 1200, 1.0)
-    next_label = f"Up next: {upcoming}.wav"
+    next_label = f"Up next: {upcoming}"
 
     def top(n, label):
         bounds = find(n, label)
@@ -223,7 +223,7 @@ def player_layout_proof(
     wait(lambda n: audio(n, False, LYRICS, paused_at), "Applied layout resumed or sought paused audio")
 
     click("Queue")
-    wait(lambda n: has(n, "Current track", title + ".wav", upcoming + ".wav", "Close queue"),
+    wait(lambda n: has(n, "Current track", title, upcoming, "Close queue"),
          "Queue sheet did not retain the current and next synthetic identities")
     click("Close queue")
 

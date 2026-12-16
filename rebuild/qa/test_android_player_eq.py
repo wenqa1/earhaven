@@ -161,10 +161,11 @@ class PlayerEqualizerTests(unittest.TestCase):
             nodes = [ET.Element("node", package=eq.APP, text=t) for t in labels]
             return eq.position(nodes, "A", "B", True, lambda _, label: label in labels)
 
-        base = ["A", "Up next: B.wav", "App volume", "Equalizer", "Now playing", "Pause",
+        base = ["A", "Up next: B", "App volume", "Equalizer", "Now playing", "Pause",
                 "Minimize to library", "Playback position", "0:17", "−4:42"]
         self.assertEqual(position(base), 17)
-        for invalid in (base + ["Play"], base + ["0:17"], base[:-1] + ["−1:42"], base[2:] + ["B", "Up next: A.wav"]):
+        for invalid in (base + ["Play"], base + ["0:17"], base[:-1] + ["−1:42"],
+                        base[2:] + ["B", "Up next: A"], base[2:] + ["A", "Up next: B.wav"]):
             self.assertEqual(position(invalid), -1)
 
     def test_stall_restart_and_forward_jump_rejected(self):

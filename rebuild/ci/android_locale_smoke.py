@@ -94,7 +94,7 @@ def locale_proof(first, second, out, *, sh, layout, wait, click, capture, find, 
     if find(mini, "Play", area=bottom):
         click("Play", area=bottom)
     click("Listen", last=True)
-    before, begin, started = player("music-before", ("Now playing", "Pause", "Up next: " + second + ".wav"))
+    before, begin, started = player("music-before", ("Now playing", "Pause", "Up next: " + second))
     click("Minimize to library")
     click("Settings", last=True)
     settings("system-before", "", True)
@@ -103,7 +103,7 @@ def locale_proof(first, second, out, *, sh, layout, wait, click, capture, find, 
         settings("live-" + tag, tag, True)
 
     click("듣기", last=True)
-    after, finishing, end = player("music-after", ("지금 재생 중", "일시 정지", "다음 트랙: " + second + ".wav"))
+    after, finishing, end = player("music-after", ("지금 재생 중", "일시 정지", "다음 트랙: " + second))
     if not (after > before and finishing - started - 3 <= after - before <= end - begin + 3):
         raise RuntimeError("The music clock did not follow elapsed time across language changes")
     click("일시 정지")
