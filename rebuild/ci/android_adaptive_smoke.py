@@ -189,6 +189,10 @@ def main(serial, apk, out):
     if b"package:" in packages or (api29 and packages):
         raise SystemExit("Refusing non-clean installation")
 
+    backup = os.environ.get("EARHAVEN_ANDROID_BACKUP_PREVIEW_PROOF") == "true"
+    if backup:
+        from android_backup_preview_smoke import prepare as prepare_backup, prove as prove_backup
+        prepare_backup(serial, apk, sh, APP, FIXTURE)
     eq = os.environ.get("EARHAVEN_ANDROID_PLAYER_EQ_PROOF") == "true"
     if eq:
         from android_player_eq_smoke import DURATION, prepare, prove
@@ -269,13 +273,18 @@ def main(serial, apk, out):
     def picker(nodes):
         return next((n.get("package") for n in nodes if "documentsui" in n.get("package", "").lower()), None)
 
-    def choose(filename, video=False, *, saved=False, batch_companion=None):
+    def choose(filename, video=False, *, saved=False, batch_companion=None, preview=False):
+        if preview and (not backup or video or saved or batch_companion or filename not in ("QA-C05-A.txt", "QA-C05-B.txt")):
+            raise ValueError("Expected one synthetic backup fixture")
         if saved and not video:
             raise ValueError("The saved picker is only for MP4")
         if batch_companion and (video or saved or filename == batch_companion):
             raise ValueError("A synthetic audio batch requires two distinct WAVs")
-        click("Add audio")
-        click("Add MP4 to library" if saved else "Open MP4 video" if video else "Choose files")
+        if preview:
+            click("Choose JSON file")
+        else:
+            click("Add audio")
+            click("Add MP4 to library" if saved else "Open MP4 video" if video else "Choose files")
         if video and not saved:
             # Some Android versions route GET_CONTENT to the system photo picker.
             # Only take its Browse path; never select an unnamed thumbnail.
@@ -294,6 +303,8 @@ def main(serial, apk, out):
                 click(browse(tree), package)
         _, nodes = wait(picker, "The DocumentsUI activity did not appear")
         pkg = picker(nodes)
+        if preview and pkg not in ("com.android.documentsui", "com.google.android.documentsui"):
+            raise RuntimeError("Unexpected backup document picker")
         if saved:
             from android_saved_video_smoke import require_document_picker
             require_document_picker(sh("dumpsys", "activity", "activities"), pkg)
@@ -338,6 +349,8 @@ def main(serial, apk, out):
                     _, nodes = wait(lambda n: find(n, FIXTURE, pkg), "Fixture folder is not visible in device Download")
                     enter_fixture(nodes)
                 except RuntimeError:
+                    if preview:
+                        raise RuntimeError("Synthetic backup not found under local Download") from None
                     # Require an actual indexed view and a tap on the exact synthetic name.
                     if not open_root("Videos" if video else "Audio"):
                         raise RuntimeError("DocumentsUI did not show storage or a suitable media root")
@@ -378,6 +391,8 @@ def main(serial, apk, out):
                         "Selecting the file did not finish or display Open")
         if picker(nodes):
             click("Open", pkg)
+        if preview:
+            return pkg
         if saved:
             if not find(nodes, "Add audio"):
                 _, nodes = wait(lambda n: not picker(n) and find(n, "Add audio"),
@@ -831,7 +846,10 @@ def main(serial, apk, out):
                 sh("am", "broadcast", "--user", "current",
                    "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
                    "-d", "file:///storage/emulated/0/Download/" + FIXTURE + "/" + sample.name)
-        layout(1280, 900, 1.0)
+        if backup:
+            layout(540, 1200, 1.0)
+        else:
+            layout(1280, 900, 1.0)
         stage = "launch"
         launch = sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
                     "android.intent.category.LAUNCHER", "-n", APP + "/.MainActivity")
@@ -849,10 +867,17 @@ def main(serial, apk, out):
             appearance_proof()
         stage = "open-library"
         click("Library", last=True)
-        capture("01-wide-empty", lambda n: find(n, "Choose a track to open the player."))
+        if not backup:
+            capture("01-wide-empty", lambda n: find(n, "Choose a track to open the player."))
         stage = "system-file-picker"
         choose("QA-Tide-A.wav")
         choose("QA-Tide-B.wav")
+        if backup:
+            stage = "backup-preview"
+            prove_backup(wav_hashes, out, app=APP, fixture=FIXTURE, adb=adb, sh=sh, wait=wait, click=click,
+                         find=find, snapshot=snapshot, choose=choose, resumed_package=resumed_package,
+                         appearance_frame=appearance_frame)
+            return
         if os.environ.get("EARHAVEN_ANDROID_TAG_PROOF") == "true":
             stage = "tag-editor-and-cold-reopen"
             tag_proof()
@@ -956,6 +981,12 @@ def main(serial, apk, out):
                          click=click, capture=capture, find=find, box=box)
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
+        if backup:
+            # Don't collect document picker XML, logcat, filenames or provider URIs on failure.
+            reason = str(exc) if type(exc) is RuntimeError else type(exc).__name__
+            reason = reason if "QA-" not in reason and "://" not in reason else type(exc).__name__
+            (out / "FAIL.txt").write_text(f"{stage}: {reason}\n")
+            raise SystemExit(f"{stage}: {reason}") from None
         (out / "FAIL.txt").write_text(f"{stage}: {exc}\n", encoding="utf-8")
         try:
             (out / "foreground.txt").write_text(

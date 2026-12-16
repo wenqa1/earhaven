@@ -90,7 +90,9 @@ internal fun PortableBackupPreviewCard() {
                     try {
                         picker.launch(Intent(Intent.ACTION_GET_CONTENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/json"
+                            // Some providers label legacy JSON as plain text or binary. Validate the bytes, not the MIME.
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         })
                     } catch (_: ActivityNotFoundException) {
