@@ -1,4 +1,4 @@
-"""Isolated 18.5 Intel proof for the new artwork and a *natural* movie ending.
+"""Isolated 18.5 proof for the new artwork and a *natural* movie ending.
 
 Keep the old blue-sky oracle and 26.5 manual-next lane separate. Never treat
 a simulator image as physical, audible output, touch or release evidence.
@@ -25,8 +25,9 @@ sys.path.insert(0, str(HERE.parent / "ios-empty-player"))
 import run_empty_player_test as phone
 from prepare_picker_cancel_pilot import git
 
-APP_TREE = "1028ab457bd38c9d2095b7dcc5b01cb461117b88"
+APP_TREE = "3ef514f4430751f979d22aee10ca7eed41f45ad1"
 MARKER = "[ios-video-eof-18]"
+ARM_MARKER = "[ios-video-eof-18-arm64]"
 FLAG = "--qa-audio-calibration-18"
 # From restored ACK to audio marker: <=70 s for real EOF, then <=30 s for
 # the replacement WAV to play. Receipt wait starts only after that marker.
@@ -52,23 +53,32 @@ def source_checks():
                             ("listen", None), ("restored", video.CYAN), ("audio", None)], "movie sequence drift")
 
 
+def native_kind(arch):
+    require(arch in ("arm64", "x86_64"), "unknown native architecture")
+    return "native-arm64-ios18.5-editorial-eof" if arch == "arm64" else KIND
+
+
 def hosted(mode):
     job, host, system = {"prepare": ("fixtures", "Linux", "linux"),
                          "capture": ("native", "macOS", "darwin"),
                          "verify": ("pixels", "Linux", "linux")}[mode]
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    markers = re.findall(r"\[(?:ios|android)-[^\]\n]+\]", event["head_commit"]["message"], re.I)
+    require(event["after"] == event["head_commit"]["id"] == intel.identify_run()["sha"] and
+            markers in ([MARKER], [ARM_MARKER]), "expected one exact host marker for this push")
+    arch = "arm64" if markers == [ARM_MARKER] else "x86_64"
+    # Never fall back from the requested Mac. Neither Linux stage runs on ARM.
+    machine = arch if mode == "capture" else "x86_64"
     expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": host,
-                "RUNNER_ARCH": "X64", "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
+                "RUNNER_ARCH": "ARM64" if machine == "arm64" else "X64",
+                "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
                 "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": job}
     require(all(os.environ.get(k) == v for k, v in expected.items()) and sys.platform == system and
-            platform.machine() == "x86_64" and ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(),
+            platform.machine() == machine and ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(),
             "wrong hosted phase")
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    require(event["after"] == event["head_commit"]["id"] == intel.identify_run()["sha"] and
-            re.findall(r"\[(?:ios|android)-[^\]\n]+\]", event["head_commit"]["message"], re.I) == [MARKER],
-            "expected this exact marked push only")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     require(ROOT != temp and ROOT not in temp.parents, "need isolated temporary directory")
-    return temp
+    return temp, arch
 
 
 def instrument(root):
@@ -99,7 +109,7 @@ def require_tools():
             phone.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version") == TOOLS["simulator_sdk"] and
             phone.RUNTIME == "com.apple.CoreSimulator.SimRuntime.iOS-18-5" and
             phone.MODEL == "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max",
-            "requires Xcode 16.4 (16F6) and iOS 18.5 on Intel macOS 15")
+            "requires Xcode 16.4 (16F6) and iOS 18.5 on macOS 15")
 
 
 @contextmanager
@@ -119,6 +129,7 @@ def fresh_phone(out):
     try:
         mark(out, "boot")
         phone.sim("bootstatus", udid, "-b", timeout=325)
+        mark(out, "confirm-boot-state")
         phone.check_device(udid, name, "Booted")
         mark(out, "simulator-display")
         phone.sim("ui", udid, "appearance", "light")
@@ -154,10 +165,18 @@ def binaries(app):
     return {name: lane.sha(intel.checked_file(app / name, 256 << 20)) for name in names}
 
 
-def validate(proof, hashes):
+def require_arm_slices(app, digests):
+    # Installed copies are bound to these same bytes at both launch checkpoints.
+    for name in digests:
+        require(phone.output("xcrun", "lipo", "-archs", str(app / name)) == "arm64",
+                "expected a thin arm64 simulator binary")
+
+
+def validate(proof, hashes, arch):
     builds = proof["binaries"]
     require(proof["run"] == intel.identify_run() and proof["app_tree"] == APP_TREE and
-            proof["toolchain"] == TOOLS and proof["media"] == hashes and proof["cleanup"] == "deleted" and
+            proof["toolchain"] == TOOLS and proof["native_arch"] == arch and
+            proof["media"] == hashes and proof["cleanup"] == "deleted" and
             proof["wait_budgets"] == {"audio_marker": AUDIO_STAGE_TIMEOUT, "wav_receipt": RETURN_WAV_TIMEOUT} and
             set(builds) == {"built", "calibration", "audio"} and
             builds["built"] == builds["calibration"] == builds["audio"] and
@@ -229,7 +248,8 @@ def write_ocr_rejection(temp, out, error):
     write_new(out / "wav-ocr-rejected.json", json.dumps(diagnostic, sort_keys=True, allow_nan=False).encode("ascii"))
 
 
-def capture(temp):
+def capture(temp, arch="x86_64"):
+    kind = native_kind(arch)
     out = temp / CANDIDATE
     out.mkdir(exist_ok=False)
     mark(out, "toolchain")
@@ -238,9 +258,11 @@ def capture(temp):
     fixture = os.environ["EXPECTED_FIXTURE_MANIFEST"]
     media = intel.verify(inputs, "verified-synthetic-fixtures", intel.INPUTS, fixture)
     with tempfile.TemporaryDirectory(prefix="earhaven-eof18-", dir=temp) as work:
-        built = lane.build(Path(work), out, instrument_app=instrument)
+        built = lane.build(Path(work), out, instrument_app=instrument, arch=arch)
         builds = {"built": binaries(built[0])}
-        proof = {"run": intel.identify_run(), "app_tree": APP_TREE, "toolchain": TOOLS,
+        if arch == "arm64":
+            require_arm_slices(built[0], builds["built"])
+        proof = {"run": intel.identify_run(), "app_tree": APP_TREE, "toolchain": TOOLS, "native_arch": arch,
                  "media": media, "binaries": builds,
                  "wait_budgets": {"audio_marker": AUDIO_STAGE_TIMEOUT, "wav_receipt": RETURN_WAV_TIMEOUT}}
 
@@ -273,21 +295,21 @@ def capture(temp):
                     print("WAV rejection metadata was not eligible for export.", flush=True)
                 raise
     proof["cleanup"] = "deleted"
-    validate(proof, media)
+    validate(proof, media, arch)
     source_checks()
     write_new(out / "native.json", json.dumps(proof, sort_keys=True, allow_nan=False).encode("ascii"))
     mark(out, STAGE)
-    intel.publish_digest(intel.seal(out, KIND, lane.LIMITS, fixture))
+    intel.publish_digest(intel.seal(out, kind, lane.LIMITS, fixture))
 
 
-def verify(temp):
+def verify(temp, arch="x86_64"):
     source = temp / CANDIDATE
     fixture = os.environ["EXPECTED_FIXTURE_MANIFEST"]
     media = intel.verify(temp / "eh-ios-video-intel-inputs", "verified-synthetic-fixtures", intel.INPUTS, fixture)
-    hashes = intel.verify(source, KIND, lane.LIMITS, os.environ["EXPECTED_CAPTURE_MANIFEST"], fixture)
+    hashes = intel.verify(source, native_kind(arch), lane.LIMITS, os.environ["EXPECTED_CAPTURE_MANIFEST"], fixture)
     proof = json.loads(intel.checked_file(source / "native.json", lane.LIMITS["native.json"]),
                        object_pairs_hook=intel.unique_pairs)
-    validate(proof, media)
+    validate(proof, media, arch)
     require(intel.checked_file(source / "stage.txt", 1024) == (STAGE + "\n").encode(), "wrong native stage")
     for label, expected in lane.MOVIE:
         require(video.screen_matches(source / (label + ".png"), expected, label), "FFmpeg rejected " + label)
@@ -305,13 +327,14 @@ def verify(temp):
               b"iOS 18.5 simulator, real-time MP4 EOF to WAV, independent Linux pixels. "
               b"EditorialDusk only; legacy sky results are diagnostic in linux.json. "
               b"Not iOS 26, taps, audible output, devices or release proof.\n")
-    intel.publish_digest(intel.seal(final, "independent-ffmpeg-ios18.5-editorial-eof",
+    kind = "independent-ffmpeg-" + ("arm64-" if arch == "arm64" else "") + "ios18.5-editorial-eof"
+    intel.publish_digest(intel.seal(final, kind,
                                     lane.LIMITS | {"linux.json": 8192, "verified.txt": 256}, fixture))
 
 
 if __name__ == "__main__":
     mode, = sys.argv[1:]
-    folder = hosted(mode)
+    folder, arch = hosted(mode)
     source_checks()
 
     def interrupt(*_):
@@ -320,7 +343,10 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
     try:
-        {"prepare": intel.prepare, "capture": capture, "verify": verify}[mode](folder)
+        if mode == "prepare":
+            intel.prepare(folder)
+        else:
+            {"capture": capture, "verify": verify}[mode](folder, arch)
     except Exception as error:
         # Only stage.txt and the exception type are diagnostic. No private paths or rejected PNGs.
         print("18.5 proof did not pass:", type(error).__name__, flush=True)

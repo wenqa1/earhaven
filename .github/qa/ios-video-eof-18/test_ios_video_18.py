@@ -116,9 +116,51 @@ class Guards(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     eof.hosted("prepare")
                 push("QA: test " + eof.MARKER)
-                self.assertEqual(eof.hosted("prepare"), Path(tmp).resolve())
+                self.assertEqual(eof.hosted("prepare"), (Path(tmp).resolve(), "x86_64"))
                 with self.assertRaises(RuntimeError):
                     eof.hosted("verify")
+
+    def test_arm_marker_labels_native_lane_only_and_never_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            env = shared.ENV | dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                                    RUNNER_TEMP=tmp, GITHUB_WORKSPACE=str(lane.ROOT),
+                                    GITHUB_REPOSITORY="wenqa1/earhaven", GITHUB_EVENT_NAME="push",
+                                    GITHUB_REF="refs/heads/6.3achonggou", GITHUB_EVENT_PATH=str(path))
+
+            def check(marker, mode, runner, machine):
+                job, host, system = {"prepare": ("fixtures", "Linux", "linux"),
+                                     "capture": ("native", "macOS", "darwin"),
+                                     "verify": ("pixels", "Linux", "linux")}[mode]
+                path.write_text(json.dumps(dict(after="a" * 40, head_commit=dict(id="a" * 40, message=marker))))
+                with (patch.dict(os.environ, env | dict(GITHUB_JOB=job, RUNNER_OS=host, RUNNER_ARCH=runner)),
+                      patch.object(eof.sys, "platform", system),
+                      patch.object(eof.platform, "machine", return_value=machine)):
+                    return eof.hosted(mode)[1]
+
+            for mode in ("prepare", "verify"):
+                self.assertEqual(check(eof.ARM_MARKER, mode, "X64", "x86_64"), "arm64")
+                with self.assertRaises(RuntimeError):
+                    check(eof.ARM_MARKER, mode, "ARM64", "arm64")
+            self.assertEqual(check(eof.ARM_MARKER, "capture", "ARM64", "arm64"), "arm64")
+            self.assertEqual(check(eof.MARKER, "capture", "X64", "x86_64"), "x86_64")
+            for marker, runner, machine in (
+                (eof.ARM_MARKER, "X64", "x86_64"), (eof.ARM_MARKER, "X64", "arm64"),
+                (eof.ARM_MARKER, "ARM64", "x86_64"), (eof.MARKER, "ARM64", "arm64"),
+                (eof.ARM_MARKER + eof.MARKER, "ARM64", "arm64"), (eof.ARM_MARKER * 2, "ARM64", "arm64"),
+                (eof.ARM_MARKER.upper(), "ARM64", "arm64"),
+            ):
+                with self.subTest(marker=marker, runner=runner, machine=machine), self.assertRaises(RuntimeError):
+                    check(marker, "capture", runner, machine)
+
+    def test_arm_build_requires_each_thin_slice(self):
+        with patch.object(phone, "output") as read:
+            for wrong in ("x86_64", "arm64 x86_64", "", "arm64e"):
+                read.side_effect = ["arm64", wrong]
+                with self.assertRaisesRegex(RuntimeError, "thin arm64"):
+                    eof.require_arm_slices(Path("app"), {"EarHaven": "x", "EarHaven.debug.dylib": "y"})
+        with self.assertRaisesRegex(RuntimeError, "architecture"):
+            lane.build(None, None, arch="unknown")
 
     def test_only_delete_a_fresh_owned_device_and_never_ignore_unconfirmed_removal(self):
         inventory = dict(runtimes=[dict(identifier=phone.RUNTIME, isAvailable=True, version="18.5")],
@@ -157,7 +199,10 @@ class Flow(unittest.TestCase):
         self.calls = []
         self.fault = None
 
-        def compile_probe(work, out, *, instrument_app):
+        self.arch = "x86_64"
+
+        def compile_probe(work, out, *, instrument_app, arch):
+            self.assertEqual(arch, self.arch)
             self.assertIs(instrument_app, eof.instrument)
             self.calls.append("build")
             return self.app, "rgb", "vision"
@@ -215,7 +260,7 @@ class Flow(unittest.TestCase):
         intel.capture_with_deadline.side_effect = scene
 
     def captured(self):
-        eof.capture(self.tmp)
+        eof.capture(self.tmp, self.arch)
         self.assertEqual(self.calls, ["build", "boot", "delete"])
         self.assertEqual(self.mock.movie, lane.MOVIE)
         self.assertTrue(all(eof.FLAG in args for args in self.mock.starts))
@@ -226,7 +271,7 @@ class Flow(unittest.TestCase):
                          [("started", 25), ("qa-audio", 145), ("pass", 12),
                           ("started", 25), ("qa-audio", 95), ("pass", 12)])
         digest = (self.tmp / "github-output").read_text().strip().split("=")[1]
-        intel.verify(self.out, eof.KIND, lane.LIMITS, digest, self.fixture)
+        intel.verify(self.out, eof.native_kind(self.arch), lane.LIMITS, digest, self.fixture)
         os.environ["EXPECTED_CAPTURE_MANIFEST"] = digest
 
     def test_full_protocol_requires_all_original_ffmpeg_checks_and_two_waves(self):
@@ -236,6 +281,29 @@ class Flow(unittest.TestCase):
         self.assertEqual([call.args[-1] for call in self.mock.masks.call_args_list], [4, 6, 4, 6])
         self.assertTrue((self.tmp / eof.FINAL / "manifest.json").exists())
         self.assertFalse((self.tmp / "eh-ios-video-current-verified").exists())
+
+    def test_arm_matches_complete_eof_protocol_but_not_intel(self):
+        self.arch = "arm64"
+        with patch.object(phone, "output", return_value="arm64") as read:
+            self.captured()
+        self.assertEqual([call.args for call in read.call_args_list],
+                         [("xcrun", "lipo", "-archs", str(self.app / name))
+                          for name in ("EarHaven", "EarHaven.debug.dylib")])
+        with self.assertRaisesRegex(RuntimeError, "provenance"):
+            eof.verify(self.tmp)
+        self.oracle.assert_not_called()
+        eof.verify(self.tmp, self.arch)
+        self.assertEqual([(call.args[2], call.args[1]) for call in self.oracle.call_args_list], lane.MOVIE)
+        self.assertEqual([call.args[-1] for call in self.mock.masks.call_args_list], [4, 6, 4, 6])
+        self.assertEqual(json.loads((self.tmp / eof.FINAL / "manifest.json").read_bytes())["kind"],
+                         "independent-ffmpeg-arm64-ios18.5-editorial-eof")
+
+    def test_native_arch_disagreement_rejected_even_if_resealed(self):
+        self.captured()
+        self.rewrite_native(lambda p: p.update(native_arch="arm64"))
+        with self.assertRaisesRegex(RuntimeError, "toolchain"):
+            eof.verify(self.tmp)
+        self.oracle.assert_not_called()
 
     def test_wrong_attempt_or_unmatched_media_never_verified(self):
         self.captured()

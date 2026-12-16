@@ -1,4 +1,4 @@
-name: EarHaven editorial MP4 natural EOF to WAV (iOS 18.5 Intel)
+name: EarHaven editorial MP4 natural EOF to WAV (iOS 18.5)
 
 on:
   push:
@@ -7,9 +7,17 @@ on:
 permissions:
   contents: read
 
+# Both markers require the complete proof. A boot or old video smoke is not an EOF pass.
+env:
+  EOF18_LABEL: ${{ contains(github.event.head_commit.message, '[ios-video-eof-18-arm64]') && 'arm64-' || '' }}
+
 jobs:
   fixtures:
-    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-video-eof-18]') && !contains(github.event.head_commit.message, '[ios-video-intel-26]') }}
+    if: >-
+      github.repository == 'wenqa1/earhaven' &&
+      (contains(github.event.head_commit.message, '[ios-video-eof-18]') !=
+       contains(github.event.head_commit.message, '[ios-video-eof-18-arm64]')) &&
+      !contains(github.event.head_commit.message, '[ios-video-intel-26]')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     outputs:
@@ -35,14 +43,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: artifact
         with:
-          name: eh-video-eof18-synthetic-inputs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: eh-video-eof18-synthetic-inputs-${{ env.EOF18_LABEL }}${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/eh-ios-video-intel-inputs/
           if-no-files-found: error
           retention-days: 1
 
   native:
     needs: fixtures
-    runs-on: macos-15-intel
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios-video-eof-18-arm64]') && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 39
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -80,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: candidate
         with:
-          name: eh-video-eof18-native-pending-pixels-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: eh-video-eof18-native-pending-pixels-${{ env.EOF18_LABEL }}${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate/
           if-no-files-found: error
           retention-days: 1
@@ -88,7 +96,7 @@ jobs:
         if: ${{ !cancelled() && steps.capture.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: eh-video-eof18-failure-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: eh-video-eof18-failure-not-pass-${{ env.EOF18_LABEL }}${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/eh-ios-video-eof-18-candidate/stage.txt
             ${{ runner.temp }}/eh-ios-video-eof-18-candidate/wav-ocr-rejected.json
@@ -141,7 +149,7 @@ jobs:
           python3 -B .github/qa/ios-video-eof-18/ios_video_18.py verify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: earhaven-ios18-5-mp4-eof-wav-verified-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: earhaven-ios18-5-mp4-eof-wav-verified-${{ env.EOF18_LABEL }}${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/eh-ios-video-eof-18-verified/
           if-no-files-found: error
           retention-days: 3

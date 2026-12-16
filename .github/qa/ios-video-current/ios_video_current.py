@@ -80,7 +80,8 @@ def instrument(root):
                     encoding="utf-8")
 
 
-def build(work, out, *, instrument_app=instrument):
+def build(work, out, *, instrument_app=instrument, arch="x86_64"):
+    require(arch in ("x86_64", "arm64"), "unknown Simulator architecture")
     vision = visual.build_vision(work, out)
     reader = work / "imageio"
     visual.run_build_command(["xcrun", "--sdk", "macosx", "swiftc", CI / "ios_video_intel_rgb.swift",
@@ -90,11 +91,11 @@ def build(work, out, *, instrument_app=instrument):
     shutil.copytree(CI.parent / "ios", project)
     instrument_app(project / "EarHaven")
     derived = work / "derived"
-    print("Building disposable app before booting the exact Intel simulator.", flush=True)
+    print(f"Building disposable {arch} app before booting the exact simulator.", flush=True)
     visual.run_build_command(
         ["xcodebuild", "-hideShellScriptEnvironment", "-project", "EarHaven.xcodeproj", "-scheme", "EarHaven",
          "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator", "-jobs", "2",
-         "-derivedDataPath", str(derived), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"],
+         "-derivedDataPath", str(derived), f"ARCHS={arch}", "CODE_SIGNING_ALLOWED=NO", "build"],
         project, work / "build.log", out, "build-current-video", "xcodebuild", 540)
     app = derived / "Build/Products/Debug-iphonesimulator/EarHaven.app"
     require(app.is_dir(), "missing disposable simulator app")
