@@ -19,7 +19,10 @@ sys.path.insert(0, str(QA.parent / "ios-files-cancel"))
 import prepare_picker_cancel_pilot as template
 from run_picker_cancel_pilot import MODEL, RUNTIME, check_created, devices, output, sim
 
-APP_TREE = "ae335e8bdc795121dfc3d8372cad6b3e60af7951"
+APP_TREE = "1028ab457bd38c9d2095b7dcc5b01cb461117b88"
+IMAGE = "20261208.0923.1"
+PREFIX = "EarHavenTheme26:"
+TRACED_HASH = "5afdd7eadbc18043e1ffa28412e0e3d574cca7d20048084328592dcb4a6d2479"
 SUITE = "EarHavenThemeQA"
 SOURCE = "ThemeChoiceUITests.swift"
 CASE = "ThemeChoiceUITests/testThemeChoicesAndGlassPersistence"
@@ -35,14 +38,6 @@ CHECKPOINTS = {"home", "settings", "choice", "switch", "scroll", "control", "tap
 }
 
 
-def failed_checkpoint(failure):
-    # Xcode may repeat a diagnostic. Do not infer a stage from ambiguous or partial markers.
-    points = {point for stream in (failure.stdout, failure.stderr)
-              for point in re.findall(r"\[theme-check:([a-z-]{1,64})\]", stream or "")}
-    if len(points) == 1 and points <= CHECKPOINTS:
-        return points.pop()
-
-
 def require(ok):
     if not ok:
         raise ValueError("theme acceptance invariant")
@@ -52,13 +47,16 @@ def hosted():
     expected = {
         "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
         "RUNNER_ARCH": "X64", "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
-        "GITHUB_REF": "refs/heads/6.3achonggou", "DEVELOPER_DIR": "/Applications/Xcode_26.6.app/Contents/Developer",
+        "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": "themes",
+        "DEVELOPER_DIR": "/Applications/Xcode_26.6.app/Contents/Developer",
     }
     require(all(os.environ.get(k) == v for k, v in expected.items()))
     require(platform.system() == "Darwin" and platform.machine() == "x86_64")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     require(event["after"] == event["head_commit"]["id"] == os.environ["GITHUB_SHA"])
-    require("[ios-theme-taps-26]" in event["head_commit"]["message"])
+    require(re.fullmatch("[0-9a-f]{40}", event["after"]))
+    require(re.findall(r"\[(?:ios|android)-[^\]\n]+\]", event["head_commit"]["message"], re.I) ==
+            ["[ios-theme-taps-26]"])
     require(ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve())
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     require(ROOT != temp and ROOT not in temp.parents)
@@ -68,7 +66,10 @@ def hosted():
 def source_checks():
     require(template.git(ROOT, "rev-parse", "HEAD").decode().strip() == os.environ["GITHUB_SHA"])
     require(template.git(ROOT, "rev-parse", "HEAD:rebuild/ios").decode().strip() == APP_TREE)
-    require(not template.git(ROOT, "status", "--porcelain", "--", "rebuild/ios", ".github/qa"))
+    require(not template.git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", "rebuild/ios",
+                             "rebuild/ci", ".github/qa", ".github/workflows/rebuild-ios-theme-interactions.yml"))
+    require(hashlib.sha256((QA / "run_theme_test_18.py").read_bytes()).hexdigest() ==
+            "dab46a170c0506bd252fc2f508e3cc87499ce8d1f07fabefeff04e48408e8426")
 
 
 def add_ui_target(ios):
@@ -110,22 +111,93 @@ def verify_result(bundle, udid):
     return {k: summary[k] for k in ("passedTests", "totalTestCount", "failedTests", "skippedTests", "expectedFailures")}
 
 
+def read_result(bundle, section, *args):
+    return json.loads(output("xcrun", "xcresulttool", "get", "test-results", section,
+                             "--path", str(bundle), *args, timeout=15))
+
+
+def native_summary(bundle, udid):
+    summary = read_result(bundle, "summary")
+    only, = summary["devicesAndConfigurations"]
+    device = only["device"]
+    require(device["deviceId"].upper() == udid and device["platform"] == "iOS Simulator" and
+            device["osVersion"] == "26.5" and device["modelName"] == "iPhone 17 Pro Max")
+    require(all(type(summary[key]) is int for key in
+                ("totalTestCount", "failedTests", "passedTests", "skippedTests", "expectedFailures")))
+    return summary
+
+
+def failure_stage(bundle, udid, progress):
+    # Read only the exact failed case's structured activities, never console text,
+    # failure descriptions or attachments. A checkpoint is not a pass or a cause.
+    def activities(rows):
+        for row in rows:
+            title = row.get("title", "")
+            if title.startswith(PREFIX):
+                yield title[len(PREFIX):]
+            for key in ("activities", "childActivities"):
+                yield from activities(row.get(key, []))
+
+    fallback = "test-without-building"
+    try:
+        summary = native_summary(bundle, udid)
+        require(summary["result"] == "Failed")
+        counts = [summary[key] for key in ("totalTestCount", "failedTests", "passedTests",
+                                           "skippedTests", "expectedFailures")]
+        nodes, cases = read_result(bundle, "tests")["testNodes"], []
+        while nodes:
+            node = nodes.pop()
+            if node["nodeType"] == "Test Case":
+                cases.append(node)
+            nodes.extend(node.get("children", []))
+        if not cases and counts == [0, 0, 0, 0, 0]:
+            return "xcresult-no-recorded-case"
+        case, = cases
+        test_id = case["nodeIdentifier"]
+        identifiers = (CASE, SUITE + "/" + CASE, SUITE + "." + CASE)
+        require(counts == [1, 1, 0, 0, 0] and case["result"] == "Failed" and
+                test_id.removesuffix("()") in identifiers)
+        fallback = "case-failed-no-trace"
+        result = read_result(bundle, "activities", "--test-id", test_id)
+        run, = result if isinstance(result, list) else [result]
+        require(run.get("testId", test_id).removesuffix("()") in identifiers)
+        trace = list(activities(run["activities"]))
+        if trace:
+            fallback = "case-failed-ambiguous"
+            return progress(trace)
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError, subprocess.SubprocessError, OSError):
+        pass
+    return fallback
+
+
 def run(work, record, mark):
     mark("source")
     source_checks()
+    # Lazy import: the fallback imports our renderer and verify_result. Use only its
+    # stateless test instrumentation, stage validator and bounded xcodebuild helper.
+    import run_theme_test_18 as shared
+    require(shared.ROOT == ROOT and shared.CASE == CASE and shared.SUITE == SUITE)
     archive = template.git(ROOT, "archive", "HEAD:rebuild/ios")
-    subprocess.run(["tar", "-xf", "-", "-C", str(work)], input=archive, check=True, timeout=20)
+    subprocess.run(["tar", "-xf", "-", "-C", str(work)], input=archive, check=True, stderr=subprocess.PIPE, timeout=20)
     project = add_ui_target(work)
+    shared.trace_test(work)
+    source = work / "QA" / SOURCE
+    traced = source.read_bytes().replace(shared.PREFIX.encode(), PREFIX.encode())
+    require(hashlib.sha256(traced).hexdigest() == TRACED_HASH)
+    source.write_bytes(traced)
     mark("toolchain")
-    require(output("sw_vers", "-productVersion").startswith("26."))
+    require(os.environ.get("ImageVersion") == IMAGE)
+    require(output("sw_vers", "-productVersion") == "26.7.3" and output("sw_vers", "-buildVersion") == "25G342")
     require(output("xcrun", "xcodebuild", "-version").splitlines() == ["Xcode 26.6", "Build version 17F113"])
     require(output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version") == "26.5")
     require(MODEL == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max")
     require(RUNTIME == "com.apple.CoreSimulator.SimRuntime.iOS-26-5")
-    record.update(appTree=APP_TREE, testSHA256=TEST_HASH, xcode="26.6 (17F113)")
+    record.update(appTree=APP_TREE, baseTestSHA256=TEST_HASH, testSHA256=TRACED_HASH, xcode="26.6 (17F113)",
+                  image=IMAGE, macOS="26.7.3 (25G342)", sdk="26.5", architecture="x86_64")
+    shared.xcode(work, project, "generic/platform=iOS Simulator", "build-for-testing", timeout=520, mark=mark)
     mark("inventory")
     inventory = json.loads(sim("list", "--json", timeout=105))
-    require(any(r["identifier"] == RUNTIME and r["isAvailable"] and r["version"] == "26.5"
+    require(any(r["identifier"] == RUNTIME and r["isAvailable"] is True and r["version"] == "26.5"
                 for r in inventory["runtimes"]))
     require(any(t["identifier"] == MODEL and t["name"] == "iPhone 17 Pro Max" for t in inventory["devicetypes"]))
     mark("create")
@@ -139,22 +211,19 @@ def run(work, record, mark):
         sim("bootstatus", udid, "-b", timeout=360)
         check_created(udid, name, "Booted")
         record.update(runtime="iOS 26.5", device="iPhone 17 Pro Max")
-        mark("xcodebuild-test")
         bundle = work / "Theme.xcresult"
         try:
-            output("xcrun", "xcodebuild", "test", "-project", str(project), "-scheme", SUITE,
-                   "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",
-                   "-parallel-testing-enabled", "NO", "-derivedDataPath", str(work / "derived"),
-                   "-resultBundlePath", str(bundle), f"-only-testing:{SUITE}/{CASE}",
-                   "CODE_SIGNING_ALLOWED=NO", timeout=900)
-        except subprocess.CalledProcessError as failure:
-            # Surface only fixed, non-sensitive checkpoints. No logs, snapshots, or attachments.
-            point = failed_checkpoint(failure)
-            if point:
-                mark(point)
+            shared.xcode(work, project, f"platform=iOS Simulator,id={udid}", "test-without-building",
+                         "-resultBundlePath", str(bundle), f"-only-testing:{SUITE}/{CASE}", timeout=900, mark=mark)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            mark(failure_stage(bundle, udid, shared.progress))
             raise
         mark("verify-xcresult")
-        record["xcresult"] = verify_result(bundle, udid)
+        counts = verify_result(bundle, udid)
+        summary = native_summary(bundle, udid)
+        require(summary["result"] == "Passed" and
+                all(type(value) is int and summary[key] == value for key, value in counts.items()))
+        record["xcresult"] = counts
         record["verifiedCase"] = CASE
         mark("cleanup")
     finally:
@@ -173,8 +242,8 @@ def main():
     temp = hosted()
     proof = temp / "earhaven-theme-taps"
     proof.mkdir(mode=0o700)
-    receipt = {"scope": "theme-pairs-glass-and-relaunch", "head": os.environ["GITHUB_SHA"],
-               "result": "not-passed", "cleanup": "not-created"}
+    receipt = {"scope": "ios-26.5-theme-pairs-glass-and-relaunch", "head": os.environ["GITHUB_SHA"],
+               "result": "not-passed", "cleanup": "not-created", "simulatorOnly": True}
 
     def mark(step):
         receipt["stage"] = step
