@@ -23,7 +23,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def appearance_frame(raw, *, dimensions=(540, 1200)):
     """Decode the bounded RGB/RGBA PNG returned by Android screencap -p."""
-    if dimensions not in ((540, 1200), (540, 1440), (420, 1200)):
+    if dimensions not in ((540, 1200), (540, 1440), (420, 1200), (360, 900)):
         raise RuntimeError("Unsupported native capture size")
     if not raw.startswith(PNG) or len(raw) > 6 * 1024 * 1024:
         raise RuntimeError("Appearance capture did not return a bounded native PNG")
@@ -888,6 +888,14 @@ def main(serial, apk, out):
             raise RuntimeError("App did not become the resumed activity")
         if os.environ.get("EARHAVEN_ANDROID_APPEARANCE_PROOF") == "true":
             appearance_proof()
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                from android_glass_large import prove as prove_glass_large
+                try:
+                    prove_glass_large(out, serial=serial, adb=adb, sh=sh, layout=layout, wait=wait,
+                                      box=box, resumed_package=resumed_package, appearance_frame=appearance_frame,
+                                      thumb_center=thumb_center, thumb_fraction=thumb_fraction)
+                finally:
+                    last_ui = b""  # Do not export any of the supplementary Settings trees.
         stage = "open-library"
         click("Library", last=True)
         if not backup:
