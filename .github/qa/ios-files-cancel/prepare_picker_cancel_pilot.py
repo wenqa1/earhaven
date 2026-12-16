@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 BASE = "7a00f7242f7648f878932450e6a1dd2a4a323cbe"
+INTEL_BASE = "479d174d672091f0bd491f8e46d7b830614b3afd"
 APP = "812345670000000000000005"
 PROJECT = "812345670000000000000001"
 PREFIX = "E27BA4C100000000000000"
@@ -60,14 +61,16 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE, timeout=15)
 
 
-def stage(repo, scratch):
+def stage(repo, scratch, *, base=BASE):
+    if base not in (BASE, INTEL_BASE):
+        raise ValueError("unreviewed archive revision")
     repo, scratch = repo.resolve(), scratch.resolve()
     if scratch == repo or repo in scratch.parents:
         raise ValueError("scratch destination must be outside the repository")
-    if git(repo, "rev-parse", f"{BASE}^{{commit}}").decode().strip() != BASE:
+    if git(repo, "rev-parse", f"{base}^{{commit}}").decode().strip() != base:
         raise ValueError("exact revision unavailable")
     scratch.mkdir()
-    archive = git(repo, "archive", "--prefix=rebuild/ios/", BASE + ":rebuild/ios")
+    archive = git(repo, "archive", "--prefix=rebuild/ios/", base + ":rebuild/ios")
     subprocess.run(["tar", "-xf", "-", "-C", str(scratch)], input=archive,
                    stderr=subprocess.PIPE, timeout=15, check=True)
     ios = scratch / "rebuild/ios"

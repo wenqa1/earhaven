@@ -7,12 +7,18 @@ import platform
 import re
 import signal
 import subprocess
+import sys
 import tempfile
+import time
 import uuid
 
-from prepare_picker_cancel_pilot import BASE, SCHEME, SOURCE, git, stage
+from prepare_picker_cancel_pilot import BASE, INTEL_BASE, SCHEME, SOURCE, git, stage
 
 APP_TREE = "deaf07d3ac6fe285ae7f0d431df60a55b227e2b9"
+INTEL_TREE = "ae335e8bdc795121dfc3d8372cad6b3e60af7951"
+INTEL_IMAGE = "20261208.0923.1"
+ARM_MARK = "[ios-files-cancel-pilot-26]"
+INTEL_MARK = "[ios-files-cancel-intel-26]"
 TEST_SHA256 = "a850239a9564ce0fb16fe59a84e1f801186f5c0e0001e6aefc2c438f5c9440ec"
 # Byte-exact, independently reviewed scratch output; the app's Info.plist stays original.
 REVIEWED = {
@@ -33,18 +39,22 @@ def require(condition):
         raise ValueError("pilot invariant failed")
 
 
-def hosted_runner():
+def hosted_runner(*, intel=False):
     expected = {
         "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
-        "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64", "GITHUB_EVENT_NAME": "push",
+        "RUNNER_OS": "macOS", "RUNNER_ARCH": "X64" if intel else "ARM64", "GITHUB_EVENT_NAME": "push",
         "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_REF": "refs/heads/6.3achonggou",
         "DEVELOPER_DIR": "/Applications/Xcode_26.6.app/Contents/Developer",
     }
     require(all(os.environ.get(k) == v for k, v in expected.items()))
-    require(platform.system() == "Darwin" and platform.machine() == "arm64")
+    require(platform.system() == "Darwin" and platform.machine() == ("x86_64" if intel else "arm64"))
+    if intel:
+        require(os.environ.get("GITHUB_JOB") == "files-cancel-intel")
     require(Path(os.environ["GITHUB_WORKSPACE"]).resolve() == REPO)
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    require("[ios-files-cancel-pilot-26]" in event["head_commit"]["message"])
+    message = event["head_commit"]["message"]
+    marker, forbidden = (INTEL_MARK, ARM_MARK) if intel else (ARM_MARK, INTEL_MARK)
+    require(marker in message and forbidden not in message.lower())
     require(event["after"] == os.environ["GITHUB_SHA"] == event["head_commit"]["id"])
     require(re.fullmatch("[a-f0-9]{40}", event["after"]))
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -71,14 +81,19 @@ def check_created(udid, name, state):
     require(device["deviceTypeIdentifier"] == MODEL and device["isAvailable"] is True)
 
 
-def prove_cancel(project, scratch, udid, mark):
+def prove_cancel(project, scratch, udid, mark, *, deadline=None):
     result = scratch / "Cancel.xcresult"
+    # Reserve time for xcresult reads, shutdown, deletion and the final integrity check.
+    budget = 720 if deadline is None else min(720, int(deadline - time.monotonic()))
+    if budget <= 0:
+        mark("test-budget")
+        raise TimeoutError("test budget exhausted")
     mark("xcodebuild-test")
     try:
         output("xcrun", "xcodebuild", "test", "-project", str(project), "-scheme", SCHEME,
                "-configuration", "Debug", "-destination", f"platform=iOS Simulator,id={udid}",
                "-parallel-testing-enabled", "NO", "-derivedDataPath", str(scratch / "derived"),
-               "-resultBundlePath", str(result), f"-only-testing:{SCHEME}/{TEST}", timeout=720)
+               "-resultBundlePath", str(result), f"-only-testing:{SCHEME}/{TEST}", timeout=budget)
     except subprocess.CalledProcessError as failure:
         # Never publish XCTest logs or diagnostic attachments.
         trace = failure.stdout + failure.stderr
@@ -107,28 +122,37 @@ def prove_cancel(project, scratch, udid, mark):
     return {k: summary[k] for k in ("totalTestCount", "passedTests", "failedTests", "skippedTests", "expectedFailures")}
 
 
-def run(temp, receipt, mark):
+def run(temp, receipt, mark, *, intel=False):
+    base, tree = (INTEL_BASE, INTEL_TREE) if intel else (BASE, APP_TREE)
+    deadline = time.monotonic() + 22 * 60 if intel else None
+    if intel:
+        mark("image")
+        require(os.environ.get("ImageVersion") == INTEL_IMAGE)
+        require(output("sw_vers", "-productVersion") == "26.7.3")
+        require(output("sw_vers", "-buildVersion") == "25G342")
+        receipt.update(image=INTEL_IMAGE, runner="macos-26-intel", architecture="x86_64", macOS="26.7.3 (25G342)")
     mark("source")
     head = os.environ["GITHUB_SHA"]
     require(git(REPO, "rev-parse", "HEAD").decode().strip() == head)
-    git(REPO, "merge-base", "--is-ancestor", BASE, head)
-    for ref in (BASE, head):
-        require(git(REPO, "rev-parse", ref + ":rebuild/ios").decode().strip() == APP_TREE)
+    git(REPO, "merge-base", "--is-ancestor", base, head)
+    for ref in (base, head):
+        require(git(REPO, "rev-parse", ref + ":rebuild/ios").decode().strip() == tree)
     require(not git(REPO, "status", "--porcelain", "--", "rebuild/ios", ".github/qa/ios-files-cancel"))
     with tempfile.TemporaryDirectory(prefix="earhaven-picker-", dir=temp) as work:
         scratch = Path(work) / "stage"
         mark("archive")
-        project = stage(REPO, scratch)
+        project = stage(REPO, scratch, base=base)
         for relative, digest in REVIEWED.items():
             require(hashlib.sha256((project.parent / relative).read_bytes()).hexdigest() == digest)
-        receipt.update(appCommit=BASE, appTree=APP_TREE, testSHA256=TEST_SHA256)
+        receipt.update(appCommit=base, appTree=tree, testSHA256=TEST_SHA256)
         mark("toolchain")
-        require(output("sw_vers", "-productVersion").startswith("26."))
+        if not intel:
+            require(output("sw_vers", "-productVersion").startswith("26."))
         require(output("xcrun", "xcodebuild", "-version").splitlines() == ["Xcode 26.6", "Build version 17F113"])
         require(output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version") == "26.5")
         receipt.update(xcode="26.6 (17F113)", simulatorSDK="26.5")
         mark("runtime")
-        inventory = json.loads(sim("list", "--json"))
+        inventory = json.loads(sim("list", "--json", timeout=105 if intel else 30))
         require(any(r["identifier"] == RUNTIME and r["isAvailable"] and r["version"] == "26.5"
                     for r in inventory["runtimes"]))
         require(any(d["identifier"] == MODEL and d["name"] == "iPhone 17 Pro Max"
@@ -148,7 +172,7 @@ def run(temp, receipt, mark):
             sim("bootstatus", udid, timeout=300)
             check_created(udid, name, "Booted")
             receipt.update(runtime="iOS 26.5", device="iPhone 17 Pro Max")
-            receipt["xcresult"] = prove_cancel(project, scratch, udid, mark)
+            receipt["xcresult"] = prove_cancel(project, scratch, udid, mark, deadline=deadline)
             receipt["verifiedCase"] = TEST
             mark("cleanup")
         finally:
@@ -164,8 +188,8 @@ def run(temp, receipt, mark):
     require(not git(REPO, "status", "--porcelain", "--", "rebuild/ios", ".github/qa/ios-files-cancel"))
 
 
-def main():
-    temp = hosted_runner()
+def main(*, intel=False):
+    temp = hosted_runner(intel=intel)
     directory = temp / "earhaven-files-cancel"
     directory.mkdir(mode=0o700)
     receipt = {"scope": "system-files-cancel-only", "head": os.environ["GITHUB_SHA"],
@@ -184,7 +208,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
-        run(temp, receipt, mark)
+        run(temp, receipt, mark, intel=intel)
     except Exception as failure:
         receipt["error"] = type(failure).__name__
         if isinstance(failure, subprocess.CalledProcessError):
@@ -197,4 +221,5 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    require(sys.argv[1:] in ([], ["--intel"]))
+    raise SystemExit(main(intel=sys.argv[1:] == ["--intel"]))
