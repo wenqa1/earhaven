@@ -10,6 +10,7 @@ from check import ANDROID, ROOT, android_strings, parity
 
 sys.path.insert(0, str(ROOT / "ci"))
 import android_player_eq_smoke as eq
+from android_adaptive_smoke import thumb_center, thumb_fraction
 
 
 class PlayerEqualizerTests(unittest.TestCase):
@@ -49,6 +50,45 @@ class PlayerEqualizerTests(unittest.TestCase):
         self.assertEqual(eq.music(sh), (7, 0, 15))
         with self.assertRaises(RuntimeError):
             eq.music(lambda *args: sh(*args) * 2)
+
+    def test_player_volume_uses_the_physical_row_not_semantics_padding(self):
+        for left, right, pad in ((74, 466, 0), (38, 502, 10)):
+            mid = (left + right) // 2
+            slider = (left - pad, 504, right + pad, 548)
+            lower = (left, 550, mid - 4, 598)
+            higher = (mid + 4, 550, right, 598)
+            for x in (left, left + 4, mid - 2, right - 12, right - 8, right - 4):
+                with self.subTest(left=left, x=x):
+                    rgb = self.paint_handle(x)
+                    center, fraction = eq.volume_thumb(rgb, slider, lower, higher, thumb_center)
+                    self.assertEqual(center, x + 2)
+                    self.assertEqual(fraction, (x - left) / (right - left - 4))
+        # The old settings-only transform overreads the dialog endpoint.
+        self.assertAlmostEqual(thumb_fraction(self.paint_handle(462), (74, 504, 466, 548)),
+                               1.0258, places=4)
+
+    @staticmethod
+    def paint_handle(*positions, width=4, height=44):
+        def rgb(x, y):
+            if 526 - height // 2 <= y < 526 + height // 2 and any(p <= x < p + width for p in positions):
+                return (250, 190, 98)
+            if 518 <= y < 534 and 76 <= x < 464:
+                return (105, 88, 72)
+            return (33, 30, 29)
+        return rgb
+
+    def test_player_volume_rejects_missing_ambiguous_and_clipped_handles(self):
+        slider = (74, 504, 466, 548)
+        lower, higher = (74, 550, 266, 598), (274, 550, 466, 598)
+        for rgb in (self.paint_handle(), self.paint_handle(458, 210), self.paint_handle(463),
+                    self.paint_handle(73), self.paint_handle(180, width=2),
+                    self.paint_handle(180, width=8), self.paint_handle(180, height=32)):
+            with self.assertRaises(RuntimeError):
+                eq.volume_thumb(rgb, slider, lower, higher, thumb_center)
+        for bounds, button in (((74, 504, 465, 548), higher), ((69, 504, 471, 548), higher),
+                               (slider, (274, 551, 466, 599)), (slider, (270, 550, 466, 598))):
+            with self.assertRaises(RuntimeError):
+                eq.volume_thumb(self.paint_handle(458), bounds, lower, button, thumb_center)
 
     def test_fixture_disk_wait_for_previous_percent_to_be_replaced(self):
         def escaped(value):

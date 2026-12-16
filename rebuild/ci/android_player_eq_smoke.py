@@ -112,8 +112,35 @@ def check_advance(before, after, seconds):
         raise RuntimeError("Audio clock stalled, restarted or jumped during a live player adjustment")
 
 
+def volume_thumb(rgb, slider, decrease, increase, thumb_center):
+    # At 160 dpi, the equal-width +/- buttons independently span the actual
+    # slider. The scrolling dialog can clip Material3's 10dp TalkBack padding.
+    left, top, right, bottom = slider
+    start, y1, mid1, end1 = decrease
+    mid2, y2, end, end2 = increase
+    if (start - left != right - end or start - left not in (0, 10)
+            or end - start < 180 or bottom - top != 44
+            or mid2 - mid1 != 8 or abs((mid1 - start) - (end - mid2)) > 1
+            or (y1, end1) != (y2, end2) or y1 - bottom != 2 or end1 - y1 < 48):
+        raise RuntimeError("Unexpected volume rail or fine-step geometry")
+    # Pixel index i represents i + 0.5 in the layout. Slider.kt positions the
+    # 4px handle over a continuous range [start + 2, end - 2]. Do not clamp.
+    center = thumb_center(rgb, (start, top, end, bottom)) + .5
+    if not start + 2 <= center <= end - 2:
+        raise RuntimeError("Handle outside the volume rail")
+    # Verify one complete handle, not a decorative edge, track or second peak.
+    # These scanlines straddle the 16px track but stay inside the 44px handle.
+    for dy in (-17, -11, 11, 17):
+        y = (top + bottom) // 2 + dy
+        edges = [x for x in range(start, end + 1)
+                 if sum(abs(a - b) for a, b in zip(rgb(x - 1, y), rgb(x, y))) >= 20]
+        if edges != [center - 2, center + 2]:
+            raise RuntimeError("No unique full-width volume handle")
+    return center, (center - start - 2) / (end - start - 4)
+
+
 def prove(title, upcoming, out, baseline, wav_hashes, *, sh, layout, wait, click, capture, find, box,
-          checked, resumed_package, appearance_frame, thumb_fraction):
+          checked, resumed_package, appearance_frame, thumb_center):
     """After adaptive 03: real WAVs selected through DocumentsUI, first track explicitly started."""
     started = time.monotonic()
     observations, frames, results = [], {}, {}
@@ -168,18 +195,22 @@ def prove(title, upcoming, out, baseline, wav_hashes, *, sh, layout, wait, click
                     and (controls[2].get("enabled") == "true") == (expected < 100))
 
         nodes, pixels = shot(name, visible)
-        slider = _volume_controls(nodes, box)[0]
-        bounds = box(slider)
+        bounds, lower, higher = map(box, _volume_controls(nodes, box))
         try:
-            fraction = thumb_fraction(pixels, bounds)
+            center, fraction = volume_thumb(pixels, bounds, lower, higher, thumb_center)
         except RuntimeError:
-            fraction = None
+            center = fraction = None
         saved, state, attempts = await_app_percent(sh, expected, previous)
-        if saved != expected or fraction is None or not (abs(fraction - expected / 100) <= .024):
+        # Independent of the observed thumb: the expected pixel offset rounds
+        # to the nearest integer on Material3's continuous (steps = 0) track.
+        target = lower[0] + 2 + ((higher[2] - lower[0] - 4) * expected + 50) // 100
+        if saved != expected or fraction is None or abs(fraction - expected / 100) > .024 or center != target:
             rendered = "unreadable" if fraction is None else f"{fraction:.4f}"
             raise RuntimeError(f"{name}: expected={expected}% stored={saved} storage={state} "
-                               f"reads={attempts} native_thumb={rendered} slider_bounds={bounds}")
-        record(name, app_percent=saved, storage=state, reads=attempts, thumb=round(fraction, 4))
+                               f"reads={attempts} native_thumb={rendered} center={center} "
+                               f"slider_bounds={bounds} buttons={lower},{higher}")
+        record(name, app_percent=saved, storage=state, reads=attempts, thumb=round(fraction, 4),
+               center_px=center, pointer_x=[lower[0], higher[2]], semantics_x=[bounds[0], bounds[2]])
         return fraction
 
     player("first-play", True)

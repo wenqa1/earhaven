@@ -902,7 +902,7 @@ def main(serial, apk, out):
             stage = "player-equalizer"
             prove(first, second, out, music_index, wav_hashes, sh=sh, layout=layout, wait=wait, click=click,
                   capture=capture, find=find, box=box, checked=tag_checked, resumed_package=resumed_package,
-                  appearance_frame=appearance_frame, thumb_fraction=thumb_fraction)
+                  appearance_frame=appearance_frame, thumb_center=thumb_center)
             return
         if os.environ.get("EARHAVEN_ANDROID_SLEEP_PROOF") == "true":
             sleep_proof(first, second)
