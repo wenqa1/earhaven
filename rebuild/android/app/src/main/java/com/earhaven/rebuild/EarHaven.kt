@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -1054,6 +1055,40 @@ private fun AppVolumeFineControls(model: ListeningModel) {
         ) { Text("+1%", Modifier.clearAndSetSemantics {}) }
     }
 }
+
+// Player overlays share the transport's night colours, not the Settings volume row.
+private fun playerSoundColors(highContrast: Boolean): ColorScheme {
+    val panel = if (highContrast) Color.Black else lerp(Color.Black, PlayerInk, .8f)
+    val accent = if (highContrast) Color.White else PlayerAmber
+    return darkColorScheme(
+        surface = panel, surfaceContainerHigh = panel, surfaceTint = panel,
+        onSurface = Color.White, onSurfaceVariant = if (highContrast) Color.White else PlayerIvory,
+        primary = accent, onPrimary = panel, secondaryContainer = lerp(PlayerInk, PlayerMuted, .6f),
+        outlineVariant = if (highContrast) Color.White else PlayerMuted.copy(alpha = .56f),
+    )
+}
+
+@Composable
+internal fun PlayerSoundDialog(
+    onDismissRequest: () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    title: (@Composable () -> Unit)? = null,
+    dismissButton: (@Composable () -> Unit)? = null,
+) {
+    val highContrast = moonlitSystemHighContrast()
+    val colors = remember(highContrast) { playerSoundColors(highContrast) }
+    MaterialTheme(colorScheme = colors) {
+        val edge = colors.outlineVariant
+        val rim = Brush.verticalGradient(listOf(colors.primary.copy(alpha = edge.alpha), edge))
+        AlertDialog(
+            modifier = Modifier.border(1.dp, rim, AlertDialogDefaults.shape),
+            onDismissRequest = onDismissRequest, title = title, text = text,
+            confirmButton = confirmButton, dismissButton = dismissButton,
+        )
+    }
+}
+
 @Composable
 internal fun AppVolumeButton(
     model: ListeningModel, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current,
@@ -1070,7 +1105,7 @@ internal fun AppVolumeButton(
         modifier = modifier.size(48.dp).semantics { stateDescription = percent },
     ) { Icon(symbol, stringResource(R.string.app_volume), tint = tint) }
     if (open) {
-        AlertDialog(
+        PlayerSoundDialog(
             onDismissRequest = { open = false },
             text = {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { AppVolumeControl(model) }

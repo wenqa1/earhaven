@@ -47,7 +47,7 @@ internal fun PlayerEqualizerButton(audio: AudioController, generation: Long, mod
 
     var chosen by remember { mutableStateOf(reading.selection.preset) }
     var levels by remember { mutableStateOf(reading.selection.bands) }
-    AlertDialog(
+    PlayerSoundDialog(
         onDismissRequest = { open = false },
         title = { Text(title) },
         text = {
@@ -105,7 +105,10 @@ internal fun PlayerEqualizerButton(audio: AudioController, generation: Long, mod
             ) { Text(stringResource(R.string.eq_apply)) }
         },
         dismissButton = {
-            TextButton(onClick = { open = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(
+                onClick = { open = false }, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         },
