@@ -60,4 +60,24 @@ class ListeningLayoutTest {
             }
         }
     }
+
+    @Test fun navigationBorrowsOnlyWhatTheLongLabelNeeds() {
+        assertEquals(listOf(137, 200, 137), fittedNavigationWidths(474, listOf(75, 200, 75)))
+        assertEquals(listOf(127, 128, 220), fittedNavigationWidths(475, listOf(82, 82, 220)))
+    }
+
+    @Test fun navigationKeepsEqualSizesWhenTheyFitOrWrappingIsUnavoidable() {
+        assertEquals(null, fittedNavigationWidths(474, listOf(112, 150, 145)))
+        assertEquals(null, fittedNavigationWidths(474, listOf(160, 160, 160)))
+        assertEquals(null, fittedNavigationWidths(180, listOf(72, 80, 73)))
+        assertEquals(null, fittedNavigationWidths(0, listOf(48, 48, 48)))
+    }
+
+    @Test fun fittedNavigationUsesAllPixelsWithoutUndersizingAnyTarget() {
+        for (available in 144..860) for (minimums in listOf(listOf(72, 194, 80), listOf(198, 84, 190))) {
+            val widths = fittedNavigationWidths(available, minimums) ?: continue
+            assertEquals(available, widths.sum())
+            assertTrue(widths.indices.all { i -> widths[i] >= minimums[i] })
+        }
+    }
 }

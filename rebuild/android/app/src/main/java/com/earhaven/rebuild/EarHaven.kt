@@ -180,34 +180,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                                     )
                                     HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
                                 }
-                                // Let a wrapped label set the shared height; all tabs keep the same hit area.
-                                Row(
-                                    Modifier.fillMaxWidth().selectableGroup().padding(6.dp).height(IntrinsicSize.Min),
-                                ) {
-                                    Section.entries.forEach { tab ->
-                                        val active = section == tab
-                                        val colors = MaterialTheme.colorScheme
-                                        val color = when {
-                                            active && !LocalHomeGlass.current.translucent -> colors.onSecondaryContainer
-                                            active -> colors.primary
-                                            else -> colors.onSurfaceVariant
-                                        }
-                                        Column(
-                                            modifier = Modifier.weight(1f).homeGlassTab(active)
-                                                .selectable(active, role = Role.Tab, onClick = { section = tab })
-                                                .fillMaxHeight().heightIn(min = 58.dp).padding(vertical = 7.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                                        ) {
-                                            Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
-                                            Text(
-                                                stringResource(tab.title), color = color,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                textAlign = TextAlign.Center,
-                                            )
-                                        }
-                                    }
-                                }
+                                SectionTabs(section) { section = it }
                             }
                         }
                     }
@@ -498,6 +471,49 @@ private fun ListeningSnackbar(data: SnackbarData) {
         actionContentColor = action,
         dismissActionContentColor = foreground,
     )
+}
+
+@Composable
+private fun SectionTabs(section: Section, change: (Section) -> Unit) {
+    val tabs = Section.entries
+    val labels = tabs.map { stringResource(it.title) }
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val minimums = remember(labels, style, measurer, density) {
+        labels.map { label ->
+            val textWidth = measurer.measure(AnnotatedString(label), style = style,
+                softWrap = false, maxLines = 1).size.width
+            with(density) { maxOf(48.dp.roundToPx(), textWidth + 4.dp.roundToPx()) }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp)) {
+        // Unequal widths only when they prevent wrapping without making the other tabs too small.
+        val widths = if (constraints.hasBoundedWidth) fittedNavigationWidths(constraints.maxWidth, minimums) else null
+        Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min)) {
+            tabs.forEachIndexed { index, tab ->
+                val active = section == tab
+                val colors = MaterialTheme.colorScheme
+                val color = when {
+                    active && !LocalHomeGlass.current.translucent -> colors.onSecondaryContainer
+                    active -> colors.primary
+                    else -> colors.onSurfaceVariant
+                }
+                val width = if (widths == null) Modifier.weight(1f)
+                    else Modifier.width(with(density) { widths[index].toDp() })
+                Column(
+                    modifier = width.homeGlassTab(active)
+                        .selectable(active, role = Role.Tab, onClick = { change(tab) })
+                        .fillMaxHeight().heightIn(min = 58.dp).padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
+                    Text(labels[index], color = color, style = style, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
 }
 
 @Composable

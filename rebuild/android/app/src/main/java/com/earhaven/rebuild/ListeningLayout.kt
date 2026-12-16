@@ -37,3 +37,18 @@ internal fun libraryFilterLines(available: Int, gap: Int, minimums: List<Int>): 
     if (room(1, 2) >= 0 && minimums[0] <= available) return listOf(single(0, false), row(1, 2))
     return List(3) { single(it, true) }
 }
+
+/** Borrow only the width needed for a label; null keeps equal, wrap-friendly tabs. */
+internal fun fittedNavigationWidths(available: Int, minimums: List<Int>): List<Int>? {
+    require(available >= 0 && minimums.size == 3 && minimums.all { it > 0 })
+    if (minimums.max() <= available / 3 || minimums.sumOf { it.toLong() } > available) return null
+    val widths = MutableList(3) { 0 }
+    var remaining = available
+    // Meet long labels first and keep the remaining cells as equal as possible.
+    minimums.indices.sortedByDescending { minimums[it] }.forEachIndexed { index, tab ->
+        val width = maxOf(minimums[tab], remaining / (3 - index))
+        widths[tab] = width
+        remaining -= width
+    }
+    return widths
+}
