@@ -870,14 +870,30 @@ def main(serial, apk, out):
         if not backup:
             capture("01-wide-empty", lambda n: find(n, "Choose a track to open the player."))
         stage = "system-file-picker"
-        choose("QA-Tide-A.wav")
-        choose("QA-Tide-B.wav")
         if backup:
+            # The product intentionally opens a single picked track for playback.
+            # Select two in one real DocumentsUI request to populate an idle library.
+            stage = "backup-batch-selection"
+            choose("QA-Tide-A.wav", batch_companion="QA-Tide-B.wav")
+            stage = "backup-batch-report"
+            wait(lambda n: all(len(find(n, label)) == 1 for label in (
+                     "Import results", "Added: 2 · Already in library: 0 · Failed: 0", "Done"))
+                 and not any(find(n, label) for label in (
+                     "Of those added, available for this session only: 1",
+                     "Of those added, available for this session only: 2",
+                     "Pause", "Open player", "Minimize to library"))
+                 and resumed_package() == "earhaven",
+                 "The two-document import did not produce a retained, idle Library report")
+            click("Done")
+            wait(lambda n: not find(n, "Import results") and find(n, "Search library"),
+                 "Batch report did not dismiss back to Library")
             stage = "backup-preview"
             prove_backup(wav_hashes, out, app=APP, fixture=FIXTURE, adb=adb, sh=sh, wait=wait, click=click,
                          find=find, snapshot=snapshot, choose=choose, resumed_package=resumed_package,
                          appearance_frame=appearance_frame)
             return
+        choose("QA-Tide-A.wav")
+        choose("QA-Tide-B.wav")
         if os.environ.get("EARHAVEN_ANDROID_TAG_PROOF") == "true":
             stage = "tag-editor-and-cold-reopen"
             tag_proof()
