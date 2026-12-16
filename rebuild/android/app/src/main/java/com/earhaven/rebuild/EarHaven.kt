@@ -45,9 +45,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -581,16 +583,37 @@ private fun Hint(text: String) {
 
 @Composable
 private fun LibraryFilter(view: LibraryView, change: (LibraryView) -> Unit) {
+    val tabs = LibraryView.entries
+    val labels = tabs.map { stringResource(it.label) }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleSmall
+    val density = LocalDensity.current
+    val gap = 4.dp
+    val horizontalPadding = 4.dp
+    val minimums = labels.map { label ->
+        // Selection must not move or wrap the tabs. Account for both actual
+        // weights, fallback fonts, and system (including nonlinear) text scale.
+        val text = AnnotatedString(label)
+        val ink = listOf(FontWeight.Medium, FontWeight.Bold).maxOf { weight ->
+            measurer.measure(text, style = style.copy(fontWeight = weight), softWrap = false, maxLines = 1).size.width
+        }
+        with(density) {
+            maxOf(48.dp.roundToPx(), ink + 2 * horizontalPadding.roundToPx() + 2.dp.roundToPx())
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val group = Modifier.fillMaxWidth().selectableGroup()
-        val fontScale = LocalDensity.current.fontScale
-        if (maxWidth < (320f * fontScale.coerceAtLeast(1f)).dp || fontScale >= 1.5f) {
-            Column(group) {
-                LibraryView.entries.forEach { LibraryTab(it, view, Modifier.fillMaxWidth(), true, change) }
-            }
-        } else {
-            Row(group, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                LibraryView.entries.forEach { LibraryTab(it, view, Modifier.weight(1f), false, change) }
+        val lines = libraryFilterLines(constraints.maxWidth, with(density) { gap.roundToPx() }, minimums)
+        val stacked = lines.size == tabs.size
+        Column(Modifier.fillMaxWidth().selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(if (stacked) 0.dp else gap)) {
+            lines.forEach { line ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    line.widths.forEachIndexed { offset, width ->
+                        val index = line.first + offset
+                        LibraryTab(tabs[index], labels[index], view,
+                            Modifier.width(with(density) { width.toDp() }), stacked, change)
+                    }
+                }
             }
         }
     }
@@ -598,7 +621,7 @@ private fun LibraryFilter(view: LibraryView, change: (LibraryView) -> Unit) {
 
 @Composable
 private fun LibraryTab(
-    tab: LibraryView, view: LibraryView, modifier: Modifier, stacked: Boolean,
+    tab: LibraryView, label: String, view: LibraryView, modifier: Modifier, stacked: Boolean,
     change: (LibraryView) -> Unit,
 ) {
     val active = tab == view
@@ -615,7 +638,7 @@ private fun LibraryTab(
         contentAlignment = if (stacked) Alignment.CenterStart else Alignment.Center,
     ) {
         Text(
-            stringResource(tab.label),
+            label,
             Modifier.padding(horizontal = if (stacked) 14.dp else 4.dp, vertical = 10.dp),
             color = ink,
             style = MaterialTheme.typography.titleSmall,

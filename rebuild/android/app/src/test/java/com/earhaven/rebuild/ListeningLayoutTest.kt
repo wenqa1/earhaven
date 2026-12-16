@@ -1,6 +1,7 @@
 package com.earhaven.rebuild
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListeningLayoutTest {
@@ -20,5 +21,43 @@ class ListeningLayoutTest {
         assertEquals(LibraryArrangement.Single, libraryArrangement(Float.NaN, 900f, 1f))
         assertEquals(LibraryArrangement.Single, libraryArrangement(1_000f, Float.POSITIVE_INFINITY, 1f))
         assertEquals(LibraryArrangement.Single, libraryArrangement(1_000f, 900f, 0f))
+    }
+
+    @Test fun shortLabelsKeepEqualWidthsAndUseAllPixels() {
+        assertEquals(listOf(LibraryFilterLine(0, listOf(157, 156, 156))),
+            libraryFilterLines(481, 6, listOf(72, 143, 127)))
+    }
+
+    @Test fun unevenLargeLabelsBorrowSpaceWithoutChangingOrder() {
+        val result = libraryFilterLines(480, 6, listOf(80, 185, 149))
+        assertEquals(listOf(LibraryFilterLine(0, listOf(98, 203, 167))), result)
+    }
+
+    @Test fun nearestFittingPairPacksWithoutReordering() {
+        assertEquals(listOf(LibraryFilterLine(0, listOf(178, 296)), LibraryFilterLine(2, listOf(220))),
+            libraryFilterLines(480, 6, listOf(125, 243, 220)))
+        assertEquals(listOf(LibraryFilterLine(0, listOf(328)), LibraryFilterLine(1, listOf(237, 237))),
+            libraryFilterLines(480, 6, listOf(328, 158, 163)))
+    }
+
+    @Test fun tightWindowsKeepTheWrapFriendlyColumn() {
+        val result = libraryFilterLines(300, 6, listOf(210, 196, 180))
+        assertEquals(listOf(LibraryFilterLine(0, listOf(300)), LibraryFilterLine(1, listOf(300)),
+            LibraryFilterLine(2, listOf(300))), result)
+        assertEquals(3, libraryFilterLines(300, 6, listOf(70, 100, 350)).size)
+        assertEquals(3, libraryFilterLines(0, 6, listOf(72, 72, 72)).size)
+    }
+
+    @Test fun allocatedRowsNeverLoseOrClipAnOptionAsSpaceChanges() {
+        val cases = listOf(listOf(72, 72, 72), listOf(85, 154, 144), listOf(120, 228, 260),
+            listOf(285, 152, 165), listOf(130, 310, 272))
+        for (minimums in cases) for (gap in listOf(0, 4, 6)) for (available in 72..800) {
+            val rows = libraryFilterLines(available, gap, minimums)
+            assertEquals(listOf(0, 1, 2), rows.flatMap { line -> line.widths.indices.map { line.first + it } })
+            assertTrue(rows.all { it.widths.sum() + gap * (it.widths.size - 1) <= available })
+            if (rows.size < 3) for (line in rows) {
+                assertTrue(line.widths.withIndex().all { (index, width) -> width >= minimums[line.first + index] })
+            }
+        }
     }
 }

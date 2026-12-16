@@ -2822,11 +2822,13 @@ private struct LocalMoviePane: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: 12) {
             exitButton
             Text(verbatim: playback.libraryTags(for: track).displayTitle(for: track))
-                .font(.headline).multilineTextAlignment(.center)
-                .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
+                .font(.headline)
+                .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .center)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
             Menu {
