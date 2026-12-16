@@ -106,7 +106,7 @@ jobs:
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive or editorial visuals on a clean emulator
         id: adaptive_evidence
-        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]') || contains(github.event.head_commit.message, '[android-player-large]') || contains(github.event.head_commit.message, '[android-player-eq]') || contains(github.event.head_commit.message, '[android-backup-preview]')
+        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]') || contains(github.event.head_commit.message, '[android-player-large]') || contains(github.event.head_commit.message, '[android-player-eq]') || contains(github.event.head_commit.message, '[android-backup-preview]') || contains(github.event.head_commit.message, '[android-recents-privacy]')
         timeout-minutes: ${{ contains(github.event.head_commit.message, '[android-layout]') && 26 || 19 }}
         env:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
@@ -126,11 +126,16 @@ jobs:
           EARHAVEN_ANDROID_EDITORIAL_WATCH: ${{ contains(github.event.head_commit.message, '[android-editorial-watch]') }}
           EARHAVEN_ANDROID_ADAPTIVE_REQUESTED: ${{ contains(github.event.head_commit.message, '[android-adaptive]') }}
           EARHAVEN_ANDROID_BACKUP_PREVIEW_PROOF: ${{ contains(github.event.head_commit.message, '[android-backup-preview]') }}
+          EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF: ${{ contains(github.event.head_commit.message, '[android-recents-privacy]') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF" == true ]]; then
+            markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
+            [[ "$markers" == '[android-recents-privacy]' ]] || { echo 'Use [android-recents-privacy] alone.'; exit 1; }
+          fi
           if [[ "$EARHAVEN_ANDROID_BACKUP_PREVIEW_PROOF" == true ]]; then
             markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
             if [[ "$EARHAVEN_ANDROID_ADAPTIVE_REQUESTED" != true || "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true || "$markers" != $'[android-adaptive]\n[android-backup-preview]' ]]; then
@@ -194,9 +199,9 @@ jobs:
               [[ "$flag" != true ]] || { echo 'Run the player layout proof on its own.'; exit 1; }
             done
           fi
-          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" == true || "$EARHAVEN_ANDROID_EDITORIAL_WATCH" == true ]]; then
+          if [[ "$EARHAVEN_ANDROID_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" == true || "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" == true || "$EARHAVEN_ANDROID_EDITORIAL_WATCH" == true || "$EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF" == true ]]; then
             if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-              # Only the synthetic video proofs need the Ubuntu runner's FFmpeg.
+              # Only explicitly selected synthetic media proofs need FFmpeg.
               sudo apt-get -q update
               sudo apt-get -q install --yes --no-install-recommends ffmpeg
             fi
@@ -238,6 +243,9 @@ jobs:
             if [[ "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true ]]; then echo "editorial_baseline=verified" >> "$GITHUB_OUTPUT"; fi
           fi
           if [[ "$native_result" != 0 ]]; then exit "$native_result"; fi
+          if [[ "$EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF" == true ]]; then
+            grep -q '"result": "PASS"' "$out/RECENTS-RESULT.json"
+          fi
           if [[ "$EARHAVEN_ANDROID_MOONLIT_QUEUE" == true ]]; then
             python3 -B rebuild/ci/android_moonlit_queue.py "$out"
           fi
@@ -287,8 +295,16 @@ jobs:
               test -s "$out/$frame.png"
             done
           fi
+      - name: Save only the Android Recents verdict (no device images, logs or hierarchy)
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-recents-privacy]') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-recents-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-adaptive-evidence/RECENTS-RESULT.json
+          if-no-files-found: warn
+          retention-days: 2
       - name: Save isolated Android emulator evidence (no app binary)
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') && !contains(github.event.head_commit.message, '[android-editorial-preview]') && !contains(github.event.head_commit.message, '[android-backup-preview]') }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') && !contains(github.event.head_commit.message, '[android-editorial-preview]') && !contains(github.event.head_commit.message, '[android-backup-preview]') && !contains(github.event.head_commit.message, '[android-recents-privacy]') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-android-adaptive-${{ github.sha }}

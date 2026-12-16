@@ -175,6 +175,15 @@ def main(serial, apk, out):
     def sh(*args):
         return adb("shell", *args)
 
+    recents = os.environ.get("EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF") == "true"
+    if recents:
+        import android_recents_privacy_smoke as recents_probe
+        try:
+            recents_probe.preflight(serial, adb, sh)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            (out / "RECENTS-RESULT.json").write_text(
+                '{"result":"BLOCKED","stage":"isolated-avd-preflight"}\n', encoding="ascii")
+            raise SystemExit("Recents BLOCKED: isolated-avd-preflight") from None
     api29 = os.environ.get("EARHAVEN_ANDROID_API29_LOCALE_PROOF") == "true"
     expected_avd = "eh-locales-api29" if api29 else "eh-adaptive"
     if adb("emu", "avd", "name").decode().splitlines()[0].strip() != expected_avd:
@@ -217,6 +226,15 @@ def main(serial, apk, out):
 
     def snapshot():
         nonlocal last_ui
+        if recents:
+            # The system UI tree is used only in memory, never as an artifact.
+            raw = adb("exec-out", "uiautomator", "dump", "/dev/stdout")
+            begin = raw.find(b"<?xml ")
+            end = raw.find(b"</hierarchy>", begin)
+            if not 0 <= begin < end < 262_144 or b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+                raise RuntimeError("Fresh UI tree unavailable")
+            raw = raw[begin:end + len(b"</hierarchy>")]
+            return raw, list(ET.fromstring(raw).iter("node"))
         remote = "/sdcard/eh-native-ui.xml"
         reply = sh("uiautomator", "dump", remote)
         if not re.search(rb"dumped|hierarchy", reply, re.I):
@@ -273,7 +291,7 @@ def main(serial, apk, out):
     def picker(nodes):
         return next((n.get("package") for n in nodes if "documentsui" in n.get("package", "").lower()), None)
 
-    def choose(filename, video=False, *, saved=False, batch_companion=None, preview=False):
+    def choose(filename, video=False, *, saved=False, batch_companion=None, preview=False, expected_audio=None):
         if preview and (not backup or video or saved or batch_companion or filename not in ("QA-C05-A.txt", "QA-C05-B.txt")):
             raise ValueError("Expected one synthetic backup fixture")
         if saved and not video:
@@ -398,7 +416,7 @@ def main(serial, apk, out):
                 _, nodes = wait(lambda n: not picker(n) and find(n, "Add audio"),
                                 "Persistent video selection did not return to Library")
             return nodes
-        expected = "Local video" if video else filename.removesuffix(".wav")
+        expected = "Local video" if video else expected_audio or filename.removesuffix(".wav")
         wait(lambda n: not picker(n) and find(n, expected), "Selected file did not open")
 
     def capture(stage, expectation):
@@ -807,6 +825,11 @@ def main(serial, apk, out):
                           find=find, box=box, snapshot=snapshot, resumed_package=resumed_package,
                           appearance_frame=appearance_frame)
             return
+        if recents:
+            recents_probe.prove(out, adb=adb, sh=sh, layout=layout, wait=wait, click=click,
+                                choose=choose, snap=snapshot, box=box, find=find,
+                                appearance_frame=appearance_frame, folder=FIXTURE, apk=apk)
+            return
         if os.environ.get("EARHAVEN_ANDROID_EDITORIAL_PREVIEW") == "true":
             stage = "editorial-preview-standalone"
             from android_editorial_preview import prove_editorial
@@ -997,6 +1020,10 @@ def main(serial, apk, out):
                          click=click, capture=capture, find=find, box=box)
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
+        if recents:
+            (out / "RECENTS-RESULT.json").write_text(
+                '{"result":"BLOCKED","stage":"prepare-clean-emulator"}\n', encoding="ascii")
+            raise SystemExit("Recents BLOCKED: prepare-clean-emulator") from None
         if backup:
             # Don't collect document picker XML, logcat, filenames or provider URIs on failure.
             reason = str(exc) if type(exc) is RuntimeError else type(exc).__name__
