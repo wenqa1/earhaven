@@ -154,7 +154,8 @@ def main():
     out = temp / "eh-title-native"
     out.mkdir(mode=0o700)
     stage = "verify-inputs"
-    state = {**run, "ios_tree": preflight.APP_TREE, "test_sha256": TEST, "runtime_tested": False, "screenshots": {}}
+    state = {**run, "ios_tree": preflight.APP_TREE, "test_sha256": TEST, "runtime_tested": False, "screenshots": {},
+             "simulator_shutdown": "not-needed", "dynamic_type_restore": "not-needed"}
     try:
         preflight.checkout(run["sha"])
         require(not phone.template.git(preflight.ROOT, "status", "--porcelain", "--untracked-files=all", "--",
@@ -191,9 +192,11 @@ def main():
             verified = {}
             try:
                 stage = "boot-simulator"
+                state["simulator_shutdown"] = "pending"
                 phone.sim("bootstatus", device, "-b", timeout=240)
                 stage = "dynamic-type"
                 old_size = category(phone.sim("ui", device, "content_size", timeout=20))
+                state["dynamic_type_restore"] = "pending"
                 phone.sim("ui", device, "content_size", AX5, timeout=20)
                 require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 not confirmed")
                 for locale, method, title, ending in CASES:
@@ -230,8 +233,10 @@ def main():
                     if old_size is not None:
                         phone.sim("ui", device, "content_size", old_size, timeout=20)
                         require(category(phone.sim("ui", device, "content_size", timeout=20)) == old_size, "restore category failed")
+                        state["dynamic_type_restore"] = "confirmed"
                 finally:
-                    require(shutdown(device), "shutdown was not confirmed")
+                    state["simulator_shutdown"] = "confirmed" if shutdown(device) else "unconfirmed"
+                    require(state["simulator_shutdown"] == "confirmed", "shutdown was not confirmed")
             preflight.checkout(run["sha"])
             require(phone.sha(intel.checked_file(inputs / "QA-Film.mp4", intel.INPUTS["QA-Film.mp4"])) == hashed,
                     "upstream fixture changed")
