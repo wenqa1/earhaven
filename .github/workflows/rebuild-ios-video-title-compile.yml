@@ -1,0 +1,31 @@
+name: EarHaven iOS video title test build
+
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  title-test-build:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-video-title-compile]') }}
+    runs-on: macos-15
+    timeout-minutes: 17
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the unsigned UI-test bundle without booting iOS
+        id: title
+        run: python3 -B .github/qa/ios-video-title/compile.py
+      - name: Save only a compile-stage receipt
+        if: ${{ !cancelled() && steps.title.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-video-title-compile-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-title-compile/compile.json
+          if-no-files-found: warn
+          retention-days: 2
