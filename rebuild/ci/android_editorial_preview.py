@@ -154,6 +154,13 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
         raise RuntimeError("Home and immersive PNGs are blank/stale near-duplicates")
     time.sleep(1)
     wait(lambda n: parked(n) and audio_clock(n) == paused, "Decoder clock moved during paused player capture")
+    if os.environ.get("EARHAVEN_ANDROID_PLAYER_LARGE") == "true":
+        from android_player_large import prove_large_player
+        prove_large_player(out, first_title, paused, player_nodes, adb=adb, sh=sh, layout=layout, wait=wait,
+                           click=click, capture=capture, find=find, box=box, stage=stage,
+                           resumed_package=resumed_package, appearance_frame=appearance_frame)
+        wait(lambda n: parked(n) and audio_clock(n) == paused and
+             touch(n, "Play") == touch(player_nodes, "Play"), "Player did not restore its original 1× state")
     click("Minimize to library")
     wait(lambda n: tabs(n, "Library") and not find(n, "Pause") and not find(n, "Minimize to library"),
          "Player did not return to the paused library route")
