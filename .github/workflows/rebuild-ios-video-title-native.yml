@@ -1,0 +1,88 @@
+name: EarHaven iOS 18.5 long video title
+on:
+  push:
+    branches: ['6.3achonggou']
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-video-title-18-arm64]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      id: ${{ steps.inputs.outputs.artifact-id }}
+      manifest: ${{ steps.prepare.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Seal the synthetic test media
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -q update
+            sudo apt-get -q install --yes --no-install-recommends ffmpeg
+          fi
+          python3 -B rebuild/ci/ios_video_intel.py prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: inputs
+        with:
+          name: eh-video-title-synthetic-inputs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs/
+          if-no-files-found: error
+          retention-days: 1
+  title-native:
+    needs: fixtures
+    runs-on: macos-15
+    timeout-minutes: 37
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EXPECTED_FIXTURE_MANIFEST: ${{ needs.fixtures.outputs.manifest }}
+      INPUT_ID: ${{ needs.fixtures.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require a clean destination and exact input identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_ID" =~ ^[1-9][0-9]*$ && "$EXPECTED_FIXTURE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test ! -e "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+          test ! -L "$RUNNER_TEMP/eh-ios-video-intel-inputs"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fixtures.outputs.id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/eh-ios-video-intel-inputs
+      - name: Test both localized titles on an exact private simulator
+        id: title
+        run: python3 -B .github/qa/ios-video-title/native.py
+      - name: Save originals and proof only after both languages and cleanup pass
+        if: ${{ steps.title.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-video-title-18-5-verified-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-title-native/result.json
+            ${{ runner.temp }}/eh-title-native/en-US-top.png
+            ${{ runner.temp }}/eh-title-native/en-US-tail-1.png
+            ${{ runner.temp }}/eh-title-native/en-US-tail-2.png
+            ${{ runner.temp }}/eh-title-native/zh-Hant-top.png
+            ${{ runner.temp }}/eh-title-native/zh-Hant-tail-1.png
+            ${{ runner.temp }}/eh-title-native/zh-Hant-tail-2.png
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save only the failed stage, not images or raw logs
+        if: ${{ !cancelled() && steps.title.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios-video-title-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-title-native/result.json
+          if-no-files-found: warn
+          retention-days: 2

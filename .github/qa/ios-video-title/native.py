@@ -1,0 +1,252 @@
+"""Hosted iOS 18.5 title pixels and real UI-test proof; no user inputs."""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "ios-video-eof-18"))
+import ios_video_18 as arm
+import compile as preflight
+from ios_locale_smoke import available_phones, shutdown
+
+phone, intel, require = arm.phone, arm.intel, arm.require
+MARKER = "[ios-video-title-18-arm64]"
+AX5 = "accessibility-extra-extra-extra-large"
+TEST = "d733b9e4d89de30f233207eeb6e44fe312e7183b8df7fbbb0586ed4596024ba8"
+CASES = (
+    ("en-US", "testEnglishAX5",
+     "A quiet night under the old observatory with rainfall on cedar trees and a long walk beside the far northern bank before the FINAL HARBOR WORDS",
+     "FINAL HARBOR WORDS"),
+    ("zh-Hant", "testTraditionalAX5",
+     "晚風吹過安靜的湖面和山谷裡的松樹沿著岸邊小路踏著月光聽雨滴落在空屋簷前等雲層慢慢散去直到看見最後一盞歸航燈光",
+     "最後一盞歸航燈光"),
+)
+
+
+def category(raw):
+    names = ("extra-small", "small", "medium", "large", "extra-large", "extra-extra-large", "extra-extra-extra-large")
+    sizes = names + tuple("accessibility-" + word for word in names[2:])
+    codes = ("XS", "S", "M", "L", "XL", "XXL", "XXXL") + tuple(
+        "Accessibility" + c for c in ("M", "L", "XL", "XXL", "XXXL"))
+    known = {x: x for x in sizes} | {"UICTContentSizeCategory" + c: x for c, x in zip(codes, sizes)}
+    token = re.fullmatch(r"(?:Current content size(?: category)?:\s*)?([A-Za-z-]+)\.?", raw)
+    require(token is not None and token[1] in known, "cannot read exact Dynamic Type category")
+    return known[token[1]]
+
+
+def pick(groups):
+    rows = [d for d in groups.get(phone.RUNTIME, ()) if d.get("state") == "Shutdown"
+            and d.get("isAvailable") is True and d.get("deviceTypeIdentifier") == phone.MODEL
+            and d.get("name") == "iPhone 16 Pro Max"]
+    require(len(rows) == 1 and re.fullmatch(phone.UUID, rows[0]["udid"]), "missing unique exact idle device")
+    return str(uuid.UUID(rows[0]["udid"])).upper()
+
+
+def vision(work):
+    old = (preflight.ROOT / "rebuild/ci/ios_editorial_visual_ocr.swift").read_text(encoding="utf-8")
+    line = '        request.recognitionLanguages = ["en-US"]'
+    require(all(old.count(t) == 1 for t in (line, "arguments.count == 3", ".prefix(12)")), "Vision template changed")
+    replace = '''        let language = arguments[3]
+        guard ["en-US", "zh-Hant"].contains(language),
+              try request.supportedRecognitionLanguages().contains(language)
+        else { throw InvalidInput() }
+        request.recognitionLanguages = [language]'''
+    source, binary = work / "TitleVision.swift", work / "title-vision"
+    source.write_text(old.replace(line, replace).replace("arguments.count == 3", "arguments.count == 4")
+                      .replace(".prefix(12)", ".prefix(24)"), encoding="utf-8")
+    phone.output("xcrun", "--sdk", "macosx", "swiftc", str(source), "-o", str(binary), timeout=120)
+    return binary
+
+
+def ocr_lines(report, width, height, locale, ending):
+    require(report["dimensions"] == [1320, 2868] and set(report["lines"]) == {"movie.header"}, "wrong OCR receipt")
+    lines = report["lines"]["movie.header"]
+    require(isinstance(lines, list) and 0 < len(lines) <= 24, "wrong OCR lines")
+    matches = []
+    for item in lines:
+        l, t, r, b = item["edges"]
+        conf, value = item["confidence"], item["text"]
+        require(all(type(v) in (int, float) and math.isfinite(v) for v in (l, t, r, b, conf))
+                and -0.125 <= l < r <= width + 0.125 and -0.125 <= t < b <= height + 0.125
+                and 0 <= conf <= 1 and isinstance(value, str) and 0 < len(value) <= 220, "invalid Vision observation")
+        if conf >= .40:
+            matches.append(((t+b)/2, l, value))
+    rows = []
+    for y, x, value in sorted(matches):
+        if not rows or y - rows[-1][0] >= 18:
+            rows.append((y, []))
+        rows[-1][1].append((x, value))
+    combined = " ".join(v for _, parts in rows for _, v in sorted(parts))
+    clean = (" ".join(re.findall("[A-Z]+", combined.upper())) if locale == "en-US" else re.sub(r"[\W_]+", "", combined))
+    return len(rows), clean.endswith(ending)
+
+
+def verify_frames(export, case, device, locale, ending, binary, work):
+    record, = json.loads(intel.checked_file(export / "manifest.json", 256 << 10), object_pairs_hook=intel.unique_pairs)
+    require(phone.recorded_case(record["testIdentifier"], case), "wrong attached test")
+    entries = record["attachments"]
+
+    def entries_for(stem, ext):
+        pattern = re.escape(stem) + r"(?:_\d+_" + phone.UUID + r")?(?:\." + ext + r")?"
+        return [v for v in entries if re.fullmatch(pattern, v.get("suggestedHumanReadableName", ""))]
+
+    names = [locale + "-top"] + [f"{locale}-tail-{i}" for i in (1, 2) if entries_for(f"{locale}-tail-{i}", "png")]
+    require(len(entries) == 2 * len(names) and (len(names) != 2 or names[1].endswith("-1")), "wrong attachments")
+    result, observations = {}, []
+    for stem in names:
+        png, _ = phone.allowed_png(export, case, stem, device)
+        payload, = entries_for(stem + "-crop", "json")
+        file = payload["exportedFileName"]
+        require(payload["isAssociatedWithFailure"] is False and
+                (not payload.get("deviceId") or payload["deviceId"].upper() == device) and
+                re.fullmatch(r"[A-Za-z0-9_.-]{1,160}\.json", file), "wrong geometry source")
+        crop = json.loads(intel.checked_file(export / file, 2048), object_pairs_hook=intel.unique_pairs)
+        require(set(crop) == {"movie.header"} and
+                len(crop["movie.header"]) == 4 and all(type(v) is int for v in crop["movie.header"]), "wrong geometry")
+        x, y, w, h = crop["movie.header"]
+        require(210 <= x and x+w <= 1110 and 192 <= y and y+h <= 2760 and w >= 360 and h >= 72, "title region outside safe frame")
+        coordinates = work / (stem + ".json")
+        coordinates.write_text(json.dumps({"movie.header": [x-6, y, w+12, h]}), encoding="ascii")
+        raw = phone.output(str(binary), str(png), str(coordinates), locale, timeout=55)
+        require(len(raw) <= 16 << 10, "Vision report exceeds bounds")
+        observations.append(ocr_lines(json.loads(raw, object_pairs_hook=intel.unique_pairs), w+12, h, locale, ending))
+        result[stem + ".png"] = intel.checked_file(png, 12 << 20)
+    require(max(count for count, _ in observations) >= 5 and any(ok for _, ok in observations),
+            "exact title ending or five visible rows not confirmed")
+    return result
+
+
+def xcode(work, project, operation, destination, name, *opts):
+    command = ["xcrun", "xcodebuild", "-project", str(project), "-scheme", phone.SUITE, "-configuration", "Debug",
+               "-destination", destination, "-parallel-testing-enabled", "NO", "-jobs", "2",
+               "-derivedDataPath", str(work / "derived"), "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", *opts, operation]
+    with (work / (name + ".log")).open("xb") as log:
+        proc = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
+        try:
+            code = proc.wait(timeout=600 if operation == "build-for-testing" else 400)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt, InterruptedError):
+            phone.stop_build_group(proc)
+            raise
+    require(code == 0, "Xcode stage did not complete")
+
+
+def main():
+    run = intel.identify_run()
+    expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
+                "RUNNER_ARCH": "ARM64", "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": "title-native"}
+    require(all(os.environ.get(k) == v for k, v in expected.items()) and platform.machine() == "arm64"
+            and platform.system() == "Darwin" and run["run_attempt"] == "1", "not the isolated ARM runner")
+    require(preflight.ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True), "wrong checkout")
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    flags = set(re.findall(r"\[(?:ios|android|ipad)-[a-z0-9-]+\]", event["head_commit"]["message"], re.I))
+    require(event["after"] == event["head_commit"]["id"] == run["sha"] and flags == {MARKER}, "wrong event")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    require(temp != preflight.ROOT and preflight.ROOT not in temp.parents, "unsafe temp")
+    out = temp / "eh-title-native"
+    out.mkdir(mode=0o700)
+    stage = "verify-inputs"
+    state = {**run, "ios_tree": preflight.APP_TREE, "test_sha256": TEST, "runtime_tested": False, "screenshots": {}}
+    try:
+        preflight.checkout(run["sha"])
+        require(not phone.template.git(preflight.ROOT, "status", "--porcelain", "--untracked-files=all", "--",
+                                       ".github/workflows/rebuild-ios-video-title-native.yml",
+                                       ".github/qa/ios-video-current", ".github/qa/ios-video-eof-18"), "unverified input changes")
+        arm.require_tools()
+        inputs = temp / "eh-ios-video-intel-inputs"
+        bound = os.environ["EXPECTED_FIXTURE_MANIFEST"]
+        manifest = intel.verify(inputs, "verified-synthetic-fixtures", intel.INPUTS, bound)
+        sample = intel.checked_file(inputs / "QA-Film.mp4", intel.INPUTS["QA-Film.mp4"])
+        hashed = phone.sha(sample)
+        require(hashed == manifest["QA-Film.mp4"], "wrong media")
+        state["fixture_manifest"] = bound
+        state["movie_sha256"] = hashed
+        test = intel.checked_file(HERE / "MovieTitleUITests.swift", 16384)
+        require(phone.sha(test) == TEST, "test changed")
+
+        with tempfile.TemporaryDirectory(prefix="eh-title-runtime-", dir=temp) as root:
+            work = Path(root)
+            stage = "stage-test-target"
+            project = phone.stage_target(work)
+            (work / "QA" / phone.SOURCE).write_bytes(test)
+            stage = "compile-vision"
+            reader = vision(work)
+            stage = "build-for-testing"
+            xcode(work, project, "build-for-testing", "generic/platform=iOS Simulator", "build")
+            app = work / "derived/Build/Products/Debug-iphonesimulator/EarHaven.app"
+            app_hashes = arm.binaries(app)
+            arm.require_arm_slices(app, app_hashes)
+
+            stage = "select-simulator"
+            device = pick(available_phones(timeout=30))
+            old_size = previous = None
+            verified = {}
+            try:
+                stage = "boot-simulator"
+                phone.sim("bootstatus", device, "-b", timeout=240)
+                stage = "dynamic-type"
+                old_size = category(phone.sim("ui", device, "content_size", timeout=20))
+                phone.sim("ui", device, "content_size", AX5, timeout=20)
+                require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 not confirmed")
+                for locale, method, title, ending in CASES:
+                    stage = "clean-install-" + locale
+                    require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 changed")
+                    case = "MovieTitleUITests/" + method
+                    with arm.lane.clean_install(device, app, work, previous) as data:
+                        previous = data
+                        library = data / "Library/Application Support/Audio"
+                        require(library.resolve() == library and not library.exists(), "fixture library not new")
+                        library.mkdir(parents=True)
+                        media = library / (title + ".mp4")
+                        with media.open("xb") as dest:
+                            dest.write(sample)
+                        bundle = work / (locale + ".xcresult")
+                        stage = "test-" + locale
+                        xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={device}", locale,
+                              "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{case}")
+                        ident = phone.verify_result(bundle, case, device)
+                        current = Path(phone.sim("get_app_container", device, phone.BUNDLE, "data"))
+                        installed = Path(phone.sim("get_app_container", device, phone.BUNDLE, "app"))
+                        require(current == data and {p.name for p in library.iterdir()} == {media.name}
+                                and phone.sha(intel.checked_file(media, intel.INPUTS["QA-Film.mp4"])) == hashed
+                                and device in installed.parts and installed.resolve(strict=True) == installed
+                                and arm.binaries(installed) == app_hashes, "installed app or fixture changed")
+                    stage = "pixels-" + locale
+                    export = work / (locale + "-attachments")
+                    export.mkdir()
+                    phone.output("xcrun", "xcresulttool", "export", "attachments", "--test-id", ident,
+                                 "--path", str(bundle), "--output-path", str(export), timeout=45)
+                    verified.update(verify_frames(export, case, device, locale, ending, reader, work))
+            finally:
+                try:
+                    if old_size is not None:
+                        phone.sim("ui", device, "content_size", old_size, timeout=20)
+                        require(category(phone.sim("ui", device, "content_size", timeout=20)) == old_size, "restore category failed")
+                finally:
+                    require(shutdown(device), "shutdown was not confirmed")
+            preflight.checkout(run["sha"])
+            require(phone.sha(intel.checked_file(inputs / "QA-Film.mp4", intel.INPUTS["QA-Film.mp4"])) == hashed,
+                    "upstream fixture changed")
+            stage = "seal-originals"
+            for name, png in verified.items():
+                require(re.fullmatch(r"(?:en-US|zh-Hant)-(?:top|tail-1|tail-2)\.png", name), "unexpected output name")
+                (out / name).write_bytes(png)
+            state.update(runtime_tested=True, model="iPhone 16 Pro Max", system="18.5", dynamic_type=AX5,
+                         title_endings_verified=["en-US", "zh-Hant"], screenshots={n: phone.sha(p) for n, p in verified.items()})
+            stage = "native-pixels-pass"
+    finally:
+        state["stage"] = stage
+        (out / "result.json").write_text(json.dumps(state, sort_keys=True) + "\n", encoding="ascii")
+        print("Video title proof stage: " + stage, flush=True)
+
+
+if __name__ == "__main__":
+    main()
