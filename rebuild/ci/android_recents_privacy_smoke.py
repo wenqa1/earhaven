@@ -71,15 +71,30 @@ def boot_ns(raw):
     return (int(m[1]) * 100 + int(m[2])) * 10_000_000
 
 
-def task_snapshot(raw, record, earliest, latest):
-    """AOSP 15 SnapshotCache Task -> Entry token -> exact ActivityRecord + real/theme."""
+def task_snapshot(raw, record, earliest, latest, *, observed=None, before_home=None):
+    """Validate the same AOSP task and freshness. On failure expose only fixed categories."""
+    facts = {} if observed is None else observed
+    facts.clear()
+
+    def reject(reason):
+        facts["observation"] = reason
+        return None
+
     if len(raw) > 1_500_000:
+        reject("dump-oversize")
         raise Blocked("snapshot-dump-oversize")
     lines = raw.splitlines()
+    facts["window_dump_header"] = any(line.strip() == b"WINDOW MANAGER WINDOWS (dumpsys window windows)"
+                                      for line in lines)
     heads = [i for i, line in enumerate(lines) if line.strip() == b"SnapshotCache Task"]
     if len(heads) != 1:
-        return None
+        if not heads and b"Permission Denial" in raw:
+            return reject("dump-permission-denied")
+        return reject("task-cache-section-missing" if not heads else "task-cache-section-ambiguous")
     start = heads[0]
+    enabled = lines[start - 1].strip() if start else b""
+    if enabled in (b"mSnapshotEnabled=true", b"mSnapshotEnabled=false"):
+        facts["task_snapshot_controller_enabled"] = enabled.endswith(b"true")
     indent = len(lines[start]) - len(lines[start].lstrip(b" "))
     items = []
     for line in lines[start + 1:]:
@@ -88,20 +103,61 @@ def task_snapshot(raw, record, earliest, latest):
         items.append(line.strip())
     token = b"Entry token=" + record[3]
     offsets = [i for i, line in enumerate(items) if line == token]
+    facts["task_entries_seen"] = min(32, sum(line.startswith(b"Entry token=") for line in items))
     if len(offsets) != 1:
-        return None
+        return reject("owned-entry-missing" if not offsets else "owned-entry-ambiguous")
     i = offsets[0]
-    if i + 2 >= len(items) or items[i + 1] != b"topApp=" + record[0]:
-        return None
+    if i + 2 >= len(items) or not items[i + 1].startswith(b"topApp="):
+        return reject("owned-entry-layout-unrecognized")
+    if items[i + 1] != b"topApp=" + record[0]:
+        return reject("cache-owner-not-matching" if RECORD.fullmatch(items[i + 1][7:])
+                      else "cache-owner-format-unrecognized")
     body = items[i + 2]
     if not body.startswith(b"snapshot=TaskSnapshot{") or not body.endswith(b"}"):
-        return None
+        return reject("snapshot-line-unrecognized")
     detail = re.search(
         rb" mCaptureTime=(\d{1,20}) mTopActivityComponent=(\S+) mSnapshot=[^\r\n]{1,300}?"
         rb" \(([1-9]\d{1,3})x([1-9]\d{1,3})\) .{1,1000}? mIsRealSnapshot=(true|false)(?=[ }])", body)
-    if not detail or detail[2] != record[2] or not earliest <= int(detail[1]) <= latest + 10_000_000:
+    if not detail:
+        facts["has_capture_time"] = bool(re.search(rb" mCaptureTime=\d{1,20}(?=[ }])", body))
+        facts["has_top_activity"] = bool(re.search(rb" mTopActivityComponent=\S+", body))
+        facts["has_nonzero_buffer_size"] = bool(re.search(rb" \(([1-9]\d{1,3})x([1-9]\d{1,3})\) ", body))
+        facts["has_real_flag"] = bool(re.search(rb" mIsRealSnapshot=(true|false)(?=[ }])", body))
+        return reject("snapshot-fields-or-layout-unrecognized")
+    if detail[2] != record[2]:
+        return reject("snapshot-component-not-matching")
+    capture = int(detail[1])
+    value = capture, (int(detail[3]), int(detail[4])), detail[5] == b"true"
+    facts["snapshot_kind"] = "real" if value[2] else "theme"
+    if before_home is not None:
+        facts["matches_before_home"] = value == before_home
+    if capture < earliest:
+        return reject("capture-before-home-watermark")
+    if capture > latest + 10_000_000:
+        return reject("capture-after-uptime-sample")
+    facts["observation"] = "fresh-real" if value[2] else "fresh-theme"
+    return value
+
+
+def optional_snapshot_sample(adb, command, record, earliest, before_home=None):
+    """Bound each supplemental command. Never echo subprocess output or upgrade the result."""
+    facts = {}
+    try:
+        raw = adb("shell", "dumpsys", "window", command, timeout=6)
+        latest = boot_ns(adb("shell", "cat", "/proc/uptime", timeout=3))
+        value = task_snapshot(raw, record, earliest, latest, observed=facts, before_home=before_home)
+        return value, facts
+    except (OSError, Blocked, subprocess.SubprocessError):
+        return None, facts or {"observation": "dump-or-clock-unavailable"}
+
+
+def diagnostic_overlay_disable(adb):
+    try:
+        raw = adb("shell", "cmd", "overlay", "lookup", "--user", "0", "android",
+                  "android:bool/config_disableTaskSnapshots", timeout=5).strip()
+        return {b"true": True, b"false": False}.get(raw)
+    except (OSError, subprocess.SubprocessError):
         return None
-    return int(detail[1]), (int(detail[3]), int(detail[4])), detail[5] == b"true"
 
 
 def thumb(nodes, launcher, box):
@@ -242,18 +298,52 @@ def prove(out, *, adb, sh, layout, wait, click, choose, snap, box, find, appeara
         require(component(record) == ACTIVITY and re.fullmatch(rb"[1-9]\d{0,7}", pid), "task-identity")
         before = foreground_measure(frame(), find(nodes, TITLE)[0])
         stage = "theme-snapshot"
+        receipt.update(apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
+                       fixture_sha256=digest, foreground_before=before)
+        before_home, facts = optional_snapshot_sample(adb, "windows", record, 0)
+        diagnosis = {"before_home": facts}
+        receipt["task_snapshot_diagnosis"] = diagnosis
         earliest = boot_ns(sh("cat", "/proc/uptime"))
         sh("input", "keyevent", "KEYCODE_HOME")
         poll(lambda: component(active()).startswith(launcher + "/"), "no-stopped-app-on-home")
+        diagnosis["launcher_home_confirmed"] = True
+        home_states = set()
+        home_count = 0
         def cached():
-            raw = sh("dumpsys", "window", "windows")
-            return task_snapshot(raw, record, earliest, boot_ns(sh("cat", "/proc/uptime")))
+            nonlocal home_count
+            trace = {}
+            try:
+                raw = sh("dumpsys", "window", "windows")
+                return task_snapshot(raw, record, earliest, boot_ns(sh("cat", "/proc/uptime")),
+                                     observed=trace, before_home=before_home)
+            finally:
+                home_count += 1
+                home_states.add(trace.get("observation", "dump-or-clock-unavailable"))
+                diagnosis.update(last_snapshot_check=trace, snapshot_checks=min(64, home_count),
+                                 observations=sorted(home_states))
         def check_theme():
             value = cached()
             if value and value[2]:
                 raise Regression("system-cache-real-snapshot-for-app")
             return value
-        first_snapshot = poll(check_theme, "no-fresh-owned-theme-snapshot", seconds=18)
+        try:
+            first_snapshot = poll(check_theme, "no-fresh-owned-theme-snapshot", seconds=18)
+        except Blocked as failure:
+            if str(failure) != "no-fresh-owned-theme-snapshot":
+                raise
+            # Diagnostic only: a fresh entry on the alternate dump or after a
+            # normal Overview key press does not satisfy the HOME proof.
+            _, alternate = optional_snapshot_sample(adb, "all", record, earliest, before_home)
+            diagnosis["window_all_after_home"] = alternate
+            diagnosis["overlay_disables_task_snapshots"] = diagnostic_overlay_disable(adb)
+            try:
+                adb("shell", "input", "keyevent", "KEYCODE_APP_SWITCH", timeout=5)
+                time.sleep(1)
+                _, after_switch = optional_snapshot_sample(adb, "windows", record, earliest, before_home)
+                diagnosis["after_app_switch_key"] = after_switch
+            except (OSError, subprocess.SubprocessError):
+                diagnosis["after_app_switch_key"] = {"observation": "key-unavailable"}
+            raise
         stage = "open-system-overview"
         sh("input", "keyevent", "KEYCODE_APP_SWITCH")
         def card():

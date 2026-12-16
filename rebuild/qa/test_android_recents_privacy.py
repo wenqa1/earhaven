@@ -103,6 +103,65 @@ class TestRecents(unittest.TestCase):
         with self.assertRaisesRegex(gate.Regression, "cover-marker-visible-in-owned-card"):
             gate.thumbnail_measure(lambda x, y: (250, 35, 224) if x < 270 else (32, 226, 255), tile)
 
+    def test_diagnostics_split_missing_permission_section_and_owned_entry(self):
+        record = gate.resumed(b"topResumedActivity=" + RECORD + b"\n")
+        observed = {}
+        wm = b"WINDOW MANAGER WINDOWS (dumpsys window windows)\n"
+        def observe(raw):
+            value = gate.task_snapshot(raw, record, 1_230_000_000, 1_240_000_000,
+                                       observed=observed)
+            self.assertIsNone(value)
+            return observed["observation"]
+        self.assertEqual(observe(b"Permission Denial: private diagnostic text"), "dump-permission-denied")
+        self.assertNotIn("private", str(observed))
+        self.assertEqual(observe(wm), "task-cache-section-missing")
+        self.assertTrue(observed["window_dump_header"])
+        self.assertEqual(observe(wm + b" mSnapshotEnabled=false\n SnapshotCache Task\n SnapshotCache Activity\n"),
+                         "owned-entry-missing")
+        self.assertFalse(observed["task_snapshot_controller_enabled"])
+        self.assertEqual(observed["task_entries_seen"], 0)
+        self.assertEqual(observe(cache(ENTRY.replace(b"cab1", b"bad1"))), "cache-owner-not-matching")
+        self.assertEqual(observe(cache(ENTRY.replace(b" mCaptureTime=1234567890", b""))),
+                         "snapshot-fields-or-layout-unrecognized")
+        self.assertFalse(observed["has_capture_time"])
+        self.assertTrue(observed["has_real_flag"])
+        self.assertIsNone(gate.task_snapshot(cache(ENTRY.replace(b"270x600", b"0x0")), record, 0, 2_000_000_000,
+                                             observed=observed))
+        self.assertFalse(observed["has_nonzero_buffer_size"])
+
+    def test_diagnostics_distinguish_a_stale_theme_from_future_clock(self):
+        record = gate.resumed(b"topResumedActivity=" + RECORD + b"\n")
+        observed = {}
+        baseline = snapshot(cache())
+        self.assertEqual(baseline[2], False)
+        self.assertIsNone(gate.task_snapshot(cache(), record, 1_240_000_000, 1_250_000_000, observed=observed,
+                                             before_home=baseline))
+        self.assertEqual(observed["observation"], "capture-before-home-watermark")
+        self.assertTrue(observed["matches_before_home"])
+        self.assertEqual(observed["snapshot_kind"], "theme")
+        self.assertIsNone(gate.task_snapshot(cache(), record, 0, 1_100_000_000, observed=observed))
+        self.assertEqual(observed["observation"], "capture-after-uptime-sample")
+        self.assertNotIn("1234567890", str(observed))
+        self.assertNotIn("matches_before_home", observed)
+
+    def test_optional_sample_cannot_substitute_for_any_normal_evidence(self):
+        record = gate.resumed(b"topResumedActivity=" + RECORD + b"\n")
+        def stub(*args, timeout):
+            if args == ("shell", "dumpsys", "window", "all"):
+                self.assertEqual(timeout, 6)
+                return cache()
+            if args == ("shell", "cat", "/proc/uptime"):
+                self.assertEqual(timeout, 3)
+                return b"1.24 8.50\n"
+            self.fail("Unexpected command")
+        value, facts = gate.optional_snapshot_sample(stub, "all", record, 1_230_000_000)
+        self.assertEqual(value, snapshot(cache()))
+        self.assertEqual(facts["observation"], "fresh-theme")
+        self.assertNotIn("cab1", str(facts))
+        self.assertIsNone(gate.diagnostic_overlay_disable(
+            lambda *args, **kw: b"runtime config unknown (raw text never reported)"))
+        self.assertTrue(gate.diagnostic_overlay_disable(lambda *args, **kw: b"true\n"))
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "synthetic fixture encoders unavailable")
     def test_local_fixture_roundtrip(self):
         with tempfile.TemporaryDirectory() as root:
