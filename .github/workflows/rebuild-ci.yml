@@ -106,7 +106,7 @@ jobs:
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive or editorial visuals on a clean emulator
         id: adaptive_evidence
-        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]')
+        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]') || contains(github.event.head_commit.message, '[android-player-eq]')
         timeout-minutes: ${{ contains(github.event.head_commit.message, '[android-layout]') && 26 || 19 }}
         env:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
@@ -118,6 +118,7 @@ jobs:
           EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF: ${{ contains(github.event.head_commit.message, '[android-layout]') }}
           EARHAVEN_ANDROID_HOME_GLASS_PROOF: ${{ contains(github.event.head_commit.message, '[android-home-glass]') }}
           EARHAVEN_ANDROID_APP_VOLUME_PROOF: ${{ contains(github.event.head_commit.message, '[android-app-volume]') }}
+          EARHAVEN_ANDROID_PLAYER_EQ_PROOF: ${{ contains(github.event.head_commit.message, '[android-player-eq]') }}
           EARHAVEN_ANDROID_EDITORIAL_PREVIEW: ${{ contains(github.event.head_commit.message, '[android-editorial-preview]') }}
           EARHAVEN_ANDROID_HOME_LARGE: ${{ contains(github.event.head_commit.message, '[android-home-large]') }}
           EARHAVEN_ANDROID_EDITORIAL_WATCH: ${{ contains(github.event.head_commit.message, '[android-editorial-watch]') }}
@@ -127,6 +128,15 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_PLAYER_EQ_PROOF" == true ]]; then
+            for flag in "$EARHAVEN_ANDROID_ADAPTIVE_REQUESTED" "$EARHAVEN_ANDROID_EDITORIAL_PREVIEW" "$EARHAVEN_ANDROID_EDITORIAL_WATCH" \
+              "$EARHAVEN_ANDROID_HOME_LARGE" "$EARHAVEN_ANDROID_TAG_PROOF" "$EARHAVEN_ANDROID_APPEARANCE_PROOF" \
+              "$EARHAVEN_ANDROID_SLEEP_PROOF" "$EARHAVEN_ANDROID_VIDEO_PROOF" "$EARHAVEN_ANDROID_SAVED_VIDEO_PROOF" \
+              "$EARHAVEN_ANDROID_LOCALE_PROOF" "$EARHAVEN_ANDROID_PLAYER_LAYOUT_PROOF" "$EARHAVEN_ANDROID_HOME_GLASS_PROOF" \
+              "$EARHAVEN_ANDROID_APP_VOLUME_PROOF"; do
+              [[ "$flag" != true ]] || { echo 'Use [android-player-eq] alone.'; exit 1; }
+            done
+          fi
           if [[ "$EARHAVEN_ANDROID_HOME_LARGE" == true && ( "$EARHAVEN_ANDROID_EDITORIAL_PREVIEW" != true || "$EARHAVEN_ANDROID_EDITORIAL_WATCH" == true ) ]]; then
             echo 'Use [android-home-large] with [android-editorial-preview] only.'
             exit 1
@@ -212,6 +222,10 @@ jobs:
             test -s "$out/editorial-watch-observations.json"
             (cd "$out" && sha256sum --strict --check editorial-watch.sha256)
           fi
+          if [[ "$EARHAVEN_ANDROID_PLAYER_EQ_PROOF" == true ]]; then
+            for file in EQ-RESULT.txt eq-observations.json eq-asmr.png eq-cold.png eq-volume-99.png; do test -s "$out/$file"; done
+            (cd "$out" && sha256sum --strict --check eq-screenshots.sha256)
+          fi
           if [[ "$EARHAVEN_ANDROID_APP_VOLUME_PROOF" == true ]]; then
             test -s "$out/APP-VOLUME-PASS.txt"
             test -s "$out/app-volume-observations.json"
@@ -243,6 +257,19 @@ jobs:
           name: earhaven-android-adaptive-${{ github.sha }}
           path: ${{ runner.temp }}/eh-adaptive-evidence/
           if-no-files-found: warn
+          retention-days: 2
+
+      - name: Save Android player EQ observations (no audio, XML, app data or logs)
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-player-eq]') && steps.adaptive_evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-player-eq-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-adaptive-evidence/EQ-RESULT.txt
+            ${{ runner.temp }}/eh-adaptive-evidence/eq-observations.json
+            ${{ runner.temp }}/eh-adaptive-evidence/eq-screenshots.sha256
+            ${{ runner.temp }}/eh-adaptive-evidence/eq-*.png
+          if-no-files-found: error
           retention-days: 2
 
       - name: Save measured Android editorial originals

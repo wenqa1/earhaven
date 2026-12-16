@@ -189,6 +189,11 @@ def main(serial, apk, out):
     if b"package:" in packages or (api29 and packages):
         raise SystemExit("Refusing non-clean installation")
 
+    eq = os.environ.get("EARHAVEN_ANDROID_PLAYER_EQ_PROOF") == "true"
+    if eq:
+        from android_player_eq_smoke import DURATION, prepare, prove
+        music_index = prepare(serial, apk, sh)
+
     def layout(width, height, scale):
         sh("wm", "density", "160")
         sh("wm", "size", f"{width}x{height}")
@@ -811,14 +816,16 @@ def main(serial, apk, out):
         with tempfile.TemporaryDirectory() as tmp:
             dest = "/sdcard/Download/" + FIXTURE
             sh("mkdir", "-p", dest)
+            wav_hashes = {}
             for label, pitch in [("A", 330), ("B", 440)]:
                 sample = Path(tmp) / f"QA-Tide-{label}.wav"
-                tone(sample, pitch, 120)
+                tone(sample, pitch, DURATION if eq else 120)
                 remote = dest + "/" + sample.name
                 adb("push", str(sample), remote)
                 digest = hashlib.sha256(sample.read_bytes()).hexdigest()
                 if sh("sha256sum", remote).decode().split()[0] != digest:
                     raise RuntimeError("Synthetic WAV bytes were not staged in public emulator storage")
+                wav_hashes[remote] = digest
                 # Waits for the broadcast; DocumentsUI still discovers and grants
                 # access through the unmodified public system picker UI.
                 sh("am", "broadcast", "--user", "current",
@@ -891,6 +898,12 @@ def main(serial, apk, out):
         click("Open player", area=right)
         capture("03-explicit-full-player", lambda n: find(n, "Minimize to library")
                 and not any(find(n, tab) for tab in ("Listen", "Library", "Settings")))
+        if eq:
+            stage = "player-equalizer"
+            prove(first, second, out, music_index, wav_hashes, sh=sh, layout=layout, wait=wait, click=click,
+                  capture=capture, find=find, box=box, checked=tag_checked, resumed_package=resumed_package,
+                  appearance_frame=appearance_frame, thumb_fraction=thumb_fraction)
+            return
         if os.environ.get("EARHAVEN_ANDROID_SLEEP_PROOF") == "true":
             sleep_proof(first, second)
             stage = "return-from-player"
