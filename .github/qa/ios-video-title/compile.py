@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+import scene_probe
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "ios-empty-player"))
@@ -46,6 +48,7 @@ def main():
     require(re.fullmatch("[a-f0-9]{40}", head) and attempt == "1")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     require(head == event["after"] == event["head_commit"]["id"])
+    scene = scene_probe.requested(event["head_commit"]["message"])
     flags = set(re.findall(r"\[(?:ios|android|ipad)-[a-z0-9-]+\]", event["head_commit"]["message"], re.I))
     require(flags == {MARKER})
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -69,6 +72,8 @@ def main():
             work = Path(work)
             stage = "stage-test"
             project = template.stage_target(work)
+            if scene:
+                code = scene_probe.stage(work, code, receipt)
             (work / "QA" / template.SOURCE).write_bytes(code)
             stage = "build-for-testing"
             command = ["xcrun", "xcodebuild", "-project", str(project), "-scheme", template.SUITE,
@@ -87,13 +92,17 @@ def main():
                     stream.seek(max(0, stream.seek(0, 2) - (1 << 20)))
                     tail = stream.read()
                 # Only permit fixed-source line numbers: no paths, log text or build settings leave the runner.
-                for number in sorted(set(re.findall(rb"EmptyPlayerUITests\.swift:(\d{1,4}):\d{1,4}: error:", tail)))[:10]:
-                    print("Title test source diagnostic line " + number.decode("ascii"), flush=True)
+                for number in sorted(set(re.findall(rb"(?:EmptyPlayerUITests|ListeningRoom)\.swift:(\d{1,4}):\d{1,4}: error:", tail)))[:10]:
+                    print("Title build diagnostic line " + number.decode("ascii"), flush=True)
                 raise RuntimeError("Xcode did not build the test bundle")
             stage = "verify-test-binary"
             build = work / "derived/Build/Products"
             test, = list(build.glob("**/" + template.SUITE + ".xctest/" + template.SUITE))
             require(test.is_file() and not test.is_symlink() and template.output("xcrun", "lipo", "-archs", str(test)) == "arm64")
+            if scene:
+                stage = "verify-scene-binaries"
+                scene_probe.confirm_build(build, test, template.output)
+                receipt["scene_binaries_verified"] = True
             checkout(head)
         stage = "compile-only-pass"
     finally:

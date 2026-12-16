@@ -11,6 +11,8 @@ import sys
 import tempfile
 import uuid
 
+import scene_probe
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "ios-video-eof-18"))
 import ios_video_18 as arm
@@ -147,6 +149,7 @@ def main():
             and platform.system() == "Darwin" and run["run_attempt"] == "1", "not the isolated ARM runner")
     require(preflight.ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True), "wrong checkout")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    scene = scene_probe.requested(event["head_commit"]["message"])
     flags = set(re.findall(r"\[(?:ios|android|ipad)-[a-z0-9-]+\]", event["head_commit"]["message"], re.I))
     require(event["after"] == event["head_commit"]["id"] == run["sha"] and flags == {MARKER}, "wrong event")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -177,6 +180,9 @@ def main():
             work = Path(root)
             stage = "stage-test-target"
             project = phone.stage_target(work)
+            if scene:
+                test = scene_probe.stage(work, test, state)
+                state["movie_ax5_confirmed"] = []
             (work / "QA" / phone.SOURCE).write_bytes(test)
             stage = "compile-vision"
             reader = vision(work)
@@ -194,17 +200,21 @@ def main():
                 stage = "boot-simulator"
                 state["simulator_shutdown"] = "pending"
                 phone.sim("bootstatus", device, "-b", timeout=240)
-                stage = "dynamic-type"
-                old_size = category(phone.sim("ui", device, "content_size", timeout=20))
-                state["dynamic_type_restore"] = "pending"
-                phone.sim("ui", device, "content_size", AX5, timeout=20)
-                require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 not confirmed")
+                if not scene:
+                    stage = "dynamic-type"
+                    old_size = category(phone.sim("ui", device, "content_size", timeout=20))
+                    state["dynamic_type_restore"] = "pending"
+                    phone.sim("ui", device, "content_size", AX5, timeout=20)
+                    require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 not confirmed")
                 for locale, method, title, ending in CASES:
                     stage = "clean-install-" + locale
-                    require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 changed")
+                    if not scene:
+                        require(category(phone.sim("ui", device, "content_size", timeout=20)) == AX5, "AX5 changed")
                     case = "MovieTitleUITests/" + method
                     with arm.lane.clean_install(device, app, work, previous) as data:
                         previous = data
+                        if scene:
+                            witness = scene_probe.new_witness(data)
                         library = data / "Library/Application Support/Audio"
                         require(library.resolve() == library and not library.exists(), "fixture library not new")
                         library.mkdir(parents=True)
@@ -222,6 +232,10 @@ def main():
                                 and phone.sha(intel.checked_file(media, intel.INPUTS["QA-Film.mp4"])) == hashed
                                 and device in installed.parts and installed.resolve(strict=True) == installed
                                 and arm.binaries(installed) == app_hashes, "installed app or fixture changed")
+                        if scene:
+                            stage = "scene-witness-" + locale
+                            scene_probe.confirm(witness, intel.checked_file)
+                            state["movie_ax5_confirmed"].append(locale)
                     stage = "pixels-" + locale
                     export = work / (locale + "-attachments")
                     export.mkdir()
@@ -241,12 +255,14 @@ def main():
             require(phone.sha(intel.checked_file(inputs / "QA-Film.mp4", intel.INPUTS["QA-Film.mp4"])) == hashed,
                     "upstream fixture changed")
             stage = "seal-originals"
+            if scene:
+                require(state["movie_ax5_confirmed"] == ["en-US", "zh-Hant"], "missing scene verification")
             for name, png in verified.items():
                 require(re.fullmatch(r"(?:en-US|zh-Hant)-(?:top|tail-1|tail-2)\.png", name), "unexpected output name")
                 (out / name).write_bytes(png)
             state.update(runtime_tested=True, model="iPhone 16 Pro Max", system="18.5", dynamic_type=AX5,
                          title_endings_verified=["en-US", "zh-Hant"], screenshots={n: phone.sha(p) for n, p in verified.items()})
-            stage = "native-pixels-pass"
+            stage = "scene-ax5-pixels-pass" if scene else "native-pixels-pass"
     finally:
         state["stage"] = stage
         (out / "result.json").write_text(json.dumps(state, sort_keys=True) + "\n", encoding="ascii")
