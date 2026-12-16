@@ -88,7 +88,7 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
                 ) {
                     Text(
                         stringResource(R.string.queue_current),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(

@@ -29,7 +29,7 @@
 | **iOS 六语** · [5a138b55 / iOS 18.5](https://github.com/wenqa1/earhaven/actions/runs/49491139689/job/152357833567) | Xcode 16.4 暂存 Debug 探针，制品 `16855158589` 的 `stage.txt` 为 `pass`；读取原生菜单绑定、继承语言、英美资源、法语设备的美式文字回退、大字号及播放状态连续性；含六语 PNG（包括 `zh-Hant.png`）。后续 [e4df7a2 复跑](https://github.com/wenqa1/earhaven/actions/runs/49494655946/job/152369536632) 在模拟器枚举超时，只有 `select-ios-18-5-baseline` 标记，不覆盖新提交。 | 实际点击、逐种冷启动、VoiceOver、实际听音，或当前候选的全部外观及无障碍。 |
 | **Android 三布局** · [780fb5fa / API 35](https://github.com/wenqa1/earhaven/actions/runs/49500557243/job/152389621380) | 制品 `16860441667` 的 `PLAYER-LAYOUT-PASS.txt` 和 `PASS.txt`：真点选应用三布局，实际 SAF 导入合成歌词、预览取消、只重置布局、两次冷开与队列先恢复不自播；手机 PNG 见沉浸封面、居中紧凑操作卡、居中歌词卡。MP4 暂停保持在 6 秒，返回音乐后曲目、队列、暂停时钟均保留，音量滑块 0.393→0.393，风格/配色保持。 | 设置内置扩展画廊的点击、真实分屏、音量输出路由、实声、真机，或 iOS 的布局操作。视频静帧不等于整套视频交互。 |
 | **iOS 本地 MP4** · [2aa02c1 / iOS 18.5](https://github.com/wenqa1/earhaven/actions/runs/49498870459/job/152383898487) | 制品 `16859203344` 的 `stage.txt` 为 `pass`；原生模拟器的合成样本探针验证导入后不自播、拒绝无音轨样本、可见画面切换、拖动定位、扩大画面、仅听切换、保持曲目与队列、WAV 可用和样本字节保持。 | 实际点按、系统 Files、真实听音、输出路由、后台/最近任务隐私、真机，以及视频持久入库的全部路径。 |
-| **iOS 播放布局仍阻断** · [1ac2bce / iOS 18.5](https://github.com/wenqa1/earhaven/actions/runs/49544729931/job/152542870735) | 编译、装包和启动已完成；首次沉浸截图后的确认未收到，原始阶段为 `fail-immersive:ack`，制品 `16881084352` 是诊断，不是三布局通过。此前 [2aa02c1](https://github.com/wenqa1/earhaven/actions/runs/49498870540/job/152383899100) 停在 `fail-compact:preference`。 | 待分别复验截图握手、当前界面动作、三布局、取消和冷重开保留；不能把一张图或普通构建当作全项通过。 |
+| **iOS 播放布局当次未通过** · [1ac2bce / iOS 18.5](https://github.com/wenqa1/earhaven/actions/runs/49544729931/job/152542870735) | 编译、装包和启动已完成；首次沉浸截图后的确认未收到，原始阶段为 `fail-immersive:ack`，制品 `16881084352` 是诊断，不是三布局通过。此前 [2aa02c1](https://github.com/wenqa1/earhaven/actions/runs/49498870540/job/152383899100) 停在 `fail-compact:preference`。 | 待分别复验截图握手、当前界面动作、三布局、取消和冷重开保留；不能把一张图或普通构建当作全项通过。 |
 | **普通构建、内置扩展与音量** · [780fb5fa 同提交双作业](https://github.com/wenqa1/earhaven/actions/runs/49500557243) | Android Debug / JUnit / Lint 均绿（内置布局草稿 4、应用音量 5、淡出 6 项通过）；离线目录原型 22 项通过。iOS [Xcode 26.6（17F113）](https://github.com/wenqa1/earhaven/actions/runs/49500557243/job/152389621920) 通过原生 Swift 音量边界、撤回、淡出、静音检查和未签名模拟器编译；构建确实包含 iOS 内置扩展画廊与音量控件。Android 画廊 `093885e`、iOS 画廊 `987d715` 和 iOS 音量 `62eedbe` 已被该提交包含。 | 这是编译、状态规则与资源覆盖，不是两端画廊的实际点按/原生截图，也不是 iOS 26 真机或真实音量路由。内置预览不是已上线市场，Python 参考验收不等于宿主实现生产签名、安装、联网下载或转码。 |
 
 制品 ZIP 的 SHA-256（不是单张截图或应用包摘要）：
@@ -123,7 +123,7 @@
 | [7997452 · Android API 35 应用音量与 EQ](https://github.com/wenqa1/earhaven/actions/runs/49714859684/job/153143996719) | 制品 `16962426302`：播放中应用音量按 `100% → 99% → 98% → 99%` 变化，冷启动后仍为 99%；各检查点系统媒体音量均为 5/15。四种非原声 EQ 预设在该模拟器上均显示不可用。 | 只验证音量控件、保存和 EQ 不可用时的处理；未证明实际输出增益、滤波效果或真机听感。 |
 | [b846cc9 · iOS 16.0 最低版本](https://github.com/wenqa1/earhaven/actions/runs/49701939388/job/153101162625) | 构建日志分别确认 Debug 和 Release 开发用模拟器包的 `MinimumOSVersion=16.0`。 | 仅为打包元数据，非 iOS 16.0 运行、真机兼容或签名候选包证据。 |
 
-**[9581854 · iOS 18.5 主题交互](https://github.com/wenqa1/earhaven/actions/runs/49720220476/job/153161728938) 未通过。** 模拟器已启动，制品 `16963931990` 只将失败定位至 `test-without-building / CalledProcessError`。无法确定具体用例、操作或断言，不能据此认定产品故障，也不能确认主题切换、玻璃调节或冷启动保存通过。
+**[9581854 · iOS 18.5 主题交互](https://github.com/wenqa1/earhaven/actions/runs/49720220476/job/153161728938) 当次未通过。** 模拟器已启动，制品 `16963931990` 只将失败定位至 `test-without-building / CalledProcessError`。无法确定具体用例、操作或断言，不能据此认定产品故障，也不能确认主题切换、玻璃调节或冷启动保存通过。
 
 **[7380375 · iOS 空播放器小字复测](https://github.com/wenqa1/earhaven/actions/runs/49725809462/job/153179931608) 通过。** iPhone 16 Pro Max 模拟器（iOS 18.5、默认亮色、简体中文）的空库及有一首合成 WAV 但未选曲两态均完成原有点击检查。制品 `16967226708` 的两张原图中，品牌小字对比度由旧版 2.9935:1 提至 6.8574:1，「正在播放」选中标签由 4.3350:1 提至 8.5493:1，均达到 4.5:1。同提交的[标准构建](https://github.com/wenqa1/earhaven/actions/runs/49725809519)两项任务均通过。此结果不覆盖暗色、大字体、VoiceOver 或系统文件导入。
 
@@ -134,6 +134,22 @@
 - `16962426302`：`2740bd0d7d574adcd19240ff9b3603e3543804bb5d17f37f850c3c0aa7d3561a`
 - `16963931990`：`6ef6b2caa2ecb638316b1f40c6ee42129bad8b68a24f1bc48afbeb21db46670a`
 - `16967226708`：`1013946aa8e99ef9d1de1871457484d9540f007c61ff2d1ef9f00b508c3b3213`
+
+## 2026-12-16 · 分项复测至 `266f5ed4`
+
+**NO-GO。** 各行只认可标明的提交和模拟器。早期失败按当次记录保留，不因后来通过而改写。
+
+| 项目 | 本次证据与边界 |
+| --- | --- |
+| iOS 18.5 布局与主题 | [0db5b36 · 播放布局](https://github.com/wenqa1/earhaven/actions/runs/49548002624/job/152554338684)的三种布局、冷开保留及独立重置通过；[fc2241c · 主题](https://github.com/wenqa1/earhaven/actions/runs/49730022328/job/153193663932)的 18 种组合及玻璃设置保存通过。不覆盖 [iOS 26.5 主题](https://github.com/wenqa1/earhaven/actions/runs/49736525679/job/153214828428)或 [18.5 文件选择器取消](https://github.com/wenqa1/earhaven/actions/runs/49740094593/job/153226460221)，后两项均在启动模拟器时超时。 |
+| iOS 播放队列 | [a8a1dd3 · Debug 截图](https://github.com/wenqa1/earhaven/actions/runs/49748853343/job/153255039613)制品 `16976363247` 只证明当前曲目与待播操作的显示。[c53721c · 普通点按](https://github.com/wenqa1/earhaven/actions/runs/49760183591/job/153292884740)在 `confirm-boot-state` 超时，未验证上移后下一首改变、当前曲目与暂停秒数不变。 |
+| Android API 35 首页 | [23dff6e · 首页](https://github.com/wenqa1/earhaven/actions/runs/49752681277/job/153267688578)制品 `16977653616`：系统选择器导入两份 WAV 后未自播，主动播放后暂停在 3 秒。制品 `16977312908`：360 dp、2 倍字号下长标题完整，收藏再取消，滚动可见导入入口；未在该字号点播或导入。 |
+| Android API 35 播放器 | [bdce1f2 · 大字](https://github.com/wenqa1/earhaven/actions/runs/49758520207/job/153287292138)制品 `16978534849`：360 dp、2 倍字号，样本标题四行完整，收藏再取消仍暂停在 3 秒。[38c2986 · 音量与 EQ](https://github.com/wenqa1/earhaven/actions/runs/49740208257/job/153226829117)：100% → 99% → 98% → 99%，冷开仍为 99%，系统音量未变；四种 EQ 仅验证不可用提示。 |
+| iOS 18.5 视频转回音频 | [658207b · 首轮 ARM64](https://github.com/wenqa1/earhaven/actions/runs/49752963777/job/153268977958)制品 `16977024302`：初始 WAV 画面识别框越界，尚未播放 MP4。[266f5ed · 复测](https://github.com/wenqa1/earhaven/actions/runs/49760364063)只有合成输入，原生作业取消，独立像素校验跳过。两次均不能判定视频自然结束后是否接回音频。 |
+
+`266f5ed` 的 [iOS 未签名构建](https://github.com/wenqa1/earhaven/actions/runs/49760363553/job/153293479273)通过；[Android 首次构建](https://github.com/wenqa1/earhaven/actions/runs/49760363553/job/153293483121)在编译前无法解析 Kotlin Gradle 插件 2.5.0。[Android 重跑](https://github.com/wenqa1/earhaven/actions/runs/49760363553/job/153303259334)通过；这不补足外观或视频专项证据。
+
+放行仍需同一候选的真机验收（含 iOS 16.0）、读屏、实声与锁屏、升级迁移、隐私、签名及许可核对。模拟器或单项构建结果不能替代这些检查。
 
 ## 复测起点：只用自制样本
 
