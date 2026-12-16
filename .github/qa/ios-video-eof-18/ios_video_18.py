@@ -5,6 +5,7 @@ a simulator image as physical, audible output, touch or release evidence.
 """
 from contextlib import contextmanager
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -166,6 +167,68 @@ def validate(proof, hashes):
     end_receipt(proof["natural_end"], proof["waves"]["audio"]["geometry"]["ticket"])
 
 
+def write_ocr_rejection(temp, out, error):
+    """Opt-in metadata from the exact rejected synthetic frame. Never share its PNG."""
+    source = temp / "eh-ios-video-current-unconfirmed"
+    require(source.is_dir() and not source.is_symlink(), "missing fresh rejection bundle")
+    native = json.loads(intel.checked_file(source / "diagnostic.json", 4096), object_pairs_hook=intel.unique_pairs)
+    role, digest = native["role"], native["png"]
+    require(native["status"] == "unconfirmed-no-ack" and native["run"] == intel.identify_run() and
+            (role, native["cue_seconds"]) in (("calibration", 4), ("audio", 6)) and
+            intel.DIGEST.fullmatch(digest) and
+            intel.checked_file(out / "stage.txt", 1024) == ("vision-and-real-pixels-" + role + "\n").encode(),
+            "wrong run, role or stage for rejection metadata")
+    path = source / (role + ".png")
+    png = intel.checked_file(path, lane.LIMITS[role + ".png"])
+    require(lane.sha(png) == digest and png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+            and png[16:24] == b"".join(v.to_bytes(4, "big") for v in lane.DIMS), "different rejection PNG")
+    visual = lane.visual
+    values = error.diagnostic
+    require(type(values) is dict and values.get("role") in visual.CAL_TEXT, "no classified WAV OCR error")
+    geometry = native["geometry_px"]
+    width, height = lane.DIMS
+    labels = {key: geometry[key] for key in visual.CAL_TEXT}
+    for box in labels.values():
+        require(len(box) == 4 and all(type(n) is int for n in box) and
+                0 <= box[0] < box[2] <= width and 0 <= box[1] < box[3] <= height, "invalid label box")
+
+    def integers(key, length, lower, upper):
+        numbers = values[key]
+        return type(numbers) is list and len(numbers) == length and all(
+            type(n) is int and lower <= n <= upper for n in numbers)
+
+    reason = values["reason"]
+    fields = set(values) - {"reason", "role"}
+    if reason == "vision-box-outside-crop":
+        require(fields == {"line", "edges", "box"} and type(values["line"]) is int and 1 <= values["line"] <= 12
+                and integers("box", 4, -110000, 110000) and type(values["edges"]) is list and len(values["edges"]) == 4
+                and all(type(n) in (int, float) and math.isfinite(n) and abs(n) <= 100000 for n in values["edges"]),
+                "invalid Vision bounds diagnosis")
+    elif reason == "native-ink-rejected":
+        require(fields == {"ink", "pixels", "vision_box", "failed"}
+                and integers("ink", 4, 0, height) and integers("vision_box", 4, 0, height)
+                and type(values["pixels"]) is int and 0 <= values["pixels"] <= width * height
+                and type(values["failed"]) is list and 1 <= len(values["failed"]) <= 4
+                and all(check in ("ink-containment", "ink-density", "ink-coverage", "ink-overlap")
+                        for check in values["failed"]), "invalid native ink diagnosis")
+    else:
+        require(reason in ("vision-no-lines", "vision-below-confidence", "vision-no-latin-token",
+                           "vision-ambiguous-label", "vision-wrong-label")
+                and fields == {"lines", "above_confidence", "accepted", "best_confidence_milli"}
+                and all(type(values[k]) is int for k in fields)
+                and 0 <= values["accepted"] <= values["above_confidence"] <= values["lines"] <= 12
+                and 0 <= values["best_confidence_milli"] <= 1000, "invalid Vision label diagnosis")
+    crops = visual.calibration_crops(labels, lane.DIMS)
+    minimum, ink, count = visual.calibration_ink(path, lane.DIMS, crops)
+    require(intel.checked_file(path, lane.LIMITS[role + ".png"]) == png, "rejected PNG changed while inspecting ink")
+    diagnostic = {"status": "rejected-not-preview", "run": native["run"], "frame": role,
+                  "cue_seconds": native["cue_seconds"], "png_sha256": digest,
+                  "toolchain": TOOLS, "dimensions_px": lane.DIMS, "visible_roles_px": labels, "ocr": values,
+                  "ink": {k: {"context_px": crops[k], "bounds_px": ink[k], "pixel_count": count[k],
+                              "min_rgb": minimum[k]} for k in crops}}
+    write_new(out / "wav-ocr-rejected.json", json.dumps(diagnostic, sort_keys=True, allow_nan=False).encode("ascii"))
+
+
 def capture(temp):
     out = temp / CANDIDATE
     out.mkdir(exist_ok=False)
@@ -198,10 +261,17 @@ def capture(temp):
                 require(not receipt.exists() and not receipt.is_symlink(), "movie leaked into WAV control")
 
         with fresh_phone(out) as device:
-            proof["waves"] = lane.two_launches(device, built, inputs, media, Path(work), out,
-                                               calibration_flag=FLAG, inspect_install=inspect,
-                                               audio_stage_timeout=AUDIO_STAGE_TIMEOUT,
-                                               return_wav_timeout=RETURN_WAV_TIMEOUT)
+            try:
+                proof["waves"] = lane.two_launches(device, built, inputs, media, Path(work), out,
+                                                   calibration_flag=FLAG, inspect_install=inspect,
+                                                   audio_stage_timeout=AUDIO_STAGE_TIMEOUT,
+                                                   return_wav_timeout=RETURN_WAV_TIMEOUT)
+            except lane.visual.OCRProofError as error:
+                try:
+                    write_ocr_rejection(temp, out, error)
+                except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                    print("WAV rejection metadata was not eligible for export.", flush=True)
+                raise
     proof["cleanup"] = "deleted"
     validate(proof, media)
     source_checks()

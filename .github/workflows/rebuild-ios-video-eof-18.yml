@@ -84,12 +84,14 @@ jobs:
           path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate/
           if-no-files-found: error
           retention-days: 1
-      - name: Retain only the failed stage; never upload unverified screenshots
+      - name: Retain the failed stage and fixed WAV classification, never any rejected PNG
         if: ${{ !cancelled() && steps.capture.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: eh-video-eof18-failure-not-pass-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/eh-ios-video-eof-18-candidate/stage.txt
+          path: |
+            ${{ runner.temp }}/eh-ios-video-eof-18-candidate/stage.txt
+            ${{ runner.temp }}/eh-ios-video-eof-18-candidate/wav-ocr-rejected.json
           if-no-files-found: warn
           retention-days: 1
 

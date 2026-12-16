@@ -294,6 +294,10 @@ def words(value):
 class OCRProofError(RuntimeError):
     """A valid native frame was measured, but a text assertion did not hold."""
 
+    def __init__(self, message, *, diagnostic=None):
+        super().__init__(message)
+        self.diagnostic = diagnostic
+
 
 def half_open_ink(edges, element, dimensions, role, index):
     """Quantize once, after preserving Vision's continuous crop-local edges."""
@@ -322,7 +326,10 @@ def half_open_ink(edges, element, dimensions, role, index):
         raise OCRProofError(f"OCR ink outside visible element: role={role} line={index}; "
                             f"png={dimensions}; element={element}; "
                             f"crop_edges_px={tuple(round(v, 7) for v in edges)}; "
-                            f"quantized_half_open={pixels}")
+                            f"quantized_half_open={pixels}", diagnostic={
+                                "reason": "vision-box-outside-crop", "role": role, "line": index,
+                                "edges": [round(value, 7) for value in edges], "box": list(pixels),
+                            })
     return pixels
 
 
@@ -346,17 +353,16 @@ def calibration_crops(rects, dimensions):
     return crops
 
 
-def calibration_pixels(png, dimensions, rects, ocr):
-    # Independent of Vision's estimate: scan the entire context in the
-    # original PNG. No high-contrast glyph core may escape the unpadded role.
+def calibration_ink(png, dimensions, crops):
+    # Inspect the same fixed brightness and exact original PNG regions even
+    # on rejection. No OCR text, glyph crops or image bytes are returned.
     minimum = {"player.immersiveTitle": 161, FORMAT_ROLE: 120}  # cream title, dimmer sage format
     ink = {role: [dimensions[0], dimensions[1], 0, 0] for role in CAL_TEXT}
     count = {role: 0 for role in CAL_TEXT}
 
     def observe(width, height, y, row, depth):
         require((width, height) == dimensions, "WAV calibration PNG and native geometry differ")
-        for role, entry in ocr.items():
-            left, top, right, bottom = entry["vision_crop"]
+        for role, (left, top, right, bottom) in crops.items():
             if not top <= y < bottom:
                 continue
             for x in range(left, right):
@@ -368,6 +374,12 @@ def calibration_pixels(png, dimensions, rects, ocr):
                     count[role] += 1
 
     thumbnail(png, observe)
+    return minimum, ink, count
+
+
+def calibration_pixels(png, dimensions, rects, ocr):
+    # Same full padded context; no high-contrast core may escape the role.
+    minimum, ink, count = calibration_ink(png, dimensions, {role: entry["vision_crop"] for role, entry in ocr.items()})
     areas = icon_areas({role: box for role, box in rects.items() if role not in CAL_TEXT})
     for role in CAL_TEXT:
         x, y, right, bottom = rects[role]
@@ -376,13 +388,21 @@ def calibration_pixels(png, dimensions, rects, ocr):
         # Reject empty/sparse regions, fills, and estimates unrelated to
         # the measured ink. Require at least 75% overlap on each axis.
         area = (right - x) * (bottom - y)
-        if not (x <= l < r <= right and y <= t < b <= bottom and
-                area / 16 <= count[role] <= area / 2 and
-                2 * (r - l) >= right - x and 3 * (b - t) >= bottom - y and
-                min(r, vr) - max(l, vl) >= .75 * (r - l) and
-                min(b, vb) - max(t, vt) >= .75 * (b - t)):
+        checks = {
+            "ink-containment": x <= l < r <= right and y <= t < b <= bottom,
+            "ink-density": area / 16 <= count[role] <= area / 2,
+            "ink-coverage": 2 * (r - l) >= right - x and 3 * (b - t) >= bottom - y,
+            "ink-overlap": min(r, vr) - max(l, vl) >= .75 * (r - l) and
+                           min(b, vb) - max(t, vt) >= .75 * (b - t),
+        }
+        if not all(checks.values()):
             raise OCRProofError(f"WAV core ink absent, outside role or mismatched: {role}; "
-                                f"element={rects[role]}; ink={ink[role]}; pixels={count[role]}")
+                                f"element={rects[role]}; ink={ink[role]}; pixels={count[role]}",
+                                diagnostic={
+                                    "reason": "native-ink-rejected", "role": role, "ink": ink[role],
+                                    "pixels": count[role], "vision_box": list((vl, vt, vr, vb)),
+                                    "failed": [check for check, okay in checks.items() if not okay],
+                                })
         ocr[role].update(ink=ink[role], core_pixels=count[role], core_min_rgb=minimum[role])
         areas.append((role, ink[role], 4.5))
     return measure_png(png, dimensions, areas)[1]
@@ -417,7 +437,14 @@ def text_areas(vision, png, dimensions, rects, work, *, calibration_ocr=None):
                     detections.append((line["text"], line["confidence"], box))
         if calibration_ocr is not None:
             if len(detections) != 1 or not calibration_text_matches(role, detections[0][0]):
-                raise OCRProofError("full native calibration label not recognized: " + role)
+                above = sum(row["confidence"] >= .40 for row in lines)
+                reason = ("vision-no-lines" if not lines else "vision-below-confidence" if not above
+                          else "vision-no-latin-token" if not detections else "vision-ambiguous-label"
+                          if len(detections) > 1 else "vision-wrong-label")
+                raise OCRProofError("full native calibration label not recognized: " + role, diagnostic={
+                    "reason": reason, "role": role, "lines": len(lines), "above_confidence": above,
+                    "accepted": len(detections), "best_confidence_milli": round(max((row["confidence"] for row in lines), default=0) * 1000),
+                })
             _, confidence, box = detections[0]
             calibration_ocr[role] = {"text": CAL_TEXT[role], "confidence": confidence,
                                      "vision_crop": rects[role], "vision_box": box}
