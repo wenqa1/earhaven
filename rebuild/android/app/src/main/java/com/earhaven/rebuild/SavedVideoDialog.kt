@@ -78,7 +78,6 @@ internal fun SavedVideoDialog(
     toggle: () -> Unit, layout: PlayerLayoutPreference, lyricsRevision: Int,
     openLyrics: () -> Unit, listenOnly: () -> Unit,
 ) {
-    VideoRecentsPrivacy()
     val context = LocalContext.current
     val texture = remember(context, model.audio, state.generation) {
         SavedVideoTexture(context, model.audio, state.generation)

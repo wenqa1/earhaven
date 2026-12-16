@@ -5,10 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.net.Uri
-import android.os.Build
 import android.view.Surface as VideoSurface
 import android.view.TextureView
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -159,39 +157,10 @@ private class VideoTexture(context: Context, private val clip: LocalVideoClip, p
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 }
 
-/** Only suppress the OS task snapshot, not foreground screenshots or screen sharing. */
-@Composable
-internal fun VideoRecentsPrivacy() {
-    if (Build.VERSION.SDK_INT < 33) return
-    val activity = LocalActivity.current ?: return
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(activity, lifecycle) {
-        var presented = true
-        val observer = object : DefaultLifecycleObserver {
-            override fun onResume(owner: LifecycleOwner) {
-                if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(!presented)
-                if (!presented) owner.lifecycle.removeObserver(this)
-            }
-        }
-        activity.setRecentsScreenshotEnabled(false)
-        lifecycle.addObserver(observer)
-        onDispose {
-            // A watch sheet may dismiss on pause. Keep the task redacted until the
-            // host next resumes rather than enabling capture mid-transition.
-            presented = false
-            if (lifecycle.currentState == Lifecycle.State.RESUMED) {
-                lifecycle.removeObserver(observer)
-                if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(true)
-            }
-        }
-    }
-}
-
 @Composable
 internal fun LocalVideoDialog(
     model: ListeningModel, clip: LocalVideoClip, layout: PlayerLayoutPreference, close: () -> Unit,
 ) {
-    VideoRecentsPrivacy()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var choosingLayout by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {

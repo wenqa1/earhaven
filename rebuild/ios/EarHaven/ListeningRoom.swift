@@ -200,7 +200,7 @@ struct ListeningRoom: View {
             .environment(\.playerLayout, layoutPreview.effective(applied: appliedLayout))
             .environment(\.playerLyricsRevision, playerLyricsRevision)
             .safeAreaInset(edge: .top, spacing: 0) { previewBanner }
-            .background { moviePrivacyBackground }
+            .background { scenePrivacyBackground }
     }
 
     @ViewBuilder private var previewBanner: some View {
@@ -211,8 +211,8 @@ struct ListeningRoom: View {
         }
     }
 
-    private var moviePrivacyBackground: some View {
-        MovieSnapshotGuard(hasMovie: playback.current.map { AudioLibrary.isMovieCandidate($0) } ?? false)
+    private var scenePrivacyBackground: some View {
+        SceneSnapshotGuard()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -2647,30 +2647,21 @@ private extension AudioProblem {
 
 /// UIKit captures the switcher image shortly after the scene enters the background.
 /// Cover this scene's window (including its sheets) synchronously, not on a later
-/// SwiftUI render. A new queue item must not lift the cover before activation.
+/// SwiftUI render. Cover every route, even when no track is currently playing.
 @MainActor
-private struct MovieSnapshotGuard: UIViewRepresentable {
-    let hasMovie: Bool
+private struct SceneSnapshotGuard: UIViewRepresentable {
+    func makeUIView(context: Context) -> ScenePrivacyAnchor { ScenePrivacyAnchor() }
 
-    func makeUIView(context: Context) -> MoviePrivacyAnchor { MoviePrivacyAnchor() }
+    func updateUIView(_ view: ScenePrivacyAnchor, context: Context) {}
 
-    func updateUIView(_ view: MoviePrivacyAnchor, context: Context) {
-        view.hasMovie = hasMovie
-    }
-
-    static func dismantleUIView(_ view: MoviePrivacyAnchor, coordinator: ()) {
+    static func dismantleUIView(_ view: ScenePrivacyAnchor, coordinator: ()) {
         view.disconnect()
     }
 }
 
 @MainActor
-private final class MoviePrivacyAnchor: UIView {
+private final class ScenePrivacyAnchor: UIView {
     private let cover = UIView()
-    var hasMovie = false {
-        didSet {
-            if hasMovie, window?.windowScene?.activationState != .foregroundActive { coverIfNeeded() }
-        }
-    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -2695,7 +2686,7 @@ private final class MoviePrivacyAnchor: UIView {
     @objc private func reveal(_ notification: Notification) { cover.removeFromSuperview() }
 
     private func coverIfNeeded() {
-        guard let window, hasMovie || cover.superview != nil else { return }
+        guard let window else { return }
         UIView.performWithoutAnimation {
             cover.frame = window.bounds
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]

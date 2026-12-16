@@ -69,6 +69,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Titles, lyrics and artwork appear outside video dialogs too. Redact only the
+        // system task thumbnail for this Activity's lifetime, not foreground screenshots.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge()
         setContent {
             AppLanguage(player.language) {
