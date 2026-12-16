@@ -2434,7 +2434,7 @@ private struct Transport: View {
     }
 
     private var queueButton: some View {
-        let next = playback.upNext?.deletingPathExtension().lastPathComponent
+        let next = playback.upNext.map { playback.libraryTags(for: $0).displayTitle(for: $0) }
         return Button(action: openQueue) {
             HStack(spacing: 8) {
                 Image(systemName: "list.bullet").accessibilityHidden(true)
@@ -2495,6 +2495,8 @@ private struct QueueEditor: View {
     @EnvironmentObject private var playback: Playback
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -2508,7 +2510,7 @@ private struct QueueEditor: View {
                             currentRow(current)
                         }
                         Text("queue.upcoming")
-                            .font(.headline)
+                            .font(.system(.headline, design: .serif, weight: .semibold))
                             .accessibilityAddTraits(.isHeader)
                             .padding(.top, 8)
                         if pending.isEmpty {
@@ -2538,18 +2540,21 @@ private struct QueueEditor: View {
                 }
             }
         }
+        .environment(\.editorialAppearance, true)
     }
 
     private func currentRow(_ track: URL) -> some View {
         HStack(spacing: 14) {
             if !typeSize.isAccessibilitySize {
-                PlayerCover(track: track).id(track).frame(width: 52, height: 52)
+                PlayerCover(track: track).id(track)
+                    .environment(\.editorialPlayerArtwork, true)
+                    .frame(width: 52, height: 52)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("queue.current").font(.subheadline).foregroundStyle(.secondary)
-                Text(verbatim: track.deletingPathExtension().lastPathComponent)
-                    .font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .truncationMode(.middle)
+                Text("queue.current")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(scheme == .dark ? EditorialHomeColors.gold : EditorialHomeColors.lightFloatingTabInk)
+                trackLabel(track, current: true)
             }
             Spacer(minLength: 0)
         }
@@ -2557,21 +2562,40 @@ private struct QueueEditor: View {
         .surface()
     }
 
+    // Reuse only cached display metadata. Keep the local filename visible when
+    // two different recordings share a title, without changing queue identity.
+    private func trackLabel(_ track: URL, current: Bool) -> some View {
+        let title = playback.libraryTags(for: track).displayTitle(for: track)
+        let original = track.lastPathComponent
+        let detail: String
+        if title == track.deletingPathExtension().lastPathComponent {
+            detail = current ? "" : track.pathExtension.uppercased()
+        } else {
+            detail = title == original ? "" : original
+        }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: title)
+                .font(current ? Font.system(.title3, design: .serif, weight: .semibold) : Font.body.weight(.medium))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .truncationMode(.middle)
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(.caption)
+                    .foregroundStyle(Color.primary.opacity(contrast == .increased ? 1 : 0.80))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+
     private func row(_ track: URL, first: Bool, last: Bool, stackControls: Bool) -> some View {
         let layout = stackControls
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: track.deletingPathExtension().lastPathComponent)
-                    .font(.body.weight(.medium))
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .truncationMode(.middle)
-                Text(verbatim: track.pathExtension.uppercased())
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            trackLabel(track, current: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             HStack(spacing: 6) {
                 control("arrow.up", "queue.moveUp", track: track, disabled: first) {
                     playback.moveUpcoming(track, direction: -1)

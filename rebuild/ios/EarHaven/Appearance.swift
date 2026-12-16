@@ -88,7 +88,7 @@ private struct EditorialAppearanceKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var editorialAppearance: Bool {
         get { self[EditorialAppearanceKey.self] }
         set { self[EditorialAppearanceKey.self] = newValue }
