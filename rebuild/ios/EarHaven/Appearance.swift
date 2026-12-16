@@ -369,6 +369,9 @@ struct AppearanceSheet: View {
             if glass.reduced {
                 Text("settings.accessibility").font(.footnote).foregroundColor(.secondary)
             }
+            if dynamicTypeSize < .xxLarge && !glass.reduced && contrast != .increased {
+                GlassFinishSample(style: style, accent: palette.accent(in: .dark))
+            }
             Group {
                 amount("settings.frost", value: glass.$frost)
                 amount("settings.edge", value: glass.$edge)
@@ -398,6 +401,42 @@ struct AppearanceSheet: View {
                 .accessibilityLabel(Text(title))
                 .accessibilityValue(percentage)
         }
+    }
+}
+
+/// Decorative live specimen. It uses Surface's real material and rim and never
+/// reads the person's library or adds a control to the settings sheet.
+private struct GlassFinishSample: View {
+    let style: ThemeStyle
+    let accent: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width
+            let h = geometry.size.height
+            ZStack {
+                EditorialHomeColors.ink
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: h * 0.82))
+                    path.addCurve(to: CGPoint(x: w * 0.48, y: h * 0.42),
+                                  control1: CGPoint(x: w * 0.20, y: h * 0.97),
+                                  control2: CGPoint(x: w * 0.23, y: h * 0.08))
+                    path.addCurve(to: CGPoint(x: w, y: h * 0.16),
+                                  control1: CGPoint(x: w * 0.67, y: h * 0.73),
+                                  control2: CGPoint(x: w * 0.79, y: h * 0.52))
+                    path.addLine(to: CGPoint(x: w, y: h))
+                    path.addLine(to: CGPoint(x: 0, y: h))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [accent.opacity(0.42), accent, accent.opacity(0.62)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                Color.clear.frame(height: 10).surface().frame(width: w * 0.68)
+            }
+        }
+        .frame(height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: min(style.radius, 16), style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
