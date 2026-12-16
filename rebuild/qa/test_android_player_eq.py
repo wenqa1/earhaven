@@ -1,7 +1,9 @@
 """Offline checks for the EQ evidence reader. Not a device playback test."""
 from pathlib import Path
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from check import ANDROID, ROOT, android_strings, parity
@@ -47,6 +49,56 @@ class PlayerEqualizerTests(unittest.TestCase):
         self.assertEqual(eq.music(sh), (7, 0, 15))
         with self.assertRaises(RuntimeError):
             eq.music(lambda *args: sh(*args) * 2)
+
+    def test_fixture_disk_wait_for_previous_percent_to_be_replaced(self):
+        def escaped(value):
+            return f'<map><int name="app-volume" value="{value}"/></map>'.encode()
+
+        reads = iter((None, escaped(100), escaped(99)))
+
+        def sh(*args):
+            self.assertEqual(args, ("run-as", eq.APP, "cat", "shared_prefs/listening.xml"))
+            value = next(reads)
+            if value is None:
+                raise subprocess.CalledProcessError(1, args, output=b"No such file or directory")
+            return value
+
+        with patch.object(eq.time, "sleep") as sleep:
+            self.assertEqual(eq.await_app_percent(sh, 99, previous=100), (99, "saved", 3))
+            self.assertEqual(sleep.call_count, 2)
+
+    def test_fixture_disk_wait_is_bounded_and_rejects_wrong_step(self):
+        def stale(*_):
+            return b'<map><int name="app-volume" value="99"/></map>'
+
+        with patch.object(eq.time, "sleep") as sleep:
+            self.assertEqual(eq.await_app_percent(stale, 98, previous=99), (99, "saved", 12))
+            self.assertEqual(sleep.call_count, 11)
+            sleep.reset_mock()
+
+            def wrong(*_):
+                return b'<map><int name="app-volume" value="97"/></map>'
+
+            self.assertEqual(eq.await_app_percent(wrong, 98, previous=99), (97, "saved", 1))
+            sleep.assert_not_called()
+
+    def test_read_error_is_terminal_and_does_not_return_raw_content(self):
+        def failure(*args):
+            raise subprocess.CalledProcessError(1, args, output=b"private fixture data, not evidence")
+
+        with patch.object(eq.time, "sleep") as sleep:
+            self.assertEqual(eq.await_app_percent(failure, 99, previous=100), (None, "read-error", 1))
+            sleep.assert_not_called()
+
+    def test_only_unset_default_may_read_as_100_without_a_saved_preference(self):
+        def absent(*_):
+            return b'<map><string name="arbitrary">not-evidence</string></map>'
+
+        with patch.object(eq.time, "sleep"):
+            self.assertEqual(eq.await_app_percent(absent, 100), (100, "default", 1))
+            self.assertEqual(eq.await_app_percent(absent, 99), (None, "invalid-or-unset", 12))
+            for raw in (b'<invalid/>', b'<map><int name="app-volume" value="101"/></map>'):
+                self.assertEqual(eq.await_app_percent(lambda *_: raw, 100), (None, "invalid-or-unset", 12))
 
     def test_draft_commit_and_supported_state_are_distinct(self):
         current, draft = eq.ORIGINAL, eq.PRESETS["asmr"]

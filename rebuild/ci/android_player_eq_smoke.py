@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import time
+from xml.etree import ElementTree as ET
 
 from android_app_volume_smoke import APP, HIGHER, LOWER, _parse_app_percent, _parse_stream, _volume_controls
 from android_player_layout_smoke import audio_clock
@@ -32,6 +33,39 @@ def music(sh):
         return _parse_stream(sh("cmd", "media_session", "volume", "--stream", "3", "--get"))
     except (RuntimeError, subprocess.CalledProcessError):
         return _parse_stream(sh("media", "volume", "--stream", "3", "--get"))
+
+
+def _app_percent(sh, *, allow_default):
+    try:
+        # Read only one integer from this disposable fixture's preferences; don't export the XML.
+        raw = sh("run-as", APP, "cat", "shared_prefs/listening.xml")
+    except subprocess.CalledProcessError as exc:
+        if b"No such file" in (exc.output or b""):
+            return (100, "default") if allow_default else (None, "missing")
+        return None, "read-error"
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "read-error"
+    try:
+        return _parse_app_percent(raw), "saved"
+    except (RuntimeError, ET.ParseError):
+        if allow_default:
+            try:
+                return _parse_app_percent(raw, allow_default=True), "default"
+            except (RuntimeError, ET.ParseError):
+                pass
+        return None, "invalid-or-unset"
+
+
+def await_app_percent(sh, expected, previous=None):
+    # SharedPreferences.apply updates memory synchronously but writes to disk later.
+    # Allow the previous value (or an unreadable snapshot) to settle, not a wrong new step.
+    for attempt in range(1, 13):
+        saved, state = _app_percent(sh, allow_default=100 in (expected, previous))
+        if saved == expected or state == "read-error" or (saved is not None and saved != previous):
+            break
+        if attempt < 12:
+            time.sleep(.2)
+    return saved, state, attempt
 
 
 def prepare(serial, apk, sh):
@@ -119,9 +153,11 @@ def prove(title, upcoming, out, baseline, wav_hashes, *, sh, layout, wait, click
         nodes, _ = shot(name, lambda n: reading(n, current, draft, find, checked) in allowed)
         status = reading(nodes, current, draft, find, checked)
         record(name, selected=current, draft=draft, status=status)
+        if name in PRESETS:
+            print(f"Native player EQ {name}: {status}", flush=True)
         return status
 
-    def volume(name, expected, button=None):
+    def volume(name, expected, button=None, previous=None):
         if button is not None:
             click(button)
 
@@ -133,12 +169,17 @@ def prove(title, upcoming, out, baseline, wav_hashes, *, sh, layout, wait, click
 
         nodes, pixels = shot(name, visible)
         slider = _volume_controls(nodes, box)[0]
-        fraction = thumb_fraction(pixels, box(slider))
-        # Only the debuggable AVD fixture's saved integer. Never inject or export preferences.
-        saved = _parse_app_percent(sh("run-as", APP, "cat", "shared_prefs/listening.xml"))
-        if saved != expected or abs(fraction - expected / 100) > .024:
-            raise RuntimeError(name + ": saved app volume and rendered slider must agree")
-        record(name, app_percent=saved, thumb=round(fraction, 4))
+        bounds = box(slider)
+        try:
+            fraction = thumb_fraction(pixels, bounds)
+        except RuntimeError:
+            fraction = None
+        saved, state, attempts = await_app_percent(sh, expected, previous)
+        if saved != expected or fraction is None or not (abs(fraction - expected / 100) <= .024):
+            rendered = "unreadable" if fraction is None else f"{fraction:.4f}"
+            raise RuntimeError(f"{name}: expected={expected}% stored={saved} storage={state} "
+                               f"reads={attempts} native_thumb={rendered} slider_bounds={bounds}")
+        record(name, app_percent=saved, storage=state, reads=attempts, thumb=round(fraction, 4))
         return fraction
 
     player("first-play", True)
@@ -171,10 +212,11 @@ def prove(title, upcoming, out, baseline, wav_hashes, *, sh, layout, wait, click
     click("Cancel")
     point = player("before-volume", True, live=point)
     click("App volume")
-    v99 = volume("volume-99", 99, LOWER)
-    v98 = volume("volume-98", 98, LOWER)
-    again = volume("volume-up", 99, HIGHER)
-    if min(v99, again) - v98 < .003 or abs(v99 - again) > .005:
+    v100 = volume("volume-default", 100)
+    v99 = volume("volume-99", 99, LOWER, previous=100)
+    v98 = volume("volume-98", 98, LOWER, previous=99)
+    again = volume("volume-up", 99, HIGHER, previous=98)
+    if min(v100 - v99, v99 - v98, again - v98) < .003 or abs(v99 - again) > .005:
         raise RuntimeError("Live slider did not follow the exact reversible one-point steps")
     click("Done")
     point = player("after-volume", True, live=point)
