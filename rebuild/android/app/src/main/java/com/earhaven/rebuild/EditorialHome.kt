@@ -63,13 +63,22 @@ internal fun EditorialHome(
         val stacked = maxWidth < 400.dp || scale > 1.16f
         val gutter = if (maxWidth < 380.dp) 20.dp else 26.dp
         val inset = Modifier.fillMaxWidth().padding(horizontal = gutter)
-        val sceneHeight = minOf(maxWidth * 1.27f, maxHeight * when {
+        val baseSceneHeight = minOf(maxWidth * 1.27f, maxHeight * when {
             checkpoint || importing != null -> .34f
             scale > 1.35f -> .40f
             feed.isNotEmpty() -> if (stacked) .39f else .44f
             stacked -> .54f
             else -> .63f
         }).coerceIn(164.dp, 670.dp)
+        // Spend surplus on the photograph and the two section breaks, never on larger buttons.
+        // Budget for a three-line lead, controls, summary, imports and regular preview rows.
+        // Long credits still wrap in the scrolling feed.
+        val air = if (featured != null && importing == null && !stacked && scale <= 1f) {
+            val reserve = 408.dp + 96.dp * rows.size.toFloat()
+            ((maxHeight - baseSceneHeight - reserve) / 6f).coerceIn(0.dp, 24.dp)
+        } else 0.dp
+        val sceneHeight = minOf(baseSceneHeight + air * 4f, maxWidth * 1.27f, 670.dp)
+            .coerceAtLeast(baseSceneHeight)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
             item("scene") {
                 HomeScene(featured, sceneHeight, gutter, canImport, pickFolder)
@@ -98,7 +107,7 @@ internal fun EditorialHome(
             }
             if (feed.isNotEmpty()) {
                 item("summary") {
-                    Row(inset.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(inset.padding(top = 20.dp + air), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(if (rows.isEmpty()) R.string.one_track else R.string.up_next),
                             Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
@@ -114,7 +123,7 @@ internal fun EditorialHome(
             }
             item("actions") {
                 // Once there is a lead track, Play is the only primary action.
-                val actions = inset.padding(top = 24.dp)
+                val actions = inset.padding(top = 24.dp + air)
                 val audio: @Composable (Modifier) -> Unit = { modifier ->
                     HomeAction(stringResource(R.string.add_file), Icons.Default.MusicNote, pick,
                         modifier, primary = featured == null && !checkpoint)
