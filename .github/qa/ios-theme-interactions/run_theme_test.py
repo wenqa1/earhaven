@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -22,9 +23,24 @@ APP_TREE = "ae335e8bdc795121dfc3d8372cad6b3e60af7951"
 SUITE = "EarHavenThemeQA"
 SOURCE = "ThemeChoiceUITests.swift"
 CASE = "ThemeChoiceUITests/testThemeChoicesAndGlassPersistence"
-TEST_HASH = "ab2a37f58edafc21be347534e60bedfea76aab6ecbf57e230b4d1637460607f7"
+TEST_HASH = "7617e47ec9e7be603558fce60531fdfb094e6b890c191718ec40e9627882a6ab"
 PROJECT_HASH = "353659a27ffd1ba4bb92707d5c48ddbcf95da8f96cc78c285baf5cb341e09949"
 SCHEME_HASH = "44e359675765583ce99f071d9250e7df886357094f704bec7ba07c17e653b572"
+CHECKPOINTS = {"home", "settings", "choice", "switch", "scroll", "control", "tap", "dismiss", "terminate"} | {
+    f"glass-{phase}-{field}"
+    for phase in ("initial", "after-grid", "after-frost", "after-edge", "after-off", "restored-off",
+                  "after-on", "before-reset", "after-reset", "restored-defaults")
+    for field in ("switch-presence", "frost-presence", "edge-presence", "switch-enabled", "switch-value",
+                  "frost-enabled", "edge-enabled", "frost-value", "edge-value")
+}
+
+
+def failed_checkpoint(failure):
+    # Xcode may repeat a diagnostic. Do not infer a stage from ambiguous or partial markers.
+    points = {point for stream in (failure.stdout, failure.stderr)
+              for point in re.findall(r"\[theme-check:([a-z-]{1,64})\]", stream or "")}
+    if len(points) == 1 and points <= CHECKPOINTS:
+        return points.pop()
 
 
 def require(ok):
@@ -133,11 +149,9 @@ def run(work, record, mark):
                    "CODE_SIGNING_ALLOWED=NO", timeout=900)
         except subprocess.CalledProcessError as failure:
             # Surface only fixed, non-sensitive checkpoints. No logs, snapshots, or attachments.
-            for point in ("home", "settings", "choice", "glass", "switch", "scroll", "control",
-                          "tap", "dismiss", "terminate"):
-                if "theme-check:" + point in failure.stdout + failure.stderr:
-                    mark(point)
-                    break
+            point = failed_checkpoint(failure)
+            if point:
+                mark(point)
             raise
         mark("verify-xcresult")
         record["xcresult"] = verify_result(bundle, udid)

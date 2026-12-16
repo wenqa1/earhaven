@@ -9,7 +9,7 @@ final class ThemeChoiceUITests: XCTestCase {
         let page = ThemePage()
         try await page.open()
         try await page.checkChoices("mist", "pine")
-        try await page.checkGlass(on: true, frost: "60%", edge: "45%")
+        try await page.checkGlass("initial", on: true, frost: "60%", edge: "45%")
 
         // Traverse a 3 × 6 grid one axis at a time. Every style and every
         // palette is actually tapped from a different state, including Pine.
@@ -28,29 +28,29 @@ final class ThemeChoiceUITests: XCTestCase {
             }
         }
         XCTAssertEqual(visited.count, 18)
-        try await page.checkGlass(on: true, frost: "60%", edge: "45%")
+        try await page.checkGlass("after-grid", on: true, frost: "60%", edge: "45%")
 
         // XCUI slider adjustment is best effort. Only the two read-back
         // percentages and enabled states are evidence, never the requests.
         try page.move(page.frost, to: 0)
-        try await page.checkGlass(on: true, frost: "0%", edge: "45%")
+        try await page.checkGlass("after-frost", on: true, frost: "0%", edge: "45%")
         try page.move(page.edge, to: 1)
-        try await page.checkGlass(on: true, frost: "0%", edge: "100%")
+        try await page.checkGlass("after-edge", on: true, frost: "0%", edge: "100%")
         try page.toggle()
-        try await page.checkGlass(on: false, frost: "0%", edge: "100%")
+        try await page.checkGlass("after-off", on: false, frost: "0%", edge: "100%")
 
         try await page.relaunch()
         try await page.checkChoices("minimal", "coral")
-        try await page.checkGlass(on: false, frost: "0%", edge: "100%")
+        try await page.checkGlass("restored-off", on: false, frost: "0%", edge: "100%")
         try page.toggle()
-        try await page.checkGlass(on: true, frost: "0%", edge: "100%")
+        try await page.checkGlass("after-on", on: true, frost: "0%", edge: "100%")
         try page.toggle()
-        try await page.checkGlass(on: false, frost: "0%", edge: "100%")
+        try await page.checkGlass("before-reset", on: false, frost: "0%", edge: "100%")
         try page.reset()
-        try await page.checkGlass(on: true, frost: "60%", edge: "45%")
+        try await page.checkGlass("after-reset", on: true, frost: "60%", edge: "45%")
         try await page.relaunch()
         try await page.checkChoices("minimal", "coral")
-        try await page.checkGlass(on: true, frost: "60%", edge: "45%")
+        try await page.checkGlass("restored-defaults", on: true, frost: "60%", edge: "45%")
     }
 }
 
@@ -113,12 +113,24 @@ private struct ThemePage {
         }
     }
 
-    func checkGlass(on: Bool, frost expectedFrost: String, edge expectedEdge: String) async throws {
-        try await confirm("glass") {
-            glass.exists && frost.exists && edge.exists && glass.isEnabled &&
-            (glass.value as? String) == (on ? "1" : "0") &&
-            frost.isEnabled == on && edge.isEnabled == on &&
-            (frost.value as? String) == expectedFrost && (edge.value as? String) == expectedEdge
+    func checkGlass(_ phase: String, on: Bool, frost expectedFrost: String, edge expectedEdge: String) async throws {
+        // Keep the original short-circuit order and one shared deadline. Report
+        // only the first unmet predicate in the final poll, never UI content.
+        var unmet = ""
+        func check(_ ok: Bool, _ name: String) -> Bool {
+            if !ok { unmet = name }
+            return ok
+        }
+        try await confirm("glass-\(phase)-\(unmet)") {
+            check(glass.exists, "switch-presence") &&
+            check(frost.exists, "frost-presence") &&
+            check(edge.exists, "edge-presence") &&
+            check(glass.isEnabled, "switch-enabled") &&
+            check((glass.value as? String) == (on ? "1" : "0"), "switch-value") &&
+            check(frost.isEnabled == on, "frost-enabled") &&
+            check(edge.isEnabled == on, "edge-enabled") &&
+            check((frost.value as? String) == expectedFrost, "frost-value") &&
+            check((edge.value as? String) == expectedEdge, "edge-value")
         }
     }
 
@@ -151,19 +163,20 @@ private struct ThemePage {
         try tap(reset)
     }
 
-    private func confirm(_ point: String, seconds: Int = 8, _ check: () throws -> Bool) async throws {
+    private func confirm(_ point: @autoclosure () -> String, seconds: Int = 8,
+                         _ check: () throws -> Bool) async throws {
         let clock = ContinuousClock()
         let end = clock.now.advanced(by: .seconds(seconds))
         repeat {
             if try check() { return }
             try await clock.sleep(for: .milliseconds(180))
         } while clock.now < end
-        try require(false, point)
+        try require(false, point())
     }
 
     private func require(_ ok: Bool, _ point: String) throws {
         if !ok {
-            XCTFail("theme-check:" + point)
+            XCTFail("[theme-check:" + point + "]")
             throw Failure.unconfirmed
         }
     }
