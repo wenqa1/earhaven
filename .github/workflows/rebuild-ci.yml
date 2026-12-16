@@ -122,6 +122,7 @@ jobs:
           EARHAVEN_ANDROID_EDITORIAL_PREVIEW: ${{ contains(github.event.head_commit.message, '[android-editorial-preview]') }}
           EARHAVEN_ANDROID_MOONLIT_QUEUE: ${{ contains(github.event.head_commit.message, '[android-moonlit-queue]') }}
           EARHAVEN_ANDROID_HOME_LARGE: ${{ contains(github.event.head_commit.message, '[android-home-large]') }}
+          EARHAVEN_ANDROID_MINI_PLAYER: ${{ contains(github.event.head_commit.message, '[android-mini-player]') }}
           EARHAVEN_ANDROID_PLAYER_LARGE: ${{ contains(github.event.head_commit.message, '[android-player-large]') }}
           EARHAVEN_ANDROID_EDITORIAL_WATCH: ${{ contains(github.event.head_commit.message, '[android-editorial-watch]') }}
           EARHAVEN_ANDROID_ADAPTIVE_REQUESTED: ${{ contains(github.event.head_commit.message, '[android-adaptive]') }}
@@ -132,6 +133,10 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_MINI_PLAYER" == true ]]; then
+            markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
+            [[ "$markers" == $'[android-editorial-preview]\n[android-mini-player]' ]] || { echo 'Use [android-mini-player] with [android-editorial-preview] only.'; exit 1; }
+          fi
           if [[ "$EARHAVEN_ANDROID_RECENTS_PRIVACY_PROOF" == true ]]; then
             markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
             [[ "$markers" == '[android-recents-privacy]' ]] || { echo 'Use [android-recents-privacy] alone.'; exit 1; }
@@ -254,6 +259,10 @@ jobs:
             python3 -B rebuild/ci/android_backup_preview_smoke.py "$out/backup-preview" "$apk_sha"
             (cd "$out/backup-preview" && sha256sum --strict --check proof.sha256)
           fi
+          if [[ "$EARHAVEN_ANDROID_MINI_PLAYER" == true ]]; then
+            for file in paused.png observations.json; do test -s "$out/mini-player/$file"; done
+            (cd "$out/mini-player" && sha256sum --strict --check screenshots.sha256)
+          fi
           if [[ "$EARHAVEN_ANDROID_PLAYER_LARGE" == true ]]; then
             for file in heading.png observations.json; do test -s "$out/large-player/$file"; done
             (cd "$out/large-player" && sha256sum --strict --check screenshots.sha256)
@@ -361,6 +370,17 @@ jobs:
             ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/dark.png
             ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/observations.json
             ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/screenshots.sha256
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save the isolated Android 360dp mini-player at font scale 2
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-mini-player]') && steps.adaptive_evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-mini-player-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-adaptive-evidence/mini-player/paused.png
+            ${{ runner.temp }}/eh-adaptive-evidence/mini-player/observations.json
+            ${{ runner.temp }}/eh-adaptive-evidence/mini-player/screenshots.sha256
           if-no-files-found: error
           retention-days: 2
       - name: Save the isolated Android 360dp player at font scale 2

@@ -172,16 +172,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                         NavigationSurface {
                             Column {
                                 if (selected != null && section != Section.Listen) {
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable { section = Section.Listen }
-                                            .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
-                                        Text(model.displayTitle(selected), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        IconButton(onClick = toggle) { PlaybackIcon(state) }
-                                    }
+                                    MiniPlayerShortcut(
+                                        title = model.displayTitle(selected), state = state,
+                                        open = { section = Section.Listen }, toggle = toggle,
+                                    )
                                     HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
                                 }
                                 Row(Modifier.fillMaxWidth().selectableGroup().padding(6.dp)) {
@@ -495,6 +489,37 @@ private fun ListeningSnackbar(data: SnackbarData) {
         actionContentColor = action,
         dismissActionContentColor = foreground,
     )
+}
+
+@Composable
+private fun MiniPlayerShortcut(title: String, state: AudioState, open: () -> Unit, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val openLabel = stringResource(R.string.library_open_player)
+    val largeText = LocalDensity.current.fontScale >= 1.5f
+    Row(
+        Modifier.fillMaxWidth().padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The shortcut and the transport are separate buttons, not nested click targets.
+        Row(
+            Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = openLabel, onClick = open)
+                .semantics { contentDescription = title }
+                .heightIn(min = 48.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!largeText) {
+                Icon(Icons.Default.GraphicEq, null, Modifier.size(22.dp), tint = colors.primary)
+            }
+            Text(
+                title, Modifier.weight(1f).clearAndSetSemantics { },
+                color = colors.onSurface, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Default.NorthEast, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        }
+        VerticalDivider(Modifier.height(24.dp), color = colors.onSurfaceVariant.copy(alpha = .22f))
+        IconButton(onClick = toggle, modifier = Modifier.size(48.dp)) { PlaybackIcon(state) }
+    }
 }
 
 @Composable

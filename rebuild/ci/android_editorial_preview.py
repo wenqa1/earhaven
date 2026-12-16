@@ -165,6 +165,13 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
     wait(lambda n: tabs(n, "Library") and not find(n, "Pause") and not find(n, "Minimize to library"),
          "Player did not return to the paused library route")
 
+    if os.environ.get("EARHAVEN_ANDROID_MINI_PLAYER") == "true":
+        from android_mini_player_smoke import prove
+        prove(out, first_title, next(t for t in TITLES if t != first_title), paused,
+              adb=adb, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
+              find=find, box=box, stage=stage, parked=parked, resumed_package=resumed_package,
+              appearance_frame=appearance_frame)
+
     stage("verify-original-fixtures")
     if any(sh("sha256sum", shlex.quote(p)).decode().split()[0] != h for p, h in hashes.items()):
         raise RuntimeError("Original synthetic WAV bytes changed")
