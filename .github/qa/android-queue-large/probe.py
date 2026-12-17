@@ -67,39 +67,72 @@ def single(nodes, name):
     return box(found[0]) if len(found) == 1 else None
 
 
+def split_role_shape(owner, icon, minimum):
+    """Compose can export the icon and a role-only Button as siblings."""
+    if owner.get("class") != "android.view.View" or owner.get("text") or owner.get("content-desc"):
+        return "role-owner"
+    roles = [child for child in owner if child.get("class") == "android.widget.Button"]
+    if len(owner) != 2 or len(roles) != 1 or icon not in owner:
+        return "role-children"
+    role = roles[0]
+    if (icon is role or any(child.get("package") != APP or len(child) or child.get("text")
+                            or child.get("clickable") != "false" for child in (icon, role))
+            or icon.get("class") not in ("android.view.View", "android.widget.ImageView")
+            or role.get("content-desc") or role.get("resource-id")):
+        return "role-children"
+    bounds, label, witness = box(owner), box(icon), box(role)
+    if not bounds or not label or not witness:
+        return "role-bounds"
+    # Pinned AVD densities (160/240): 48dp owner, 40dp Material3 face,
+    # and 24dp icon. A virtual role may reuse the owner's full rectangle.
+    l, t, r, b = bounds
+    if (r - l, b - t) != (minimum, minimum):
+        return "role-bounds"
+
+    def centered(dp):
+        inset = (minimum - minimum * dp // 48) // 2
+        return l + inset, t + inset, r - inset, b - inset
+
+    if label != centered(24) or witness not in (bounds, centered(40)):
+        return "role-bounds"
+    return None
+
+
 def target(nodes, name, *, enabled=True, minimum=MIN_TOUCH, reject=lambda _code: None):
-    """Exact Compose button node/hit bounds, not a sibling label or guessed pixel."""
-    found = hits(nodes, name)
-    if len(found) != 1:
-        named = any(n.get("package") == APP and name in (n.get("text"), n.get("content-desc")) for n in nodes)
-        reject("label-repeat" if found else "label-no-box" if named else "label-missing")
+    """Return only the labelled action owner's hit box, never a role-only node."""
+    found = [n for n in nodes if n.get("package") == APP and name in (n.get("text"), n.get("content-desc"))]
+    if len(found) != 1 or not box(found[0]):
+        reject("label-repeat" if len(found) > 1 else "label-no-box" if found else "label-missing")
+        return None
+    icon = found[0]
+    if (icon.get("content-desc") != name or icon.get("text")
+            or icon.get("class") not in ("android.view.View", "android.widget.ImageView", "android.widget.Button")):
+        reject("label-kind")
         return None
     parents = {child: p for p in nodes for child in p}
-    node = found[0]
-    split_role = False
-    while node is not None and node.get("package") == APP:
-        if node.get("class") == "android.widget.Button":
-            r = box(node)
-            if node.get("enabled") != str(enabled).lower():
-                reject("enabled")
-            elif not r:
-                reject("no-box")
-            elif min(r[2] - r[0], r[3] - r[1]) < minimum:
-                reject("small")
-            elif enabled and node.get("clickable") != "true":
-                reject("not-clickable")
-            else:
-                return r
-            return None
-        # Observe a possible Compose virtual Button sibling. This is diagnostic
-        # only: still reject it, never take its bounds or claim a hit.
-        if (node in (found[0], parents.get(found[0])) and
-                (node.get("clickable") == "true" or node.get("enabled") == "false") and any(
-                    c is not found[0] and c.get("package") == APP and c.get("class") == "android.widget.Button"
-                    for c in node)):
-            split_role = True
-        node = parents.get(node)
-    reject("role-split" if split_role else "role")
+    owner = parents.get(icon)
+    for node in (icon, owner):
+        if node is None or node.get("package") != APP:
+            break
+        if node.get("class") != "android.widget.Button":
+            if node is icon or not any(c.get("class") == "android.widget.Button" for c in node):
+                continue
+            if failure := split_role_shape(node, icon, minimum):
+                reject(failure)
+                return None
+        r = box(node)
+        if node.get("enabled") != str(enabled).lower():
+            reject("enabled")
+        elif not r:
+            reject("no-box")
+        elif min(r[2] - r[0], r[3] - r[1]) < minimum:
+            reject("small")
+        elif enabled and node.get("clickable") != "true":
+            reject("not-clickable")
+        else:
+            return r
+        return None
+    reject("role")
     return None
 
 
