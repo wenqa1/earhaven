@@ -1,11 +1,12 @@
 package com.earhaven.rebuild
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -21,10 +22,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -33,13 +40,27 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference, theme: MoonlitCovePreference) {
     var open by remember { mutableStateOf(false) }
+    // Share one 384 × 256 still among the entry, cards and enlarged examples.
+    // No user artwork, media session or network access is involved.
+    val resources = LocalContext.current.resources
+    val artwork by produceState<ImageBitmap?>(null, resources) {
+        value = withContext(Dispatchers.Default) {
+            val options = BitmapFactory.Options().apply { inSampleSize = 4; inScaled = false }
+            BitmapFactory.decodeResource(resources, R.drawable.editorial_dusk, options)?.asImageBitmap()
+        }
+    }
     val title = stringResource(R.string.extension_gallery_title)
     val applied = layout.selection.saved
     val colors = MaterialTheme.colorScheme
@@ -52,7 +73,10 @@ internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference, theme: Moo
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GalleryLayoutSketch(applied, video = false, modifier = Modifier.size(width = 48.dp, height = 58.dp))
+            val decorative = LocalDensity.current.fontScale <= 1.35f
+            if (decorative) {
+                GalleryLayoutSketch(applied, artwork, video = false, modifier = Modifier.size(48.dp, 58.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(galleryTitle(applied)), style = MaterialTheme.typography.labelLarge,
@@ -60,17 +84,19 @@ internal fun BuiltInExtensionsSetting(layout: PlayerLayoutPreference, theme: Moo
                 Text(stringResource(R.string.extension_gallery_entry_hint),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                modifier = Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            if (decorative) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                    modifier = Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            }
         }
         HorizontalDivider(color = colors.onSurface.copy(alpha = .16f))
     }
-    if (open) BuiltInExtensionGallery(layout, theme, close = { open = false })
+    if (open) BuiltInExtensionGallery(layout, theme, artwork, close = { open = false })
 }
 
 @Composable
 private fun BuiltInExtensionGallery(
-    layout: PlayerLayoutPreference, theme: MoonlitCovePreference, close: () -> Unit,
+    layout: PlayerLayoutPreference, theme: MoonlitCovePreference, artwork: ImageBitmap?, close: () -> Unit,
 ) {
     // Previews live only in this dialog. They neither set nor reuse the real player's draft.
     var draft by remember { mutableStateOf<BuiltInLayoutDraft?>(null) }
@@ -108,8 +134,7 @@ private fun BuiltInExtensionGallery(
                         Text(
                             galleryTitle, Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleLarge,
-                            fontFamily = if (browsing) FontFamily.Serif else null,
-                            fontWeight = if (browsing) FontWeight.SemiBold else null,
+                            fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
                         )
                         IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, stringResource(R.string.extension_gallery_close))
@@ -140,12 +165,12 @@ private fun BuiltInExtensionGallery(
                             Text(stringResource(R.string.player_layout_title), Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium)
                             for (preset in PlayerLayoutPreset.entries) {
-                                BuiltInLayoutCard(preset, applied = preset == applied) {
+                                BuiltInLayoutCard(preset, artwork, applied = preset == applied) {
                                     draft = BuiltInLayoutDraft.preview(preset, applied)
                                 }
                             }
                             if (applied != PlayerLayoutPreset.Default) {
-                                OutlinedButton(
+                                HomeGlassAction(
                                     onClick = { draft = BuiltInLayoutDraft.restore(applied) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) { Text(stringResource(R.string.extension_gallery_restore)) }
@@ -158,6 +183,7 @@ private fun BuiltInExtensionGallery(
                         key(pending) {
                             BuiltInLayoutPreview(
                                 draft = pending,
+                                artwork = artwork,
                                 applied = applied,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 cancel = { draft = null },
@@ -180,20 +206,27 @@ private fun BuiltInExtensionGallery(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BuiltInLayoutCard(preset: PlayerLayoutPreset, applied: Boolean, preview: () -> Unit) {
+private fun BuiltInLayoutCard(
+    preset: PlayerLayoutPreset, artwork: ImageBitmap?, applied: Boolean, preview: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalHomeGlass.current
-    // Keep text on a solid reading surface. Only a shallow tint and the rim
-    // respond to the glass controls; no translucent layers over the text.
-    val tint = if (!glass.translucent) 0f else {
-        val frost = glass.finish.opacity.coerceIn(0f, 1f)
-        if (applied) .17f - .08f * frost else .083f - .05f * frost
+    // Opaque under the text, even at minimum frost. The selected wash follows
+    // the user's palette, not the artwork; solid and high-contrast modes have no wash.
+    val frost = glass.finish.opacity.coerceIn(0f, 1f)
+    val base = when {
+        !glass.translucent -> colors.surface
+        applied -> lerp(colors.surface, colors.background, .76f)
+        else -> lerp(colors.surface, colors.primary, .083f - .05f * frost)
     }
-    val base = lerp(colors.surface, colors.primary, tint)
+    val finish = if (applied && glass.translucent) {
+        val glow = lerp(base, colors.primary, .18f - .09f * frost)
+        Modifier.background(Brush.linearGradient(listOf(base, glow)))
+    } else Modifier
     val rimColor = if (applied) colors.primary else colors.outline
     val rim = if (glass.translucent) {
         val edge = glass.finish.edge.coerceIn(0f, 1f)
-        val strength = if (applied) .43f else .24f
+        val strength = if (applied) .60f else .24f
         BorderStroke(1.dp, Brush.linearGradient(listOf(
             lerp(base, rimColor, strength + edge * .28f),
             lerp(base, rimColor, strength),
@@ -208,15 +241,16 @@ private fun BuiltInLayoutCard(preset: PlayerLayoutPreset, applied: Boolean, prev
         colors = CardDefaults.outlinedCardColors(containerColor = base, contentColor = colors.onSurface),
         border = rim,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().then(finish).padding(horizontal = 12.dp, vertical = 10.dp)) {
             val showSketch = maxWidth >= 258.dp && LocalDensity.current.fontScale <= 1.35f
+            val sketch = if (maxWidth >= 340.dp) Modifier.size(64.dp, 82.dp) else Modifier.size(48.dp, 60.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (showSketch) {
-                    GalleryLayoutSketch(preset, video = false, modifier = Modifier.size(width = 48.dp, height = 60.dp))
+                    GalleryLayoutSketch(preset, artwork, video = false, modifier = sketch)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(galleryTitle(preset)),
@@ -230,7 +264,7 @@ private fun BuiltInLayoutCard(preset: PlayerLayoutPreset, applied: Boolean, prev
                     ) {
                         Text(stringResource(R.string.extension_gallery_built_in),
                             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        LayoutAppliedLabel(applied, base)
+                        LayoutAppliedLabel(applied)
                         Text(stringResource(R.string.player_layout_preview),
                             style = MaterialTheme.typography.labelMedium, color = colors.primary)
                     }
@@ -245,30 +279,30 @@ private fun BuiltInLayoutCard(preset: PlayerLayoutPreset, applied: Boolean, prev
 }
 
 @Composable
-private fun LayoutAppliedLabel(applied: Boolean, base: Color) {
+private fun LayoutAppliedLabel(applied: Boolean) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = if (applied) Modifier.clip(CircleShape)
-            .background(lerp(base, colors.primary, .17f)).padding(horizontal = 7.dp, vertical = 2.dp)
+        modifier = if (applied) Modifier.background(colors.primary, RoundedCornerShape(9.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
         else Modifier.padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (applied && LocalDensity.current.fontScale <= 1.35f) {
-            Icon(Icons.Default.Check, null, modifier = Modifier.size(13.dp), tint = colors.onSurface)
+            Icon(Icons.Default.Check, null, modifier = Modifier.size(13.dp), tint = colors.onPrimary)
         }
         Text(
             stringResource(if (applied) R.string.extension_gallery_applied else R.string.extension_gallery_not_applied),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (applied) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (applied) colors.onSurface else colors.onSurfaceVariant,
+            color = if (applied) colors.onPrimary else colors.onSurfaceVariant,
         )
     }
 }
 
 @Composable
 private fun BuiltInLayoutPreview(
-    draft: BuiltInLayoutDraft, applied: PlayerLayoutPreset, modifier: Modifier = Modifier,
+    draft: BuiltInLayoutDraft, artwork: ImageBitmap?, applied: PlayerLayoutPreset, modifier: Modifier = Modifier,
     cancel: () -> Unit, disable: () -> Unit, confirm: () -> Unit,
 ) {
     var video by remember { mutableStateOf(false) }
@@ -301,7 +335,7 @@ private fun BuiltInLayoutPreview(
                 }
             }
         }
-        GalleryLayoutSketch(draft.preset, video)
+        GalleryLayoutSketch(draft.preset, artwork, video)
         when {
             !current -> Text(stringResource(R.string.extension_gallery_preview_stale),
                 color = MaterialTheme.colorScheme.error)
@@ -318,7 +352,7 @@ private fun BuiltInLayoutPreview(
             else -> {
                 Text(stringResource(R.string.extension_gallery_applied), style = MaterialTheme.typography.labelLarge)
                 if (applied != PlayerLayoutPreset.Default) {
-                    OutlinedButton(onClick = disable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    HomeGlassAction(onClick = disable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.extension_gallery_disable))
                     }
                 }
@@ -339,68 +373,109 @@ private fun gallerySummary(preset: PlayerLayoutPreset): Int = when (preset) {
     PlayerLayoutPreset.LyricsFirst -> R.string.player_layout_lyrics_hint
 }
 
+/** A noninteractive miniature: keep transport, playhead and picture in the real player's order. */
 @Composable
 private fun GalleryLayoutSketch(
-    preset: PlayerLayoutPreset, video: Boolean, modifier: Modifier = Modifier.fillMaxWidth().height(164.dp),
+    preset: PlayerLayoutPreset, artwork: ImageBitmap?, video: Boolean,
+    modifier: Modifier = Modifier.fillMaxWidth().height(164.dp),
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val shell = scheme.surfaceVariant
-    val ink = scheme.onSurfaceVariant
-    val accent = scheme.primary
-    val glow = scheme.primaryContainer
-    // Decorative, intentionally not a live player: no artwork lookup, media view or gestures.
-    Canvas(modifier) {
+    Canvas(modifier.clip(MaterialTheme.shapes.medium)) {
         val w = size.width
         val h = size.height
-        fun slab(x: Float, y: Float, width: Float, height: Float, opacity: Float) {
-            drawRoundRect(ink.copy(alpha = opacity), Offset(w * x, h * y), Size(w * width, h * height),
-                CornerRadius(h * .025f))
-        }
-        fun specimen(x: Float, y: Float, width: Float, height: Float) {
-            val available = w * width
-            val frameHeight = h * height
-            val frameWidth = if (video) minOf(available, frameHeight * (16f / 9f)) else available
-            val left = w * x + (available - frameWidth) / 2f
-            drawRoundRect(Brush.linearGradient(listOf(accent, glow),
-                start = Offset(left, h * y), end = Offset(left + frameWidth, h * (y + height))),
-                Offset(left, h * y), Size(frameWidth, frameHeight), CornerRadius(h * .04f))
-            drawCircle(glow, minOf(frameWidth, frameHeight) * .14f,
-                Offset(left + frameWidth * .67f, h * (y + height * .37f)))
-        }
-        fun controls(y: Float) {
-            slab(.12f, y, .76f, .022f, .6f)
-            for (index in 0..2) drawCircle(
-                if (index == 1) accent else ink.copy(alpha = .62f),
-                h * (if (index == 1) .057f else .04f),
-                Offset(w * (.36f + index * .14f), h * (y + .11f)),
-            )
-        }
-        drawRoundRect(shell, cornerRadius = CornerRadius(h * .09f))
-        when (preset) {
-            PlayerLayoutPreset.Immersive -> {
-                specimen(.08f, .08f, .84f, .54f)
-                slab(.12f, .67f, .40f, .035f, .72f)
-                controls(.76f)
+        if (size.minDimension <= 0f) return@Canvas
+        val unit = minOf(w, h)
+        val mist = PlayerMuted.copy(alpha = .56f)
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF223448), PlayerInk)))
+
+        fun cover(left: Float, top: Float, width: Float, height: Float) {
+            val art = artwork ?: return
+            // Use the same off-centre focal point as PlayerArtwork. Crop, never stretch.
+            val scale = minOf(art.width / width, art.height / height)
+            val sw = (width * scale).roundToInt().coerceIn(1, art.width)
+            val sh = (height * scale).roundToInt().coerceIn(1, art.height)
+            val crop = IntOffset(((art.width - sw) * .725f).roundToInt(), (art.height - sh) / 2)
+            val radius = minOf(width, height) * .12f
+            val clip = Path().apply {
+                addRoundRect(RoundRect(left, top, left + width, top + height, CornerRadius(radius)))
             }
-            PlayerLayoutPreset.Compact -> {
-                if (video) {
-                    controls(.12f)
-                    specimen(.08f, .36f, .84f, .52f)
-                } else {
-                    specimen(.08f, .13f, .19f, .26f)
-                    slab(.31f, .19f, .52f, .04f, .72f)
-                    slab(.31f, .29f, .31f, .025f, .52f)
-                    controls(.53f)
-                }
+            clipPath(clip) {
+                drawImage(art, srcOffset = crop, srcSize = IntSize(sw, sh),
+                    dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                    dstSize = IntSize(width.roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1)))
             }
-            PlayerLayoutPreset.LyricsFirst -> {
-                slab(.12f, .14f, .55f, .05f, .76f)
-                slab(.12f, .24f, .70f, .036f, .65f)
-                slab(.12f, .33f, .43f, .028f, .50f)
-                if (video) specimen(.08f, .42f, .84f, .28f)
-                else specimen(.12f, .42f, .22f, .22f)
-                controls(.76f)
+        }
+        fun line(x: Float, y: Float, length: Float, thickness: Float, color: Color) {
+            drawRoundRect(color, Offset(x, y - thickness / 2), Size(length, thickness), CornerRadius(thickness / 2))
+        }
+        fun seek(x: Float, y: Float, length: Float) {
+            line(x, y, length, unit * .024f, mist)
+            line(x, y, length * .31f, unit * .024f, PlayerAmber)
+            drawCircle(PlayerIvory, unit * .025f, Offset(x + length * .31f, y))
+        }
+        fun control(x: Float, y: Float, direction: Int = 0) {
+            val r = unit * .09f
+            val isPlay = direction == 0
+            val dx = if (direction < 0) -r else r
+            if (isPlay) drawCircle(PlayerAmber, r, Offset(x, y))
+            val triangle = Path().apply {
+                moveTo(x - dx * .33f, y - r * .52f)
+                lineTo(x + dx * .52f, y)
+                lineTo(x - dx * .33f, y + r * .52f)
+                close()
             }
+            drawPath(triangle, if (isPlay) PlayerInk else PlayerIvory)
+            if (!isPlay) {
+                val end = x + dx * .57f
+                drawLine(PlayerIvory, Offset(end, y - r * .50f), Offset(end, y + r * .50f), r * .26f)
+            }
+        }
+        fun transport(x: Float, y: Float) {
+            control(x - unit * .24f, y, -1)
+            control(x, y)
+            control(x + unit * .24f, y, 1)
+        }
+        fun lyrics(y: Float) {
+            line(.12f * w, y, .52f * w, .026f * h, mist)
+            line(.12f * w, y + .087f * h, .71f * w, .048f * h, PlayerAmber)
+            line(.12f * w, y + .174f * h, .43f * w, .026f * h, mist)
+        }
+
+        if (video) {
+            val compact = preset == PlayerLayoutPreset.Compact
+            val words = preset == PlayerLayoutPreset.LyricsFirst
+            if (words) lyrics(.08f * h)
+            val top = when { compact -> .30f; words -> .33f; else -> .06f }
+            val bottom = if (compact) .94f else .72f
+            val width = minOf(w * .88f, h * (bottom - top) * 16 / 9)
+            val height = width * 9 / 16
+            cover((w - width) / 2, (h * (bottom + top) - height) / 2, width, height)
+            val y = h * if (compact) .16f else .85f
+            control(.11f * w + unit * .04f, y)
+            seek(.27f * w, y, .61f * w)
+        } else if (preset == PlayerLayoutPreset.Compact) {
+            // Wide previews use the two-column form. Both show the controls before the scrubber.
+            val wide = w >= h * 1.8f
+            val side = if (wide) h * .76f else minOf(.43f * h, .60f * w)
+            val x = if (wide) w * .53f else w * .12f
+            val length = w * .88f - x
+            cover(if (wide) (w * .52f - side) / 2 else (w - side) / 2,
+                if (wide) h * .12f else h * .068f, side, side)
+            line(x, h * if (wide) .24f else .57f, length * .73f, .04f * h, PlayerIvory)
+            if (wide) line(x, h * .34f, length * .46f, .022f * h, mist)
+            transport(x + length / 2, h * if (wide) .56f else .74f)
+            seek(x, h * if (wide) .79f else .89f, length)
+        } else {
+            if (preset == PlayerLayoutPreset.Immersive) {
+                cover(.055f * w, .05f * h, .89f * w, .5f * h)
+                line(.12f * w, .62f * h, .51f * w, .04f * h, PlayerIvory)
+            } else {
+                val side = .20f * unit
+                cover(.12f * w, .095f * h, side, side)
+                line(.12f * w + 1.25f * side, .095f * h + side / 2, .42f * w, .04f * h, PlayerIvory)
+                lyrics(.38f * h)
+            }
+            seek(.12f * w, .713f * h, .76f * w)
+            transport(.5f * w, .86f * h)
         }
     }
 }
