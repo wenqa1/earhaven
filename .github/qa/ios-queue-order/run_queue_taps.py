@@ -20,13 +20,16 @@ from ios_video_18 import git, intel, mark, phone, require
 from ios_locale_smoke import available_phones, shutdown
 from make_fixtures import tone
 
-APP_TREE = "0b33a8ed71e365cdaceddec2640ac5ad9a576d94"
-TEST_SHA = "a4a295f076c054d1c3475afd0d27fbe1231008d215b624dc244792ae9bb3baba"
+APP_TREE = "ac3f14dd46d7836aadec1a695c6487e157f7747e"
+TEST_SHA = "13da5cc39ca0c95f4984b7d9f86e72bf22812476e751ae9a4f01a681b2782128"
 CASE = "QueueOrderUITests/testMoveUpcomingFromLibrary"
 MARKER = "[ios-queue-taps-18]"
 STAGES = {"home", "library-tags", "playing", "paused", "stable-pause", "queue-tags",
           "queue-before", "queue-after", "returned", "still-paused", "next-ready",
-          "next-playing", "next-advancing", "next-paused", "next-still-paused"}
+          "next-playing", "next-advancing", "next-paused", "next-still-paused",
+          "sleep-library", "sleep-nonzero", "sleep-paused", "sleep-favorited", "sleep-favorites",
+          "sleep-original-sheet", "sleep-original-enabled", "sleep-original-armed", "sleep-old-canceled",
+          "sleep-retained-position", "sleep-favorite-sheet", "sleep-favorite-enabled", "sleep-favorite-armed"}
 FILES = ("01-encoded.m4a", "02-encoded.m4a", "03-untagged.wav")
 
 
@@ -238,7 +241,7 @@ def run(work, record):
             "queue body did not change")
     check_source()
     record.update(binarySHA256=binaries, matchedMediaSHA256=hashes, elapsedSeconds=clocks,
-                  verifiedCase=CASE, simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
+                  verifiedCase=CASE, checkedQueueEndRearmAcrossFavorites=True, simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
     return {name: frame[0].read_bytes() for name, frame in zip(("before.png", "after.png"), frames)}
 
 
