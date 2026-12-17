@@ -1,9 +1,9 @@
-name: EarHaven iOS 16.0 simulator environment
+name: EarHaven iOS 16.0 simulator verification
 on:
   push:
     branches: ['6.3achonggou']
     paths:
-      - '.github/qa/ios16-runtime/probe.py'
+      - '.github/qa/ios16-runtime/**'
       - '.github/workflows/rebuild-ios16-runtime-preflight.yml'
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
   ios16-runtime:
     if: contains(github.event.head_commit.message, '[ios-16-runtime-only]') && github.run_attempt == 1
     runs-on: macos-15
-    timeout-minutes: 28
+    timeout-minutes: 48
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.1.app/Contents/Developer
     steps:
@@ -31,3 +31,47 @@ jobs:
           path: ${{ runner.temp }}/eh-ios16-runtime-result.json
           if-no-files-found: warn
           retention-days: 1
+
+  ios16-release-smoke:
+    if: >-
+      github.repository == 'wenqa1/earhaven' &&
+      github.run_attempt == 1 &&
+      contains(github.event.head_commit.message, '[ios-16-release-smoke]')
+    runs-on: macos-15
+    timeout-minutes: 72
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            .github/qa/ios16-runtime
+            rebuild/ci
+            rebuild/ios
+      - name: Check simulator, build and capture rejection cases offline
+        run: python3 -B -m unittest discover -s .github/qa/ios16-runtime -p test_release_smoke.py -v
+      - name: Verify exact Apple runtime and launch the original Release app twice
+        id: smoke
+        timeout-minutes: 68
+        run: python3 -B .github/qa/ios16-runtime/release_smoke.py
+      - name: Keep only the bounded verdict, including blocked stages
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios16-release-result-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-ios16-runtime-result.json
+          if-no-files-found: error
+          retention-days: 2
+      - name: Keep the two original clean home screens only after verified cleanup
+        if: ${{ success() && steps.smoke.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-ios16-release-home-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-ios16-home/first.png
+            ${{ runner.temp }}/eh-ios16-home/cold.png
+          if-no-files-found: error
+          retention-days: 2

@@ -1,4 +1,6 @@
-"""Environment-only first-attempt probe. Never checks out, signs or launches EarHaven."""
+"""Exact-runtime preflight. This entry point never launches an app. Only the separate
+release_smoke.py job supplies a Release probe, under a distinct, checked push marker.
+"""
 import json
 import os
 import platform
@@ -75,14 +77,18 @@ def inventory(raw):
     return result
 
 
-def run(root, receipt):
+def run(root, receipt, release=None):
     stage = "host"
+    toolchain = release.xcode if release else XCODE
+    toolchain_version = release.version if release else [b"Xcode 16.1", b"Build version 16B40"]
+    marker = release.marker if release else "[ios-16-runtime-only]"
+    paths_allowed = [SCRIPT, WORKFLOW] + (release.paths if release else [])
     name = "EarHaven-runtime-" + uuid.uuid4().hex
     original = None
     try:
         for key, expected in {
             "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
-            "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64", "DEVELOPER_DIR": XCODE,
+            "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64", "DEVELOPER_DIR": toolchain,
             "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
             "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_RUN_ATTEMPT": "1",
         }.items():
@@ -90,20 +96,24 @@ def run(root, receipt):
         require(platform.system() == "Darwin" and platform.machine() == "arm64", "wrong-host-architecture")
         mac = command(["sw_vers", "-productVersion"], 10).decode().strip()
         require(re.fullmatch(r"15\.\d{1,2}(?:\.\d{1,2})?", mac), "wrong-host-os")
-        require(command(["xcrun", "xcodebuild", "-version"], 30).splitlines() ==
-                [b"Xcode 16.1", b"Build version 16B40"], "wrong-xcode")
+        require(command(["xcrun", "xcodebuild", "-version"], 30).splitlines() == toolchain_version, "wrong-xcode")
         require(command(["git", "rev-parse", "HEAD"], 10).strip().decode() == receipt["commit"], "wrong-checkout")
         require(command(["git", "rev-list", "--parents", "-n", "1", "HEAD"], 10).strip().count(b" ") == 1,
                 "not-single-parent")
         message = command(["git", "log", "-1", "--format=%B"], 10).decode()
-        require(re.findall(r"\[(?:android|ios|ipad)-[a-z0-9-]+\]", message.lower()) == ["[ios-16-runtime-only]"],
+        require(re.findall(r"\[(?:android|ios|ipad)-[a-z0-9-]+\]", message.lower()) == [marker],
                 "mixed-or-missing-ci-marker")
         paths = command(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"], 10).decode().splitlines()
-        require(sorted(paths) == sorted([SCRIPT, WORKFLOW]), "not-isolated-change")
-        receipt.update(host_os=mac, host_arch="arm64", xcode="16.1 (16B40)")
+        require(sorted(paths) == sorted(paths_allowed), "not-isolated-change")
+        receipt.update(host_os=mac, host_arch="arm64", xcode="16.4 (16F6)" if release else "16.1 (16B40)")
+        if release:
+            stage = "source"
+            release.verify_source(receipt)
 
         stage = "runtime-list"
-        kind = runtime_state(sim("list", "runtimes", "--json"))
+        # The first CoreSimulator inventory can cold-start the service. One bounded
+        # read, not a retry or a switch to the bundled, newer runtime.
+        kind = runtime_state(sim("list", "runtimes", "--json", timeout=180))
         if kind == "missing":
             stage = "disk-space"
             free = min(shutil.disk_usage(root).free, shutil.disk_usage("/Library/Developer").free)
@@ -111,8 +121,9 @@ def run(root, receipt):
             require(free >= 12 * 1024**3, "insufficient-storage")
             with tempfile.TemporaryDirectory(prefix="eh-approved-apple-runtime-", dir=root) as folder:
                 stage = "apple-download"
+                # Ask Apple by OS version; never trust the export name as proof.
                 command(["xcrun", "xcodebuild", "-downloadPlatform", "iOS",
-                         "-buildVersion", "20A360", "-exportPath", folder], 480)
+                         "-exportPath", folder, "-buildVersion", "16.0"], 900)
                 stage = "apple-image"
                 images = list(Path(folder).glob("*.dmg"))
                 require(len(images) == 1, "apple-image-not-unique")
@@ -120,10 +131,10 @@ def run(root, receipt):
                 require(stat.S_ISREG(info.st_mode) and info.st_size == CATALOG_BYTES, "apple-image-shape-mismatch")
                 receipt["image_bytes"] = info.st_size
                 stage = "apple-import"
-                if runtime_state(sim("list", "runtimes", "--json")) == "missing":
-                    command(["xcrun", "xcodebuild", "-importPlatform", str(images[0])], 180)
+                if runtime_state(sim("list", "runtimes", "--json", timeout=90)) == "missing":
+                    command(["xcrun", "xcodebuild", "-importPlatform", str(images[0])], 300)
             stage = "verify-installed-runtime"
-            require(runtime_state(sim("list", "runtimes", "--json")) == "exact", "runtime-not-installed")
+            require(runtime_state(sim("list", "runtimes", "--json", timeout=180)) == "exact", "runtime-not-installed")
             receipt["runtime_source"] = "official-apple-download"
         else:
             receipt["runtime_source"] = "already-present-exact-runtime"
@@ -145,7 +156,11 @@ def run(root, receipt):
         require(re.search(rb'(?m)^\s*"PID"\s*=\s*[1-9][0-9]*;?\s*$', springboard),
                 "springboard-not-confirmed")
         receipt.update(stage="booted-exact-runtime", springboard_pid_confirmed=True)
-    except (Blocked, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        if release:
+            stage = "release-smoke"
+            release.exercise(root, key, receipt)
+            receipt.update(stage="verified-release-home")
+    except (Blocked, OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as exc:
         receipt.update(stage=stage, reason=str(exc) if type(exc) is Blocked else "stage-unobservable")
     finally:
         receipt["cleanup"] = "not-created"
@@ -167,11 +182,12 @@ def run(root, receipt):
                 receipt["cleanup"] = "verified-removed-or-not-created"
             except (Blocked, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
                 pass
-        if receipt["stage"] == "booted-exact-runtime" and receipt["cleanup"] == "verified-removed-or-not-created":
-            receipt["result"] = "PASS_ENVIRONMENT_ONLY"
+        expected_stage = "verified-release-home" if release else "booted-exact-runtime"
+        if receipt["stage"] == expected_stage and receipt["cleanup"] == "verified-removed-or-not-created":
+            receipt["result"] = "PASS_RELEASE_HOME_SIMULATOR_ONLY" if release else "PASS_ENVIRONMENT_ONLY"
 
 
-def main():
+def main(release=None):
     start = time.monotonic()
     commit, run_id = os.environ.get("GITHUB_SHA", ""), os.environ.get("GITHUB_RUN_ID", "")
     root = Path(os.environ.get("RUNNER_TEMP", "/nonexistent"))
@@ -179,14 +195,17 @@ def main():
             and root.is_dir() and not root.is_symlink(), "invalid-receipt-target")
     receipt = {"result": "BLOCKED", "commit": commit, "run_id": run_id, "attempt": 1,
                "scope": "Simulator environment only; no app, device, hardware, release or signing evidence."}
-    run(root, receipt)
+    if release:
+        receipt["scope"] = "Unsigned Release simulator first and cold home only; no device, audio, signing or publication."
+    run(root, receipt, release)
     receipt["elapsed_seconds"] = int(time.monotonic() - start)
     data = json.dumps(receipt, sort_keys=True) + "\n"
     require(len(data) <= 8192, "receipt-oversize")
     with (root / "eh-ios16-runtime-result.json").open("x", encoding="ascii") as f:
         f.write(data)
     print(receipt["result"], receipt["stage"])
-    return 0 if receipt["result"] == "PASS_ENVIRONMENT_ONLY" else 1
+    expected = "PASS_RELEASE_HOME_SIMULATOR_ONLY" if release else "PASS_ENVIRONMENT_ONLY"
+    return 0 if receipt["result"] == expected else 1
 
 
 if __name__ == "__main__":
