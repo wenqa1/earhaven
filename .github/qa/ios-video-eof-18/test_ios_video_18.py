@@ -51,6 +51,26 @@ class Guards(unittest.TestCase):
             self.assertIn("try await playToEnd(", after)
             self.assertIn("AVPlayerItem.didPlayToEndTimeNotification, object: item", after)
             self.assertIn("wav !== item", after)
+            stages = (
+                'try await playToEnd(playback, item: item)',
+                'step = "wav-start-and-progress"',
+                'playback.current == audio && playback.playing && player.currentTime().seconds > 0.2',
+                'audioPage == audio && player.rate > 0',
+                'playback.pause()',
+                'step = "wav-item-identity"',
+                'guard let wav = player.currentItem, wav !== item,',
+                '(wav.asset as? AVURLAsset)?.url.standardizedFileURL == audio.standardizedFileURL',
+                'step = "wav-paused-before-ack"',
+                'try require(pausedAudio())',
+                'step = "wav-render-or-ack"',
+                'try stage("audio")',
+                'try await EditorialVisualProbe.returnedWAV(playback, host: host, stillPaused: pausedAudio)',
+                'step = "wav-paused-after-ack"',
+                'try require(pausedAudio() && playback.hasPausedLyricPosition(6))',
+                'try stage("pass")',
+            )
+            positions = [after.index(label) for label in stages]
+            self.assertEqual(positions, sorted(set(positions)))
             self.assertNotIn("playback.seek(", after.split("static func playToEnd(")[1])
             with self.assertRaisesRegex(RuntimeError, "disposable"):
                 eof.instrument(src)

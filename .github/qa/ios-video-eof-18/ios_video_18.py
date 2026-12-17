@@ -98,7 +98,18 @@ def instrument(root):
         ('''            step = "audio-control"
             playback.step(1)''', '''            step = "natural-end"
             try await playToEnd(playback, item: item) { same() && visible() }
-            step = "audio-control"'''),
+            step = "wav-start-and-progress"'''),
+        ('''            playback.pause()
+            guard let wav = player.currentItem, wav !== item,''', '''            playback.pause()
+            step = "wav-item-identity"
+            guard let wav = player.currentItem, wav !== item,'''),
+        ('''            try require(pausedAudio())
+            try stage("audio")''', '''            step = "wav-paused-before-ack"
+            try require(pausedAudio())
+            step = "wav-render-or-ack"
+            try stage("audio")'''),
+        ('''            try require(pausedAudio() && playback.hasPausedLyricPosition(6))''', '''            step = "wav-paused-after-ack"
+            try require(pausedAudio() && playback.hasPausedLyricPosition(6))'''),
         ("has stepped from the movie", "observed the movie reach natural EOF"),
     ]
     for anchor, replacement in changes:
