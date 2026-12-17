@@ -20,7 +20,7 @@ from ios_video_18 import git, intel, mark, phone, require
 from ios_locale_smoke import available_phones, shutdown
 from make_fixtures import tone
 
-APP_TREE = "be13ee3ac5422a27540e188913a6ea56b314313d"
+APP_TREE = "a48158c246a2b6a244da3b7f8f528797b3284fca"
 TEST_SHA = "a4a295f076c054d1c3475afd0d27fbe1231008d215b624dc244792ae9bb3baba"
 CASE = "QueueOrderUITests/testMoveUpcomingFromLibrary"
 MARKER = "[ios-queue-taps-18]"
@@ -32,13 +32,19 @@ STAGES = {"home", "library-tags", "playing", "paused", "stable-pause", "queue-ta
 SLEEP_JOB = "queue-sleep-18"
 SLEEP_MARKER = "[ios-queue-sleep-18]"
 SLEEP_CASE = "QueueSleepUITests/testQueueEndAcrossFavorites"
-SLEEP_TREE = "be13ee3ac5422a27540e188913a6ea56b314313d"
-SLEEP_SHA = "f624ee2d9a4a3467cbb701dcd1f0d346477fe944f9a241c091af67895c8d209e"
+SLEEP_TREE = "a48158c246a2b6a244da3b7f8f528797b3284fca"
+SLEEP_SHA = "c97f080942fbe2a5f09950a7ea653b75e68486a34e74ea274b2feb10fcf4866a"
 SLEEP_STAGES = {"sleep-launch", "sleep-home", "sleep-library", "sleep-nonzero", "sleep-paused",
                 "sleep-favorited", "sleep-original-paused", "sleep-return-library", "sleep-favorites",
                 "sleep-old-canceled", "sleep-retained-position", "sleep-verified", "sleep-teardown"}
 SLEEP_STAGES.update(f"sleep-{origin}-{step}" for origin in ("original", "favorite")
-                    for step in ("open", "sheet", "enabled", "dismiss", "armed"))
+                    for step in ("open", "sheet", "reveal-choice", "enabled", "tap-choice",
+                                 "reveal-state", "sheet-committed", "sheet-no-toolbar",
+                                 "sheet-no-queue-hint", "sheet-no-cancel", "dismiss", "tap-done",
+                                 "armed", "sheet-still-open", "target-not-ready", "value-missing",
+                                 "value-still-off", "value-unexpected", "diagnose-reopen"))
+SLEEP_WITNESSES = {"sleep-original-sheet", "sleep-favorite-sheet",
+                   "sleep-original-reopened", "sleep-favorite-reopened"}
 FILES = ("01-encoded.m4a", "02-encoded.m4a", "03-untagged.wav")
 
 
@@ -195,8 +201,10 @@ def clock_receipt(export, udid, *, sleep=False):
     raw = intel.checked_file(export / filename, 512)
     row = json.loads(raw, object_pairs_hook=intel.unique_pairs)
     if sleep:
-        require(set(row) == {"before", "after", "wallSeconds"} and
-                all(type(v) is int for v in row.values()) and 6 <= row["before"] <= row["after"] < 20 and
+        clocks = {"before", "after", "wallSeconds"}
+        witnesses = {"originalSheetArmed", "favoriteSheetArmed"}
+        require(set(row) == clocks | witnesses and all(row[k] is True for k in witnesses) and
+                all(type(row[k]) is int for k in clocks) and 6 <= row["before"] <= row["after"] < 20 and
                 0 <= row["wallSeconds"] < row["after"] <= row["before"] + row["wallSeconds"] + 1,
                 "reset or inconsistent timer clock")
         return row
@@ -207,19 +215,22 @@ def clock_receipt(export, udid, *, sleep=False):
     return row
 
 
-def sleep_checkpoint(work):
-    # Progress is diagnostic only: it never substitutes for a passing XCTest.
+def sleep_diagnosis(work):
+    # The bounded observations are diagnostic only: they never count as a pass.
     try:
         with (work / "test-without-building.log").open("rb") as log:
             log.seek(max(0, log.seek(0, os.SEEK_END) - 65536))
             tail = log.read(65536).decode(errors="replace")
     except OSError:
-        return "no-marker"
+        return "no-marker", [], False
+    seen = sorted(set(re.findall(r"\[queue-witness:([a-z-]+)\]", tail)) & SLEEP_WITNESSES)
     failures = set(re.findall(r"\[queue-tap:([a-z-]+)\]", tail))
     if failures:
-        return failures.pop() if len(failures) == 1 and failures <= SLEEP_STAGES else "unconfirmed"
+        point = failures.pop() if len(failures) == 1 and failures <= SLEEP_STAGES else "unconfirmed"
+        return point, seen, point != "unconfirmed"
     tags = re.findall(r"\[queue-progress:([a-z-]+)\]", tail)
-    return tags[-1] if tags and tags[-1] in SLEEP_STAGES else "no-marker"
+    point = tags[-1] if tags and tags[-1] in SLEEP_STAGES else "no-marker"
+    return point, seen, False
 
 
 def failure_kinds(error):
@@ -260,7 +271,9 @@ def run(work, record, *, sleep=False):
                     if sleep:
                         mark(work, "sleep-xctest-timeout" if isinstance(error, subprocess.TimeoutExpired)
                              else "sleep-xctest-failed")
-                        record["lastObservedCheckpoint"] = sleep_checkpoint(work)
+                        point, witnesses, failed_guard = sleep_diagnosis(work)
+                        record.update(lastObservedCheckpoint=point, observedTimerSheetWitnesses=witnesses,
+                                      failedGuardConfirmed=failed_guard)
                     raise
                 mark(work, "verify-result")
                 identifier = phone.verify_result(bundle, case, udid)
@@ -287,8 +300,9 @@ def run(work, record, *, sleep=False):
     clocks = clock_receipt(export, udid, sleep=sleep)
     if sleep:
         check_source(sleep=True)
+        witness = {name: clocks.pop(name) for name in ("originalSheetArmed", "favoriteSheetArmed")}
         record.update(binarySHA256=binaries, matchedMediaSHA256=hashes, elapsedSeconds=clocks,
-                      verifiedCase=SLEEP_CASE, checkedQueueEndRearmAcrossFavorites=True,
+                      checkedTimerSheets=witness, verifiedCase=SLEEP_CASE, checkedQueueEndRearmAcrossFavorites=True,
                       simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
         return {}
     mark(work, "verify-frames")

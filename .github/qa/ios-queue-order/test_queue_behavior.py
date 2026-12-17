@@ -179,11 +179,17 @@ class Behavior(unittest.TestCase):
         manifest = self.work / "manifest.json"
         manifest.write_text(json.dumps([record]))
         clock = self.work / "clock.json"
-        good = dict(before=7, after=8, wallSeconds=2)
+        good = dict(before=7, after=8, wallSeconds=2, originalSheetArmed=True, favoriteSheetArmed=True)
         for edit in (dict(before=5), dict(after=6), dict(after=11), dict(wallSeconds=True),
-                     dict(after=20), dict(wallSeconds=-1), dict(wallSeconds=8), dict(extra=1)):
+                     dict(after=20), dict(wallSeconds=-1), dict(wallSeconds=8), dict(extra=1),
+                     dict(originalSheetArmed=False), dict(originalSheetArmed=1), dict(favoriteSheetArmed=False),
+                     dict(favoriteSheetArmed=1), dict(favoriteSheetArmed=None)):
             clock.write_text(json.dumps(dict(good, **edit)))
             with self.subTest(edit=edit), self.assertRaises(RuntimeError):
+                queue.clock_receipt(self.work, UDID, sleep=True)
+        for missing in ("originalSheetArmed", "favoriteSheetArmed"):
+            clock.write_text(json.dumps({key: value for key, value in good.items() if key != missing}))
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
                 queue.clock_receipt(self.work, UDID, sleep=True)
         clock.write_text(json.dumps(good))
         self.assertEqual(queue.clock_receipt(self.work, UDID, sleep=True), good)
@@ -213,15 +219,27 @@ class Behavior(unittest.TestCase):
 
     def test_only_allowlisted_checkpoints_and_exception_classes_leave_scratch(self):
         log = self.work / "test-without-building.log"
-        self.assertEqual(queue.sleep_checkpoint(self.work), "no-marker")
+        self.assertEqual(queue.sleep_diagnosis(self.work)[0], "no-marker")
         for text, expected in (("[queue-progress:sleep-home]" + "x" * 65536, "no-marker"),
                                ("[queue-progress:private-data]", "no-marker"),
                                ("[queue-tap:sleep-paused][queue-tap:sleep-favorites]", "unconfirmed"),
                                ("[queue-progress:sleep-launch][queue-progress:sleep-home]", "sleep-home"),
                                ("[queue-tap:sleep-favorite-enabled][queue-progress:sleep-teardown]",
-                                "sleep-favorite-enabled")):
+                                "sleep-favorite-enabled"),
+                               ("[queue-progress:sleep-original-tap-choice][queue-tap:sleep-original-sheet-committed]",
+                                "sleep-original-sheet-committed"),
+                               ("[queue-progress:sleep-favorite-reveal-state]", "sleep-favorite-reveal-state"),
+                               ("[queue-progress:sleep-favorite-tap-done][queue-tap:sleep-favorite-value-still-off]",
+                                "sleep-favorite-value-still-off")):
             log.write_text(text)
-            self.assertEqual(queue.sleep_checkpoint(self.work), expected)
+            self.assertEqual(queue.sleep_diagnosis(self.work)[0], expected)
+        log.write_text("[queue-witness:private-token][queue-witness:sleep-original-sheet]"
+                       "[queue-tap:sleep-original-value-still-off][queue-progress:sleep-original-diagnose-reopen]"
+                       "[queue-witness:sleep-original-reopened]")
+        self.assertEqual(queue.sleep_diagnosis(self.work),
+                         ("sleep-original-value-still-off", ["sleep-original-reopened", "sleep-original-sheet"], True))
+        log.write_text("[queue-progress:sleep-original-value-missing]")
+        self.assertEqual(queue.sleep_diagnosis(self.work), ("sleep-original-value-missing", [], False))
         cleanup = RuntimeError("uninstall details")
         cleanup.__context__ = subprocess.TimeoutExpired("private command", 420)
         self.assertEqual(queue.failure_kinds(cleanup), ["TimeoutExpired", "RuntimeError"])

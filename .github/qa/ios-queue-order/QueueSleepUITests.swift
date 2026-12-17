@@ -53,7 +53,7 @@ final class QueueSleepUITests: XCTestCase {
         try await confirm("sleep-favorited") {
             removeFavorite.exists && !addFavorite.exists && timer.exists && timer.value as? String == "当前未开启定时"
         }
-        try await armQueueSleep(app, stage: "sleep-original")
+        let originalSheetArmed = try await armQueueSleep(app, stage: "sleep-original")
         let before = try XCTUnwrap(elapsed(seek))
         try await confirm("sleep-original-paused") {
             ready(exit, in: app) && toggle.label == "播放" && elapsed(seek) == before && before >= 6
@@ -88,13 +88,16 @@ final class QueueSleepUITests: XCTestCase {
             times = ["before": before, "after": after, "wallSeconds": wall]
             return true
         }
-        try await armQueueSleep(app, stage: "sleep-favorite")
+        let favoriteSheetArmed = try await armQueueSleep(app, stage: "sleep-favorite")
         let retained = try XCTUnwrap(times["after"])
         try await confirm("sleep-verified") {
             title.label == "Neon Tides" && toggle.label == "播放" &&
             elapsed(seek) == retained && timer.value as? String == "播完队列"
         }
-        let data = try JSONSerialization.data(withJSONObject: times)
+        var proof: [String: Any] = times
+        proof["originalSheetArmed"] = originalSheetArmed
+        proof["favoriteSheetArmed"] = favoriteSheetArmed
+        let data = try JSONSerialization.data(withJSONObject: proof)
         let receipt = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
         receipt.name = "Sleep-Clock"
         receipt.lifetime = .keepAlways
@@ -102,7 +105,7 @@ final class QueueSleepUITests: XCTestCase {
         trace("sleep-teardown")
     }
 
-    @MainActor private func armQueueSleep(_ app: XCUIApplication, stage: String) async throws {
+    @MainActor private func armQueueSleep(_ app: XCUIApplication, stage: String) async throws -> Bool {
         let timer = app.buttons["sleepTimer.open"]
         let choice = app.buttons["sleepTimer.endQueue"]
         let done = app.navigationBars.buttons["完成"]
@@ -111,20 +114,87 @@ final class QueueSleepUITests: XCTestCase {
         try await confirm(stage + "-sheet") { done.exists && done.isHittable }
         // The medium detent may put the action below the fold. Swipe inside its
         // List, not over the underlying player's controls. Don't tap a hidden row.
+        let sheetList = [app.collectionViews.firstMatch, app.tables.firstMatch]
+        trace(stage + "-reveal-choice")
         for _ in 0..<3 where !choice.exists || !choice.isHittable {
-            guard let list = [app.collectionViews.firstMatch, app.tables.firstMatch]
-                .first(where: { $0.exists && $0.isHittable }) else { break }
+            guard let list = sheetList.first(where: { $0.exists && $0.isHittable }) else { break }
             list.swipeUp()
         }
         try await confirm(stage + "-enabled") {
             done.exists && choice.exists && choice.isEnabled && choice.isHittable
         }
+        trace(stage + "-tap-choice")
         choice.tap()
-        try await confirm(stage + "-dismiss") { done.exists && done.isHittable }
-        done.tap()
-        try await confirm(stage + "-armed") {
-            !done.exists && ready(timer, in: app) && timer.value as? String == "播完队列"
+        // Status 1: independently see the actual queue-specific explanation
+        // and Cancel Timer button inside the sheet before closing it. Neither
+        // comes from the player's separate accessibilityValue binding.
+        let activeHint = app.staticTexts["按当前队列顺序播完剩余曲目后暂停。新队列会取消定时。"]
+        let cancelTimer = app.buttons["取消定时"]
+        func seesArmedSheet() -> Bool {
+            done.exists && done.isHittable &&
+                activeHint.exists && activeHint.isHittable &&
+                cancelTimer.exists && cancelTimer.isEnabled && cancelTimer.isHittable
         }
+        trace(stage + "-reveal-state")
+        for _ in 0..<3 where !seesArmedSheet() {
+            guard done.exists, done.isHittable,
+                  let list = sheetList.first(where: { $0.exists && $0.isHittable }) else { break }
+            list.swipeDown()
+        }
+        var sheetCheck = stage + "-sheet-no-toolbar"
+        try await confirm(stage + "-sheet-committed", failurePoint: { sheetCheck }) {
+            sheetCheck = stage + "-sheet-no-toolbar"
+            trace(sheetCheck)
+            guard done.exists && done.isHittable else { return false }
+            sheetCheck = stage + "-sheet-no-queue-hint"
+            trace(sheetCheck)
+            guard activeHint.exists && activeHint.isHittable else { return false }
+            sheetCheck = stage + "-sheet-no-cancel"
+            trace(sheetCheck)
+            return cancelTimer.exists && cancelTimer.isEnabled && cancelTimer.isHittable
+        }
+        witness(stage + "-sheet")
+        try await confirm(stage + "-dismiss") { done.exists && done.isHittable }
+        trace(stage + "-tap-done")
+        done.tap()
+        var failedGuard = stage + "-armed"
+        try await confirm(stage + "-armed", failurePoint: { failedGuard }, diagnose: { [self] in
+            // If only AX value failed after Done, revisit the same actual sheet
+            // once, without touching a timer action. A visible active row here
+            // proves the discrepancy persists after dismissal, not just before.
+            guard failedGuard.hasPrefix(stage + "-value-"), !done.exists, ready(timer, in: app) else { return }
+            trace(stage + "-diagnose-reopen")
+            timer.tap()
+            let clock = ContinuousClock()
+            let end = clock.now.advanced(by: .seconds(3))
+            repeat {
+                if seesArmedSheet() {
+                    witness(stage + "-reopened")
+                    break
+                }
+                try await clock.sleep(for: .milliseconds(200))
+            } while clock.now < end
+        }) {
+            // Keep the exact same polling budget and success conditions. On
+            // failure, only these fixed summaries can leave Xcode scratch.
+            failedGuard = stage + "-sheet-still-open"
+            trace(failedGuard)
+            guard !done.exists else { return false }
+            failedGuard = stage + "-target-not-ready"
+            trace(failedGuard)
+            guard ready(timer, in: app) else { return false }
+            failedGuard = stage + "-value-missing"
+            trace(failedGuard)
+            let value = timer.value as? String
+            if value == "播完队列" { return true }
+            if value == "当前未开启定时" {
+                failedGuard = stage + "-value-still-off"
+            } else if value != nil {
+                failedGuard = stage + "-value-unexpected"
+            }
+            return false
+        }
+        return true
     }
 
     @MainActor private func elapsed(_ control: XCUIElement) -> Int? {
@@ -145,7 +215,12 @@ final class QueueSleepUITests: XCTestCase {
         FileHandle.standardError.write(Data(("[queue-progress:" + point + "]\n").utf8))
     }
 
-    @MainActor private func confirm(_ point: String, _ check: () -> Bool) async throws {
+    private func witness(_ observed: String) {
+        FileHandle.standardError.write(Data(("[queue-witness:" + observed + "]\n").utf8))
+    }
+
+    @MainActor private func confirm(_ point: String, failurePoint: (() -> String)? = nil,
+                                   diagnose: (() async throws -> Void)? = nil, _ check: () -> Bool) async throws {
         trace(point)
         let clock = ContinuousClock()
         let limit = clock.now.advanced(by: .seconds(15))
@@ -153,7 +228,13 @@ final class QueueSleepUITests: XCTestCase {
             if check() { return }
             try await clock.sleep(for: .milliseconds(200))
         } while clock.now < limit
-        XCTFail("[queue-tap:" + point + "]")
+        let failure = "[queue-tap:" + (failurePoint?() ?? point) + "]"
+        if let diagnose {
+            // Preserve the failed guard even if the read-only diagnostic also fails.
+            FileHandle.standardError.write(Data((failure + "\n").utf8))
+            try await diagnose()
+        }
+        XCTFail(failure)
         throw Failure.unconfirmed
     }
     private enum Failure: Error { case unconfirmed }
