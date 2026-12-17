@@ -227,7 +227,7 @@ def queue_frame(nodes, current, order, *, large, reject=lambda _code: None):
     return {"close": close, "now_label": label, "now": heading, "rows": rows}
 
 
-def stable(predicate):
+def stable(predicate, *, seconds=24):
     previous = None
 
     def observe(nodes):
@@ -237,7 +237,7 @@ def stable(predicate):
         previous = got
         return same
 
-    read(observe)
+    read(observe, seconds=seconds)
     return previous
 
 
@@ -329,6 +329,8 @@ def verify_install(mark, phase, baseline, digest):
 def write_samples(directory):
     import wave
     result = {}
+    require(re.fullmatch(r"/sdcard/Documents/EH-Queue-[1-9][0-9]{0,19}-[1-9][0-9]{0,19}", directory))
+    sh("mkdir", "-p", "/sdcard/Documents")
     sh("mkdir", directory)
     with tempfile.TemporaryDirectory() as scratch:
         for filename, seconds in zip(FILES, TITLES.values()):
@@ -339,56 +341,187 @@ def write_samples(directory):
             target = directory + "/" + filename
             adb("push", str(path), target)
             result[filename] = sha(path.read_bytes())
-            sh("am", "broadcast", "--user", "current", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-               "-d", "file://" + quote(target.replace("/sdcard/", "/storage/emulated/0/", 1)))
+
     return result
 
 
 def verify_samples(directory, hashes):
     require(set(hashes) == set(FILES) and len(set(hashes.values())) == len(FILES))
+    require(sorted(sh("ls", "-1A", shlex.quote(directory)).decode("ascii").splitlines()) == sorted(FILES))
     for name, expected in hashes.items():
         result = sh("sha256sum", shlex.quote(directory + "/" + name)).split()
         require(result and result[0] == expected.encode())
 
 
-def pick_three(folder):
-    for label in ("Add audio", "Choose files"):
-        tap(read(lambda n: label in labels(n)), label)
+TREE_SOURCE = "com.android.externalstorage"
+TREE_AUTHORITY = TREE_SOURCE + ".documents"
+TREE_ACTION = "android.intent.action.OPEN_DOCUMENT_TREE"
+TREE_HEADER = b"ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)"
+NO_AUTOPLAY = {"Pause", "Player options", "Open player", "Minimize to library"}
+BAD_REPORT = (
+    "Of those added, available for this session only:",
+    "Skipped because the library is full:",
+    "Not processed:",
+    "Import stopped",
+)
+
+
+def ui_target(nodes, package, label):
+    # Tap the uniquely visible, enabled owner, not a duplicate label or a
+    # disabled system root. Compose or DocumentsUI may nest the label.
+    variants = (label, label.upper()) if label in ("Use this folder", "Allow") else (label,)
+    found = [n for n in nodes if n.get("package") == package and box(n)
+             and any(n.get(k) in variants for k in ("text", "content-desc"))]
+    if len(found) != 1:
+        return None
+    owner = found[0]
+    parents = {child: parent for parent in nodes for child in parent}
+    while (owner is not None and owner.get("package") == package
+           and owner.get("enabled") == "true"):
+        if owner.get("clickable") == "true":
+            return box(owner)
+        owner = parents.get(owner)
+    return None
+
+
+def title_count(nodes, name, package=APP):
+    return len(hits(nodes, name, package))
+
+
+def stable_tap(package, label, witness=lambda _n: True, *, seconds=24):
+    return stable(lambda n: ui_target(n, package, label) if witness(n) else None, seconds=seconds)
+
+
+def rooted_tree_invocation(raw, package):
+    if package not in DOCS or not 0 < len(raw) <= 524288:
+        return False
+    component = re.escape(package.encode()) + rb"/[.A-Za-z0-9_$]+"
+    active = re.findall(rb"(?m)^[ \t]*(?:topResumedActivity|mResumedActivity)[ \t]*[:=][ \t]*ActivityRecord\{"
+                        rb"[a-f0-9]+ u0 (" + component + rb") t[0-9]+(?=\s|})", raw)
+    if len(set(active)) != 1:
+        return False
+    target = rb"(?:^|\s)cmp=" + re.escape(active[0]) + rb"(?=\s|})"
+    action = rb"(?:^|\s)act=" + re.escape(TREE_ACTION.encode()) + rb"(?=\s|})"
+    return any(re.search(action, line) and re.search(target, line) for line in raw.splitlines())
+
+
+def permission_state(raw, folder):
+    """Parse only the target package's grant output in the disposable API35 AVD."""
+    if len(raw) > 8192 or not re.fullmatch(r"EH-Queue-[1-9][0-9]{0,19}-[1-9][0-9]{0,19}", folder):
+        return None
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if lines[:1] != [TREE_HEADER]:
+        return None
+    if lines[1:] == [b"(nothing)"]:
+        return "absent"
+    if len(lines) < 6 or lines[1] != b"Granted Uri Permissions:":
+        return None
+    root = quote("primary:Documents/" + folder, safe="").encode()
+    uri = b"content://" + TREE_AUTHORITY.encode() + b"/tree/" + root
+    if not re.fullmatch(rb"\* UID [1-9][0-9]{4} holds:", lines[2]):
+        return None
+    if not re.fullmatch(rb"UriPermission\{[a-f0-9]+ " + re.escape(uri) + rb" \[user 0\] \[prefix\]\}", lines[3]):
+        return None
+    if lines[4] != ("targetUserId=0 sourcePkg=" + TREE_SOURCE + " targetPkg=" + APP).encode():
+        return None
+    flags = re.fullmatch(rb"mode=0x([13]) owned=0x([013]) global=0x0 persistable=0x([13])"
+                         rb" persisted=0x([01])(?: persistedCreate=([1-9][0-9]*))?", lines[5])
+    if flags is None or (flags[4] == b"1") != (flags[5] is not None):
+        return None
+    # AOSP prints an ActivityRecord for each temporary owner. Require only
+    # this app; the picker may offer transient WRITE, the app must persist READ.
+    owner = re.compile(rb"\* ActivityRecord\{[a-f0-9]+ u0 " + re.escape(APP.encode()) +
+                       rb"/(?:" + re.escape(APP.encode()) + rb")?[.]MainActivity(?: t[0-9]+\})?")
+    detail = lines[6:]
+    mode, owned, offer, persisted = (int(flags[k], 16) for k in range(1, 5))
+    if mode != (owned | persisted) or (owned | persisted) & ~offer:
+        return None
+    for key, flag in ((b"readOwners:", 1), (b"writeOwners:", 2)):
+        if owned & flag:
+            if len(detail) < 2 or detail[0] != key or not owner.fullmatch(detail[1]):
+                return None
+            detail = detail[2:]
+    if detail:
+        return None
+    return "read-persisted" if persisted else "transient"
+
+
+def tree_permission(folder, expected):
+    require(permission_state(sh("dumpsys", "activity", "-p", APP, "permissions"), folder) == expected)
+
+
+def import_test_folder(folder, *, mark):
+    # Real production menu, real system folder chooser, no indexed Downloads
+    # or audio-result injection. Exact physical folder and real grant verified.
+    mark("folder-grant-before")
+    require(sh("am", "get-current-user").strip() == b"0")
+    tree_permission(folder, "absent")
+    mark("folder-open-import-menu")
+    click(stable_tap(APP, "Add audio", lambda n: not labels(n) & NO_AUTOPLAY
+                     and "No audio added yet" in labels(n)))
+    mark("folder-open-chooser")
+    click(stable_tap(APP, "Choose folder"))
+    mark("folder-system-tree-intent")
     initial = read(lambda n: sum(bool(labels(n, p)) for p in DOCS) == 1)
     pkg, = [p for p in DOCS if labels(initial, p)]
-    foreground(pkg, picker=True)
+    require(rooted_tree_invocation(sh("dumpsys", "activity", "activities"), pkg))
 
-    def doc(*need, seconds=24):
-        return read(lambda n: set(need) <= labels(n, pkg), seconds=seconds)
-
-    def root(name):
-        tree = read(lambda n: labels(n, pkg) & {"Open from", "Show roots"})
-        if "Open from" not in labels(tree, pkg):
-            tap(tree, "Show roots", pkg)
-        tap(doc("Open from", name), name, pkg)
-
-    # Raw staged files are navigated through the real local provider, never injected.
-    model = sh("getprop", "ro.product.model").decode().strip()
-    require(re.fullmatch(r"[A-Za-z0-9 ._+-]{1,70}", model))
-    root("Downloads")
+    mark("folder-storage-roots")
+    # Android 15 ExternalStorageProvider uses Settings.Global.DEVICE_NAME,
+    # not ro.product.model. Its en-US empty-setting fallback is Internal storage.
+    device_name = sh("settings", "get", "global", "device_name").decode("ascii").strip()
+    storage = "Internal storage" if device_name in ("", "null") else device_name
+    require(re.fullmatch(r"[A-Za-z0-9 ._()+-]{1,70}", storage))
+    start = read(lambda n: bool(labels(n, pkg) & {"Open from", "Show roots"}))
+    drawer_open = lambda n: title_count(n, "Open from", pkg) > 0
+    drawer_closed = lambda n: not title_count(n, "Open from", pkg)
+    mark("folder-documents-directory")
     try:
-        tree = doc(folder, seconds=9)
+        # Android 15 may open primary storage directly for ACTION_OPEN_TREE.
+        docs = stable_tap(pkg, "Documents", lambda n: drawer_closed(n) and
+                          title_count(n, storage, pkg) == 1, seconds=6)
     except TimeoutError:
-        root(model)
-        tap(doc("Download"), "Download", pkg)
-        tree = doc(folder)
-    tap(tree, folder, pkg)
-    tree = doc(*FILES)
-    for index, name in enumerate(FILES):
-        tap(tree, name, pkg, hold=index == 0)
-        tree = doc(*FILES, f"{index + 1} selected")
-    action, = labels(tree, pkg) & {"Select", "SELECT", "Open", "OPEN"}
-    foreground(pkg, picker=True)
-    tap(tree, action, pkg)
-    tree = read(lambda n: {REPORT, "Import results", "Done"} <= labels(n) and
-                not labels(n) & {"Pause", "Player options", "Open player", "Minimize to library"})
+        if not drawer_open(start):
+            click(stable_tap(pkg, "Show roots", drawer_closed))
+        mark("folder-internal-storage")
+        click(stable_tap(pkg, storage, drawer_open))
+        mark("folder-documents-directory")
+        docs = stable_tap(pkg, "Documents", drawer_closed)
+    click(docs)
+    mark("folder-fixture-directory")
+    click(stable_tap(pkg, folder, drawer_closed))
+    mark("folder-system-use")
+    # ACTION_OPEN_DOCUMENT_TREE does not let the user select individual files.
+    # Require the exact fixture breadcrumb and visible enabled confirm control.
+    click(stable_tap(pkg, "Use this folder", lambda n: drawer_closed(n) and title_count(n, folder, pkg) == 1))
+    mark("folder-system-allow")
+    expected_title = "Allow EarHaven to access files in " + folder + "?"
+    click(stable_tap(pkg, "Allow", lambda n: title_count(n, expected_title, pkg) == 1))
+
+    mark("folder-production-review")
+    exact = {"Review folder import", "Audio files found: 3",
+             "Checks this folder only, not subfolders. The files stay where they are."}
+    abnormal = ("Already in this library source:", "The scan didn", "This folder can", "No supported audio")
+    ready = lambda n: exact <= labels(n) and not labels(n) & NO_AUTOPLAY and not any(
+        s.startswith(abnormal) for s in labels(n)) and not any(labels(n, p) for p in DOCS)
+    confirmed = stable_tap(APP, "Import found audio", ready)
     foreground(APP)
-    tap(tree, "Done")
+    mark("folder-grant-preview")
+    tree_permission(folder, "transient")
+    mark("folder-production-confirm")
+    require(stable_tap(APP, "Import found audio", ready) == confirmed)
+    click(confirmed)
+
+    mark("folder-import-result")
+    complete = lambda n: {"Import results", REPORT} <= labels(n) and not labels(n) & NO_AUTOPLAY and not any(
+        s.startswith(BAD_REPORT) for s in labels(n)) and "Review folder import" not in labels(n)
+    done = stable_tap(APP, "Done", complete)
+    foreground(APP)
+    mark("folder-grant-after")
+    tree_permission(folder, "read-persisted")
+    mark("folder-report-close")
+    require(stable_tap(APP, "Done", complete) == done)
+    click(done)
 
 
 def queue_open(nodes):
@@ -560,13 +693,14 @@ def main(out, mark):
     require(b"Success" in adb("install", "-t", str(APK), timeout=90))
     verify_install(mark, "installed", start_locale, apk_sha)
     folder = f"EH-Queue-{run}-{attempt}"
-    directory = "/sdcard/Download/" + folder
+    directory = "/sdcard/Documents/" + folder
     hashes = write_samples(directory)
     verify_samples(directory, hashes)
     pid = launch()
-    mark("documentsui-three-wavs")
+    mark("folder-open-library")
     tap(read(lambda n: "Library" in labels(n)), "Library", bottom=True)
-    pick_three(folder)
+    import_test_folder(folder, mark=mark)
+    mark("folder-library-count-and-order")
     tree = read(lambda n: {"3 tracks", *TITLES} <= labels(n) and
                 not labels(n) & {"Pause", "Player options", "Open player", "Minimize to library"})
     foreground(APP)
@@ -647,12 +781,15 @@ def main(out, mark):
     foreground(APP)
     require(process_pid(lambda *args: adb("shell", *args, timeout=3)) == pid)
     verify_install(mark, "library", start_locale, apk_sha)
+    mark("library-tree-grant")
+    tree_permission(folder, "read-persisted")
     mark("library-source-hashes")
     verify_samples(directory, hashes)
     mark("queue-receipt")
     receipt.update({"api": 35, "abi": "x86_64", "size_px": SIZE, "density_dpi": 240,
                     "font_scale": 2.0, "language": "en-US-system-unmodified", "apk_sha256": apk_sha,
                     "preinstall_locale_materialized": initialized, "installed_apk_verified": True,
+                    "import": "DocumentsUI/open-document-tree", "exact_read_only_persisted_tree": True,
                     "baseline_label_height": normal_h, "paused_seconds": position,
                     "same_app_process_after_move_remove": True, "library_count": 3,
                     "edge_taps_px_from_center": [-32, 32],
