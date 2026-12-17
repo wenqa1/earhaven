@@ -48,6 +48,33 @@ class PlayerLayoutPresetTest {
         }
     }
 
+    @Test fun watchColumnsFollowSafeWindowAndTypeSize() {
+        assertTrue(useVideoLayoutColumns(600f, 310f, 1f))
+        assertTrue(useVideoLayoutColumns(920f, 650f, 1.35f))
+        for ((width, height, scale) in listOf(Triple(320f, 640f, 1f), Triple(360f, 690f, 2f),
+            Triple(599f, 310f, 1f), Triple(600f, 960f, 1f), Triple(840f, 850f, 1f),
+            Triple(1280f, 720f, 2f), Triple(Float.NaN, 800f, 1f), Triple(800f, 0f, 1f))) {
+            assertFalse(useVideoLayoutColumns(width, height, scale))
+        }
+    }
+
+    @Test fun videoFrameLetterboxesBothOrientationsWithoutClipping() {
+        assertEquals(510 to 287, fittedVideoSize(16f / 9f, 510, 600))
+        assertEquals(352 to 198, fittedVideoSize(16f / 9f, 530, 198))
+        assertEquals(158 to 280, fittedVideoSize(9f / 16f, 296, 280))
+        assertEquals(287 to 287, fittedVideoSize(1f, 510, 287))
+        assertEquals(510 to 287, fittedVideoSize(Float.NaN, 510, 600))
+        assertEquals(510 to 287, fittedVideoSize(null, 510, 600))
+        for (ratio in listOf(.05f, .42f, 9f / 16f, 1f, 4f / 3f, 16f / 9f, 2.4f, 20f)) {
+            for (width in listOf(248, 294, 334, 510, 820)) for (height in listOf(104, 180, 287, 440, 650)) {
+                val (w, h) = fittedVideoSize(ratio, width, height)
+                assertTrue(w in 1..width && h in 1..height)
+                assertTrue(w == width || h == height)
+                assertTrue(kotlin.math.abs(w - h * ratio) <= .51f * maxOf(1f, ratio))
+            }
+        }
+    }
+
     @Test fun lyricsExcerptDoesNotExposeFutureCuesOrPlainTextBeyondThreeLines() {
         val lrc = LocalLyrics.Timed(listOf(
             LocalLyricCue(1_000, "First", 0), LocalLyricCue(1_000, "Another language", 1),

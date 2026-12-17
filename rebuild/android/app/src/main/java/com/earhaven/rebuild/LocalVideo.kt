@@ -9,17 +9,10 @@ import android.view.Surface as VideoSurface
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -169,71 +162,51 @@ internal fun LocalVideoDialog(
         var scrub by remember(decoder) { mutableStateOf<Float?>(null) }
         Surface(Modifier.fillMaxSize(), color = PlayerInk, contentColor = PlayerIvory) {
             PlayerVideoLayout(
-                layout,
+                layout, model.palette, state.pictureRatio,
                 header = {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.video_title), modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium)
-                        PlayerLayoutIcon { choosingLayout = true }
-                        AppVolumeButton(model, tint = PlayerMuted)
-                        IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, stringResource(R.string.video_close))
-                        }
-                    }
+                    VideoWatchHeader(true, R.string.video_close,
+                        options = { choosingLayout = true }, close = close)
                 },
                 lyrics = { PlayerLyricsSpotlight(model, null, 0L, 0) },
                 picture = {
                     // No preset key: in-place geometry changes keep this transient decoder bound.
                     AndroidView(factory = { VideoTexture(it, clip, lifecycle) },
                         update = { it.keepScreenOn = state.isPlaying && lifecycle.currentState == Lifecycle.State.RESUMED },
-                        modifier = Modifier.aspectRatio(state.pictureRatio ?: (16f / 9f)))
+                        modifier = Modifier.matchParentSize())
                     if (state.preparing) CircularProgressIndicator(color = PlayerAmber)
-                    if (state.error) Text(stringResource(R.string.video_unavailable),
-                        modifier = Modifier.background(Color.Black).padding(20.dp), color = Color.White)
                 },
                 controls = {
-                    if (!state.error) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val ready = decoder != null && state.pictureRatio != null && !state.preparing
-                                FilledIconButton(
-                                    onClick = {
-                                        if (state.isPlaying) decoder?.pause()
-                                        else if (lifecycle.currentState == Lifecycle.State.RESUMED && clip.engine === decoder) {
-                                            decoder?.play(deliberateStart = true)
-                                        }
+                    if (state.error) {
+                        Text(stringResource(R.string.video_unavailable), modifier = Modifier.padding(12.dp),
+                            color = PlayerIvory, style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        val ready = decoder != null && state.pictureRatio != null && !state.preparing
+                        val seek = stringResource(R.string.seek)
+                        val duration = state.durationMs.coerceAtLeast(1)
+                        VideoWatchTransport(
+                            model, state.isPlaying, ready,
+                            toggle = {
+                                if (state.isPlaying) decoder?.pause()
+                                else if (lifecycle.currentState == Lifecycle.State.RESUMED && clip.engine === decoder) {
+                                    decoder?.play(deliberateStart = true)
+                                }
+                            },
+                            afterSeek = {
+                                PlayerScrubber(
+                                    value = scrub ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
+                                    onValueChange = { scrub = it },
+                                    onValueChangeFinished = {
+                                        scrub?.let { decoder?.seekTo((it * duration).toLong()) }
+                                        scrub = null
                                     },
-                                    enabled = ready, modifier = Modifier.size(48.dp),
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = PlayerAmber, contentColor = PlayerInk,
-                                    ),
-                                ) {
-                                    Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        stringResource(if (state.isPlaying) R.string.pause else R.string.play))
-                                }
-                                val seek = stringResource(R.string.seek)
-                                val duration = state.durationMs.coerceAtLeast(1)
-                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    PlayerScrubber(
-                                        value = scrub ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
-                                        onValueChange = { scrub = it },
-                                        onValueChangeFinished = {
-                                            scrub?.let { decoder?.seekTo((it * duration).toLong()) }
-                                            scrub = null
-                                        },
-                                        enabled = ready,
-                                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = seek },
-                                    )
-                                    Text(timeLabel(scrub?.let { (it * duration).toLong() } ?: state.positionMs) +
-                                        " / " + timeLabel(state.durationMs),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
-                                }
-                            }
-                            Text(stringResource(R.string.video_hint), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelMedium, color = PlayerMuted)
-                        }
+                                    enabled = ready,
+                                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = seek },
+                                )
+                                Text(timeLabel(scrub?.let { (it * duration).toLong() } ?: state.positionMs) +
+                                    " / " + timeLabel(state.durationMs), color = PlayerIvory,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                            },
+                        )
                     }
                 },
             )

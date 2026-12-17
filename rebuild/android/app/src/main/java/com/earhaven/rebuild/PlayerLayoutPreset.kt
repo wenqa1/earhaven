@@ -1,5 +1,7 @@
 package com.earhaven.rebuild
 
+import kotlin.math.roundToInt
+
 internal enum class PlayerLayoutPreset(val stored: String) {
     Immersive("immersive"), Compact("compact"), LyricsFirst("lyrics-first");
 
@@ -33,6 +35,20 @@ internal fun videoLayoutHeight(preset: PlayerLayoutPreset, availableHeightDp: Fl
         PlayerLayoutPreset.LyricsFirst -> height * .50f
     }
     return picture.coerceIn(128f, 1_400f)
+}
+
+/** Use the remaining safe room, including short landscape rather than a device label. */
+internal fun useVideoLayoutColumns(widthDp: Float, heightDp: Float, fontScale: Float): Boolean =
+    widthDp.isFinite() && heightDp.isFinite() && fontScale.isFinite() && heightDp > 0f &&
+        widthDp >= 600f && widthDp >= heightDp * 1.18f && fontScale in 1f..1.35f
+
+/** Fit the source without stretch or crop; the missing metadata placeholder is 16:9. */
+internal fun fittedVideoSize(ratio: Float?, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {
+    val aspect = ratio?.takeIf { it in .05f..20f } ?: (16f / 9f)
+    val width = maxWidth.coerceAtLeast(1)
+    val height = maxHeight.coerceAtLeast(1)
+    return minOf(width, (height * aspect).roundToInt().coerceAtLeast(1)) to
+        minOf(height, (width / aspect).roundToInt().coerceAtLeast(1))
 }
 
 internal fun playerLyricExcerpt(document: LocalLyrics?, positionMs: Long): List<String> = when (document) {

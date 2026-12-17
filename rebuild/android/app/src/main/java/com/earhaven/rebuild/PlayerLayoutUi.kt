@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -135,46 +134,6 @@ internal fun PlayerLayoutPreviewBanner(layout: PlayerLayoutPreference) {
 internal fun PlayerLayoutIcon(click: () -> Unit) {
     IconButton(onClick = click, modifier = Modifier.size(48.dp)) {
         Icon(Icons.AutoMirrored.Filled.ViewQuilt, stringResource(R.string.player_layout_title), tint = Color.White)
-    }
-}
-
-private val CinemaMatte = Brush.verticalGradient(
-    0f to PlayerInk, .28f to Color(0xFF152131), .70f to Color(0xFF111B28), 1f to PlayerInk,
-)
-
-/**
- * Shared video chrome. The picture has one stable call site and parent across presets.
- * Moving details or controls does not detach/recreate the AndroidView or its decoder.
- */
-@Composable
-internal fun PlayerVideoLayout(
-    layout: PlayerLayoutPreference,
-    header: @Composable () -> Unit,
-    lyrics: @Composable () -> Unit,
-    controls: @Composable () -> Unit,
-    picture: @Composable BoxScope.() -> Unit,
-) {
-    val preset = layout.visible
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.widthIn(max = 1_120.dp).fillMaxWidth()) { header() }
-        PlayerLayoutPreviewBanner(layout)
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-            val pictureHeight = videoLayoutHeight(preset, maxHeight.value).dp
-            Column(Modifier.widthIn(max = 1_120.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (preset == PlayerLayoutPreset.LyricsFirst) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { lyrics() }
-                }
-                if (preset == PlayerLayoutPreset.Compact) controls()
-                Box(
-                    Modifier.fillMaxWidth().height(pictureHeight).background(CinemaMatte),
-                    contentAlignment = Alignment.Center,
-                    content = picture,
-                )
-                if (preset != PlayerLayoutPreset.Compact) controls()
-            }
-        }
     }
 }
 

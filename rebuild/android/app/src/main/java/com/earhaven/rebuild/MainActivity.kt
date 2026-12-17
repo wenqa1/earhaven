@@ -832,37 +832,52 @@ internal class ListeningModel(private val app: Application) {
         fallback: String,
         batchPrefix: Set<LocalTrackId>?,
         shouldStop: () -> Boolean = { false },
+    ): ImportAttempt {
+        if (shouldStop()) return ImportAttempt(LocalImportOutcome.StoppedBeforeStart)
+        if (!allowLibraryEdit()) return ImportAttempt(LocalImportOutcome.StorageBlocked)
+        val locator = uri.toString()
+        val failed = ImportAttempt(LocalImportOutcome.Failed)
+        if (!validLocalAudioReference(locator) || validLocalTreeGrant(locator)) return failed
+        val prior = tracks.firstOrNull { it.uri == uri }
+        // Do not reinterpret a saved video or a folder child as a direct audio document.
+        if (prior != null && (prior.isLocalVideo || prior.source !is LocalAudioSource.Direct)) return failed
+        if (prior == null && tracks.size >= MAX_LOCAL_TRACKS) return ImportAttempt(LocalImportOutcome.Capacity)
+
+        // Opening a document may involve a slow provider. Never block other edits on that I/O.
+        val opened = withContext(Dispatchers.IO) {
+            DirectAudioPolicy.inspect(
+                openForRead = { resolver.openAssetFileDescriptor(uri, "r")?.use { true } == true },
+                displayName = {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                },
+            )
+        }
+        if (shouldStop()) return ImportAttempt(LocalImportOutcome.StoppedBeforeStart)
+        if (opened == null) return failed
+        return commitDirectAudio(uri, prior, opened.title ?: prior?.title ?: fallback, batchPrefix, shouldStop)
+    }
+
+    private suspend fun commitDirectAudio(
+        uri: Uri, prior: Track?, title: String, batchPrefix: Set<LocalTrackId>?, shouldStop: () -> Boolean,
     ): ImportAttempt = libraryWrites.withLock {
+        // A stop during the probe or lock wait must not take a grant. Once acquisition
+        // starts, finish this item's commit safely before stopping the batch.
         if (shouldStop()) return@withLock ImportAttempt(LocalImportOutcome.StoppedBeforeStart)
         if (!allowLibraryEdit()) return@withLock ImportAttempt(LocalImportOutcome.StorageBlocked)
-        val locator = uri.toString()
-        if (!validLocalAudioReference(locator)) return@withLock ImportAttempt(LocalImportOutcome.Failed)
-        val index = tracks.indexOfFirst { (it.source as? LocalAudioSource.Direct)?.uri == locator }
-        val prior = tracks.getOrNull(index)
-        // Do not downgrade a saved video or turn audio-picker re-selection into autoplay.
-        if (prior?.isLocalVideo == true) return@withLock ImportAttempt(LocalImportOutcome.Failed)
-        if (tracks.size >= MAX_LOCAL_TRACKS && prior == null) {
-            return@withLock ImportAttempt(LocalImportOutcome.Capacity)
+        val index = tracks.indexOfFirst { it.uri == uri }
+        // A removal or replacement during the probe takes precedence over a late result.
+        if (tracks.getOrNull(index) !== prior) return@withLock ImportAttempt(LocalImportOutcome.Failed)
+        if (prior == null && tracks.size >= MAX_LOCAL_TRACKS) return@withLock ImportAttempt(LocalImportOutcome.Capacity)
+        val access = withContext(Dispatchers.IO) {
+            DirectAudioPolicy.confirmAccess(
+                previouslyRetained = prior?.retained == true,
+                hasExactRead = { resolver.persistedUriPermissions.any { it.isReadPermission && it.uri == uri } },
+                takeRead = { resolver.takePersistableUriPermission(uri, READ) },
+            )
         }
-        val (granted, name) = withContext(Dispatchers.IO) {
-            if (batchPrefix != null) {
-                val readable = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { true } == true }
-                    .getOrDefault(false)
-                if (!readable) return@withContext null
-            }
-            val title = runCatching {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull()?.trim()?.take(4096)?.takeIf { it.isNotBlank() }
-            val alreadyHeld = runCatching {
-                resolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == locator }
-            }.getOrDefault(false)
-            val retained = alreadyHeld || runCatching { resolver.takePersistableUriPermission(uri, READ) }.isSuccess
-            retained to title
-        } ?: return@withLock ImportAttempt(LocalImportOutcome.Failed)
-        // An existing document is never downgraded to a temporary grant.
-        val track = Track(prior?.id ?: LocalTrackId.create(), uri,
-            name ?: prior?.title ?: fallback, granted || prior?.retained == true)
+        if (access == DirectAudioAccess.Unavailable) return@withLock ImportAttempt(LocalImportOutcome.Failed)
+        val track = Track(prior?.id ?: LocalTrackId.create(), uri, title, access == DirectAudioAccess.Retained)
         val target = when {
             batchPrefix == null -> 0
             prior != null -> index

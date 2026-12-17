@@ -263,12 +263,8 @@ internal fun NowPlaying(
             }
         }
         if (picture != null) {
-            TextButton(onClick = { watching = true }, modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp)
-                .background(glass, CircleShape).border(rim, CircleShape)) {
-                Icon(Icons.Default.OndemandVideo, null, Modifier.size(20.dp), tint = PlayerAmber)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.video_watch), color = PlayerIvory)
-            }
+            VideoWatchAction(R.string.video_watch, Icons.Default.OndemandVideo, onClick = { watching = true },
+                modifier = Modifier.padding(top = 6.dp))
         }
     }
     val controls: @Composable () -> Unit = {

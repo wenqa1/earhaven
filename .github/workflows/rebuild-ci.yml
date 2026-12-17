@@ -496,7 +496,7 @@ jobs:
 
   ios:
     name: Rebuild iOS unsigned simulator build
-    if: github.ref == 'refs/heads/6.3achonggou'
+    if: github.ref == 'refs/heads/6.3achonggou' && !contains(github.event.head_commit.message, '[skip-apple-ci]')
     # Use the proven standard Intel queue by default; [ios-arm] requests ARM explicitly.
     runs-on: ${{ contains(github.event.head_commit.message, '[ios-arm]') && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: ${{ contains(github.event.head_commit.message, '[ios-minimum-16]') && 45 || contains(github.event.head_commit.message, '[ios-locales]') && 35 || 25 }}
