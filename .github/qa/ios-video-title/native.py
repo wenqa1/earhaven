@@ -14,6 +14,7 @@ import tempfile
 import uuid
 
 import scene_probe
+import title_ink
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "ios-video-eof-18"))
@@ -275,12 +276,19 @@ def verify_frames(export, case, device, locale, ending, binary, work, ocr_checks
             return ocr_lines(report, w+12, h, locale, ending, diagnostic, guarded=guarded)
 
         try:
-            observation = read()
-        except LeftEdgeRetry:
-            initial = diagnostic.copy()
-            diagnostic.clear()
-            diagnostic["left_guard_retry"] = initial
-            observation = read(guarded=True)
+            try:
+                observation = read()
+            except LeftEdgeRetry:
+                initial = diagnostic.copy()
+                diagnostic.clear()
+                diagnostic["left_guard_retry"] = initial
+                observation = read(guarded=True)
+        except UnverifiedTitlePixels:
+            ink = title_ink.measure(png, (x, y, w, h), phone.thumbnail)
+            require(intel.checked_file(png, 12 << 20) == original and
+                    intel.checked_file(coordinates, 2048) == geometry, "title input changed during ink diagnostic")
+            diagnostic["ink"] = ink
+            raise
         observations.append(observation)
         result[stem + ".png"] = original
     # MovieTitleUITests verifies title.frame.maxY <= the safe bottom after
