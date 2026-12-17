@@ -14,10 +14,13 @@ jobs:
   api29-import:
     if: >-
       github.repository == 'wenqa1/earhaven' &&
-      contains(github.event.head_commit.message, '[android-api29-import]') &&
+      (contains(github.event.head_commit.message, '[android-api29-import]') !=
+       contains(github.event.head_commit.message, '[android-api29-background]')) &&
       !contains(github.event.head_commit.message, '[android-api29-locales]')
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      EH29_BACKGROUND: ${{ contains(github.event.head_commit.message, '[android-api29-background]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +33,9 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -B -m unittest discover -s .github/qa/android-api29-import -p test_probe.py
+          if [[ "$EH29_BACKGROUND" == true ]]; then
+            python3 -B -m unittest discover -s .github/qa/android-api29-import -p test_background.py
+          fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -108,7 +114,11 @@ jobs:
           done
           kill -0 "$pid"
           test "$(adb -s emulator-5560 shell getprop sys.boot_completed | tr -d '\r')" = 1
-          python3 -B .github/qa/android-api29-import/probe.py
+          case "$EH29_BACKGROUND" in
+            true) timeout -k 5s 480s python3 -B .github/qa/android-api29-import/background.py ;;
+            false) python3 -B .github/qa/android-api29-import/probe.py ;;
+            *) exit 1 ;;
+          esac
           test "$(cat "$out/stage.txt")" = passed
           for file in receipt.json library.png paused.png; do test -s "$out/$file"; done
       - name: Retain only the fixed stage marker if incomplete
