@@ -67,6 +67,8 @@ Display Power: state={'OFF' if self.dark else 'ON'}
 """.encode()
 
     def media(self):
+        if self.fault == "no-paused-session" and not self.playing and "play" not in self.events:
+            return b"Media button session is null\nSessions Stack - have 0 sessions:\n"
         state = (f"state={3 if self.playing else 2}, position={self.pos}, buffered position=0, "
                  f"speed={1.0 if self.playing else 0.0}, updated={self.updated}, actions={515 if self.playing else 517}, "
                  "custom actions=[], active item id=-1, error=null")
@@ -96,6 +98,8 @@ Session2Tokens:
         if args == ("dumpsys", "activity", "activities"):
             return self.activities()
         if args == ("dumpsys", "activity", "services", p.APP):
+            if self.fault == "no-paused-session" and "play" not in self.events:
+                raise AssertionError("A paused app must not require a service probe")
             return SVC
         if args == ("dumpsys", "media_session"):
             return self.media()
@@ -193,15 +197,26 @@ class Proof(unittest.TestCase):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as d, self.assertRaises((RuntimeError, TimeoutError)):
                 self.exercise(d)
 
+    def test_app_pause_without_service_or_session_retention_and_unrelated_sessions(self):
+        self.guest = Guest("no-paused-session")
+        with tempfile.TemporaryDirectory() as d:
+            self.exercise(d)
+        raw = self.guest.media().replace(b"have 1", b"have 2")
+        raw += b"  Other other/App (userId=0)\n    package=other\n    active=false\n"
+        self.assertFalse(b.session(raw, PID).playing)
+        with self.assertRaises(b.Gap):
+            b.session(raw.replace(b"package=other", b"package=" + b.APP)
+                      .replace(b"Other other/App (userId=0)", b"EarHaven " + b.SESSION), PID)
+
     def test_failure_marker_cannot_include_dump_contents(self):
         self.guest = Guest()
         self.guest.media = lambda: b"private details /sdcard example"
         with tempfile.TemporaryDirectory() as d, self.assertRaises(b.Gap):
             self.exercise(d)
-        self.assertEqual(self.marks[-1], "bg-own-paused-session.missing-or-duplicate-field")
+        self.assertEqual(self.marks[-1], "bg-app-pause-hold.missing-or-duplicate-field")
         self.assertEqual(b.Gap("/sdcard/confidential-name.wav").code, "observation")
         self.assertNotIn("passed", self.marks)
-        self.assertEqual(self.guest.events, [])
+        self.assertEqual(self.guest.events, ["KEYCODE_HOME", "KEYCODE_SLEEP"])
 
     def test_session_identity_actions_state_metadata_and_scope(self):
         guest = Guest()
@@ -213,7 +228,7 @@ class Proof(unittest.TestCase):
                                   (b"state=3", b"state=2"), (b"speed=1.0", b"speed=0.0"), (b"position=4350", b"position=-1"),
                                   (b"actions=515", b"actions=517"), (b"Local audio", b"Moonrise"),
                                   (b"button session is com", b"button session is foo.com"),
-                                  (b"have 1", b"have 2"), (b"    state=", b"  foreign\n    state="),
+                                  (b"    state=", b"  foreign\n    state="),
                                   (b"    active=true", b"    active=true\n    active=true")]:
             with self.subTest(find=find), self.assertRaises(RuntimeError):
                 b.session(raw.replace(find, replacement), PID)

@@ -20,7 +20,7 @@ class Gap(RuntimeError):
     """Fixed failure codes only; never interpolate a dump, title or process ID."""
 
     codes = {"missing-or-duplicate-field", "missing-or-duplicate-record", "service-process",
-             "service-foreground", "session-count", "session-owner", "session-active", "generic-title",
+             "service-foreground", "pause-resumed", "session-owner", "session-active", "generic-title",
              "state-format", "speed-or-action", "media-button-owner", "stale-update", "playing-window",
              "clock-disagreement", "playhead-discontinuity", "short-window", "screen-or-process",
              "activity-state", "interrupted-epoch", "total-progress"}
@@ -134,7 +134,7 @@ class State(NamedTuple):
 def session(raw, pid):
     # API 29 MediaSessionRecord.dump prints mPlaybackState directly, unlike the
     # client getter which can extrapolate. Don't infer progress from a playback flag.
-    require(field(raw, b"Sessions Stack - have ") == b"1 sessions:", "session-count")
+
     _, data = block(raw, b"EarHaven " + re.escape(SESSION))
     require(re.fullmatch(pid + rb", ownerUid=1\d{4}, userId=0", field(data, b"ownerPid=")), "session-owner")
     require(field(data, b"package=") == APP and field(data, b"active=") == b"true", "session-active")
@@ -205,47 +205,40 @@ def parked(state):
 
 
 def cycle(pid, task, svc, screen, start, mark):
-    playing = start.state.playing
-    mark("bg-home-playing" if playing else "bg-home-paused")
+    mark("bg-home-playing")
     p.probe("input", "keyevent", "KEYCODE_HOME")
     require(poll(lambda: activity(read_dump("activity", "activities"), True)) == task)
     home = verify(pid, task, svc, screen)
-    if playing:
-        progress(start, home, transition=True)
-    else:
-        require(home.state == start.state)
+    progress(start, home, transition=True)
 
-    mark("bg-display-off-playing" if playing else "bg-display-off-paused")
+    mark("bg-display-off-playing")
     off = switch(screen)
     dark_at = elapsed()
-    if playing:
-        # Collect three raw playhead updates entirely inside ONE verified
-        # screen-off epoch, not a before/after delta that includes waking up.
-        mark("bg-off-clock")
-        time.sleep(1)
-        series = [verify(pid, task, svc, off)]
-        first = series[0].state
-        progress(home, series[0], transition=True)
-        require(first.updated >= dark_at + 10)
-        for _ in range(2):
-            time.sleep(3.2)
-            sample = verify(pid, task, svc, off)
-            progress(series[-1], sample)
-            series.append(sample)
-        last = series[-1].state
-        advance = last.pos - first.pos
-        require(advance >= 5000 and abs(advance - (series[-1].guest - series[0].guest)) <= 1200, "total-progress")
-        mark("bg-system-pause")
-        # Android 10 media dispatch sends MEDIA_PAUSE, not a toggle. session()
-        # required the unique active target, media button owner, and pause action.
-        command_at = elapsed()
-        require(not p.probe("media", "dispatch", "pause").strip())
-        stopped = poll(lambda: (s := observe(pid)) and not s.state.playing and s.state, seconds=4)
-        require(command_at <= stopped.updated <= command_at + 3500)
-        require(0 <= stopped.pos - last.pos <= stopped.updated - last.updated + 750)
-    else:
-        stopped = start.state
-    mark("bg-system-pause-hold" if playing else "bg-app-pause-hold")
+    # Collect three raw playhead updates entirely inside ONE verified
+    # screen-off epoch, not a before/after delta that includes waking up.
+    mark("bg-off-clock")
+    time.sleep(1)
+    series = [verify(pid, task, svc, off)]
+    first = series[0].state
+    progress(home, series[0], transition=True)
+    require(first.updated >= dark_at + 10)
+    for _ in range(2):
+        time.sleep(3.2)
+        sample = verify(pid, task, svc, off)
+        progress(series[-1], sample)
+        series.append(sample)
+    last = series[-1].state
+    advance = last.pos - first.pos
+    require(advance >= 5000 and abs(advance - (series[-1].guest - series[0].guest)) <= 1200, "total-progress")
+    mark("bg-system-pause")
+    # Android 10 media dispatch sends MEDIA_PAUSE, not a toggle. session()
+    # required the unique active target, media button owner, and pause action.
+    command_at = elapsed()
+    require(not p.probe("media", "dispatch", "pause").strip())
+    stopped = poll(lambda: (s := observe(pid)) and not s.state.playing and s.state, seconds=4)
+    require(command_at <= stopped.updated <= command_at + 3500)
+    require(0 <= stopped.pos - last.pos <= stopped.updated - last.updated + 750)
+    mark("bg-system-pause-hold")
     begin = verify(pid, task, svc, off)
     require(begin.state == stopped)
     time.sleep(3.2)
@@ -253,23 +246,19 @@ def cycle(pid, task, svc, screen, start, mark):
     held = end.guest - begin.guest
     require(end.state == stopped and 3000 <= held <= 12000 and abs(held - (end.host - begin.host)) <= 800)
 
-    mark("bg-system-wake" if playing else "bg-app-wake")
+    mark("bg-system-wake")
     awake = switch(off)
     require(observe(pid).state == stopped)
     p.probe("input", "keyevent", "82")  # Same fresh, non-secure AVD as the import proof.
     require(poll(lambda: activity(read_dump("activity", "activities"), True)) == task)
     require(verify(pid, task, svc, awake).state == stopped)
-    mark("bg-system-return" if playing else "bg-app-return")
-    result = p.sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
-                  "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", p.APP + "/.MainActivity")
-    require(re.findall(rb"(?m)^Status: ([^\r\n]+)\r?$", result) == [b"ok"] and not re.search(rb"Error:|Exception", result))
+    mark("bg-system-return")
+    return_to_task()
     require(verify(pid, task, svc, awake, False).state == stopped)
     parked(stopped)
     time.sleep(1.5)
     tree = parked(stopped)
     require(verify(pid, task, svc, awake, False).state == stopped)
-    if not playing:
-        return awake, tree, held
     return {"off_play_pos_ms": [v.state.pos for v in series],
             "off_guest_delta_ms": [v.guest - series[0].guest for v in series],
             "off_host_delta_ms": [v.host - series[0].host for v in series],
@@ -278,38 +267,91 @@ def cycle(pid, task, svc, screen, start, mark):
             "returned_paused_s": p.clock(tree, DURATION)}
 
 
+def app_pause_cycle(pid, task, screen, position, mark):
+    # A UI pause is not a requirement to retain an active foreground service.
+    # Check only this app's actual activity/UI and, if present, its raw session.
+    def verify_paused(display_state, *, hidden):
+        require(power() == display_state and p.process_pid(p.probe) == pid, "screen-or-process")
+        require(activity(read_dump("activity", "activities"), hidden,
+                         dark=display_state[0] == b"OFF") == task, "activity-state")
+        raw = read_dump("media_session")
+        require(b"Sessions Stack - have " in raw, "missing-or-duplicate-field")
+        if re.search(rb"(?m)^ *package=" + re.escape(APP) + rb"\r?$", raw):
+            _, data = block(raw, b"EarHaven " + re.escape(SESSION))
+            require(re.fullmatch(pid + rb", ownerUid=1\d{4}, userId=0", field(data, b"ownerPid=")),
+                    "session-owner")
+            require(field(data, b"package=") == APP, "session-owner")
+            state = field(data, b"state=")
+            # Null/idle/stopped/paused are all acceptable here; an inactive
+            # retained media record cannot disprove a real UI pause.
+            require(state == b"null" or re.match(rb"PlaybackState \{state=[012], position=", state),
+                    "pause-resumed")
+        require(power() == display_state, "interrupted-epoch")
+
+    mark("bg-home-paused")
+    p.probe("input", "keyevent", "KEYCODE_HOME")
+    require(poll(lambda: activity(read_dump("activity", "activities"), True)) == task)
+    mark("bg-display-off-paused")
+    off = switch(screen)
+    mark("bg-app-pause-hold")
+    verify_paused(off, hidden=True)
+    guest, host = elapsed(), time.monotonic_ns()
+    time.sleep(3.2)
+    verify_paused(off, hidden=True)
+    held = elapsed() - guest
+    require(3000 <= held <= 12000 and abs(held - (time.monotonic_ns() - host)//1000000) <= 800)
+    mark("bg-app-wake")
+    awake = switch(off)
+    p.probe("input", "keyevent", "82")
+    require(poll(lambda: activity(read_dump("activity", "activities"), True)) == task)
+    verify_paused(awake, hidden=True)
+    mark("bg-app-return")
+    return_to_task()
+    for _ in range(2):
+        verify_paused(awake, hidden=False)
+        tree = parked(State(False, position * 1000, 0))
+        if _ == 0:
+            time.sleep(1.5)
+    return awake, tree, held
+
+
+def return_to_task():
+    result = p.sh("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                  "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", p.APP + "/.MainActivity")
+    require(re.findall(rb"(?m)^Status: ([^\r\n]+)\r?$", result) == [b"ok"] and not re.search(rb"Error:|Exception", result))
+
+
 def background(receipt, mark):
     mark("bg-user-profile")
     pid = p.process_pid(p.probe)
     require(pid and p.probe("settings", "get", "secure", "user_setup_complete").strip() == b"1")
     mark("bg-own-task")
     task = activity(read_dump("activity", "activities"), False)
-    mark("bg-own-service")
-    svc = service(read_dump("activity", "services", p.APP), pid)
     mark("bg-initial-display")
     screen = power()
     require(screen and screen[0] == b"ON")
-    mark("bg-own-paused-session")
-    initial = verify(pid, task, svc, screen, False)
-    require(not initial.state.playing and initial.state.pos // 1000 == receipt["paused_reread_s"])
-    parked(initial.state)
-    awake, tree, held = cycle(pid, task, svc, screen, initial, mark)
+    initial = receipt["paused_reread_s"]
+    parked(State(False, initial * 1000, 0))
+    awake, tree, held = app_pause_cycle(pid, task, screen, initial, mark)
     mark("bg-explicit-play")
     tapped = elapsed()
     p.tap(tree, "Play")
     nodes = p.wait(lambda n: p.player(n, TITLE, True)
-                   and p.clock(n, DURATION) >= initial.state.pos // 1000 + 2, quiet=False, seconds=12)
+                   and p.clock(n, DURATION) >= initial + 2, quiet=False, seconds=12)
+    mark("bg-playing-service")
+    svc = service(read_dump("activity", "services", p.APP), pid)
     resumed = verify(pid, task, svc, awake, False)
-    step = resumed.state.pos - initial.state.pos
+    step = resumed.state.pos - initial * 1000
+    err = step - (resumed.guest - tapped)
     require(resumed.state.playing and resumed.state.updated >= tapped and step > 0
-            and abs(step - (resumed.guest - tapped)) <= 1600
+            and -1600 <= err <= 1600 + 999
             and 0 <= resumed.state.pos // 1000 - p.clock(nodes, DURATION) <= 3)
     result = cycle(pid, task, svc, awake, resumed, mark)
     mark("bg-source-and-process-integrity")
     p.check_sources(dict(zip(p.FILES, receipt["wav_sha256"], strict=True)))
     require(p.process_pid(p.probe) == pid and p.crash_summary(p.probe)[0] == p.NO_CRASH)
     require(p.sha(p.APK.read_bytes()) == receipt["apk_sha256"])
-    result.update(app_pause_off_hold_ms=held, app_pause_ms=initial.state.pos,
+    result.update(app_pause_off_hold_ms=held, app_pause_ui_s=initial,
                   stopped_activity_same_service=True, media_title_generic=True, display_off_asleep=True)
     return result
 
