@@ -38,7 +38,8 @@ def fake_frame(roles, *, stray_title_pixel=False):
             offset = row * (width * 3 + 1) + 1 + left * 3
             pixels[offset:offset + (right - left) * 3] = bytes([195]) * (right - left) * 3
         if key == TITLE and stray_title_pixel:
-            offset = top * (width * 3 + 1) + 1 + (x - 10) * 3
+            # In the newly admitted vertical context, not the old crop.
+            offset = (y - 10) * (width * 3 + 1) + 1 + (x + 10) * 3
             pixels[offset:offset + 3] = bytes([195]) * 3
     def chunk(kind, value):
         return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
@@ -54,26 +55,43 @@ class FailureReasons(unittest.TestCase):
         crops = visual.calibration_crops(rects, lane.DIMS)
         old = (78, 1815, 571, 1949)
         self.assertEqual(crops[FORMAT], (139, 1713, 226, 1766))
-        self.assertEqual(crops[TITLE], (72, 1815, 577, 1949))
+        self.assertEqual(crops[TITLE], (72, 1809, 577, 1955))
         edges = [-0.1040685, 27.4844134, 491.1081151, 128.5155871]
         with self.assertRaises(visual.OCRProofError):
             visual.half_open_ink(edges, old, lane.DIMS, TITLE, 1)
         # The same absolute line fits a fresh, wider crop without clipping.
         dx = old[0] - crops[TITLE][0]
-        shifted = [edges[0] + dx, edges[1], edges[2] + dx, edges[3]]
+        dy = old[1] - crops[TITLE][1]
+        shifted = [edges[0] + dx, edges[1] + dy, edges[2] + dx, edges[3] + dy]
 
         def project(box):
             return visual.half_open_ink(box, crops[TITLE], lane.DIMS, TITLE, 1)
 
         self.assertEqual(project(shifted), (77, 1842, 570, 1944))
-        self.assertEqual(project([-0.00001, 0, 505.00001, 134]), crops[TITLE])
-        for bad in (edges, [-0.02, 0, 505, 134], [0, 0, 505.02, 134],
-                    [0, -1, 505, 134], [0, 0, 505, 135], [1, 0, 1, 2],
+        # Replay crop-local proposal from exact run 49950793479. Rebase it
+        # to a real larger crop; never clamp. This does not replay Vision.
+        exact = [6.4563602, 18.1553003, 492.5554942, 135.8447]
+        with self.assertRaises(visual.OCRProofError):
+            visual.half_open_ink(exact, (72, 1815, 577, 1949), lane.DIMS, TITLE, 1)
+        self.assertEqual(project([exact[0], exact[1] + 6, exact[2], exact[3] + 6]), (78, 1833, 565, 1951))
+        self.assertEqual(project([-0.00001, 0, 505.00001, 146]), crops[TITLE])
+        for bad in (edges, [-0.02, 0, 505, 146], [0, 0, 505.02, 146],
+                    [0, -1, 505, 146], [0, 0, 505, 146.02], [1, 0, 1, 2],
                     [float("nan"), 0, 1, 2], [0, 0, float("inf"), 2]):
             with self.subTest(edges=bad), self.assertRaises(RuntimeError):
                 project(bad)
         with self.assertRaisesRegex(RuntimeError, "clipped WAV recognition"):
             visual.calibration_crops(rects | {TITLE: (11, 1821, 565, 1943)}, lane.DIMS)
+        with self.assertRaisesRegex(RuntimeError, "clipped WAV recognition"):
+            visual.calibration_crops(rects | {TITLE: (84, 11, 565, 1943)}, lane.DIMS)
+        with self.assertRaisesRegex(RuntimeError, "overlapping WAV recognition"):
+            visual.calibration_crops(rects | {FORMAT: (145, 1719, 220, 1805)}, lane.DIMS)
+
+    def test_added_context_cannot_validate_incomplete_title(self):
+        exact_box = {"text": "QA", "confidence": .99, "edges": [12, 24, 49, 37]}
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(visual.OCRProofError) as err:
+            request(Path(tmp), [exact_box], role=TITLE)
+        self.assertEqual(err.exception.diagnostic["reason"], "vision-wrong-label")
 
     def test_new_context_cannot_supply_title_ink(self):
         geometry = generic.geometry("a" * 32)
