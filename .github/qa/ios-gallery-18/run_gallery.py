@@ -14,7 +14,7 @@ sys.path.insert(0, str(QA.parent / "ios-queue-order"))
 import run_queue_taps as queue
 from run_queue_taps import ROOT, arm, git, intel, mark, phone, require
 
-APP_TREE = "be13ee3ac5422a27540e188913a6ea56b314313d"
+APP_TREE = "a48158c246a2b6a244da3b7f8f528797b3284fca"
 TEST_SHA = "958724b2ea1a78db32a72e3eee3ed83a95f522b6c577cbe39f94e31a2385c39e"
 CASE = "GalleryCatalogUITests/testSettingsGalleryPreviewAndApply"
 MARKER = "[ios-gallery-18]"

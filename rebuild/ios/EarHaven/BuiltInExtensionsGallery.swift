@@ -68,10 +68,9 @@ private struct BuiltInExtensionsGallery: View {
 
             if applied != .immersive {
                 NavigationLink(value: Route.restore(disabling: nil)) {
-                    Text("playerLayout.reset").foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Text("playerLayout.reset").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(HomeGlassButtonStyle())
                 .accessibilityIdentifier("extensionGallery.reset")
             }
 
@@ -156,7 +155,7 @@ private struct BuiltInExtensionsGallery: View {
                 NavigationLink(value: Route.restore(disabling: layout)) {
                     Text("extensionGallery.disable").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(HomeGlassButtonStyle())
                 .accessibilityIdentifier("extensionGallery.disable")
             }
         }
@@ -183,7 +182,7 @@ private struct BuiltInExtensionsGallery: View {
             } label: {
                 Text("action.cancel").frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(HomeGlassButtonStyle())
             .accessibilityIdentifier("extensionGallery.cancelDefault")
         }
     }
@@ -333,6 +332,7 @@ private struct GalleryArtwork: View {
             .overlay(alignment: .trailing) { Image("EditorialDusk").resizable().scaledToFill() }
             .clipped()
             .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 }
 
