@@ -1,0 +1,451 @@
+"""Opt-in native queue proof: real DocumentsUI, a clean offline AVD and no app hooks."""
+import csv
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import quote
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "android-api29-import"))
+from probe import APP, APK, BOUNDS, DOCS, adb, appearance_frame, foreground, labels, launch
+from probe import process_pid, sha, sh, snapshot, tap, wait
+from android_locale_smoke import check_override
+from android_saved_video_smoke import clock
+
+SIZE = (540, 1200)
+MIN_TOUCH = 72  # 48 dp at 240 dpi
+FIRST = (160, 1.0)
+LARGE = (240, 2.0)
+TITLES = {
+    "Cedar Rain above the Still Water": 71,
+    "Distant Waves against the Quiet Coast": 102,
+    "Harbor Lights under the Morning Mist": 133,
+}
+FILES = tuple(title + ".wav" for title in TITLES)
+REPORT = "Added: 3 · Already in library: 0 · Failed: 0"
+SUFFIX = " from the queue"
+PARTS = ("Move {}.wav up", "Move {}.wav down", "Remove {}.wav" + SUFFIX)
+OUT = "eh-queue-large"
+
+
+def require(condition):
+    if not condition:
+        raise RuntimeError("Queue gate observation did not match")
+
+
+def stage_name(value):
+    require(re.fullmatch(r"[a-z0-9-]{1,48}", value))
+    return value + "\n"
+
+
+def read(predicate, seconds=24):
+    return wait(predicate, quiet=False, seconds=seconds)
+
+
+def box(node):
+    match = BOUNDS.fullmatch(node.get("bounds", ""))
+    if match:
+        l, t, r, b = map(int, match.groups())
+        if 0 <= l < r <= SIZE[0] and 0 <= t < b <= SIZE[1]:
+            return l, t, r, b
+    return None
+
+
+def hits(nodes, name, pkg=APP):
+    return [n for n in nodes if n.get("package") == pkg and
+            name in (n.get("text"), n.get("content-desc")) and box(n)]
+
+
+def single(nodes, name):
+    found = hits(nodes, name)
+    return box(found[0]) if len(found) == 1 else None
+
+
+def target(nodes, name, *, enabled=True, minimum=MIN_TOUCH):
+    """Exact Compose button node/hit bounds, not a sibling label or guessed pixel."""
+    found = hits(nodes, name)
+    if len(found) != 1:
+        return None
+    parents = {child: p for p in nodes for child in p}
+    node = found[0]
+    while node is not None and node.get("package") == APP:
+        if node.get("class") == "android.widget.Button":
+            r = box(node)
+            if (node.get("enabled") == str(enabled).lower() and r and
+                    min(r[2] - r[0], r[3] - r[1]) >= minimum and
+                    (not enabled or node.get("clickable") == "true")):
+                return r
+            return None
+        node = parents.get(node)
+    return None
+
+
+def click(rect, y_shift=0):
+    l, t, r, b = rect
+    x, y = (l + r) // 2, (t + b) // 2 + y_shift
+    require(t < y < b)
+    sh("input", "tap", str(x), str(y))
+
+
+def queue_frame(nodes, current, order, *, large):
+    """Pure check of a complete dialog frame; never infer rendered text from semantics."""
+    floor = SIZE[1] - (30 if large else 18)
+    mini = MIN_TOUCH if large else 48
+    close = target(nodes, "Close queue", minimum=mini)
+    label = single(nodes, "Current track")
+    heading = single(nodes, current)
+    if not (close and label and heading and 35 <= close[1] < close[3] <= label[1] <
+            label[3] <= heading[1] < heading[3] < floor and label[0] == heading[0]):
+        return None
+    next_label = single(nodes, "Next track")
+    if order:
+        if not next_label or not heading[3] <= next_label[1] < next_label[3] < floor:
+            return None
+    elif next_label or not single(nodes, "No upcoming tracks"):
+        return None
+    rows = []
+    prev = (next_label or heading)[3]
+    action_names = {part.format(title) for title in order for part in PARTS}
+    visible_actions = {n.get("content-desc") for n in nodes if n.get("package") == APP and box(n) and
+                       any(n.get("content-desc") == k.format(f) for f in TITLES for k in PARTS)}
+    if visible_actions != action_names:
+        return None
+    for i, title in enumerate(order):
+        text = single(nodes, title)
+        up, down, remove = tuple(target(nodes, f.format(title), enabled=enabled, minimum=mini)
+                                 for f, enabled in zip(PARTS, (i > 0, i < len(order) - 1, True)))
+        if not (text and up and down and remove and prev <= text[1] < text[3] <= floor):
+            return None
+        if not (up[2] <= down[0] < down[2] <= remove[0]
+                and max(a[1] for a in (up, down, remove)) < min(a[3] for a in (up, down, remove))
+                and max(a[3] for a in (up, down, remove)) <= floor):
+            return None
+        if large and not text[3] <= min(a[1] for a in (up, down, remove)):
+            return None
+        prev = max(text[3], up[3], down[3], remove[3])
+        rows.append({"text": text, "buttons": [up, down, remove]})
+    if any(hits(nodes, title) for title in TITLES if title not in (current, *order)):
+        return None
+    return {"close": close, "now_label": label, "now": heading, "rows": rows}
+
+
+def stable(predicate):
+    previous = None
+
+    def observe(nodes):
+        nonlocal previous
+        got = predicate(nodes)
+        same = got and got == previous
+        previous = got
+        return same
+
+    read(observe)
+    return previous
+
+
+def receipt_identity(env):
+    require(all(env.get(k) == v for k, v in (
+        ("GITHUB_ACTIONS", "true"), ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_EVENT_NAME", "push"), ("GITHUB_REPOSITORY", "wenqa1/earhaven"),
+        ("GITHUB_REF", "refs/heads/6.3achonggou"))))
+    commit, run, attempt = (env[k] for k in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    require(re.fullmatch(r"[a-f0-9]{40}", commit))
+    require(all(re.fullmatch(r"[1-9][0-9]{0,19}", s) for s in (run, attempt)))
+    return {"commit": commit, "run": run, "attempt": attempt}
+
+
+def config(density, scale):
+    require(sh("wm", "size").strip().endswith(b"size: 540x1200")
+            and sh("wm", "density").strip().endswith(f"density: {density}".encode())
+            and float(sh("settings", "get", "system", "font_scale").strip()) == scale)
+    # The real app geometry and the measured label growth independently detect a stale viewport.
+    require(sh("settings", "get", "global", "airplane_mode_on").strip() == b"1")
+
+
+def locale():
+    # Accept untouched hosted en-US only. No attempt to force either locale.
+    q = sh("am", "get-config")
+    lines = re.findall(rb"(?m)^config: ([^\r\n]+)", q)
+    require(len(lines) == 1 and re.fullmatch(rb"(?:mcc\d+-)?(?:mnc\d+-)?en-rUS-ldltr-.+-v35", lines[0]))
+    saved = sh("settings", "get", "system", "system_locales").strip()
+    prop = sh("getprop", "persist.sys.locale").strip()
+    require(saved in (b"null", b"en-US") and prop in (b"", b"en-US"))
+    return saved, prop
+
+
+def write_samples(directory):
+    import wave
+    result = {}
+    sh("mkdir", directory)
+    with tempfile.TemporaryDirectory() as scratch:
+        for filename, seconds in zip(FILES, TITLES.values()):
+            path = Path(scratch) / filename
+            with wave.open(str(path), "wb") as stream:
+                stream.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
+                stream.writeframes(bytes(seconds * 22050 * 2))
+            target = directory + "/" + filename
+            adb("push", str(path), target)
+            result[filename] = sha(path.read_bytes())
+            sh("am", "broadcast", "--user", "current", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+               "-d", "file://" + quote(target.replace("/sdcard/", "/storage/emulated/0/", 1)))
+    return result
+
+
+def verify_samples(directory, hashes):
+    require(set(hashes) == set(FILES) and len(set(hashes.values())) == len(FILES))
+    for name, expected in hashes.items():
+        result = sh("sha256sum", shlex.quote(directory + "/" + name)).split()
+        require(result and result[0] == expected.encode())
+
+
+def pick_three(folder):
+    for label in ("Add audio", "Choose files"):
+        tap(read(lambda n: label in labels(n)), label)
+    initial = read(lambda n: sum(bool(labels(n, p)) for p in DOCS) == 1)
+    pkg, = [p for p in DOCS if labels(initial, p)]
+    foreground(pkg, picker=True)
+
+    def doc(*need, seconds=24):
+        return read(lambda n: set(need) <= labels(n, pkg), seconds=seconds)
+
+    def root(name):
+        tree = read(lambda n: labels(n, pkg) & {"Open from", "Show roots"})
+        if "Open from" not in labels(tree, pkg):
+            tap(tree, "Show roots", pkg)
+        tap(doc("Open from", name), name, pkg)
+
+    # Raw staged files are navigated through the real local provider, never injected.
+    model = sh("getprop", "ro.product.model").decode().strip()
+    require(re.fullmatch(r"[A-Za-z0-9 ._+-]{1,70}", model))
+    root("Downloads")
+    try:
+        tree = doc(folder, seconds=9)
+    except TimeoutError:
+        root(model)
+        tap(doc("Download"), "Download", pkg)
+        tree = doc(folder)
+    tap(tree, folder, pkg)
+    tree = doc(*FILES)
+    for index, name in enumerate(FILES):
+        tap(tree, name, pkg, hold=index == 0)
+        tree = doc(*FILES, f"{index + 1} selected")
+    action, = labels(tree, pkg) & {"Select", "SELECT", "Open", "OPEN"}
+    foreground(pkg, picker=True)
+    tap(tree, action, pkg)
+    tree = read(lambda n: {REPORT, "Import results", "Done"} <= labels(n) and
+                not labels(n) & {"Pause", "Player options", "Open player", "Minimize to library"})
+    foreground(APP)
+    tap(tree, "Done")
+
+
+def queue_open(nodes):
+    return bool(hits(nodes, "Close queue"))
+
+
+def visible_player(nodes, title, position=None, *, playing=False, next_title=None):
+    wanted = {"Player options", "Minimize to library",
+              "Pause" if playing else "Play", title}
+    if not playing:
+        wanted.add("Paused")
+    if next_title is not None:
+        wanted.add("Up next: " + next_title)
+    seen = labels(nodes)
+    if (not wanted <= seen or seen & {"Library", "Settings", "Listen", "Play" if playing else "Pause"}
+            or queue_open(nodes)):
+        return False
+    stamp = clock(nodes, TITLES[title])
+    return stamp >= 0 and (position is None or position == stamp)
+
+
+def scroll_player_to_queue(title, stamp, next_title):
+    # A 2x title and queue can live on different player viewports. Require the
+    # clock (same duration and second) and Next on real in-app views, not at once.
+    need = {"Paused", "Minimize to library", "Player options"}
+    got_clock = False
+    for direction in (1, -1, 1):
+        for tries in range(5):
+            tree = read(lambda n: need <= labels(n) and not queue_open(n))
+            require("Pause" not in labels(tree))
+            second = clock(tree, TITLES[title])
+            if second >= 0:
+                require(second == stamp and "Play" in labels(tree))
+                got_clock = True
+            q = single(tree, "Queue")
+            if (got_clock and "Up next: " + next_title in labels(tree) and q and
+                    54 <= q[1] < q[3] <= SIZE[1] - 35):
+                return tree
+            if tries < 4:
+                a, b = ("1005", "710") if direction == 1 else ("710", "1005")
+                # x=26 is the scroll gutter and outside the back-gesture edge.
+                sh("input", "swipe", "26", a, "26", b, "690")
+    raise RuntimeError("Queue or unchanged player clock not visible")
+
+
+def raster_text(rgb, rect, title):
+    """Prove complete printed synthetic ASCII title, not just an accessibility string."""
+    left, top, right, bottom = rect
+    require(22 <= left < right <= SIZE[0] - 22 and 45 <= top < bottom <= SIZE[1] - 35)
+    w, h = right - left, bottom - top
+    require(105 <= w <= 500 and 28 <= h <= 230)
+    pixels = bytes((77*r + 150*g + 29*b) // 256 for y in range(top, bottom)
+                   for x in range(left, right) for r, g, b in (rgb(x, y),))
+    middle = sorted(pixels)[len(pixels) // 2]
+    if middle < 128:
+        pixels = pixels.translate(bytes(range(255, -1, -1)))
+    pad = 12
+    paper = b"\xff" * (w + 2 * pad)
+    pgm = (f"P5\n{w + 2 * pad} {h + 2 * pad}\n255\n".encode() + paper * pad +
+           b"".join(paper[:pad] + pixels[y*w:(y+1)*w] + paper[:pad] for y in range(h)) + paper * pad)
+    tsv = subprocess.check_output(
+        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6",
+         "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0", "tsv"],
+        input=pgm, stderr=subprocess.PIPE, timeout=12)
+    rows = [r for r in csv.DictReader(io.StringIO(tsv.decode()), delimiter="\t") if r["level"] == "5" and r["text"]]
+    require([r["text"].casefold() for r in rows] == title.casefold().split() and
+            all(float(r["conf"]) >= 60 for r in rows))
+    lines = {(r["block_num"], r["par_num"], r["line_num"]) for r in rows}
+    require(len(lines) >= 2)
+    for row in rows:
+        x, y, width, height = (int(row[key]) for key in ("left", "top", "width", "height"))
+        require(x >= pad and y >= pad and x + width <= w + pad and y + height <= h + pad)
+    return len(lines)
+
+
+def shot(out, name, frame, current, order):
+    check = lambda n: queue_frame(n, current, order, large=True)
+    require(stable(check) == frame)
+    foreground(APP)
+    png = adb("exec-out", "screencap", "-p")
+    rgb = appearance_frame(png, dimensions=SIZE)
+    require(stable(check) == frame)
+    witness = appearance_frame(adb("exec-out", "screencap", "-p"), dimensions=SIZE)
+    textboxes = [(frame["now"], current)] + [(f["text"], name) for f, name in zip(frame["rows"], order)]
+    for (l, t, r, b), _ in textboxes:
+        for y in range(t, b, 4):
+            for x in range(l, r, 4):
+                require(rgb(x, y) == witness(x, y))
+    frame["lines"] = [raster_text(rgb, b, text) for b, text in textboxes]
+    frame["sha256"] = sha(png)
+    (out / (name + ".png")).write_bytes(png)
+
+
+def main(out, mark):
+    mark("isolated-target")
+    receipt = receipt_identity(os.environ)
+    run, attempt = receipt["run"], receipt["attempt"]
+    require(subprocess.check_output(["git", "rev-parse", "HEAD"]).strip() == receipt["commit"].encode())
+    require(adb("emu", "avd", "name").splitlines()[0].strip() == f"eh-queue35-{run}-{attempt}".encode())
+    for key, value in (("ro.build.version.sdk", b"35"), ("ro.product.cpu.abi", b"x86_64"),
+                       ("sys.boot_completed", b"1")):
+        require(sh("getprop", key).strip() == value)
+    require(any(sh("getprop", k).strip() == b"1" for k in ("ro.boot.qemu", "ro.kernel.qemu")))
+    require(not sh("pm", "list", "packages", APP).strip())
+    start_locale = locale()
+    mark("offline-install")
+    sh("cmd", "connectivity", "airplane-mode", "enable")
+    sh("svc", "wifi", "disable")
+    sh("svc", "data", "disable")
+    sh("input", "keyevent", "82")
+    sh("settings", "put", "system", "screen_off_timeout", "600000")
+    sh("settings", "put", "system", "font_scale", "1.0")
+    config(*FIRST)
+    apk_sha = sha(APK.read_bytes())
+    require(b"Success" in adb("install", "-t", str(APK), timeout=90))
+    check_override(sh, "")
+    folder = f"EH-Queue-{run}-{attempt}"
+    directory = "/sdcard/Download/" + folder
+    hashes = write_samples(directory)
+    verify_samples(directory, hashes)
+    pid = launch()
+    mark("documentsui-three-wavs")
+    tap(read(lambda n: "Library" in labels(n)), "Library", bottom=True)
+    pick_three(folder)
+    tree = read(lambda n: {"3 tracks", *TITLES} <= labels(n) and
+                not labels(n) & {"Pause", "Player options", "Open player", "Minimize to library"})
+    foreground(APP)
+    positions = {title: single(tree, title) for title in TITLES}
+    require(all(positions.values()) and len({r[1] for r in positions.values()}) == len(TITLES))
+    first, second, third = sorted(TITLES, key=lambda t: positions[t][1])
+    mark("explicit-play-then-pause")
+    tap(tree, first)
+    playing = read(lambda n: visible_player(n, first, playing=True, next_title=second) and clock(n, TITLES[first]) >= 2)
+    start = clock(playing, TITLES[first])
+    tap(playing, "Pause")
+    current = read(lambda n: visible_player(n, first, next_title=second))
+    position = clock(current, TITLES[first])
+    require(2 <= start <= position <= start + 4)
+    open_queue = lambda t: tap(scroll_player_to_queue(first, position, t), "Queue")
+    queue = lambda order, large=True: stable(lambda n: queue_frame(n, first, order, large=large))
+    mark("normal-reference")
+    open_queue(second)
+    normal = queue((second, third), large=False)
+    click(normal["close"])
+    scroll_player_to_queue(first, position, second)
+
+    mark("large-queue")
+    sh("wm", "density", "240")
+    sh("settings", "put", "system", "font_scale", "2.0")
+    config(*LARGE)
+    open_queue(second)
+    initial = queue((second, third))
+    normal_h = normal["now_label"][3] - normal["now_label"][1]
+    require(initial["now_label"][3] - initial["now_label"][1] >= 2 * normal_h)
+    shot(out, "queue", initial, first, (second, third))
+    mark("move-third-up")
+    # The pointer is inside the outer 48dp hit target, outside the small central icon.
+    click(initial["rows"][1]["buttons"][0], y_shift=-32)
+    moved = queue((third, second))
+    click(moved["close"])
+    scroll_player_to_queue(first, position, third)  # Move changes live next; paused item/time do not.
+    open_queue(third)
+    moved = queue((third, second))
+    shot(out, "reordered", moved, first, (third, second))
+
+    mark("remove-new-first")
+    click(moved["rows"][0]["buttons"][2], y_shift=32)
+    final = queue((second,))
+    shot(out, "shortened", final, first, (second,))
+    click(final["close"])
+    scroll_player_to_queue(first, position, second)
+    time.sleep(.6)
+    scroll_player_to_queue(first, position, second)
+    mark("library-and-fixture-integrity")
+    tap(read(lambda n: "Minimize to library" in labels(n)), "Minimize to library")
+    sh("wm", "density", "160")
+    sh("settings", "put", "system", "font_scale", "1.0")
+    config(*FIRST)
+    tree = read(lambda n: {"3 tracks", *TITLES, "Open player"} <= labels(n)
+                and all(hits(n, t) for t in (second, third)))
+    tap(tree, "Open player")
+    scroll_player_to_queue(first, position, second)
+    foreground(APP)
+    require(process_pid(lambda *args: adb("shell", *args, timeout=3)) == pid)
+    require(locale() == start_locale and sha(APK.read_bytes()) == apk_sha)
+    check_override(sh, "")
+    verify_samples(directory, hashes)
+    receipt.update({"api": 35, "abi": "x86_64", "size_px": SIZE, "density_dpi": 240,
+                    "font_scale": 2.0, "language": "en-US-system-unmodified", "apk_sha256": apk_sha,
+                    "baseline_label_height": normal_h, "paused_seconds": position,
+                    "same_app_process_after_move_remove": True, "library_count": 3,
+                    "edge_taps_px_from_center": [-32, 32],
+                    "sources_sha256": list(hashes.values()),
+                    "frames": {"queue": initial, "reordered": moved, "shortened": final},
+                    "scope": "Synthetic, offline debug UI only; not audio, TalkBack or physical hardware."})
+    data = json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n"
+    require(len(data) < 4096)
+    (out / "receipt.json").write_text(data, encoding="ascii")
+    mark("passed")
+
+
+if __name__ == "__main__":
+    target_dir = Path(os.environ["RUNNER_TEMP"]) / OUT
+    try:
+        main(target_dir, lambda code: (target_dir / "stage.txt").write_text(stage_name(code), encoding="ascii"))
+    except Exception:
+        raise SystemExit("Queue proof incomplete; see the fixed stage marker") from None
