@@ -33,14 +33,14 @@ SLEEP_JOB = "queue-sleep-18"
 SLEEP_MARKER = "[ios-queue-sleep-18]"
 SLEEP_CASE = "QueueSleepUITests/testQueueEndAcrossFavorites"
 SLEEP_TREE = "a48158c246a2b6a244da3b7f8f528797b3284fca"
-SLEEP_SHA = "c97f080942fbe2a5f09950a7ea653b75e68486a34e74ea274b2feb10fcf4866a"
+SLEEP_SHA = "80ada7c5042ca025d08efae1b08afaf3bf7ede8835688e88c2dea9ab2a755723"
 SLEEP_STAGES = {"sleep-launch", "sleep-home", "sleep-library", "sleep-nonzero", "sleep-paused",
                 "sleep-favorited", "sleep-original-paused", "sleep-return-library", "sleep-favorites",
                 "sleep-old-canceled", "sleep-retained-position", "sleep-verified", "sleep-teardown"}
 SLEEP_STAGES.update(f"sleep-{origin}-{step}" for origin in ("original", "favorite")
-                    for step in ("open", "sheet", "reveal-choice", "enabled", "tap-choice",
-                                 "reveal-state", "sheet-committed", "sheet-no-toolbar",
-                                 "sheet-no-queue-hint", "sheet-no-cancel", "dismiss", "tap-done",
+                    for step in ("open", "sheet", "expansion-ready", "raise-from-chrome", "expanded-after-drag",
+                                 "expanded-top", "enabled", "tap-choice", "sheet-committed", "sheet-no-toolbar",
+                                 "sheet-viewport-lost", "sheet-no-queue-hint", "sheet-no-cancel", "dismiss", "tap-done",
                                  "armed", "sheet-still-open", "target-not-ready", "value-missing",
                                  "value-still-off", "value-unexpected", "diagnose-reopen"))
 SLEEP_WITNESSES = {"sleep-original-sheet", "sleep-favorite-sheet",

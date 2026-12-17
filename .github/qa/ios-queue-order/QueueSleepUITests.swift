@@ -28,7 +28,6 @@ final class QueueSleepUITests: XCTestCase {
         }
         library.tap()
 
-        // A favorite/menu button has the title as its value, not its label.
         let neon = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
                                                     "Neon Tides", "深海来信"))
         let amber = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
@@ -109,59 +108,77 @@ final class QueueSleepUITests: XCTestCase {
         let timer = app.buttons["sleepTimer.open"]
         let choice = app.buttons["sleepTimer.endQueue"]
         let done = app.navigationBars.buttons["完成"]
+        let timerBars = app.navigationBars.containing(.button, identifier: "完成")
+        let bar = timerBars.firstMatch
+        let sheetDone = bar.buttons["完成"]
+        func sheetToolbar() -> Bool {
+            timerBars.count == 1 && bar.exists && sheetDone.exists && sheetDone.isHittable &&
+                (bar.identifier == "睡眠定时" || bar.label == "睡眠定时" || bar.staticTexts["睡眠定时"].exists)
+        }
         try await confirm(stage + "-open") { ready(timer, in: app) }
         timer.tap()
-        try await confirm(stage + "-sheet") { done.exists && done.isHittable }
-        // The medium detent may put the action below the fold. Swipe inside its
-        // List, not over the underlying player's controls. Don't tap a hidden row.
-        let sheetList = [app.collectionViews.firstMatch, app.tables.firstMatch]
-        trace(stage + "-reveal-choice")
-        for _ in 0..<3 where !choice.exists || !choice.isHittable {
-            guard let list = sheetList.first(where: { $0.exists && $0.isHittable }) else { break }
-            list.swipeUp()
+        try await confirm(stage + "-sheet") { sheetToolbar() }
+
+        // Resize via the sheet chrome, never its scrollable content.
+        try await confirm(stage + "-expansion-ready") {
+            guard sheetToolbar() else { return false }
+            return SleepSheetViewport.isExpanded(toolbar: bar.frame, in: app.frame) ||
+                SleepSheetViewport.upwardGesture(toolbar: bar.frame, done: sheetDone.frame, in: app.frame) != nil
+        }
+        let initial = bar.frame
+        let stableWindow = app.frame
+        if !SleepSheetViewport.isExpanded(toolbar: initial, in: stableWindow) {
+            let gesture = try XCTUnwrap(SleepSheetViewport.upwardGesture(toolbar: initial, done: sheetDone.frame,
+                                                                         in: stableWindow))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: gesture.from.x, dy: gesture.from.y))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: gesture.to.x, dy: gesture.to.y))
+            trace(stage + "-raise-from-chrome")
+            from.press(forDuration: 0.05, thenDragTo: to)
+            try await confirm(stage + "-expanded-after-drag") {
+                sheetToolbar() && app.frame == stableWindow &&
+                    SleepSheetViewport.didExpand(from: initial, to: bar.frame, in: stableWindow)
+            }
+        }
+        let inactive = app.staticTexts["当前未开启定时"]
+        try await confirm(stage + "-expanded-top") {
+            sheetToolbar() && SleepSheetViewport.isExpanded(toolbar: bar.frame, in: app.frame) &&
+                visibleInSheet(inactive, toolbar: bar, in: app)
         }
         try await confirm(stage + "-enabled") {
-            done.exists && choice.exists && choice.isEnabled && choice.isHittable
+            sheetToolbar() && SleepSheetViewport.isExpanded(toolbar: bar.frame, in: app.frame) &&
+                visibleInSheet(choice, toolbar: bar, in: app) && choice.isEnabled
         }
         trace(stage + "-tap-choice")
         choice.tap()
-        // Status 1: independently see the actual queue-specific explanation
-        // and Cancel Timer button inside the sheet before closing it. Neither
-        // comes from the player's separate accessibilityValue binding.
+        // Verify the actual sheet plan independently of the player's AX value.
         let activeHint = app.staticTexts["按当前队列顺序播完剩余曲目后暂停。新队列会取消定时。"]
         let cancelTimer = app.buttons["取消定时"]
         func seesArmedSheet() -> Bool {
-            done.exists && done.isHittable &&
-                activeHint.exists && activeHint.isHittable &&
-                cancelTimer.exists && cancelTimer.isEnabled && cancelTimer.isHittable
-        }
-        trace(stage + "-reveal-state")
-        for _ in 0..<3 where !seesArmedSheet() {
-            guard done.exists, done.isHittable,
-                  let list = sheetList.first(where: { $0.exists && $0.isHittable }) else { break }
-            list.swipeDown()
+            sheetToolbar() && visibleInSheet(activeHint, toolbar: bar, in: app) &&
+                visibleInSheet(cancelTimer, toolbar: bar, in: app) && cancelTimer.isEnabled
         }
         var sheetCheck = stage + "-sheet-no-toolbar"
         try await confirm(stage + "-sheet-committed", failurePoint: { sheetCheck }) {
             sheetCheck = stage + "-sheet-no-toolbar"
             trace(sheetCheck)
-            guard done.exists && done.isHittable else { return false }
+            guard sheetToolbar() else { return false }
+            sheetCheck = stage + "-sheet-viewport-lost"
+            trace(sheetCheck)
+            guard SleepSheetViewport.isExpanded(toolbar: bar.frame, in: app.frame) else { return false }
             sheetCheck = stage + "-sheet-no-queue-hint"
             trace(sheetCheck)
-            guard activeHint.exists && activeHint.isHittable else { return false }
+            guard visibleInSheet(activeHint, toolbar: bar, in: app) else { return false }
             sheetCheck = stage + "-sheet-no-cancel"
             trace(sheetCheck)
-            return cancelTimer.exists && cancelTimer.isEnabled && cancelTimer.isHittable
+            return visibleInSheet(cancelTimer, toolbar: bar, in: app) && cancelTimer.isEnabled
         }
         witness(stage + "-sheet")
-        try await confirm(stage + "-dismiss") { done.exists && done.isHittable }
+        try await confirm(stage + "-dismiss") { sheetToolbar() }
         trace(stage + "-tap-done")
-        done.tap()
+        sheetDone.tap()
         var failedGuard = stage + "-armed"
         try await confirm(stage + "-armed", failurePoint: { failedGuard }, diagnose: { [self] in
-            // If only AX value failed after Done, revisit the same actual sheet
-            // once, without touching a timer action. A visible active row here
-            // proves the discrepancy persists after dismissal, not just before.
+            // Reopen read-only on AX mismatch; never turn this diagnosis into a pass.
             guard failedGuard.hasPrefix(stage + "-value-"), !done.exists, ready(timer, in: app) else { return }
             trace(stage + "-diagnose-reopen")
             timer.tap()
@@ -175,8 +192,6 @@ final class QueueSleepUITests: XCTestCase {
                 try await clock.sleep(for: .milliseconds(200))
             } while clock.now < end
         }) {
-            // Keep the exact same polling budget and success conditions. On
-            // failure, only these fixed summaries can leave Xcode scratch.
             failedGuard = stage + "-sheet-still-open"
             trace(failedGuard)
             guard !done.exists else { return false }
@@ -209,8 +224,13 @@ final class QueueSleepUITests: XCTestCase {
         return min(frame.width, frame.height) >= 44 && app.frame.insetBy(dx: -1, dy: -1).contains(frame)
     }
 
-    // Xcode output remains in temporary storage. The host may copy only a
-    // recognized checkpoint, never XCTest messages or the view hierarchy.
+    @MainActor private func visibleInSheet(_ element: XCUIElement, toolbar: XCUIElement,
+                                           in app: XCUIApplication) -> Bool {
+        guard toolbar.exists && element.exists && element.isHittable else { return false }
+        return SleepSheetViewport.visible(element.frame, below: toolbar.frame, in: app.frame)
+    }
+
+    // Only allowlisted summaries leave the temporary test log.
     private func trace(_ point: String) {
         FileHandle.standardError.write(Data(("[queue-progress:" + point + "]\n").utf8))
     }
@@ -238,4 +258,52 @@ final class QueueSleepUITests: XCTestCase {
         throw Failure.unconfirmed
     }
     private enum Failure: Error { case unconfirmed }
+}
+
+
+/// Geometry used only by the simulator test, never shipped with the app.
+private enum SleepSheetViewport {
+    struct Gesture {
+        let from: CGPoint   // application-normalized offsets
+        let to: CGPoint
+    }
+
+    private static func valid(_ rect: CGRect) -> Bool {
+        !rect.isNull && !rect.isInfinite && rect.width > 0 && rect.height > 0 &&
+            [rect.minX, rect.minY, rect.maxX, rect.maxY].allSatisfy { $0.isFinite }
+    }
+
+    private static func containsToolbar(_ toolbar: CGRect, in window: CGRect) -> Bool {
+        valid(window) && valid(toolbar) && window.height >= window.width * 1.6 &&
+            window.contains(toolbar) && toolbar.width >= window.width * 0.60 &&
+            (28...140).contains(toolbar.height)
+    }
+
+    static func isExpanded(toolbar: CGRect, in window: CGRect) -> Bool {
+        containsToolbar(toolbar, in: window) && toolbar.minY <= window.minY + window.height * 0.25
+    }
+
+    static func didExpand(from before: CGRect, to after: CGRect, in window: CGRect) -> Bool {
+        containsToolbar(before, in: window) && !isExpanded(toolbar: before, in: window) &&
+            isExpanded(toolbar: after, in: window) && before.minY - after.minY >= window.height * 0.12
+    }
+
+    static func upwardGesture(toolbar: CGRect, done: CGRect, in window: CGRect) -> Gesture? {
+        guard containsToolbar(toolbar, in: window), !isExpanded(toolbar: toolbar, in: window),
+              valid(done), toolbar.insetBy(dx: -2, dy: -2).contains(done) else { return nil }
+        // Centered upper header/handle zone, never on Done, a list row, or the app below the sheet.
+        let start = CGPoint(x: toolbar.midX, y: toolbar.minY + min(12, toolbar.height * 0.25))
+        let end = CGPoint(x: start.x, y: window.minY + window.height * 0.12)
+        guard toolbar.contains(start), !done.insetBy(dx: -12, dy: -12).contains(start),
+              window.contains(end), start.y - end.y >= window.height * 0.14 else { return nil }
+        func normalize(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: (point.x - window.minX) / window.width, y: (point.y - window.minY) / window.height)
+        }
+        return Gesture(from: normalize(start), to: normalize(end))
+    }
+
+    static func visible(_ item: CGRect, below toolbar: CGRect, in window: CGRect) -> Bool {
+        containsToolbar(toolbar, in: window) && valid(item) && window.contains(item) &&
+            item.minY >= toolbar.maxY - 1 && item.midY > toolbar.maxY
+    }
 }

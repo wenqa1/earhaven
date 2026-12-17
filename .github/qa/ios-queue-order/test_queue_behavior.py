@@ -228,7 +228,9 @@ class Behavior(unittest.TestCase):
                                 "sleep-favorite-enabled"),
                                ("[queue-progress:sleep-original-tap-choice][queue-tap:sleep-original-sheet-committed]",
                                 "sleep-original-sheet-committed"),
-                               ("[queue-progress:sleep-favorite-reveal-state]", "sleep-favorite-reveal-state"),
+                               ("[queue-progress:sleep-favorite-raise-from-chrome]", "sleep-favorite-raise-from-chrome"),
+                               ("[queue-tap:sleep-favorite-expanded-after-drag]", "sleep-favorite-expanded-after-drag"),
+                               ("[queue-tap:sleep-original-sheet-viewport-lost]", "sleep-original-sheet-viewport-lost"),
                                ("[queue-progress:sleep-favorite-tap-done][queue-tap:sleep-favorite-value-still-off]",
                                 "sleep-favorite-value-still-off")):
             log.write_text(text)
