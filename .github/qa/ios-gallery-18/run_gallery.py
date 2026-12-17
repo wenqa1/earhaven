@@ -15,13 +15,14 @@ import run_queue_taps as queue
 from run_queue_taps import ROOT, arm, git, intel, mark, phone, require
 
 APP_TREE = "a48158c246a2b6a244da3b7f8f528797b3284fca"
-TEST_SHA = "958724b2ea1a78db32a72e3eee3ed83a95f522b6c577cbe39f94e31a2385c39e"
-CASE = "GalleryCatalogUITests/testSettingsGalleryPreviewAndApply"
+TEST_SHA = "b34d8cecba3319562377597a7434d6edf3377dd27d119ef9e747cf129d8df9b7"
+CASE = "GalleryCatalogUITests/testSettingsGalleryPreviewApplyAndReset"
 MARKER = "[ios-gallery-18]"
 CAPTURES = {"Gallery-Default": "default.png", "Gallery-Applied": "applied.png"}
 UI_STAGES = {"listen", "appearance", "settings-scroll", "entry", "default-catalog",
              "default-capture", "compact-preview", "gallery-back", "preview-cancel",
-             "apply-ready", "applied-detail", "applied-catalog", "applied-capture", "settings-return"}
+             "apply-ready", "applied-detail", "applied-catalog", "applied-capture", "settings-return",
+             "disable-ready", "disable-choice", "disable-cancelled", "reset-ready", "reset-choice", "reset-confirmed"}
 
 
 def hosted():
@@ -152,7 +153,8 @@ def main():
             for name, raw in frames.items():
                 (verified / name).write_bytes(raw)
             info.update(result="passed", stage="complete", images={name: phone.sha(raw) for name, raw in frames.items()})
-            (verified / "receipt.json").write_text(json.dumps(info, sort_keys=True) + "\n", encoding="ascii")
+            proof = dict(info, checkedResetFlow=True)
+            (verified / "receipt.json").write_text(json.dumps(proof, sort_keys=True) + "\n", encoding="ascii")
             verified.rename(out / "verified")
         except Exception as error:
             phase = work / "stage.txt"

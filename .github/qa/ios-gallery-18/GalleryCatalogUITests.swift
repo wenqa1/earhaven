@@ -4,7 +4,7 @@ import XCTest
 /// Ordinary Settings navigation on the fresh app. No launch hook, media, injected preference or app source change.
 final class GalleryCatalogUITests: XCTestCase {
     @MainActor
-    func testSettingsGalleryPreviewAndApply() async throws {
+    func testSettingsGalleryPreviewApplyAndReset() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en-US)", "-AppleLocale", "en_US"]
@@ -50,6 +50,36 @@ final class GalleryCatalogUITests: XCTestCase {
         try await Task.sleep(for: .milliseconds(350))
         try await confirm("applied-capture") { catalog(app, selected: "compact") && reset.exists }
         capture("Gallery-Applied")
+
+        // Keep both original screenshot states. Then test the secondary actions
+        // through the actual route, without seeding or writing preferences here.
+        let disable = app.buttons["extensionGallery.disable"]
+        let cancel = app.buttons["extensionGallery.cancelDefault"]
+        let restore = app.buttons["extensionGallery.confirmDefault"]
+        compact.tap()
+        try await confirm("disable-ready") {
+            ready(disable, in: app) && apply.exists && !apply.isEnabled
+        }
+        disable.tap()
+        try await confirm("disable-choice") {
+            ready(restore, in: app) && ready(cancel, in: app) && !disable.isHittable
+        }
+        cancel.tap()
+        try await confirm("disable-cancelled") {
+            ready(disable, in: app) && apply.exists && !apply.isEnabled && !restore.exists
+        }
+        try await back(app, close: close)
+        try await confirm("reset-ready") {
+            catalog(app, selected: "compact") && ready(reset, in: app)
+        }
+        reset.tap()
+        try await confirm("reset-choice") {
+            ready(restore, in: app) && ready(cancel, in: app) && !reset.isHittable
+        }
+        restore.tap()
+        try await confirm("reset-confirmed") {
+            catalog(app, selected: "immersive") && !reset.exists && !restore.exists
+        }
 
         close.tap()
         try await confirm("settings-return") { ready(entry, in: app) && !close.exists && !compact.exists }
