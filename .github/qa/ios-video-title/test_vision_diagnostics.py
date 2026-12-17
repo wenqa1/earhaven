@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import native
 
@@ -15,6 +15,30 @@ def row(text="LOCAL_SECRET_WORDS", *, x=36, y=1, confidence=.91, edges=None):
 
 def report(*lines):
     return {"dimensions": [1320, 2868], "lines": {"movie.header": list(lines)}}
+
+
+class IndependentLocaleProbeTest(unittest.TestCase):
+    def test_negative_first_locale_cannot_seal_and_other_locale_continues(self):
+        verified, english, traditional = {}, {}, {}
+        with patch("native.verify_frames", side_effect=[
+                native.UnverifiedTitlePixels("unverified"), {"zh-Hant-top.png": b"native"}]) as verify:
+            for checks in (english, traditional):
+                native.record_pixels(True, verified, checks, verify)
+        self.assertEqual(verify.call_count, 2)
+        self.assertEqual(english, {"pixels_passed": False})
+        self.assertEqual(traditional, {"pixels_passed": True})
+        self.assertEqual(verified, {"zh-Hant-top.png": b"native"})
+
+    def test_damaged_inputs_original_export_and_uninstrumented_still_stop(self):
+        for scene, err in ((False, native.UnverifiedTitlePixels("unverified")),
+                           (True, RuntimeError("bad attachment")),
+                           (True, OSError("export failed"))):
+            with self.subTest(scene=scene, err=err):
+                checked, originals = {}, {}
+                with self.assertRaises(type(err)):
+                    native.record_pixels(scene, originals, checked, Mock(side_effect=err))
+                self.assertEqual(originals, {})
+                self.assertEqual(checked.get("pixels_passed"), False if not scene else None)
 
 
 class VisionDiagnosticsTest(unittest.TestCase):

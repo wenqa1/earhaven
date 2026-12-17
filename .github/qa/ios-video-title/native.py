@@ -104,7 +104,11 @@ def vision(work):
     return binary
 
 
-class LeftEdgeRetry(RuntimeError):
+class UnverifiedTitlePixels(RuntimeError):
+    """Negative visual observation, not a corrupt or unbound test input."""
+
+
+class LeftEdgeRetry(UnverifiedTitlePixels):
     """Only the unguarded pass can request one fresh, independently bounded read."""
 
 
@@ -209,7 +213,7 @@ def ocr_lines(report, width, height, locale, ending, diagnostics=None, *, guarde
         diagnostics["status"] = "out-of-crop"
         if can_retry:
             raise LeftEdgeRetry("Vision observation rejected: out-of-crop")
-        check(False, "out-of-crop")
+        raise UnverifiedTitlePixels("Vision observation rejected: out-of-crop")
     rows = []
     for y, x, value, top in sorted(matches):
         if not rows or y - rows[-1][0] >= 18:
@@ -282,9 +286,21 @@ def verify_frames(export, case, device, locale, ending, binary, work, ocr_checks
     # MovieTitleUITests verifies title.frame.maxY <= the safe bottom after
     # the final attachment. Only that frame (top if no scroll) can prove the
     # ending. Five distinct rows must still occur together in one frame.
-    require(max(count for count, _ in observations) >= 5 and observations[-1][1],
-            "exact title ending or five visible rows not confirmed")
+    if max(count for count, _ in observations) < 5 or not observations[-1][1]:
+        raise UnverifiedTitlePixels("exact title ending or five visible rows not confirmed")
     return result
+
+
+def record_pixels(scene, verified, checks, read):
+    try:
+        originals = read()
+    except UnverifiedTitlePixels:
+        checks["pixels_passed"] = False
+        if not scene:
+            raise
+        return
+    checks["pixels_passed"] = True
+    verified.update(originals)
 
 
 def xcode(work, project, operation, destination, name, *opts):
@@ -515,7 +531,9 @@ def main():
                     phone.output("xcrun", "xcresulttool", "export", "attachments", "--test-id", ident,
                                  "--path", str(bundle), "--output-path", str(export), timeout=45)
                     checks["vision"] = {}
-                    verified.update(verify_frames(export, case, device, locale, ending, reader, work, checks["vision"]))
+                    record_pixels(scene, verified, checks,
+                                  lambda: verify_frames(export, case, device, locale, ending, reader, work,
+                                                        checks["vision"]))
             finally:
                 try:
                     if old_size is not None:
@@ -531,6 +549,12 @@ def main():
             stage = "seal-originals"
             if scene:
                 require(state["movie_ax5_confirmed"] == ["en-US", "zh-Hant"], "missing scene verification")
+                rejected_locales = [loc for loc, checks in state["title_run_checks"].items()
+                                    if checks.get("pixels_passed") is not True]
+                if rejected_locales:
+                    stage = "scene-ax5-interactions-only"
+                    state["pixels_unverified_locales"] = rejected_locales
+                    raise UnverifiedTitlePixels("Both locale interactions passed, visual proof remains incomplete")
             for name, png in verified.items():
                 require(re.fullmatch(r"(?:en-US|zh-Hant)-(?:top|tail-1|tail-2)\.png", name), "unexpected output name")
                 (out / name).write_bytes(png)
