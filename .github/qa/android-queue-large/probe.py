@@ -93,6 +93,16 @@ def click(rect, y_shift=0):
     sh("input", "tap", str(x), str(y))
 
 
+def reference_frame(nodes, current):
+    """A 1x current-label height witness, not an action-row test."""
+    close, label, title = (single(nodes, name) for name in ("Close queue", "Current track", current))
+    if (close and label and title and 36 <= close[1] < close[3] <= label[1] < label[3] <= title[1]
+            < title[3] <= SIZE[1] - 18 and 12 <= label[3] - label[1] <= 28
+            and title[0] == label[0] and title[1] - label[3] <= 16):
+        return {"close": close, "now_label": label, "now": title}
+    return None
+
+
 def queue_frame(nodes, current, order, *, large):
     """Pure check of a complete dialog frame; never infer rendered text from semantics."""
     floor = SIZE[1] - (30 if large else 18)
@@ -382,11 +392,15 @@ def main(out, mark):
     require(2 <= start <= position <= start + 4)
     open_queue = lambda t: tap(scroll_player_to_queue(first, position, t), "Queue")
     queue = lambda order, large=True: stable(lambda n: queue_frame(n, first, order, large=large))
-    mark("normal-reference")
+    mark("normal-open")
     open_queue(second)
-    normal = queue((second, third), large=False)
+    mark("normal-reference-label")
+    config(*FIRST)
+    normal = stable(lambda n: reference_frame(n, first))
+    foreground(APP)
+    mark("normal-close")
     click(normal["close"])
-    scroll_player_to_queue(first, position, second)
+    read(lambda n: not queue_open(n) and {"Paused", "Minimize to library"} <= labels(n))
 
     mark("large-queue")
     sh("wm", "density", "240")
