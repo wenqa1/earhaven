@@ -75,6 +75,33 @@ class Guards(unittest.TestCase):
                           ("started", 25), ("qa-audio", 38), ("pass", 12)])
         self.assertTrue(all("--qa-audio-calibration-26" in args for args in mock.starts))
 
+    def test_idle_arm_boot_and_confirmed_shutdown_only(self):
+        row = dict(udid=UUID, name="iPhone 16 Pro Max", state="Shutdown",
+                   deviceTypeIdentifier=phone.MODEL, isAvailable=True)
+        exact = {phone.RUNTIME: [row]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(eof, "available_phones", return_value=exact) as read, \
+                patch.object(phone, "sim") as sim, patch.object(eof, "shutdown", return_value=True) as shutdown:
+            out = Path(tmp)
+            with eof.idle_arm_phone(out) as device:
+                self.assertEqual(device, UUID)
+            read.assert_called_once_with(timeout=30)
+            self.assertEqual([call.args for call in sim.call_args_list],
+                             [("bootstatus", UUID, "-b"), ("ui", UUID, "appearance", "light"),
+                              ("ui", UUID, "content_size", "large")])
+            shutdown.assert_called_once_with(UUID)
+            shutdown.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "confirm shutdown"), eof.idle_arm_phone(out):
+                pass
+            with self.assertRaisesRegex(ValueError, "body"), eof.idle_arm_phone(out):
+                raise ValueError("body")
+        for groups in ({}, {"wrong-runtime": [row]}, {phone.RUNTIME: [row, row]},
+                       {**exact, "wrong-runtime": [row]}, {phone.RUNTIME: [row | {"state": "Booted"}]},
+                       {phone.RUNTIME: [row | {"isAvailable": False}]},
+                       {phone.RUNTIME: [row | {"name": "other"}]},
+                       {phone.RUNTIME: [row | {"deviceTypeIdentifier": "other"}]}):
+            with self.subTest(groups=groups), self.assertRaises(RuntimeError):
+                eof.pick_idle_arm(groups)
+
     def test_exact_runtime_sdk_and_build(self):
         with patch.dict(os.environ, DEVELOPER_DIR=phone.DEVELOPER), patch.object(phone, "output") as read:
             for version, sdk in (("16.4\nBuild version 16F6", "26.5"),
@@ -230,6 +257,7 @@ class Flow(unittest.TestCase):
         mock.start(patch.object(eof, "require_tools"))
         mock.start(patch.object(lane, "build", side_effect=compile_probe))
         mock.start(patch.object(eof, "fresh_phone", fresh))
+        mock.start(patch.object(eof, "idle_arm_phone", fresh))
         mock.start(patch.object(phone, "sim", side_effect=installed))
         self.oracle = mock.start(patch.object(eof.video, "screen_matches", return_value=True))
         self.wait = mock.start(patch.object(lane, "wait_for", wraps=lane.wait_for))

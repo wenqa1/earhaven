@@ -24,8 +24,9 @@ from ios_video_current import ROOT, intel, video, require, mark, write_new
 sys.path.insert(0, str(HERE.parent / "ios-empty-player"))
 import run_empty_player_test as phone
 from prepare_picker_cancel_pilot import git
+from ios_locale_smoke import available_phones, shutdown
 
-APP_TREE = "3ef514f4430751f979d22aee10ca7eed41f45ad1"
+APP_TREE = "0b33a8ed71e365cdaceddec2640ac5ad9a576d94"
 MARKER = "[ios-video-eof-18]"
 ARM_MARKER = "[ios-video-eof-18-arm64]"
 FLAG = "--qa-audio-calibration-18"
@@ -192,6 +193,43 @@ def end_receipt(row, ticket):
     return row
 
 
+def pick_idle_arm(groups):
+    # Match the previously passing hosted ARM64 queue lane. A foreign,
+    # ambiguous or already running simulator is never booted or shut down.
+    rows = [d for d in groups.get(phone.RUNTIME, ()) if d.get("state") == "Shutdown"
+            and d.get("isAvailable") is True and d.get("deviceTypeIdentifier") == phone.MODEL
+            and d.get("name") == TOOLS["device"]]
+    require(len(rows) == 1 and re.fullmatch(phone.UUID, rows[0]["udid"]), "missing unique exact idle device")
+    device = str(uuid.UUID(rows[0]["udid"])).upper()
+    require(sum(d.get("udid", "").upper() == device for group in groups.values() for d in group) == 1,
+            "ambiguous simulator identity")
+    return device
+
+
+@contextmanager
+def idle_arm_phone(out):
+    mark(out, "select-idle-arm")
+    device = pick_idle_arm(available_phones(timeout=30))
+    successful = False
+    try:
+        mark(out, "boot-idle-arm")
+        phone.sim("bootstatus", device, "-b", timeout=240)
+        # The selected guest is private to this just-provisioned worker.
+        # Keep the exact display controls and all scene/pixel criteria.
+        mark(out, "set-idle-arm-display")
+        phone.sim("ui", device, "appearance", "light")
+        phone.sim("ui", device, "content_size", "large")
+        yield device
+        mark(out, "shutdown-idle-arm")
+        successful = True
+    finally:
+        # Both installs own/uninstall only a verified clean EarHaven slot.
+        # Do not delete, erase or shut down a different simulator.
+        confirmed = shutdown(device)
+        if successful:
+            require(confirmed, "could not confirm shutdown")
+
+
 def binaries(app):
     # Xcode 16 can place Debug app code in a dylib rather than the executable.
     names = ["EarHaven"]
@@ -211,7 +249,8 @@ def validate(proof, hashes, arch):
     builds = proof["binaries"]
     require(proof["run"] == intel.identify_run() and proof["app_tree"] == APP_TREE and
             proof["toolchain"] == TOOLS and proof["native_arch"] == arch and
-            proof["media"] == hashes and proof["cleanup"] == "deleted" and
+            proof["media"] == hashes and
+            proof["cleanup"] == ("confirmed-shutdown" if arch == "arm64" else "deleted") and
             proof["wait_budgets"] == {"audio_marker": AUDIO_STAGE_TIMEOUT, "wav_receipt": RETURN_WAV_TIMEOUT} and
             set(builds) == {"built", "calibration", "audio"} and
             builds["built"] == builds["calibration"] == builds["audio"] and
@@ -317,7 +356,7 @@ def capture(temp, arch="x86_64"):
             else:
                 require(not receipt.exists() and not receipt.is_symlink(), "movie leaked into WAV control")
 
-        with fresh_phone(out) as device:
+        with (idle_arm_phone(out) if arch == "arm64" else fresh_phone(out)) as device:
             try:
                 proof["waves"] = lane.two_launches(device, built, inputs, media, Path(work), out,
                                                    calibration_flag=FLAG, inspect_install=inspect,
@@ -329,7 +368,7 @@ def capture(temp, arch="x86_64"):
                 except (OSError, RuntimeError, ValueError, KeyError, TypeError):
                     print("WAV rejection metadata was not eligible for export.", flush=True)
                 raise
-    proof["cleanup"] = "deleted"
+    proof["cleanup"] = "confirmed-shutdown" if arch == "arm64" else "deleted"
     validate(proof, media, arch)
     source_checks()
     write_new(out / "native.json", json.dumps(proof, sort_keys=True, allow_nan=False).encode("ascii"))
