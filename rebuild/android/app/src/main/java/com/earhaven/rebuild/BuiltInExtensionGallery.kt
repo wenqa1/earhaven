@@ -1,13 +1,17 @@
 package com.earhaven.rebuild
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
@@ -19,7 +23,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -70,6 +78,7 @@ private fun BuiltInExtensionGallery(
     val listScroll = rememberScrollState()
     val applied = layout.selection.saved
     val galleryTitle = stringResource(R.string.extension_gallery_title)
+    val browsing = draft == null && themeDraft == null
     Dialog(
         onDismissRequest = {
             when {
@@ -85,7 +94,8 @@ private fun BuiltInExtensionGallery(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                    .then(if (browsing) Modifier else Modifier.fillMaxHeight())
                     .semantics { paneTitle = galleryTitle },
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
@@ -95,8 +105,12 @@ private fun BuiltInExtensionGallery(
                         Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(galleryTitle, Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            galleryTitle, Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = if (browsing) FontFamily.Serif else null,
+                            fontWeight = if (browsing) FontWeight.SemiBold else null,
+                        )
                         IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, stringResource(R.string.extension_gallery_close))
                         }
@@ -117,11 +131,12 @@ private fun BuiltInExtensionGallery(
                         )
                     } else if (pending == null) {
                         Column(
-                            Modifier.weight(1f).fillMaxWidth().verticalScroll(listScroll).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(listScroll).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(stringResource(R.string.extension_gallery_scope),
-                                style = MaterialTheme.typography.bodyMedium)
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(stringResource(R.string.player_layout_title), Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium)
                             for (preset in PlayerLayoutPreset.entries) {
@@ -163,20 +178,91 @@ private fun BuiltInExtensionGallery(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BuiltInLayoutCard(preset: PlayerLayoutPreset, applied: Boolean, preview: () -> Unit) {
-    OutlinedCard(onClick = preview, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(galleryTitle(preset)), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(gallerySummary(preset)), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.extension_gallery_built_in), style = MaterialTheme.typography.labelMedium)
-            Text(stringResource(
-                if (applied) R.string.extension_gallery_applied else R.string.extension_gallery_not_applied
-            ), style = MaterialTheme.typography.labelLarge, color = if (applied) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.player_layout_preview),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val colors = MaterialTheme.colorScheme
+    val glass = LocalHomeGlass.current
+    // Keep text on a solid reading surface. Only a shallow tint and the rim
+    // respond to the glass controls; no translucent layers over the text.
+    val tint = if (!glass.translucent) 0f else {
+        val frost = glass.finish.opacity.coerceIn(0f, 1f)
+        if (applied) .17f - .08f * frost else .083f - .05f * frost
+    }
+    val base = lerp(colors.surface, colors.primary, tint)
+    val rimColor = if (applied) colors.primary else colors.outline
+    val rim = if (glass.translucent) {
+        val edge = glass.finish.edge.coerceIn(0f, 1f)
+        val strength = if (applied) .43f else .24f
+        BorderStroke(1.dp, Brush.linearGradient(listOf(
+            lerp(base, rimColor, strength + edge * .28f),
+            lerp(base, rimColor, strength),
+            lerp(base, rimColor, strength * .82f),
+        )))
+    } else BorderStroke(1.dp, rimColor.copy(alpha = if (applied) .88f else .58f))
+
+    OutlinedCard(
+        onClick = preview,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.outlinedCardColors(containerColor = base, contentColor = colors.onSurface),
+        border = rim,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val showSketch = maxWidth >= 258.dp && LocalDensity.current.fontScale <= 1.35f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (showSketch) {
+                    GalleryLayoutSketch(preset, video = false, modifier = Modifier.size(width = 48.dp, height = 60.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(galleryTitle(preset)),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(gallerySummary(preset)), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.extension_gallery_built_in),
+                            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        LayoutAppliedLabel(applied, base)
+                        Text(stringResource(R.string.player_layout_preview),
+                            style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    }
+                }
+                if (showSketch) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                        modifier = Modifier.size(20.dp), tint = colors.primary)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun LayoutAppliedLabel(applied: Boolean, base: Color) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = if (applied) Modifier.clip(CircleShape)
+            .background(lerp(base, colors.primary, .17f)).padding(horizontal = 7.dp, vertical = 2.dp)
+        else Modifier.padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (applied && LocalDensity.current.fontScale <= 1.35f) {
+            Icon(Icons.Default.Check, null, modifier = Modifier.size(13.dp), tint = colors.onSurface)
+        }
+        Text(
+            stringResource(if (applied) R.string.extension_gallery_applied else R.string.extension_gallery_not_applied),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (applied) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (applied) colors.onSurface else colors.onSurfaceVariant,
+        )
     }
 }
 
