@@ -32,7 +32,7 @@ final class MovieTitleUITests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "label IN %@", argumentArray: [variants]))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 12))
         XCTAssertEqual(rows.count, 1)
-        try await reach(app, down: true) { rows.firstMatch.isHittable }
+        try await step(.libraryRowReach) { try await reach(app, down: true) { rows.firstMatch.isHittable } }
         rows.firstMatch.tap()
 
         var title: XCUIElement { app.staticTexts.matching(NSPredicate(format: "label == %@", name)).firstMatch }
@@ -43,31 +43,33 @@ final class MovieTitleUITests: XCTestCase {
         var frame: XCUIElement { app.descendants(matching: .any).matching(identifier: "video.frame").firstMatch }
         XCTAssertTrue(frame.waitForExistence(timeout: 12))
         XCTAssertFalse(app.tabBars.firstMatch.exists)
-        try await reach(app, down: true) { toggle.isHittable && seek.exists }
+        try await step(.movieControlsReach) { try await reach(app, down: true) { toggle.isHittable && seek.exists } }
         if toggle.label == play { toggle.tap() }
-        try await wait { toggle.label == pause && self.elapsed(seek) }
+        try await step(.playbackStart) { try await wait { toggle.label == pause && self.elapsed(seek) } }
         toggle.tap()
-        try await wait { toggle.label == play && self.elapsed(seek) }
+        try await step(.playbackPause) { try await wait { toggle.label == play && self.elapsed(seek) } }
         try await Task.sleep(nanoseconds: 650_000_000)
         let time = try XCTUnwrap(seek.value as? String)
         XCTAssertTrue(elapsed(seek))
         try await Task.sleep(nanoseconds: 650_000_000)
         XCTAssertEqual(seek.value as? String, time)
 
-        try await reach(app, down: false) { self.target(back) && self.target(more) && title.exists }
+        try await step(.headerReach) {
+            try await reach(app, down: false) { self.target(back) && self.target(more) && title.exists }
+        }
         XCTAssertTrue(back.frame.maxX <= title.frame.minX && more.frame.minX >= title.frame.maxX)
         XCTAssertEqual(back.frame.minY, more.frame.minY, accuracy: 2)
         XCTAssertGreaterThanOrEqual(title.frame.height, 180)
-        try attach(language + "-top", title: title, in: app)
+        try await step(.headerTopFrame) { try attach(language + "-top", title: title, in: app) }
         let bottom = app.frame.maxY - 36
         for index in 1...2 where title.frame.maxY > bottom {
             let oldY = title.frame.minY
-            try scroll(app, down: true, span: 0.36)
-            try await wait { title.exists && title.frame.minY < oldY - 24 }
-            try attach(language + "-tail-\(index)", title: title, in: app)
+            try await step(.headerTailScroll) { try scroll(app, down: true, span: 0.36) }
+            try await step(.headerTailMoved) { try await wait { title.exists && title.frame.minY < oldY - 24 } }
+            try await step(.headerTailFrame) { try attach(language + "-tail-\(index)", title: title, in: app) }
         }
         XCTAssertLessThanOrEqual(title.frame.maxY, bottom)
-        try await reach(app, down: true) { toggle.isHittable && seek.exists }
+        try await step(.controlsReturn) { try await reach(app, down: true) { toggle.isHittable && seek.exists } }
         XCTAssertEqual(toggle.label, play)
         XCTAssertEqual(seek.value as? String, time)
     }
@@ -127,6 +129,29 @@ final class MovieTitleUITests: XCTestCase {
             try await Task.sleep(nanoseconds: 180_000_000)
         } while clock.now < end
         throw Unconfirmed.timeout
+    }
+
+    private enum Step: String {
+        case libraryRowReach = "library-row-reach"
+        case movieControlsReach = "movie-controls-reach"
+        case playbackStart = "playback-start"
+        case playbackPause = "playback-pause"
+        case headerReach = "header-reach"
+        case headerTopFrame = "header-top-frame"
+        case headerTailScroll = "header-tail-scroll"
+        case headerTailMoved = "header-tail-moved"
+        case headerTailFrame = "header-tail-frame"
+        case controlsReturn = "controls-return"
+    }
+
+    @MainActor private func step(_ name: Step, _ body: @MainActor () async throws -> Void) async throws {
+        do { try await body() }
+        catch let reason as Unconfirmed {
+            // Never stringify a payload, assertion argument, title or device path.
+            let code = reason == .timeout ? "timeout" : "geometry"
+            XCTFail("EH-TITLE-STEP:" + name.rawValue + ":" + code)
+            throw reason
+        }
     }
 
     private enum Unconfirmed: Error { case geometry, timeout }

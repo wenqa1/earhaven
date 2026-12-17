@@ -15,7 +15,7 @@ def stage(work, test, receipt):
         raise ValueError("expected disposable app source")
     payload = source.read_bytes()
     if (sha256(payload).hexdigest() != "955d0c61262e9ed8773ba8ad1397104d7cde112d5a2abc9436c0142e5c6b877b"
-            or sha256(test).hexdigest() != "d733b9e4d89de30f233207eeb6e44fe312e7183b8df7fbbb0586ed4596024ba8"):
+            or sha256(test).hexdigest() != "a4118a7829c2b4a77acfbdb0daa38c71bb3fb1a8bc771df97f10f031845a7888"):
         raise ValueError("unreviewed scene probe input")
     root = b"            .task(id: !playback.loading && scenePhase == .active) { await runDebugFixtures() }"
     title = (b"                .fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)\n"

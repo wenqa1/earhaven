@@ -24,7 +24,7 @@ from ios_locale_smoke import available_phones, shutdown
 phone, intel, require = arm.phone, arm.intel, arm.require
 MARKER = "[ios-video-title-18-arm64]"
 AX5 = "accessibility-extra-extra-extra-large"
-TEST = "d733b9e4d89de30f233207eeb6e44fe312e7183b8df7fbbb0586ed4596024ba8"
+TEST = "a4118a7829c2b4a77acfbdb0daa38c71bb3fb1a8bc771df97f10f031845a7888"
 LEFT_GUARD = 16
 CASES = (
     ("en-US", "testEnglishAX5",
@@ -317,6 +317,62 @@ def xcode(work, project, operation, destination, name, *opts):
     require(code == 0, "Xcode stage did not complete")
 
 
+# Source lines of TEST, before the one-line scene launch injection.
+TEST_FAILURE_STEPS = {
+    14: "uncaught-test-error", 28: "library-tab-exists", 29: "library-tab-hittable",
+    33: "fixture-row-exists", 34: "fixture-row-unique", 44: "movie-frame-exists",
+    45: "tabs-hidden", 52: "seek-label-type", 53: "seek-elapsed",
+    55: "seek-stable", 60: "header-nonoverlap", 61: "header-control-alignment",
+    62: "title-height", 71: "title-bottom", 73: "paused-final", 74: "seek-restored",
+    88: "window-size",
+}
+
+
+TEST_WAIT_STEPS = frozenset({
+    "library-row-reach", "movie-controls-reach", "playback-start", "playback-pause",
+    "header-reach", "header-top-frame", "header-tail-scroll", "header-tail-moved", "header-tail-frame",
+    "controls-return",
+})
+TEST_WAIT_LINE = 152
+
+
+def test_failure_step(log, case, *, scene):
+    # Xcode writes a disposable log. Never output any raw diagnostic text,
+    # source path, frame attachment, method argument or assertion value.
+    name = re.escape(phone.SOURCE.encode("ascii"))
+    pattern = rb"(?:^|/)" + name + rb":([0-9]{1,3}): error: [-+]\[.*?\b" + re.escape(
+        case.replace("/", " ").encode("ascii")) + rb"\] : "
+    try:
+        if log.is_symlink() or not log.is_file():
+            return "unclassified"
+        with log.open("rb") as stream:
+            size = stream.seek(0, 2)
+            stream.seek(max(0, size-(1 << 20)))
+            lines = stream.read(1 << 20).splitlines()
+        found = set()
+        for line in lines:
+            if not (match := re.search(pattern, line)):
+                continue
+            observed = int(match[1])
+            # The scene injects one line immediately before app.launch() (25).
+            original = observed - int(scene and observed > 25)
+            if original == TEST_WAIT_LINE:
+                marker = re.fullmatch(rb"failed - EH-TITLE-STEP:([a-z-]{1,32}):(timeout|geometry)[ \t]*",
+                                      line[match.end():])
+                if marker and (step := marker[1].decode("ascii")) in TEST_WAIT_STEPS:
+                    reason = marker[2].decode("ascii")
+                    found.add(step + ":" + reason)
+                    continue
+            found.add(TEST_FAILURE_STEPS.get(original, "unclassified"))
+        if found - {"uncaught-test-error"}:
+            found.discard("uncaught-test-error")
+        if len(found) == 1:
+            return found.pop()
+    except OSError:
+        pass
+    return "unclassified"
+
+
 def checked_binding(receipt, key, predicate):
     try:
         passed = predicate()
@@ -512,9 +568,18 @@ def main():
                             stage = "fixture-binding-" + locale
                             binding = (seed_scene(media, hashed, checks["binding"]), data.lstat(), used)
                         bundle = work / (locale + ".xcresult")
-                        stage = "test-" + locale
-                        xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={device}", locale,
-                              "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{case}")
+                        stage = "test-command-" + locale
+                        try:
+                            xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={device}", locale,
+                                  "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{case}")
+                        except subprocess.TimeoutExpired:
+                            checks["xcuitest_command_failure"] = "timeout"
+                            raise
+                        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                            checks["xcuitest_command_failure"] = "error"
+                            checks["xcuitest_failure_step"] = test_failure_step(work / (locale + ".log"), case, scene=scene)
+                            raise
+                        stage = "test-result-" + locale
                         ident = phone.verify_result(bundle, case, device)
                         checks["xcuitest_passed"] = True
                         stage = "posttest-binding-" + locale
