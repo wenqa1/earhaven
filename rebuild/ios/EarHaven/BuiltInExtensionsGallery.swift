@@ -39,6 +39,7 @@ private struct BuiltInExtensionsGallery: View {
 
     let apply: (PlayerLayout) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     // Observe the same setting as the player; writes still go through its existing host action.
     @AppStorage(PlayerLayout.preferenceKey) private var storedLayout = PlayerLayout.immersive.rawValue
     @State private var path: [Route] = []
@@ -56,7 +57,8 @@ private struct BuiltInExtensionsGallery: View {
     private var directoryScreen: some View {
         GalleryPage(title: "extensionGallery.title", close: { dismiss() }) {
             Text("extensionGallery.intro")
-                .foregroundStyle(.secondary)
+                .font(.subheadline)
+                .foregroundStyle(Color.primary.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -66,7 +68,8 @@ private struct BuiltInExtensionsGallery: View {
 
             if applied != .immersive {
                 NavigationLink(value: Route.restore(disabling: nil)) {
-                    Text("playerLayout.reset").frame(maxWidth: .infinity, minHeight: 44)
+                    Text("playerLayout.reset").foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("extensionGallery.reset")
@@ -78,17 +81,33 @@ private struct BuiltInExtensionsGallery: View {
 
     private var themeEntry: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("builtinTheme.section").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("builtinTheme.section")
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
             NavigationLink(value: Route.moonlitCove) {
-                HStack {
+                HStack(spacing: 12) {
+                    if typeSize < .xxxLarge {
+                        Image(systemName: "moon.stars.fill")
+                            .font(.system(size: 19))
+                            .foregroundStyle(EditorialHomeColors.gold)
+                            .frame(width: 40, height: 40)
+                            .background(EditorialHomeColors.sky, in: Circle())
+                            .accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("builtinTheme.moonlitCove", systemImage: "paintpalette")
+                        Text("builtinTheme.moonlitCove")
                             .font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("builtinTheme.previewLabel").font(.caption).foregroundStyle(.secondary)
+                        Text("builtinTheme.previewLabel").font(.caption)
+                            .foregroundStyle(Color.primary.opacity(0.78))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                    if typeSize < .xxxLarge {
+                        Image(systemName: "chevron.forward")
+                            .foregroundStyle(Color.primary.opacity(0.78))
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -185,7 +204,8 @@ private struct GalleryPage<Content: View>: View {
         ScrollView {
             VStack(spacing: 16) {
                 Text(title)
-                    .font(.title2.bold())
+                    .font(.system(.title, design: .serif, weight: .semibold))
+                    .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .fixedSize(horizontal: false, vertical: true)
@@ -219,18 +239,20 @@ private struct GalleryDirectoryCard: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var accent: Color { palette.accent(in: scheme) }
+    private var ink: Color { active ? EditorialHomeColors.cream : .primary }
+    private var note: Color { ink.opacity(contrast == .increased ? 1 : 0.78) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: style.radius, style: .continuous)
         let showDetail = typeSize < .xxxLarge
         let label = HStack(spacing: 12) {
             if showDetail {
-                GalleryLayoutThumbnail(layout: layout, accent: accent)
+                GalleryLayoutThumbnail(layout: layout)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(layout.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text(layout.detail).font(.subheadline).foregroundStyle(.secondary)
+                Text(layout.title).font(.headline).foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(layout.detail).font(.subheadline).foregroundStyle(note)
                     .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -247,13 +269,20 @@ private struct GalleryDirectoryCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if showDetail {
                 Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                    .font(.caption.weight(.semibold)).foregroundStyle(note).accessibilityHidden(true)
             }
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         return Group {
-            if contrast == .increased {
+            if active {
+                // A solid ground keeps the selected layout legible even at minimum frost.
+                let end = style == .minimal || contrast == .increased
+                    ? EditorialHomeColors.ink : palette.accent(in: .light, smallLabel: true)
+                label.padding(14)
+                    .background(LinearGradient(colors: [EditorialHomeColors.ink, end],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
+            } else if contrast == .increased {
                 label.padding(14)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
             } else {
@@ -262,7 +291,7 @@ private struct GalleryDirectoryCard: View {
         }
         .overlay {
             if active {
-                shape.strokeBorder(contrast == .increased ? Color.primary : accent.opacity(0.58),
+                shape.strokeBorder(scheme == .dark ? EditorialHomeColors.gold : EditorialHomeColors.ink,
                                    lineWidth: contrast == .increased ? 2 : 1)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
@@ -273,7 +302,7 @@ private struct GalleryDirectoryCard: View {
 
     private var builtIn: some View {
         Text("extensionGallery.builtIn")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(note)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -286,59 +315,86 @@ private struct GalleryDirectoryCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption.weight(active ? .semibold : .regular))
-        .foregroundStyle(active ? Color.primary : Color.secondary)
+        .foregroundStyle(active ? EditorialHomeColors.ink : note)
         .padding(.horizontal, active ? 8 : 0)
         .padding(.vertical, 3)
         .background {
             if active {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.09))
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(EditorialHomeColors.gold)
             }
         }
     }
 }
 
-/// Three visual diagrams, not live previews and never separate accessibility controls.
+/// A bundled still, never a media request. The overlay cannot enlarge the layout.
+private struct GalleryArtwork: View {
+    var body: some View {
+        EditorialHomeColors.sky
+            .overlay(alignment: .trailing) { Image("EditorialDusk").resizable().scaledToFill() }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
+/// Decorative player miniatures. No live media or separate controls.
 private struct GalleryLayoutThumbnail: View {
     let layout: PlayerLayout
-    let accent: Color
 
     var body: some View {
-        Canvas { context, size in
-            let x = size.width
-            let y = size.height
-            func mark(_ left: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat,
-                      color: Color, radius: CGFloat = 1) {
-                context.fill(Path(roundedRect: CGRect(x: left * x, y: top * y, width: width * x, height: height * y),
-                                  cornerRadius: radius), with: .color(color))
-            }
-            let ink = Color.primary.opacity(0.38)
-            func transport(_ top: CGFloat) {
-                mark(0.16, top, 0.68, 0.025, color: ink)
-                mark(0.30, top + 0.09, 0.08, 0.046, color: ink, radius: 1.5)
-                mark(0.43, top + 0.073, 0.14, 0.08, color: accent, radius: 2.5)
-                mark(0.62, top + 0.09, 0.08, 0.046, color: ink, radius: 1.5)
-            }
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
             switch layout {
             case .immersive:
-                mark(0.11, 0.10, 0.78, 0.48, color: accent.opacity(0.68), radius: 4)
-                mark(0.16, 0.64, 0.40, 0.04, color: ink)
-                transport(0.75)
+                GalleryArtwork().frame(height: 42)
+                line(31).padding(.leading, 8)
             case .compact:
-                mark(0.11, 0.14, 0.26, 0.24, color: accent.opacity(0.68), radius: 3)
-                mark(0.44, 0.20, 0.42, 0.035, color: ink)
-                mark(0.44, 0.28, 0.31, 0.032, color: ink)
-                transport(0.54)
+                HStack(spacing: 5) {
+                    GalleryArtwork().frame(width: 23, height: 23)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    VStack(alignment: .leading, spacing: 4) {
+                        line(22)
+                        line(14)
+                    }
+                }
+                .padding(.leading, 8)
+                .padding(.bottom, 4)
             case .lyricsFirst:
-                mark(0.16, 0.17, 0.54, 0.038, color: ink)
-                mark(0.16, 0.28, 0.68, 0.045, color: accent)
-                mark(0.16, 0.39, 0.48, 0.033, color: ink)
-                mark(0.16, 0.51, 0.36, 0.033, color: ink)
-                transport(0.73)
+                VStack(alignment: .leading, spacing: 5) {
+                    line(36)
+                    Capsule().fill(EditorialHomeColors.gold).frame(width: 48, height: 4)
+                    line(39)
+                    line(28)
+                }
+                .padding(.leading, 8)
+                .padding(.bottom, 7)
             }
+            VStack(spacing: 5) {
+                Capsule().fill(EditorialHomeColors.cream.opacity(0.45)).frame(height: 2)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(EditorialHomeColors.gold).frame(width: 18)
+                    }
+                HStack(spacing: 7) {
+                    Image(systemName: "backward.end.fill")
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 13)).foregroundStyle(EditorialHomeColors.gold)
+                    Image(systemName: "forward.end.fill")
+                }
+                .font(.system(size: 6))
+                .foregroundStyle(EditorialHomeColors.cream)
+            }
+            .padding(.horizontal, 8)
         }
-        .frame(width: 52, height: 60)
-        .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(width: 68, height: 88, alignment: layout == .immersive ? .top : .center)
+        .background(LinearGradient(colors: [EditorialHomeColors.sky, EditorialHomeColors.ink],
+                                   startPoint: .top, endPoint: .bottom))
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1) }
         .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func line(_ width: CGFloat) -> some View {
+        Capsule().fill(EditorialHomeColors.cream.opacity(0.78)).frame(width: width, height: 2)
     }
 }
 
@@ -350,7 +406,7 @@ private struct GalleryLayoutStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(layout.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-            Text(layout.detail).font(.subheadline).foregroundStyle(.secondary)
+            Text(layout.detail).font(.subheadline).foregroundStyle(Color.primary.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
             Text("extensionGallery.builtIn").font(.caption.weight(.semibold))
             Label(active ? LocalizedStringKey("extensionGallery.applied") : "extensionGallery.inactive",
@@ -392,7 +448,7 @@ private struct GalleryExample: View {
                 .accessibilityHidden(true)
             Text("extensionGallery.illustrative")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -441,13 +497,15 @@ private struct GalleryIllustration: View {
     }
 
     private func art(height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 10)
-            .fill(Color.accentColor.opacity(0.18))
-            .overlay {
-                Image(systemName: medium.symbol).font(.system(size: min(27, height * 0.52)))
-                    .foregroundStyle(Color.accentColor)
-            }
+        GalleryArtwork()
             .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                Image(systemName: medium.symbol).font(.system(size: min(20, height * 0.4)))
+                    .foregroundStyle(EditorialHomeColors.gold)
+                    .padding(6)
+                    .background(EditorialHomeColors.ink, in: Circle())
+            }
     }
 
     private var controls: some View {
