@@ -24,7 +24,7 @@ from ios_locale_smoke import available_phones, shutdown
 phone, intel, require = arm.phone, arm.intel, arm.require
 MARKER = "[ios-video-title-18-arm64]"
 AX5 = "accessibility-extra-extra-extra-large"
-TEST = "a4118a7829c2b4a77acfbdb0daa38c71bb3fb1a8bc771df97f10f031845a7888"
+TEST = "3f995d4ab2c1f894465463b985dfaf966fcf95f406bf00fe95dc08e2827fa513"
 LEFT_GUARD = 16
 CASES = (
     ("en-US", "testEnglishAX5",

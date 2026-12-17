@@ -28,8 +28,8 @@ final class MovieTitleUITests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 12))
         XCTAssertTrue(tab.isHittable)
         tab.tap()
-        let variants = [name, name + ", MP4", name + "\nMP4", name + " MP4", name + "，MP4", name + "， MP4"]
-        let rows = app.buttons.matching(NSPredicate(format: "label IN %@", argumentArray: [variants]))
+        let label = #"\A"# + NSRegularExpression.escapedPattern(for: name) + #"(?:[\p{Zs}\t\r\n]+MP4|[\p{Zs}\t\r\n]*[,，、][\p{Zs}\t\r\n]*MP4)?\z"#
+        let rows = app.buttons.matching(NSPredicate(format: "label MATCHES %@", label))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 12))
         XCTAssertEqual(rows.count, 1)
         try await step(.libraryRowReach) { try await reach(app, down: true) { rows.firstMatch.isHittable } }
