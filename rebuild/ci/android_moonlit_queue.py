@@ -11,8 +11,9 @@ from android_player_layout_smoke import audio_clock
 SIZE = (540, 1200)
 DEVICE = {"api": 35, "size_px": list(SIZE), "density_dpi": 160, "font_scale": 1.0}
 COLORS = {
-    "light": ("no", (0x17, 0x65, 0x70), (0xFF, 0xFF, 0xFF)),
-    "dark": ("yes", (0x80, 0xD5, 0xD4), (0x08, 0x2B, 0x32)),
+    # Night mode, sheet, title, current label / sleeve, sleeve note.
+    "light": ("no", (0xF1, 0xF7, 0xF7), (0x10, 0x2D, 0x37), (0x17, 0x65, 0x70), (0xFF, 0xFF, 0xFF)),
+    "dark": ("yes", (0x0C, 0x20, 0x2A), (0xEB, 0xF7, 0xF7), (0x80, 0xD5, 0xD4), (0x08, 0x2B, 0x32)),
 }
 LABEL = "Current track"
 ARTIFACTS = {"light.png", "dark.png", "observations.json", "screenshots.sha256"}
@@ -22,8 +23,8 @@ def measure(rgb, label, title, mode):
     """Local samples from native UI bounds, not a screenshot OCR or overall accessibility check."""
     x, y, r, b = label
     tx, ty, tr, tb = title
-    _, bg, fg = COLORS[mode]
-    if not (28 <= x == tx < r <= SIZE[0] - 67 and tx < tr <= SIZE[0] - 28
+    _, bg, fg, accent, on_accent = COLORS[mode]
+    if not (84 <= x == tx < r <= SIZE[0] - 67 and tx < tr <= SIZE[0] - 28
             and 40 < y < b <= ty < tb < SIZE[1] - 24
             and 2 <= ty - b <= 16 and r - x >= 45 and 12 <= b - y <= 28):
         raise RuntimeError("Current-label and track-title bounds do not isolate the same queue card")
@@ -38,14 +39,27 @@ def measure(rgb, label, title, mode):
     card = pixels((r + 12, y + 4, r + 36, b - 4))  # Same card row, but outside the glyphs.
     if sum(near(p, bg) for _, _, p in card) < .99 * len(card):
         raise RuntimeError(f"Queue card is not settled normal Moonlit Cove {mode}")
-    if sum(near(p, fg) for _, _, p in pixels(title)) < 20:
+    title_bg = pixels((tx - 8, ty, tx - 3, tb))  # Quiet gutter, not the sleeve or its rim.
+    title_ink = [p for _, _, p in pixels(title) if near(p, fg)]
+    if sum(near(p, bg) for _, _, p in title_bg) < .99 * len(title_bg) or len(title_ink) < 20:
         raise RuntimeError("Track-title reference ink is absent")
-    glyphs = [(i, j, p) for i, j, p in pixels(label) if near(p, fg)]
+    glyphs = [(i, j, p) for i, j, p in pixels(label) if near(p, accent)]
     if (len(glyphs) < 12 or (max(i for i, _, _ in glyphs) - min(i for i, _, _ in glyphs)) * 2 < r - x
             or max(j for _, j, _ in glyphs) - min(j for _, j, _ in glyphs) < 4):
         raise RuntimeError("Current-track label does not have visible glyphs across its bounds")
-    card_rgb = Counter(p for _, _, p in card).most_common(1)[0][0]
-    glyph_rgb = Counter(p for _, _, p in glyphs).most_common(1)[0][0]
+    # At 160 dpi the noninteractive 48 dp sleeve is centred next to the
+    # label/title pair with a 12 dp gap. Exclude its rounded outer corners.
+    cx, cy = x - 36, (y + tb) // 2
+    sleeve = pixels((cx - 20, cy - 20, cx + 20, cy + 20))
+    note = [p for _, _, p in pixels((cx - 10, cy - 10, cx + 10, cy + 10)) if near(p, on_accent)]
+    if sum(near(p, accent) for _, _, p in sleeve) < .55 * len(sleeve) or len(note) < 12:
+        raise RuntimeError("Current-track sleeve or note is missing")
+
+    def common(values):
+        return Counter(values).most_common(1)[0][0]
+
+    card_rgb = common(p for _, _, p in card)
+    glyph_rgb = common(p for _, _, p in glyphs)
 
     def luminance(rgb):
         def linear(v):
@@ -53,12 +67,17 @@ def measure(rgb, label, title, mode):
             return s / 12.92 if s <= .04045 else ((s + .055) / 1.055) ** 2.4
         return sum(w * linear(v) for w, v in zip((.2126, .7152, .0722), rgb))
 
-    a, z = sorted(map(luminance, (card_rgb, glyph_rgb)))
-    contrast = (z + .05) / (a + .05)
-    if contrast < 4.5:
-        raise RuntimeError("Measured queue glyph/card contrast is below 4.5:1")
+    def ratio(paper, ink):
+        a, z = sorted(map(luminance, (paper, ink)))
+        contrast = (z + .05) / (a + .05)
+        if contrast < 4.5:
+            raise RuntimeError("Measured queue foreground/background contrast is below 4.5:1")
+        return round(contrast, 2)
+
     return {"card_rgb": list(card_rgb), "glyph_rgb": list(glyph_rgb),
-            "contrast": round(contrast, 2), "glyph_pixels": len(glyphs)}
+            "contrast": ratio(card_rgb, glyph_rgb), "glyph_pixels": len(glyphs),
+            "title_contrast": ratio(common(p for _, _, p in title_bg), common(title_ink)),
+            "sleeve_contrast": ratio(common(p for _, _, p in sleeve), common(note))}
 
 
 def frame_receipt(png, label, title, mode, appearance_frame):
@@ -126,7 +145,7 @@ def prove(out, title, upcoming, paused, *, parked, adb, sh, wait, click, find, a
     frames = {}
     try:
         theme("Apply theme")
-        for mode, (night, _, _) in COLORS.items():
+        for mode, (night, *_) in COLORS.items():
             stage("moonlit-queue-" + mode)
             select_mode(night)
             wait(unchanged, "System appearance changed the paused playback state")

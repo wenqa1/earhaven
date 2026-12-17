@@ -1,6 +1,7 @@
 package com.earhaven.rebuild
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,7 +77,8 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
         ) {
             Text(
                 title, Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.SemiBold,
             )
             IconButton(onClick = { open = false }) {
                 Icon(Icons.Default.Close, stringResource(R.string.queue_close))
@@ -90,19 +94,16 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item("current") {
-                Column(
-                    Modifier.fillMaxWidth().background(
-                        MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large,
-                    ).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.queue_current),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    QueueTitle(current, titles, current = true)
+            item("current") { CurrentQueueTrack(current, titles) }
+            itemsIndexed(upcoming, key = { _, track -> track.id.value }) { index, track ->
+                QueueRow(
+                    track = track, titles = titles,
+                    canMoveUp = index > 0, canMoveDown = index < upcoming.lastIndex,
+                    move = { direction -> model.moveUpcoming(track, direction) },
+                    remove = { model.removeUpcoming(track) },
+                )
+                if (index < upcoming.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f))
                 }
             }
             item("summary") {
@@ -113,14 +114,42 @@ internal fun QueueEntry(model: ListeningModel, current: Track) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            itemsIndexed(upcoming, key = { _, track -> track.id.value }) { index, track ->
-                QueueRow(
-                    track = track, titles = titles,
-                    canMoveUp = index > 0, canMoveDown = index < upcoming.lastIndex,
-                    move = { direction -> model.moveUpcoming(track, direction) },
-                    remove = { model.removeUpcoming(track) },
+        }
+    }
+}
+
+@Composable
+private fun CurrentQueueTrack(track: Track, titles: QueueTitles) {
+    val colors = MaterialTheme.colorScheme
+    val glass = LocalHomeGlass.current
+    val shape = MaterialTheme.shapes.large
+    // Keep both text colours on the opaque sheet. Only the rim takes the glass finish.
+    val rim = if (glass.translucent) {
+        Modifier.border(1.dp, Brush.linearGradient(listOf(
+            colors.primary.copy(alpha = .24f + .40f * glass.finish.edge),
+            colors.onSurface.copy(alpha = .08f + .10f * glass.finish.opacity),
+            colors.primary.copy(alpha = .12f + .20f * glass.finish.edge),
+        )), shape)
+    } else Modifier.border(1.dp, colors.onSurface.copy(alpha = .20f), shape)
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surface, shape).then(rim)) {
+        val showSleeve = maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.25f
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showSleeve) {
+                LibrarySleeve(
+                    if (track.isLocalVideo) Icons.Default.Movie else Icons.Default.MusicNote,
+                    seed = track.id.hashCode(), selected = true,
                 )
-                if (index < upcoming.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.queue_current), color = colors.primary,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                )
+                QueueTitle(track, titles, current = true)
             }
         }
     }
@@ -135,14 +164,15 @@ private fun QueueTitle(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             titles.title(track.id),
-            color = if (current) colors.onPrimaryContainer else colors.onSurface,
-            style = if (current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            color = colors.onSurface,
+            style = if (current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+            fontFamily = if (current) FontFamily.Serif else null,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = if (largeText) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
         )
         titles.detail(track.id, track.title)?.let { filename ->
             Text(
-                filename, color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                filename, color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = if (largeText) Int.MAX_VALUE else 1, overflow = TextOverflow.MiddleEllipsis,
             )
@@ -156,7 +186,15 @@ private fun QueueRow(
     move: (Int) -> Unit, remove: () -> Unit,
 ) {
     val label: @Composable (Modifier) -> Unit = { modifier ->
-        QueueTitle(track, titles, modifier.padding(horizontal = 4.dp))
+        Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!canMoveUp) {
+                Text(
+                    stringResource(R.string.next), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                )
+            }
+            QueueTitle(track, titles)
+        }
     }
     // Keep the original filename in action labels; never target a track by its display name.
     val actions: @Composable () -> Unit = {
@@ -173,7 +211,7 @@ private fun QueueRow(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.25f) {
+        if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 label(Modifier.fillMaxWidth())
                 actions()
