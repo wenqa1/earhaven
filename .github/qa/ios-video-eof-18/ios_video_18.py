@@ -88,6 +88,11 @@ def instrument(root):
     body = room.read_text(encoding="utf-8")
     changes = [
         ("--qa-audio-calibration-26", FLAG),
+        ("        await EditorialVisualProbe.runCurrentLane(playback, host: host)", """        #if arch(arm64)
+        guard EditorialVisualProbe.acceptEOFScene(light: scheme == .light, large: textSize == .large)
+        else { return }
+        #endif
+        await EditorialVisualProbe.runCurrentLane(playback, host: host)"""),
         ('let runtime = calibration ? "26.5" : "18.5"', 'let runtime = "18.5"'),
         ('UIDevice.current.systemVersion == "26.5"', 'UIDevice.current.systemVersion == "18.5"'),
         ('''            step = "audio-control"
@@ -214,11 +219,9 @@ def idle_arm_phone(out):
     try:
         mark(out, "boot-idle-arm")
         phone.sim("bootstatus", device, "-b", timeout=240)
-        # The selected guest is private to this just-provisioned worker.
-        # Keep the exact display controls and all scene/pixel criteria.
-        mark(out, "set-idle-arm-display")
-        phone.sim("ui", device, "appearance", "light")
-        phone.sim("ui", device, "content_size", "large")
+        # Both actual SwiftUI scenes must observe light/large before any
+        # playback; never set or infer appearance preferences on this path.
+        mark(out, "idle-arm-booted")
         yield device
         mark(out, "shutdown-idle-arm")
         successful = True
@@ -399,7 +402,8 @@ def verify(temp, arch="x86_64"):
     write_new(final / "linux.json", json.dumps(results, sort_keys=True, allow_nan=False).encode("ascii"))
     write_new(final / "verified.txt",
               b"iOS 18.5 simulator, real-time MP4 EOF to WAV, independent Linux pixels. "
-              b"EditorialDusk only; legacy sky results are diagnostic in linux.json. "
+              b"EditorialDusk only; light/large is scene evidence, not system settings. "
+              b"Legacy sky is diagnostic. "
               b"Not iOS 26, taps, audible output, devices or release proof.\n")
     kind = "independent-ffmpeg-" + ("arm64-" if arch == "arm64" else "") + "ios18.5-editorial-eof"
     intel.publish_digest(intel.seal(final, kind,

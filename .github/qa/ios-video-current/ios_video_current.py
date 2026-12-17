@@ -311,7 +311,17 @@ def two_launches(device, built, inputs, hashes, work, out, *,
                 require(sha(raw) == digest, "changed source before staging media")
                 write_new(data / "tmp" / file, raw)
             mark(out, "launch-" + name)
-            launch(device, data, ticket, movie=bool(movie), calibration_flag=calibration_flag)
+            try:
+                launch(device, data, ticket, movie=bool(movie), calibration_flag=calibration_flag)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                if calibration_flag == "--qa-audio-calibration-18":
+                    try:
+                        failure = visual.current_stage(data / "tmp/qa-editorial-stage", ticket)
+                        if failure in {"fail-native-appearance", "fail-native-content-size"}:
+                            mark(out, failure)
+                    except (OSError, RuntimeError, ValueError):
+                        pass
+                raise
             if not movie:
                 reference, result[name] = fresh_wav(device, data, ticket, False, work, out,
                                                     vision, read_rgb, None, selected)

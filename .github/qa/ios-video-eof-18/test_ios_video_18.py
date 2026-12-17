@@ -38,6 +38,10 @@ class Guards(unittest.TestCase):
             self.assertEqual(natural.count('let runtime = "18.5"'), 1)
             self.assertEqual(natural.count("await LocalVideoProbe.run("), 1)
             self.assertEqual(natural.count("await EditorialVisualProbe.runCurrentLane("), 1)
+            self.assertNotIn("acceptEOFScene", original)
+            self.assertEqual(natural.count("acceptEOFScene(light: scheme == .light, large: textSize == .large)"), 1)
+            self.assertLess(natural.index("acceptEOFScene(light:"), natural.index("await EditorialVisualProbe.runCurrentLane("))
+            self.assertIn('try? write(light ? "fail-native-content-size" : "fail-native-appearance", ticket)', natural)
             self.assertIn("playback.hasPausedLyricPosition(4)", natural)
             self.assertIn("playback.hasPausedLyricPosition(6)", natural)
             for label, _ in lane.MOVIE:
@@ -86,8 +90,7 @@ class Guards(unittest.TestCase):
                 self.assertEqual(device, UUID)
             read.assert_called_once_with(timeout=30)
             self.assertEqual([call.args for call in sim.call_args_list],
-                             [("bootstatus", UUID, "-b"), ("ui", UUID, "appearance", "light"),
-                              ("ui", UUID, "content_size", "large")])
+                             [("bootstatus", UUID, "-b")])
             shutdown.assert_called_once_with(UUID)
             shutdown.return_value = False
             with self.assertRaisesRegex(RuntimeError, "confirm shutdown"), eof.idle_arm_phone(out):
@@ -325,6 +328,31 @@ class Flow(unittest.TestCase):
         self.assertEqual([call.args[-1] for call in self.mock.masks.call_args_list], [4, 6, 4, 6])
         self.assertEqual(json.loads((self.tmp / eof.FINAL / "manifest.json").read_bytes())["kind"],
                          "independent-ffmpeg-arm64-ios18.5-editorial-eof")
+
+    def test_fixed_same_ticket_scene_rejections_survive_uninstall(self):
+        for failure, fresh in (("fail-native-appearance", True), ("fail-native-content-size", True),
+                               ("fail-native-appearance", False), ("fail-native-unexpected", True)):
+            with self.subTest(failure=failure, fresh=fresh):
+                def reject(device, data, ticket, **kw):
+                    value = ticket if fresh else "b" * 32
+                    (data / "tmp/qa-editorial-stage").write_text(value + ":" + failure)
+                    raise RuntimeError("test launch failure")
+                @contextmanager
+                def clean(*_):
+                    data = out / "slot"
+                    (data / "tmp").mkdir(parents=True)
+                    try:
+                        yield data
+                    finally:
+                        shutil.rmtree(data)
+                with (tempfile.TemporaryDirectory() as temp, patch.object(lane, "launch", side_effect=reject),
+                      patch.object(lane, "clean_install", clean)):
+                    out = Path(temp)
+                    with self.assertRaisesRegex(RuntimeError, "test launch failure"):
+                        lane.two_launches(UUID, (self.app, "rgb", "vision"), self.inputs,
+                                          self.mock.hashes, out, out, calibration_flag=eof.FLAG)
+                    expected = failure if fresh and failure != "fail-native-unexpected" else "launch-calibration"
+                    self.assertEqual((out / "stage.txt").read_text().strip(), expected)
 
     def test_native_arch_disagreement_rejected_even_if_resealed(self):
         self.captured()

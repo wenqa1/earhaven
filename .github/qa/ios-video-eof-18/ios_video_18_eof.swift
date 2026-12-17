@@ -44,3 +44,19 @@ private extension LocalVideoProbe {
     }
 }
 #endif
+
+#if DEBUG && targetEnvironment(simulator) && arch(arm64)
+extension EditorialVisualProbe {
+    // Read the actual ListeningRoom SwiftUI environment in each of the two
+    // clean launches. No override of window or simulator settings.
+    static func acceptEOFScene(light: Bool, large: Bool) -> Bool {
+        guard let ticket, calibration, !FileManager.default.fileExists(atPath: stageFile.path)
+        else { return false }
+        guard light && large else {
+            try? write(light ? "fail-native-content-size" : "fail-native-appearance", ticket)
+            return false
+        }
+        return true
+    }
+}
+#endif
