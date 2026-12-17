@@ -177,6 +177,12 @@ def prove_editorial(out, *, adb, sh, layout, wait, click, capture, find, box, ch
         prove(out, first_title, adb=adb, sh=sh, layout=layout, wait=wait, click=click, capture=capture,
               find=find, box=box, stage=stage, resumed_package=resumed_package, appearance_frame=appearance_frame)
 
+    if os.environ.get("EARHAVEN_ANDROID_GALLERY_LAYOUTS") == "true":
+        from android_builtin_gallery import prove
+        prove(out, first_title, next(t for t in TITLES if t != first_title), paused,
+              adb=adb, sh=sh, wait=wait, click=click, find=find, box=box, stage=stage,
+              parked=parked, resumed_package=resumed_package, appearance_frame=appearance_frame)
+
     stage("verify-original-fixtures")
     if any(sh("sha256sum", shlex.quote(p)).decode().split()[0] != h for p, h in hashes.items()):
         raise RuntimeError("Original synthetic WAV bytes changed")

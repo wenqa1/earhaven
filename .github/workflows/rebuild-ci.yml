@@ -106,7 +106,7 @@ jobs:
         run: python3 -B rebuild/ci/check_background.py android rebuild/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Capture and validate Android adaptive or editorial visuals on a clean emulator
         id: adaptive_evidence
-        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]') || contains(github.event.head_commit.message, '[android-player-large]') || contains(github.event.head_commit.message, '[android-player-eq]') || contains(github.event.head_commit.message, '[android-backup-preview]') || contains(github.event.head_commit.message, '[android-recents-privacy]') || contains(github.event.head_commit.message, '[android-library-filters]')
+        if: contains(github.event.head_commit.message, '[android-adaptive]') || contains(github.event.head_commit.message, '[android-editorial-preview]') || contains(github.event.head_commit.message, '[android-editorial-watch]') || contains(github.event.head_commit.message, '[android-home-large]') || contains(github.event.head_commit.message, '[android-player-large]') || contains(github.event.head_commit.message, '[android-player-eq]') || contains(github.event.head_commit.message, '[android-backup-preview]') || contains(github.event.head_commit.message, '[android-recents-privacy]') || contains(github.event.head_commit.message, '[android-library-filters]') || contains(github.event.head_commit.message, '[android-gallery-layouts]')
         timeout-minutes: ${{ contains(github.event.head_commit.message, '[android-layout]') && 26 || 19 }}
         env:
           EARHAVEN_ANDROID_TAG_PROOF: ${{ contains(github.event.head_commit.message, '[android-tags]') }}
@@ -123,6 +123,7 @@ jobs:
           EARHAVEN_ANDROID_MOONLIT_QUEUE: ${{ contains(github.event.head_commit.message, '[android-moonlit-queue]') }}
           EARHAVEN_ANDROID_HOME_LARGE: ${{ contains(github.event.head_commit.message, '[android-home-large]') }}
           EARHAVEN_ANDROID_MINI_PLAYER: ${{ contains(github.event.head_commit.message, '[android-mini-player]') }}
+          EARHAVEN_ANDROID_GALLERY_LAYOUTS: ${{ contains(github.event.head_commit.message, '[android-gallery-layouts]') }}
           EARHAVEN_ANDROID_LIBRARY_FILTERS: ${{ contains(github.event.head_commit.message, '[android-library-filters]') }}
           EARHAVEN_ANDROID_PLAYER_LARGE: ${{ contains(github.event.head_commit.message, '[android-player-large]') }}
           EARHAVEN_ANDROID_EDITORIAL_WATCH: ${{ contains(github.event.head_commit.message, '[android-editorial-watch]') }}
@@ -134,6 +135,15 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/eh-adaptive-evidence"
           mkdir -p "$out" "$RUNNER_TEMP/eh-adaptive-avd"
+          if [[ "$EARHAVEN_ANDROID_GALLERY_LAYOUTS" == true ]]; then
+            printf 'gallery-preflight\n' > "$out/editorial-stage.txt"
+            markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort)"
+            [[ "$markers" == $'[android-editorial-preview]\n[android-gallery-layouts]' &&
+               "$GITHUB_REPOSITORY" == wenqa1/earhaven && "$GITHUB_REF" == refs/heads/6.3achonggou &&
+               "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$GITHUB_EVENT_NAME" == push &&
+               "$GITHUB_SHA" == "$(git rev-parse HEAD)" ]] || { echo 'Expected only the hosted gallery layout proof.'; exit 1; }
+            python3 -B rebuild/ci/test_android_builtin_gallery.py
+          fi
           if [[ "$EARHAVEN_ANDROID_LIBRARY_FILTERS" == true ]]; then
             markers="$(git log -1 --format=%B | LC_ALL=C grep -Eio '\[(android|ios|ipad)-[a-z0-9-]+\]' | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)"
             [[ "$markers" == $'[android-editorial-preview]\n[android-library-filters]' ]] || { echo 'Use [android-library-filters] with [android-editorial-preview] only.'; exit 1; }
@@ -272,6 +282,12 @@ jobs:
             done
             (cd "$out/library-filters" && sha256sum --strict --check screenshots.sha256)
           fi
+          if [[ "$EARHAVEN_ANDROID_GALLERY_LAYOUTS" == true ]]; then
+            test "$(sha256sum rebuild/android/app/build/outputs/apk/debug/app-debug.apk | cut -d' ' -f1)" = "$(cat "$out/apk-sha256.txt")"
+            for file in audio.png video.png catalog.png compact.png observations.json; do test -s "$out/gallery-layouts/$file"; done
+            test "$(wc -l < "$out/gallery-layouts/screenshots.sha256")" = 4
+            (cd "$out/gallery-layouts" && sha256sum --strict --check screenshots.sha256)
+          fi
           if [[ "$EARHAVEN_ANDROID_MINI_PLAYER" == true ]]; then
             for file in paused.png observations.json; do test -s "$out/mini-player/$file"; done
             (cd "$out/mini-player" && sha256sum --strict --check screenshots.sha256)
@@ -326,7 +342,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 2
       - name: Save isolated Android emulator evidence (no app binary)
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') && !contains(github.event.head_commit.message, '[android-editorial-preview]') && !contains(github.event.head_commit.message, '[android-backup-preview]') && !contains(github.event.head_commit.message, '[android-recents-privacy]') }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-adaptive]') && !contains(github.event.head_commit.message, '[android-editorial-preview]') && !contains(github.event.head_commit.message, '[android-backup-preview]') && !contains(github.event.head_commit.message, '[android-recents-privacy]') && !contains(github.event.head_commit.message, '[android-gallery-layouts]') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-android-adaptive-${{ github.sha }}
@@ -384,6 +400,28 @@ jobs:
             ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/observations.json
             ${{ runner.temp }}/eh-adaptive-evidence/moonlit-queue/screenshots.sha256
           if-no-files-found: error
+          retention-days: 2
+      - name: Save only the four verified Android built-in layout originals and receipt
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-gallery-layouts]') && steps.adaptive_evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-gallery-layouts-api35-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/audio.png
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/video.png
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/catalog.png
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/compact.png
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/observations.json
+            ${{ runner.temp }}/eh-adaptive-evidence/gallery-layouts/screenshots.sha256
+          if-no-files-found: error
+          retention-days: 2
+      - name: Save only the fixed Android gallery failure stage
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-gallery-layouts]') && steps.adaptive_evidence.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: earhaven-android-gallery-stage-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eh-adaptive-evidence/editorial-stage.txt
+          if-no-files-found: warn
           retention-days: 2
       - name: Save Android 360dp six-language Library filters
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-library-filters]') && steps.adaptive_evidence.outcome == 'success' }}
@@ -443,7 +481,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - name: Save failure diagnostics, not Android editorial previews
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-editorial-preview]') && steps.adaptive_evidence.outcome == 'failure' }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[android-editorial-preview]') && steps.adaptive_evidence.outcome == 'failure' && !contains(github.event.head_commit.message, '[android-gallery-layouts]') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: earhaven-android-editorial-failure-${{ github.sha }}-attempt-${{ github.run_attempt }}
