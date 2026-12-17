@@ -25,6 +25,7 @@ phone, intel, require = arm.phone, arm.intel, arm.require
 MARKER = "[ios-video-title-18-arm64]"
 AX5 = "accessibility-extra-extra-extra-large"
 TEST = "d733b9e4d89de30f233207eeb6e44fe312e7183b8df7fbbb0586ed4596024ba8"
+LEFT_GUARD = 16
 CASES = (
     ("en-US", "testEnglishAX5",
      "A quiet night under the old observatory with rainfall on cedar trees and a long walk beside the far northern bank before the FINAL HARBOR WORDS",
@@ -57,20 +58,84 @@ def pick(groups):
 def vision(work):
     old = (preflight.ROOT / "rebuild/ci/ios_editorial_visual_ocr.swift").read_text(encoding="utf-8")
     line = '        request.recognitionLanguages = ["en-US"]'
-    require(all(old.count(t) == 1 for t in (line, "arguments.count == 3", ".prefix(12)")), "Vision template changed")
+    crop = '''        guard let crop = image.cropping(to: rect), crop.width == box[2], crop.height == box[3]
+        else { throw InvalidInput() }'''
+    results = '''        lines[key] = (request.results ?? []).prefix(12).compactMap { observation in
+            guard let match = observation.topCandidates(1).first else { return nil }'''
+    require(all(old.count(t) == 1 for t in (line, "arguments.count == 3", crop, results)), "Vision template changed")
     replace = '''        let language = arguments[3]
         guard ["en-US", "zh-Hant"].contains(language),
               try request.supportedRecognitionLanguages().contains(language)
         else { throw InvalidInput() }
         request.recognitionLanguages = [language]'''
+    # Do not truncate a trailing observation or silently drop an unreadable neighbor.
+    bounded = '''        guard let observations = request.results, observations.count <= 24 else { throw InvalidInput() }
+        lines[key] = try observations.map { observation in
+            guard let match = observation.topCandidates(1).first else { throw InvalidInput() }'''
+    # In-memory only. Start with exactly the same visible native crop. Never
+    # expose a neighboring pixel or write a new screenshot. Python subtracts
+    # the fixed left offset and applies the original bounds on all four sides.
+    guarded = '''        guard let visible = image.cropping(to: rect), visible.width == box[2], visible.height == box[3]
+        else { throw InvalidInput() }
+        let crop: CGImage
+        if arguments.count == 4 {
+            crop = visible
+        } else {
+            let pad = __LEFT_GUARD__
+            guard arguments[4] == "--left-guard", let space = visible.colorSpace, space.model == .rgb,
+                  let canvas = CGContext(data: nil, width: visible.width + pad, height: visible.height,
+                                         bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { throw InvalidInput() }
+            canvas.interpolationQuality = .none
+            canvas.setBlendMode(.copy)
+            canvas.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+            canvas.fill(CGRect(x: 0, y: 0, width: CGFloat(pad), height: CGFloat(visible.height)))
+            canvas.draw(visible, in: CGRect(x: CGFloat(pad), y: 0,
+                                           width: CGFloat(visible.width), height: CGFloat(visible.height)))
+            guard let padded = canvas.makeImage(), padded.width == visible.width + pad, padded.height == visible.height
+            else { throw InvalidInput() }
+            crop = padded
+        }'''.replace("__LEFT_GUARD__", str(LEFT_GUARD))
     source, binary = work / "TitleVision.swift", work / "title-vision"
-    source.write_text(old.replace(line, replace).replace("arguments.count == 3", "arguments.count == 4")
-                      .replace(".prefix(12)", ".prefix(24)"), encoding="utf-8")
+    source.write_text(old.replace(line, replace).replace("arguments.count == 3", "(4...5).contains(arguments.count)")
+                      .replace(crop, guarded).replace(results, bounded), encoding="utf-8")
     phone.output("xcrun", "--sdk", "macosx", "swiftc", str(source), "-o", str(binary), timeout=120)
     return binary
 
 
-def ocr_lines(report, width, height, locale, ending, diagnostics=None):
+class LeftEdgeRetry(RuntimeError):
+    """Only the unguarded pass can request one fresh, independently bounded read."""
+
+
+def exact_suffix(rows, locale, ending, uncertain_bottom):
+    english = locale == "en-US"
+    marker = re.escape(ending)
+    if english:
+        # Case insensitive ASCII fixture, with Unicode word boundaries.
+        marker = r"(?<!\w)(?ai:" + marker + r")(?!\w)"
+
+    def terminal(start):
+        text = " ".join(v for _, parts in rows[start:] for _, v, _ in sorted(parts))
+        # Keep digits, other scripts and ellipses. Allow only the existing
+        # single OCR terminal stop, never a missing or interrupted word.
+        text = (" ".join(text.split()).removesuffix(".") if english
+                else "".join(text.split()).removesuffix("。"))
+        matches = list(re.finditer(marker, text))
+        return len(matches) == 1 and matches[0].end() == len(text)
+
+    if not terminal(0):
+        return False
+    if uncertain_bottom is not None:
+        # An omitted low-confidence word on or after any contributing row
+        # must not make an interrupted or extended phrase look terminal.
+        first = max(i for i in range(len(rows)) if terminal(i))
+        if uncertain_bottom > min(t for _, _, t in rows[first][1]):
+            return False
+    return True
+
+
+def ocr_lines(report, width, height, locale, ending, diagnostics=None, *, guarded=False):
     if diagnostics is None:
         diagnostics = {}
 
@@ -89,6 +154,8 @@ def ocr_lines(report, width, height, locale, ending, diagnostics=None):
     matches, outside = [], {}
     outside_count = outside_high = 0
     spill = 0.0
+    can_retry = not guarded
+    uncertain_bottom = None
     for item in lines:
         check(type(item) is dict and set(item) == {"edges", "confidence", "text"}, "item-shape")
         edges = item["edges"]
@@ -108,11 +175,18 @@ def ocr_lines(report, width, height, locale, ending, diagnostics=None):
         check(bool(value), "text-empty")
         check(len(value) <= 220, "text-size")
         l, t, r, b = edges
+        if guarded:
+            l, r = l - LEFT_GUARD, r - LEFT_GUARD
         check(l < r, "horizontal-order")
         check(t < b, "vertical-order")
+        check(l < width and r > 0 and t < height and b > 0, "offscreen")
         overflow = {"left": -l, "right": r - width, "top": -t, "bottom": b - height}
         bad = {edge: n for edge, n in overflow.items() if n > .125}
         if bad:
+            # Only high-confidence, left-only spills under one pixel
+            # crossing into the actual title (past its 6px context).
+            can_retry &= (set(bad) == {"left"} and -1 < l and 7 <= r <= width
+                          and 0 <= t < b <= height and b-t >= 1 and conf >= .40)
             outside_count += 1
             for side, pixels in bad.items():
                 outside[side] = outside.get(side, 0) + 1
@@ -120,25 +194,31 @@ def ocr_lines(report, width, height, locale, ending, diagnostics=None):
             if conf >= .40:
                 outside_high += 1
             continue
+        # A context-only box or a fractional sliver inside the title
+        # cannot witness even one native pixel, let alone a visible row.
+        check(min(r, width-6) - max(l, 6) >= 1 and min(b, height) - max(t, 0) >= 1, "no-visible-pixel")
         if conf >= .40:
-            matches.append(((t+b)/2, l, value))
+            matches.append(((t+b)/2, l, value, t))
+        else:
+            uncertain_bottom = b if uncertain_bottom is None else max(uncertain_bottom, b)
     if outside:
         diagnostics.update(outside_sides=outside, outside_count=outside_count, outside_high_confidence=outside_high,
                            largest_spill=next((label for limit, label in (
                                (1, "lt-1px"), (4, "lt-4px"), (16, "lt-16px"), (64, "lt-64px"))
                                if spill < limit), "ge-64px"))
-    # Diagnostics do not authorize dropping a row or tolerating a larger spill.
-    check(not outside, "out-of-crop")
+        diagnostics["status"] = "out-of-crop"
+        if can_retry:
+            raise LeftEdgeRetry("Vision observation rejected: out-of-crop")
+        check(False, "out-of-crop")
     rows = []
-    for y, x, value in sorted(matches):
+    for y, x, value, top in sorted(matches):
         if not rows or y - rows[-1][0] >= 18:
             rows.append((y, []))
-        rows[-1][1].append((x, value))
-    combined = " ".join(v for _, parts in rows for _, v in sorted(parts))
-    clean = (" ".join(re.findall("[A-Z]+", combined.upper())) if locale == "en-US" else re.sub(r"[\W_]+", "", combined))
-    exact = clean.endswith(ending)
-    diagnostics.update(status="valid", visible_rows=len(rows), exact_ending=exact)
-    return len(rows), exact
+        rows[-1][1].append((x, value, top))
+    exact = exact_suffix(rows, locale, ending, uncertain_bottom)
+    visible = sum(any(c.isalnum() for _, value, _ in parts for c in value) for _, parts in rows)
+    diagnostics.update(status="valid", visible_rows=visible, exact_ending=exact)
+    return visible, exact
 
 
 def verify_frames(export, case, device, locale, ending, binary, work, ocr_checks):
@@ -166,24 +246,43 @@ def verify_frames(export, case, device, locale, ending, binary, work, ocr_checks
         x, y, w, h = crop["movie.header"]
         require(210 <= x and x+w <= 1110 and 192 <= y and y+h <= 2760 and w >= 360 and h >= 72, "title region outside safe frame")
         coordinates = work / (stem + ".json")
-        coordinates.write_text(json.dumps({"movie.header": [x-6, y, w+12, h]}), encoding="ascii")
+        geometry = json.dumps({"movie.header": [x-6, y, w+12, h]}).encode("ascii")
+        coordinates.write_bytes(geometry)
+        original = intel.checked_file(png, 12 << 20)
         diagnostic = ocr_checks.setdefault(stem.removeprefix(locale + "-"), {})
+
+        def read(*, guarded=False):
+            flags = ("--left-guard",) if guarded else ()
+            try:
+                raw = phone.output(str(binary), str(png), str(coordinates), locale, *flags, timeout=55)
+            except (OSError, UnicodeError, subprocess.SubprocessError):
+                diagnostic["status"] = "vision-command"
+                raise RuntimeError("Vision command failed") from None
+            require(intel.checked_file(png, 12 << 20) == original and
+                    intel.checked_file(coordinates, 2048) == geometry, "title input changed during recognition")
+            if len(raw) > 16 << 10:
+                diagnostic["status"] = "json-size"
+                raise RuntimeError("Vision JSON exceeds bounds")
+            try:
+                report = json.loads(raw, object_pairs_hook=intel.unique_pairs)
+            except (ValueError, RuntimeError):
+                diagnostic["status"] = "json-invalid"
+                raise RuntimeError("Vision JSON invalid") from None
+            return ocr_lines(report, w+12, h, locale, ending, diagnostic, guarded=guarded)
+
         try:
-            raw = phone.output(str(binary), str(png), str(coordinates), locale, timeout=55)
-        except (OSError, UnicodeError, subprocess.SubprocessError):
-            diagnostic["status"] = "vision-command"
-            raise RuntimeError("Vision command failed") from None
-        if len(raw) > 16 << 10:
-            diagnostic["status"] = "json-size"
-            raise RuntimeError("Vision JSON exceeds bounds")
-        try:
-            report = json.loads(raw, object_pairs_hook=intel.unique_pairs)
-        except (ValueError, RuntimeError):
-            diagnostic["status"] = "json-invalid"
-            raise RuntimeError("Vision JSON invalid") from None
-        observations.append(ocr_lines(report, w+12, h, locale, ending, diagnostic))
-        result[stem + ".png"] = intel.checked_file(png, 12 << 20)
-    require(max(count for count, _ in observations) >= 5 and any(ok for _, ok in observations),
+            observation = read()
+        except LeftEdgeRetry:
+            initial = diagnostic.copy()
+            diagnostic.clear()
+            diagnostic["left_guard_retry"] = initial
+            observation = read(guarded=True)
+        observations.append(observation)
+        result[stem + ".png"] = original
+    # MovieTitleUITests verifies title.frame.maxY <= the safe bottom after
+    # the final attachment. Only that frame (top if no scroll) can prove the
+    # ending. Five distinct rows must still occur together in one frame.
+    require(max(count for count, _ in observations) >= 5 and observations[-1][1],
             "exact title ending or five visible rows not confirmed")
     return result
 

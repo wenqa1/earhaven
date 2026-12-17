@@ -77,7 +77,7 @@ class VisionDiagnosticsTest(unittest.TestCase):
                 observations[0]["edges"] = [-.125, -.125, 400.125, 18]
                 observations[-1]["edges"] = [1, 121, 400.125, 240.125]
                 observations[1]["confidence"] = .4
-                pointless = row("LOCAL_SECRET_WORDS", y=220, confidence=.399)
+                pointless = row("LOCAL_SECRET_WORDS", y=1, confidence=.399)
                 receipt = {}
                 self.assertEqual(native.ocr_lines(report(*observations, pointless), 400, 240, lang, ending, receipt),
                                  (5, True))
@@ -87,34 +87,46 @@ class VisionDiagnosticsTest(unittest.TestCase):
                 observations[-1]["text"] += "超" if lang == "zh-Hant" else " Extra"
                 self.assertEqual(native.ocr_lines(report(*observations), 400, 240, lang, ending), (5, False))
 
-    def frames(self, observations, *, diagnostics, ending="FINAL END"):
-        # verify_frames validates the existing metadata schema; only PNG
-        # acquisition and Vision are replaced. Dummy bytes never leave temp.
+    def frames(self, observations, *, diagnostics, ending="FINAL END", locale="en-US", tails=(), retry=None):
+        # Replace only image acquisition and Vision. Keep the real manifest,
+        # frame ordering, bounds, original PNG bytes and retry decisions.
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            case = "MovieTitleUITests/testEnglishAX5"
-            locale = "en-US"
-            stem = locale + "-top"
-            png, crop = work / "test.png", work / "coords.json"
-            png.write_bytes(b"unit-only, not an image")
-            crop.write_text(json.dumps({"movie.header": [250, 300, 388, 240]}))
-            manifest = {
-                "testIdentifier": case, "attachments": [
+            case = "MovieTitleUITests/" + next(method for lang, method, *_ in native.CASES if lang == locale)
+            entries, frames = [], {}
+            for i, value in enumerate((observations, *tails)):
+                stem = locale + ("-top" if not i else f"-tail-{i}")
+                png, crop = work / (stem + ".png"), work / (stem + "-crop.json")
+                png.write_bytes(b"unit-only, not an image")
+                crop.write_text(json.dumps({"movie.header": [250, 300, 388, 240]}))
+                entries.extend([
                     {"suggestedHumanReadableName": stem, "exportedFileName": png.name},
                     {"suggestedHumanReadableName": stem + "-crop", "exportedFileName": crop.name,
                      "isAssociatedWithFailure": False},
-                ],
-            }
+                ])
+                frames[stem] = value
+            manifest = {"testIdentifier": case, "attachments": entries}
             (work / "manifest.json").write_text(json.dumps([manifest]))
 
-            def output(_binary, _png, coords, vis_locale, timeout):
+            def output(_binary, png, coords, vis_locale, *flags, timeout):
                 self.assertEqual(vis_locale, locale)
+                self.assertEqual(Path(png), Path(coords).with_suffix(".png"))
                 self.assertEqual(json.loads(Path(coords).read_bytes()), {"movie.header": [244, 300, 400, 240]})
-                if isinstance(observations, Exception):
-                    raise observations
-                return observations if isinstance(observations, str) else json.dumps(observations)
+                value = frames[Path(coords).stem]
+                if flags:
+                    self.assertEqual(flags, ("--left-guard",))
+                    self.assertIsNotNone(retry, "unexpected guarded retry")
+                    value = retry.pop(Path(coords).stem)
+                if callable(value):
+                    value = value(png, coords)
+                if isinstance(value, Exception):
+                    raise value
+                return value if isinstance(value, str) else json.dumps(value)
 
-            with patch.object(native.phone, "allowed_png", return_value=(png, {})), \
+            def allowed_png(_work, _case, name, _device):
+                return work / (name + ".png"), {}
+
+            with patch.object(native.phone, "allowed_png", side_effect=allowed_png), \
                  patch.object(native.phone, "output", side_effect=output):
                 return native.verify_frames(work, case, "DEVICE", locale, ending, work / "vision", work, diagnostics)
 
@@ -146,6 +158,130 @@ class VisionDiagnosticsTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "out-of-crop"):
             self.frames(report(*exact["lines"]["movie.header"],
                                row("OTHER CONTENT", edges=[-.2, 30, 30, 40], confidence=.1)), diagnostics={})
+
+    def test_only_guarded_boxes_count_for_both_locales(self):
+        for lang, _, _, ending in native.CASES:
+            # Native failure shape: 14 observations, 6 subpixel left
+            # overflows, all high confidence; no captured text is used.
+            initial = [row(x=-.999 if i < 6 else 12, y=i*24) for i in range(7)]
+            initial += [row(x=205, y=i*24) for i in range(7)]
+            guarded = [row(x=native.LEFT_GUARD-.125, y=i*30, confidence=.4) for i in range(4)]
+            guarded.append(row(ending, x=native.LEFT_GUARD+8, y=150))
+            for response, rows, exact in (
+                (report(*guarded), 5, True),
+                (report(*guarded[1:]), 4, True),
+                (report(*guarded[:-1], row(x=30, y=150)), 5, False),
+            ):
+                with self.subTest(locale=lang, rows=rows, exact=exact):
+                    receipt = {}
+                    stem = lang + "-top"
+                    retry = {stem: response}
+
+                    def run():
+                        return self.frames(report(*initial), diagnostics=receipt, locale=lang, ending=ending, retry=retry)
+
+                    if rows == 5 and exact:
+                        self.assertEqual(run(), {stem + ".png": b"unit-only, not an image"})
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "title ending or five visible rows"):
+                            run()
+                    self.assertEqual(retry, {})
+                    self.assertEqual(receipt["top"]["visible_rows"], rows)
+                    self.assertIs(receipt["top"]["exact_ending"], exact)
+                    self.assertEqual(receipt["top"]["left_guard_retry"],
+                                     {"status": "out-of-crop", "observations": 14, "outside_count": 6,
+                                      "outside_high_confidence": 6, "outside_sides": {"left": 6},
+                                      "largest_spill": "lt-1px"})
+                    self.assertNotIn("LOCAL_SECRET_WORDS", json.dumps(receipt))
+
+    def test_no_retry_for_unsupported_or_mixed_spills(self):
+        for bad in (row(x=-1), row(x=-.126, confidence=.399), row(edges=[-.4, 2, 6, 3]),
+                    row(edges=[-.3, -1, 14, 15]), row(edges=[1, 2, 400.126, 18]),
+                    row(edges=[1, 2, 300, 240.126]), row(y=-.126)):
+            with self.subTest(edges=bad["edges"]):
+                with self.assertRaisesRegex(RuntimeError, "out-of-crop"):
+                    self.frames(report(bad), diagnostics={})
+                with self.assertRaisesRegex(RuntimeError, "out-of-crop"):
+                    self.frames(report(row(x=-.5), bad), diagnostics={})
+
+    def test_never_count_guard_pixels_or_retry_twice(self):
+        pad = native.LEFT_GUARD
+        for box, status in [
+            ([pad-.126, 1, pad+60, 22], "out-of-crop"),
+            ([pad+10, 1, pad+400.126, 22], "out-of-crop"),
+            ([pad+10, -.126, pad+90, 22], "out-of-crop"),
+            ([pad+10, 1, pad+90, 240.126], "out-of-crop"),
+            ([0, 1, pad, 22], "offscreen"),
+            ([pad-.12, 1, pad-.1, 22], "offscreen"),
+            ([pad+400, 1, pad+400.1, 22], "offscreen"),
+            ([pad+10, -.12, pad+120, 0], "offscreen"),
+            ([pad+10, 240, pad+90, 240.1], "offscreen"),
+        ]:
+            with self.subTest(box=box):
+                diagnostics = {}
+                with self.assertRaisesRegex(RuntimeError, status):
+                    self.frames(report(row(x=-.126)), diagnostics=diagnostics,
+                                retry={"en-US-top": report(row("FINAL END", edges=box))})
+                self.assertEqual(diagnostics["top"]["status"], status)
+                self.assertNotIn("visible_rows", diagnostics["top"])
+                self.assertNotIn("exact_ending", diagnostics["top"])
+
+    def test_terminal_frame_only_unique_and_unambiguous(self):
+        for lang, _, _, ending in native.CASES:
+            scroll = report(*[row(y=i*30) for i in range(4)], row(ending, y=130))
+            head, tail = ("FINAL HARBOR", "WORDS") if lang == "en-US" else ("最後一盞", "歸航燈光")
+            a, b = row(head, y=30), row(tail, y=90)
+            good = report(a, b)
+            for bad in (report(row(ending + "2")), report(row(ending + "別")), report(row(ending + "…")),
+                        report(row(ending + "...")), report(row(ending), row(ending, y=80)), report(a),
+                        report(a, row(y=55, confidence=.399), b), report(a, b, row(y=120, confidence=.1)),
+                        report(a, b, row(x=215, y=90, confidence=.1))):
+                with self.subTest(lang=lang, end=bad):
+                    with self.assertRaisesRegex(RuntimeError, "title ending or five visible rows"):
+                        self.frames(scroll, locale=lang, ending=ending, diagnostics={}, tails=(good, bad))
+            if lang == "en-US":
+                with self.assertRaisesRegex(RuntimeError, "title ending or five visible rows"):
+                    self.frames(scroll, locale=lang, ending=ending, diagnostics={}, tails=(report(row("PRE" + ending)),))
+            self.assertEqual(len(self.frames(scroll, locale=lang, ending=ending, diagnostics={}, tails=(good,))), 2)
+            self.assertEqual(len(self.frames(scroll, locale=lang, ending=ending, diagnostics={}, tails=(good, good))), 3)
+            # No combining partial frames to reach the five-row minimum.
+            with self.assertRaisesRegex(RuntimeError, "title ending or five visible rows"):
+                self.frames(good, locale=lang, ending=ending, diagnostics={}, tails=(good, good))
+
+    def test_guard_cannot_substitute_image_or_coordinates(self):
+        guarded = report(*[row(y=i*30) for i in range(4)], row("FINAL END", y=130))
+        for which in (0, 1):
+            with self.subTest(which=which):
+                def change(png, coords):
+                    Path((png, coords)[which]).write_bytes(b"replaced")
+                    return guarded
+
+                with self.assertRaisesRegex(RuntimeError, "title input changed"):
+                    self.frames(report(row(x=-.5)), diagnostics={}, retry={"en-US-top": change})
+
+    def test_no_row_from_context_sliver_or_nonletters(self):
+        for box in ([.2, 8, 6, 30], [395, 1, 399, 25], [2, -.12, 200, .05], [53, 33, 53.1, 65]):
+            with self.subTest(box=box):
+                self.observe(report(row(edges=box)), "no-visible-pixel")
+        for empty in (" ", "…", "---"):
+            with self.subTest(text=empty):
+                first = [row(y=i*30) for i in range(3)]
+                with self.assertRaisesRegex(RuntimeError, "title ending or five visible rows"):
+                    self.frames(report(*first, row(empty, y=110), row("FINAL END", y=135)), diagnostics={})
+
+    def test_guarded_template_uses_native_crop_not_neighbor_pixels(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(native.phone, "output"):
+            work = Path(tmp)
+            native.vision(work)
+            source = (work / "TitleVision.swift").read_text()
+            self.assertEqual(source.count("image.cropping(to: rect)"), 1)
+            self.assertIn("let pad = " + str(native.LEFT_GUARD), source)
+            self.assertIn("canvas.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)", source)
+            self.assertIn("canvas.draw(visible, in: CGRect(x: CGFloat(pad), y: 0,", source)
+            self.assertIn("padded.width == visible.width + pad, padded.height == visible.height", source)
+            self.assertIn("observations.count <= 24", source)
+            self.assertNotIn(".prefix(", source)
+            self.assertIn("request.usesLanguageCorrection = false", source)
 
 
 if __name__ == "__main__":
