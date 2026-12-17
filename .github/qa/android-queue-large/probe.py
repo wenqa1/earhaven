@@ -450,6 +450,137 @@ def tree_permission(folder, expected):
     require(permission_state(sh("dumpsys", "activity", "-p", APP, "permissions"), folder) == expected)
 
 
+def picker_chain(nodes, package, leaf):
+    parents = {child: node for node in nodes for child in node}
+    chain = []
+    node = leaf
+    while node is not None and node.get("package") == package and node.get("enabled") == "true":
+        chain.append(node)
+        node = parents.get(node)
+    return chain
+
+
+def picker_child_bounds(outer, inner):
+    return outer and inner and outer[0] <= inner[0] < inner[2] <= outer[2] and \
+        outer[1] <= inner[1] < inner[3] <= outer[3]
+
+
+def picker_row(nodes, package, label, *, root=False):
+    """Find the real directory/list row, never a toolbar or an open-drawer title."""
+    if package not in DOCS:
+        return None
+    matches = hits(nodes, label, package)
+    if not root and len(matches) != 1:
+        return None
+    prefix = package + ":id/"
+    list_id = prefix + ("roots_list" if root else "dir_list")
+    found = []
+    for title in matches:
+        if title.get("text") != label or title.get("resource-id") != "android:id/title":
+            continue
+        chain = picker_chain(nodes, package, title)
+        lists = [i for i, node in enumerate(chain) if node.get("resource-id") == list_id]
+        if len(lists) != 1 or lists[0] < 2:
+            continue
+        i, = lists
+        if root:
+            # RootsFragment's ListView owns taps on its row children.
+            if sum(node.get("resource-id") == prefix + "drawer_roots" for node in chain[i+1:]) != 1:
+                continue
+            row = chain[i-1]
+        else:
+            rows = [node for node in chain[1:i] if node.get("resource-id") == prefix + "item_root"]
+            if len(rows) != 1 or rows[0].get("clickable") != "true":
+                continue
+            row, = rows
+        target = box(row)
+        if (picker_child_bounds(box(chain[i]), target) and picker_child_bounds(target, box(title))
+                and min(target[2] - target[0], target[3] - target[1]) >= 32):
+            found.append(target)
+    return found[0] if len(found) == 1 else None
+
+
+def picker_drawer_open(nodes, package):
+    prefix = package + ":id/"
+    witnesses = hits(nodes, "Open from", package)
+    if len(witnesses) != 1 or witnesses[0].get("text") != "Open from":
+        return False
+    label, = witnesses
+    chain = picker_chain(nodes, package, label)
+    ids = [node.get("resource-id") for node in chain]
+    if ids.count(prefix + "roots_toolbar") != 1 or ids.count(prefix + "drawer_roots") != 1:
+        return False
+    toolbar = ids.index(prefix + "roots_toolbar")
+    drawer = ids.index(prefix + "drawer_roots")
+    return (0 < toolbar < drawer and picker_child_bounds(box(chain[toolbar]), box(label))
+            and picker_child_bounds(box(chain[drawer]), box(chain[toolbar])))
+
+
+def picker_drawer_entry(nodes, package):
+    if picker_drawer_open(nodes, package):
+        return ("open",)
+    # Do not dismiss an ambiguous Documents row/breadcrumb by hunting through
+    # a new menu. The only standby route is the actual navigation button.
+    if hits(nodes, "Documents", package) or hits(nodes, "Open from", package):
+        return None
+    roots = hits(nodes, "Show roots", package)
+    if len(roots) != 1:
+        return None
+    control, = roots
+    if control.get("content-desc") != "Show roots" or control.get("text"):
+        return None
+    target = ui_target(nodes, package, "Show roots")
+    chain = picker_chain(nodes, package, control)
+    toolbars = [node for node in chain[1:] if node.get("resource-id") == package + ":id/toolbar"]
+    return ("show", target) if target and len(toolbars) == 1 and picker_child_bounds(box(toolbars[0]), target) else None
+
+
+def pick_documents_directory(package, *, active, mark):
+    ambiguous = False
+
+    def actual_documents(nodes):
+        nonlocal ambiguous
+        rows = hits(nodes, "Documents", package)
+        in_drawer = picker_drawer_open(nodes, package)
+        ambiguous = bool(rows) and not in_drawer
+        if not hits(nodes, "Open from", package):
+            return picker_row(nodes, package, "Documents")
+
+    mark("folder-direct-documents")
+    try:
+        # The API35 Google picker can start in primary storage and have no
+        # drawer affordance. Observe two matching real document-list rows.
+        target = stable(actual_documents, seconds=8)
+        route = "direct-documents-row"
+    except TimeoutError:
+        # Seeing the name without a reliable row is not permission to try a
+        # different control. End with a distinct diagnostic instead.
+        if ambiguous:
+            mark("folder-documents-row-unconfirmed")
+            raise
+        mark("folder-storage-roots")
+        drawer = stable(lambda n: picker_drawer_entry(n, package))
+        if drawer[0] == "show":
+            require(active())
+            click(drawer[1])
+        mark("folder-internal-storage")
+        # The displayed primary root comes from DEVICE_NAME on Android 15.
+        raw = sh("settings", "get", "global", "device_name").decode("ascii").strip()
+        storage = "Internal storage" if raw in ("", "null") else raw
+        require(re.fullmatch(r"[A-Za-z0-9 ._()+-]{1,70}", storage))
+        target_root = stable(lambda n: picker_row(n, package, storage, root=True)
+                             if picker_drawer_open(n, package) else None)
+        require(active())
+        click(target_root)
+        mark("folder-documents-after-drawer")
+        target = stable(actual_documents)
+        route = "drawer-root-then-documents-row"
+    mark("folder-documents-tap")
+    require(active())
+    click(target)
+    return route
+
+
 def import_test_folder(folder, *, mark):
     # Real production menu, real system folder chooser, no indexed Downloads
     # or audio-result injection. Exact physical folder and real grant verified.
@@ -464,32 +595,16 @@ def import_test_folder(folder, *, mark):
     mark("folder-system-tree-intent")
     initial = read(lambda n: sum(bool(labels(n, p)) for p in DOCS) == 1)
     pkg, = [p for p in DOCS if labels(initial, p)]
-    require(rooted_tree_invocation(sh("dumpsys", "activity", "activities"), pkg))
+    def active():
+        return rooted_tree_invocation(sh("dumpsys", "activity", "activities"), pkg)
 
-    mark("folder-storage-roots")
-    # Android 15 ExternalStorageProvider uses Settings.Global.DEVICE_NAME,
-    # not ro.product.model. Its en-US empty-setting fallback is Internal storage.
-    device_name = sh("settings", "get", "global", "device_name").decode("ascii").strip()
-    storage = "Internal storage" if device_name in ("", "null") else device_name
-    require(re.fullmatch(r"[A-Za-z0-9 ._()+-]{1,70}", storage))
-    start = read(lambda n: bool(labels(n, pkg) & {"Open from", "Show roots"}))
-    drawer_open = lambda n: title_count(n, "Open from", pkg) > 0
-    drawer_closed = lambda n: not title_count(n, "Open from", pkg)
-    mark("folder-documents-directory")
-    try:
-        # Android 15 may open primary storage directly for ACTION_OPEN_TREE.
-        docs = stable_tap(pkg, "Documents", lambda n: drawer_closed(n) and
-                          title_count(n, storage, pkg) == 1, seconds=6)
-    except TimeoutError:
-        if not drawer_open(start):
-            click(stable_tap(pkg, "Show roots", drawer_closed))
-        mark("folder-internal-storage")
-        click(stable_tap(pkg, storage, drawer_open))
-        mark("folder-documents-directory")
-        docs = stable_tap(pkg, "Documents", drawer_closed)
-    click(docs)
+    require(active())
+    route = pick_documents_directory(pkg, active=active, mark=mark)
+    drawer_closed = lambda n: not hits(n, "Open from", pkg)
     mark("folder-fixture-directory")
-    click(stable_tap(pkg, folder, drawer_closed))
+    fixture = stable(lambda n: picker_row(n, pkg, folder) if drawer_closed(n) else None)
+    require(active())
+    click(fixture)
     mark("folder-system-use")
     # ACTION_OPEN_DOCUMENT_TREE does not let the user select individual files.
     # Require the exact fixture breadcrumb and visible enabled confirm control.
@@ -522,6 +637,7 @@ def import_test_folder(folder, *, mark):
     mark("folder-report-close")
     require(stable_tap(APP, "Done", complete) == done)
     click(done)
+    return route
 
 
 def queue_open(nodes):
@@ -699,7 +815,7 @@ def main(out, mark):
     pid = launch()
     mark("folder-open-library")
     tap(read(lambda n: "Library" in labels(n)), "Library", bottom=True)
-    import_test_folder(folder, mark=mark)
+    folder_navigation = import_test_folder(folder, mark=mark)
     mark("folder-library-count-and-order")
     tree = read(lambda n: {"3 tracks", *TITLES} <= labels(n) and
                 not labels(n) & {"Pause", "Player options", "Open player", "Minimize to library"})
@@ -790,6 +906,7 @@ def main(out, mark):
                     "font_scale": 2.0, "language": "en-US-system-unmodified", "apk_sha256": apk_sha,
                     "preinstall_locale_materialized": initialized, "installed_apk_verified": True,
                     "import": "DocumentsUI/open-document-tree", "exact_read_only_persisted_tree": True,
+                    "folder_navigation": folder_navigation,
                     "baseline_label_height": normal_h, "paused_seconds": position,
                     "same_app_process_after_move_remove": True, "library_count": 3,
                     "edge_taps_px_from_center": [-32, 32],
