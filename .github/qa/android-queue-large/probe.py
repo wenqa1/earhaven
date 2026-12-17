@@ -67,22 +67,39 @@ def single(nodes, name):
     return box(found[0]) if len(found) == 1 else None
 
 
-def target(nodes, name, *, enabled=True, minimum=MIN_TOUCH):
+def target(nodes, name, *, enabled=True, minimum=MIN_TOUCH, reject=lambda _code: None):
     """Exact Compose button node/hit bounds, not a sibling label or guessed pixel."""
     found = hits(nodes, name)
     if len(found) != 1:
+        named = any(n.get("package") == APP and name in (n.get("text"), n.get("content-desc")) for n in nodes)
+        reject("label-repeat" if found else "label-no-box" if named else "label-missing")
         return None
     parents = {child: p for p in nodes for child in p}
     node = found[0]
+    split_role = False
     while node is not None and node.get("package") == APP:
         if node.get("class") == "android.widget.Button":
             r = box(node)
-            if (node.get("enabled") == str(enabled).lower() and r and
-                    min(r[2] - r[0], r[3] - r[1]) >= minimum and
-                    (not enabled or node.get("clickable") == "true")):
+            if node.get("enabled") != str(enabled).lower():
+                reject("enabled")
+            elif not r:
+                reject("no-box")
+            elif min(r[2] - r[0], r[3] - r[1]) < minimum:
+                reject("small")
+            elif enabled and node.get("clickable") != "true":
+                reject("not-clickable")
+            else:
                 return r
             return None
+        # Observe a possible Compose virtual Button sibling. This is diagnostic
+        # only: still reject it, never take its bounds or claim a hit.
+        if (node in (found[0], parents.get(found[0])) and
+                (node.get("clickable") == "true" or node.get("enabled") == "false") and any(
+                    c is not found[0] and c.get("package") == APP and c.get("class") == "android.widget.Button"
+                    for c in node)):
+            split_role = True
         node = parents.get(node)
+    reject("role-split" if split_role else "role")
     return None
 
 
@@ -103,45 +120,76 @@ def reference_frame(nodes, current):
     return None
 
 
-def queue_frame(nodes, current, order, *, large):
+def queue_frame(nodes, current, order, *, large, reject=lambda _code: None):
     """Pure check of a complete dialog frame; never infer rendered text from semantics."""
+    def fail(code):
+        reject(code)
+        return None
+
+    def button(name, key, enabled=True):
+        return target(nodes, name, enabled=enabled, minimum=mini,
+                      reject=lambda code: reject(key + "-" + code))
+
     floor = SIZE[1] - (30 if large else 18)
     mini = MIN_TOUCH if large else 48
-    close = target(nodes, "Close queue", minimum=mini)
+    close = button("Close queue", "close")
+    if not close:
+        return None
     label = single(nodes, "Current track")
     heading = single(nodes, current)
-    if not (close and label and heading and 35 <= close[1] < close[3] <= label[1] <
-            label[3] <= heading[1] < heading[3] < floor and label[0] == heading[0]):
-        return None
+    if not label:
+        return fail("now-label")
+    if not heading:
+        return fail("now-title")
+    if not (35 <= close[1] < close[3] <= label[1] < label[3] <= heading[1]
+            < heading[3] < floor and label[0] == heading[0]):
+        return fail("now-geometry")
     next_label = single(nodes, "Next track")
     if order:
-        if not next_label or not heading[3] <= next_label[1] < next_label[3] < floor:
-            return None
+        if not next_label:
+            return fail("next-label")
+        if not heading[3] <= next_label[1] < next_label[3] < floor:
+            return fail("next-geometry")
     elif next_label or not single(nodes, "No upcoming tracks"):
-        return None
+        return fail("empty-label")
     rows = []
     prev = (next_label or heading)[3]
     action_names = {part.format(title) for title in order for part in PARTS}
     visible_actions = {n.get("content-desc") for n in nodes if n.get("package") == APP and box(n) and
                        any(n.get("content-desc") == k.format(f) for f in TITLES for k in PARTS)}
     if visible_actions != action_names:
-        return None
+        for i, title in enumerate(order, 1):
+            for part, key in zip(PARTS, ("up", "down", "remove")):
+                name = part.format(title)
+                if name not in visible_actions:
+                    described = any(n.get("package") == APP and n.get("content-desc") == name for n in nodes)
+                    reason = "label-no-box" if described else "label-kind" if hits(nodes, name) else "label-missing"
+                    return fail(f"r{i}-{key}-" + reason)
+        return fail("unexpected-action")
     for i, title in enumerate(order):
+        row = f"r{i+1}"
         text = single(nodes, title)
-        up, down, remove = tuple(target(nodes, f.format(title), enabled=enabled, minimum=mini)
-                                 for f, enabled in zip(PARTS, (i > 0, i < len(order) - 1, True)))
-        if not (text and up and down and remove and prev <= text[1] < text[3] <= floor):
-            return None
+        if not text:
+            return fail(row + "-title")
+        if not prev <= text[1] < text[3] <= floor:
+            return fail(row + "-text-geometry")
+        buttons = []
+        for part, key, enabled in zip(PARTS, ("up", "down", "remove"), (i > 0, i < len(order) - 1, True)):
+            bounds = button(part.format(title), row + "-" + key, enabled=enabled)
+            if not bounds:
+                return None
+            buttons.append(bounds)
+        up, down, remove = buttons
         if not (up[2] <= down[0] < down[2] <= remove[0]
-                and max(a[1] for a in (up, down, remove)) < min(a[3] for a in (up, down, remove))
-                and max(a[3] for a in (up, down, remove)) <= floor):
-            return None
-        if large and not text[3] <= min(a[1] for a in (up, down, remove)):
-            return None
+                and max(a[1] for a in buttons) < min(a[3] for a in buttons)
+                and max(a[3] for a in buttons) <= floor):
+            return fail(row + "-button-geometry")
+        if large and not text[3] <= min(a[1] for a in buttons):
+            return fail(row + "-not-stacked")
         prev = max(text[3], up[3], down[3], remove[3])
-        rows.append({"text": text, "buttons": [up, down, remove]})
+        rows.append({"text": text, "buttons": buttons})
     if any(hits(nodes, title) for title in TITLES if title not in (current, *order)):
-        return None
+        return fail("unexpected-title")
     return {"close": close, "now_label": label, "now": heading, "rows": rows}
 
 
@@ -273,17 +321,20 @@ def visible_player(nodes, title, position=None, *, playing=False, next_title=Non
     return stamp >= 0 and (position is None or position == stamp)
 
 
-def scroll_player_to_queue(title, stamp, next_title):
+def scroll_player_to_queue(title, stamp, next_title, *, mark=lambda _code: None):
     # A 2x title and queue can live on different player viewports. Require the
     # clock (same duration and second) and Next on real in-app views, not at once.
     need = {"Paused", "Minimize to library", "Player options"}
     got_clock = False
     for direction in (1, -1, 1):
         for tries in range(5):
+            mark("large-open-player")
             tree = read(lambda n: need <= labels(n) and not queue_open(n))
+            mark("large-open-paused")
             require("Pause" not in labels(tree))
             second = clock(tree, TITLES[title])
             if second >= 0:
+                mark("large-open-clock-mismatch")
                 require(second == stamp and "Play" in labels(tree))
                 got_clock = True
             q = single(tree, "Queue")
@@ -294,11 +345,14 @@ def scroll_player_to_queue(title, stamp, next_title):
                 a, b = ("1005", "710") if direction == 1 else ("710", "1005")
                 # x=26 is the scroll gutter and outside the back-gesture edge.
                 sh("input", "swipe", "26", a, "26", b, "690")
+    mark("large-open-clock-hidden" if not got_clock else "large-open-next-missing"
+         if "Up next: " + next_title not in labels(tree) else "large-open-trigger")
     raise RuntimeError("Queue or unchanged player clock not visible")
 
 
-def raster_text(rgb, rect, title):
+def raster_text(rgb, rect, title, *, mark=lambda _code: None):
     """Prove complete printed synthetic ASCII title, not just an accessibility string."""
+    mark("crop")
     left, top, right, bottom = rect
     require(22 <= left < right <= SIZE[0] - 22 and 45 <= top < bottom <= SIZE[1] - 35)
     w, h = right - left, bottom - top
@@ -312,35 +366,45 @@ def raster_text(rgb, rect, title):
     paper = b"\xff" * (w + 2 * pad)
     pgm = (f"P5\n{w + 2 * pad} {h + 2 * pad}\n255\n".encode() + paper * pad +
            b"".join(paper[:pad] + pixels[y*w:(y+1)*w] + paper[:pad] for y in range(h)) + paper * pad)
+    mark("engine")
     tsv = subprocess.check_output(
         ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6",
          "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0", "tsv"],
         input=pgm, stderr=subprocess.PIPE, timeout=12)
     rows = [r for r in csv.DictReader(io.StringIO(tsv.decode()), delimiter="\t") if r["level"] == "5" and r["text"]]
-    require([r["text"].casefold() for r in rows] == title.casefold().split() and
-            all(float(r["conf"]) >= 60 for r in rows))
+    mark("words")
+    require([r["text"].casefold() for r in rows] == title.casefold().split())
+    mark("confidence")
+    require(all(float(r["conf"]) >= 60 for r in rows))
     lines = {(r["block_num"], r["par_num"], r["line_num"]) for r in rows}
+    mark("lines")
     require(len(lines) >= 2)
+    mark("word-box")
     for row in rows:
         x, y, width, height = (int(row[key]) for key in ("left", "top", "width", "height"))
         require(x >= pad and y >= pad and x + width <= w + pad and y + height <= h + pad)
     return len(lines)
 
 
-def shot(out, name, frame, current, order):
+def shot(out, name, frame, current, order, *, mark=lambda _code: None):
+    mark("large-shot-frame-before")
     check = lambda n: queue_frame(n, current, order, large=True)
     require(stable(check) == frame)
     foreground(APP)
+    mark("large-shot-capture")
     png = adb("exec-out", "screencap", "-p")
     rgb = appearance_frame(png, dimensions=SIZE)
+    mark("large-shot-frame-after")
     require(stable(check) == frame)
+    mark("large-shot-witness")
     witness = appearance_frame(adb("exec-out", "screencap", "-p"), dimensions=SIZE)
     textboxes = [(frame["now"], current)] + [(f["text"], name) for f, name in zip(frame["rows"], order)]
     for (l, t, r, b), _ in textboxes:
         for y in range(t, b, 4):
             for x in range(l, r, 4):
                 require(rgb(x, y) == witness(x, y))
-    frame["lines"] = [raster_text(rgb, b, text) for b, text in textboxes]
+    frame["lines"] = [raster_text(rgb, b, text, mark=lambda code: mark(f"large-ocr-{i}-{code}"))
+                      for i, (b, text) in enumerate(textboxes)]
     frame["sha256"] = sha(png)
     (out / (name + ".png")).write_bytes(png)
 
@@ -402,15 +466,20 @@ def main(out, mark):
     click(normal["close"])
     read(lambda n: not queue_open(n) and {"Paused", "Minimize to library"} <= labels(n))
 
-    mark("large-queue")
+    mark("large-config")
     sh("wm", "density", "240")
     sh("settings", "put", "system", "font_scale", "2.0")
     config(*LARGE)
-    open_queue(second)
-    initial = queue((second, third))
+    entry = scroll_player_to_queue(first, position, second, mark=mark)
+    mark("large-open-tap")
+    tap(entry, "Queue")
+    mark("large-frame")
+    initial = stable(lambda n: queue_frame(n, first, (second, third), large=True,
+                                          reject=lambda code: mark("large-frame-" + code)))
+    mark("large-font-growth")
     normal_h = normal["now_label"][3] - normal["now_label"][1]
     require(initial["now_label"][3] - initial["now_label"][1] >= 2 * normal_h)
-    shot(out, "queue", initial, first, (second, third))
+    shot(out, "queue", initial, first, (second, third), mark=mark)
     mark("move-third-up")
     # The pointer is inside the outer 48dp hit target, outside the small central icon.
     click(initial["rows"][1]["buttons"][0], y_shift=-32)
