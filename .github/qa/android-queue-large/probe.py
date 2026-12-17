@@ -15,6 +15,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "android-api29-import"))
 from probe import APP, APK, BOUNDS, DOCS, adb, appearance_frame, foreground, labels, launch
 from probe import process_pid, sha, sh, snapshot, tap, wait
+from android_api29_locale_smoke import effective_font_scale
 from android_locale_smoke import check_override
 from android_saved_video_smoke import clock
 
@@ -270,6 +271,61 @@ def locale():
     return saved, prop
 
 
+def calibrated_locale(mark, before):
+    # Android 15 persists SYSTEM_LOCALES along with FONT_SCALE. Exercise its
+    # observer before the app exists; never write a locale or rebase after install.
+    def absent():
+        require(not sh("pm", "list", "packages", APP).strip() and process_pid(sh) is None)
+
+    mark("preinstall-locale")
+    absent()
+    require(locale() == before and effective_font_scale(sh) == b"1.0")
+    expected = (b"en-US", before[1])
+    materialized = before[0] == b"en-US"
+    for scale in ("2.0", "1.0"):
+        mark("preinstall-font-" + scale[0] + "x")
+        sh("settings", "put", "system", "font_scale", scale)
+        deadline = time.monotonic() + 12
+        stable_reads = 0
+        while stable_reads < 2:
+            observed = locale()
+            require(observed[1] == before[1])
+            if materialized:
+                require(observed == expected)
+            materialized = observed == expected
+            live = effective_font_scale(sh)
+            saved = sh("settings", "get", "system", "font_scale").strip()
+            ready = observed == expected and live == saved == scale.encode()
+            stable_reads = stable_reads + 1 if ready else 0
+            require(time.monotonic() < deadline)
+            if stable_reads < 2:
+                time.sleep(.35)
+        absent()
+    return expected, before[0] == b"null"
+
+
+def verify_install(mark, phase, baseline, digest):
+    mark(phase + "-system-locale")
+    saved, prop = locale()
+    mark(phase + "-locale-setting")
+    require(saved == baseline[0])
+    mark(phase + "-locale-property")
+    require(prop == baseline[1])
+    mark(phase + "-app-locale")
+    check_override(sh, "")
+    mark(phase + "-host-apk")
+    require(sha(APK.read_bytes()) == digest)
+    mark(phase + "-package-path")
+    # Only a single, freshly installed base APK for the exact test package.
+    path = sh("pm", "path", "--user", "current", APP).strip()
+    match = re.fullmatch(rb"package:(/data/app/(?:~~[A-Za-z0-9_=-]+/)?" +
+                         re.escape(APP.encode()) + rb"-[A-Za-z0-9_=-]+/base[.]apk)", path)
+    require(match)
+    mark(phase + "-installed-apk")
+    target = match[1]
+    require(sh("sha256sum", shlex.quote(target.decode("ascii"))).split() == [digest.encode(), target])
+
+
 def write_samples(directory):
     import wave
     result = {}
@@ -490,18 +546,19 @@ def main(out, mark):
         require(sh("getprop", key).strip() == value)
     require(any(sh("getprop", k).strip() == b"1" for k in ("ro.boot.qemu", "ro.kernel.qemu")))
     require(not sh("pm", "list", "packages", APP).strip())
-    start_locale = locale()
+    boot_locale = locale()
     mark("offline-install")
     sh("cmd", "connectivity", "airplane-mode", "enable")
     sh("svc", "wifi", "disable")
     sh("svc", "data", "disable")
     sh("input", "keyevent", "82")
     sh("settings", "put", "system", "screen_off_timeout", "600000")
-    sh("settings", "put", "system", "font_scale", "1.0")
+    start_locale, initialized = calibrated_locale(mark, boot_locale)
+    mark("offline-install-apk")
     config(*FIRST)
     apk_sha = sha(APK.read_bytes())
     require(b"Success" in adb("install", "-t", str(APK), timeout=90))
-    check_override(sh, "")
+    verify_install(mark, "installed", start_locale, apk_sha)
     folder = f"EH-Queue-{run}-{attempt}"
     directory = "/sdcard/Download/" + folder
     hashes = write_samples(directory)
@@ -540,6 +597,10 @@ def main(out, mark):
     sh("wm", "density", "240")
     sh("settings", "put", "system", "font_scale", "2.0")
     config(*LARGE)
+    mark("large-system-locale")
+    require(locale() == start_locale)
+    mark("large-app-locale")
+    check_override(sh, "")
     entry = scroll_player_to_queue(first, position, second, mark=mark)
     mark("large-open-tap")
     tap(entry, "Queue")
@@ -585,14 +646,13 @@ def main(out, mark):
     mark("library-same-process")
     foreground(APP)
     require(process_pid(lambda *args: adb("shell", *args, timeout=3)) == pid)
-    mark("library-locale-and-apk")
-    require(locale() == start_locale and sha(APK.read_bytes()) == apk_sha)
-    check_override(sh, "")
+    verify_install(mark, "library", start_locale, apk_sha)
     mark("library-source-hashes")
     verify_samples(directory, hashes)
     mark("queue-receipt")
     receipt.update({"api": 35, "abi": "x86_64", "size_px": SIZE, "density_dpi": 240,
                     "font_scale": 2.0, "language": "en-US-system-unmodified", "apk_sha256": apk_sha,
+                    "preinstall_locale_materialized": initialized, "installed_apk_verified": True,
                     "baseline_label_height": normal_h, "paused_seconds": position,
                     "same_app_process_after_move_remove": True, "library_count": 3,
                     "edge_taps_px_from_center": [-32, 32],
