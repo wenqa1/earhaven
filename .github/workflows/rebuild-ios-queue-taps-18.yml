@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   queue-taps-18:
-    if: ${{ github.repository == 'wenqa1/earhaven' && contains(github.event.head_commit.message, '[ios-queue-taps-18]') }}
+    if: >-
+      github.repository == 'wenqa1/earhaven' &&
+      contains(github.event.head_commit.message, '[ios-queue-taps-18]') &&
+      !contains(github.event.head_commit.message, '[android-') &&
+      !contains(github.event.head_commit.message, '[ios-video-')
     runs-on: macos-15
     timeout-minutes: 39
     env:
@@ -17,8 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Play a local tagged item, pause, change the queue, and recheck the player
+      - name: Check device selection, media identity and playback clock guards offline
+        run: python3 -B -m unittest discover -s .github/qa/ios-queue-order -p test_queue_behavior.py
+      - name: Pause a tagged item, move the last item up, then follow it with the real Next button
         id: taps
         timeout-minutes: 35
         run: python3 -B .github/qa/ios-queue-order/run_queue_taps.py

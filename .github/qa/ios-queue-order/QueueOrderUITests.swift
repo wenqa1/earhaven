@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 /// Normal launch only. No screenshot routes or production test controls.
@@ -67,8 +68,11 @@ final class QueueOrderUITests: XCTestCase {
         try await confirm("queue-after") {
             up.count == 1 && other.count == 1 && !up.firstMatch.isEnabled &&
             ready(other.firstMatch, in: app) && up.firstMatch.frame.maxY <= other.firstMatch.frame.minY &&
-            row(app, "Neon Tides", "01-encoded.m4a") && done.isHittable
+            row(app, "Neon Tides", "01-encoded.m4a") && row(app, "Amber Avenue", "02-encoded.m4a") &&
+            row(app, "03-untagged", "WAV") && done.isHittable
         }
+        // The current row never changes. Capture only once the reorder animation settles.
+        try await Task.sleep(for: .milliseconds(350))
         capture("Queue-After")
         done.tap()
         try await confirm("returned") {
@@ -81,12 +85,51 @@ final class QueueOrderUITests: XCTestCase {
             toggle.label == "播放" && title.label == "Neon Tides" &&
             queue.value as? String == "下一首 03-untagged" && elapsed(seek) == time
         }
+        let returned = try XCTUnwrap(elapsed(seek))
+
+        // Actually follow the new queue. A changed “Up Next” label alone is not playback.
+        let next = app.buttons.matching(NSPredicate(format: "label == %@", "下一首"))
+        try await confirm("next-ready") {
+            next.count == 1 && ready(next.firstMatch, in: app) &&
+            toggle.label == "播放" && elapsed(seek) == time
+        }
+        next.firstMatch.tap()
+        try await confirm("next-playing") {
+            title.label == "03-untagged" && queue.value as? String == "下一首 Amber Avenue" &&
+            toggle.label == "暂停" && ready(toggle, in: app) && seek.isEnabled && elapsed(seek) != nil
+        }
+        let first = try XCTUnwrap(elapsed(seek))
+        try await confirm("next-advancing") {
+            title.label == "03-untagged" && toggle.label == "暂停" &&
+            queue.value as? String == "下一首 Amber Avenue" && (elapsed(seek) ?? 0) > first
+        }
+        let advanced = try XCTUnwrap(elapsed(seek))
+        toggle.tap()
+        try await confirm("next-paused") {
+            title.label == "03-untagged" && toggle.label == "播放" && (elapsed(seek) ?? 0) >= advanced
+        }
+        try await Task.sleep(for: .milliseconds(550))
+        let stopped = try XCTUnwrap(elapsed(seek))
+        try await Task.sleep(for: .milliseconds(1200))
+        try await confirm("next-still-paused") {
+            app.state == .runningForeground && title.label == "03-untagged" && toggle.label == "播放" &&
+            queue.value as? String == "下一首 Amber Avenue" && elapsed(seek) == stopped
+        }
+        let settled = try XCTUnwrap(elapsed(seek))
+        // No UI hierarchy, media names or simulator paths leave this test.
+        let times = ["paused": time, "returned": returned, "nextFirst": first, "nextAdvanced": advanced,
+                     "nextPaused": stopped, "nextSettled": settled]
+        let data = try JSONSerialization.data(withJSONObject: times)
+        let receipt = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        receipt.name = "Queue-Clock"
+        receipt.lifetime = .keepAlways
+        add(receipt)
     }
 
-    @MainActor private func elapsed(_ control: XCUIElement) -> String? {
+    @MainActor private func elapsed(_ control: XCUIElement) -> Int? {
         guard control.exists, let text = control.value as? String,
               text.range(of: "^0:(0[1-9]|1[0-9])$", options: .regularExpression) != nil else { return nil }
-        return text
+        return Int(text.suffix(2))
     }
 
     @MainActor private func row(_ app: XCUIApplication, _ title: String, _ detail: String) -> Bool {

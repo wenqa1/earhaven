@@ -1,4 +1,5 @@
-"""One normal-launch queue XCTest; synthetic files and a disposable hosted phone only."""
+"""One normal-launch queue XCTest; a clean slot on the exact hosted iOS 18.5 phone only."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -8,21 +9,24 @@ import signal
 import subprocess
 import sys
 import tempfile
+import uuid
 
 QA = Path(__file__).resolve().parent
 ROOT = QA.parents[2]
 sys.path[:0] = [str(QA.parent / "ios-video-eof-18"), str(ROOT / "rebuild/qa")]
-# Reuse the clean-phone lifecycle, not the video instrumentation or its launch.
+# Reuse the clean-install gates, not the video instrumentation or its launch.
 import ios_video_18 as arm
 from ios_video_18 import git, intel, mark, phone, require
+from ios_locale_smoke import available_phones, shutdown
 from make_fixtures import tone
 
-APP_TREE = "3ef514f4430751f979d22aee10ca7eed41f45ad1"
-TEST_SHA = "fd4b98b22277440eacb4567a446f40a71b93b56144854d3125f727c894da6d93"
+APP_TREE = "0b33a8ed71e365cdaceddec2640ac5ad9a576d94"
+TEST_SHA = "a4a295f076c054d1c3475afd0d27fbe1231008d215b624dc244792ae9bb3baba"
 CASE = "QueueOrderUITests/testMoveUpcomingFromLibrary"
 MARKER = "[ios-queue-taps-18]"
 STAGES = {"home", "library-tags", "playing", "paused", "stable-pause", "queue-tags",
-          "queue-before", "queue-after", "returned", "still-paused"}
+          "queue-before", "queue-after", "returned", "still-paused", "next-ready",
+          "next-playing", "next-advancing", "next-paused", "next-still-paused"}
 FILES = ("01-encoded.m4a", "02-encoded.m4a", "03-untagged.wav")
 
 
@@ -86,7 +90,8 @@ def xcode(work, project, action, destination, *options):
 
 def snapshot(folder):
     require(folder.is_dir() and folder.resolve(strict=True) == folder and
-            set(p.name for p in folder.iterdir()) == set(FILES), "unexpected media set")
+            set(p.name for p in folder.iterdir()) == set(FILES) and
+            all((folder / name).lstat().st_nlink == 1 for name in FILES), "unexpected media set")
     return {name: phone.sha(intel.checked_file(folder / name, 1 << 20)) for name in FILES}
 
 
@@ -112,7 +117,72 @@ def seed(data, udid, samples):
         with (folder / name).open("xb") as handle:
             handle.write(samples[name])
     require(snapshot(folder) == {n: phone.sha(samples[n]) for n in FILES}, "seed changed")
-    return folder
+
+
+def pick(groups):
+    # This workflow only runs on a fresh github-hosted ARM64 VM. Refuse
+    # ambiguity, another runtime, a running phone or a provisioned app slot.
+    rows = [d for d in groups.get(phone.RUNTIME, ()) if d.get("state") == "Shutdown"
+            and d.get("isAvailable") is True and d.get("deviceTypeIdentifier") == phone.MODEL
+            and d.get("name") == "iPhone 16 Pro Max"]
+    require(len(rows) == 1 and re.fullmatch(phone.UUID, rows[0]["udid"]), "missing unique exact idle device")
+    device = str(uuid.UUID(rows[0]["udid"])).upper()
+    require(sum(d.get("udid", "").upper() == device for group in groups.values() for d in group) == 1,
+            "ambiguous simulator identity")
+    return device
+
+
+@contextmanager
+def queue_phone(work, record):
+    mark(work, "select-simulator")
+    device = pick(available_phones(timeout=30))
+    record["cleanup"] = "unconfirmed"
+    try:
+        mark(work, "boot-simulator")
+        phone.sim("bootstatus", device, "-b", timeout=240)
+        yield device
+        mark(work, "shutdown")
+    finally:
+        # Never delete the preinstalled device. Leave its display and settings alone.
+        record["cleanup"] = "confirmed-shutdown" if shutdown(device) else "unconfirmed"
+        require(record["cleanup"] == "confirmed-shutdown", "could not confirm shutdown")
+
+
+def verify_media(data, current, held, expected):
+    # XCTest may rename the container. Hold its original directory open across
+    # test-without-building: even a fresh copy with identical bytes cannot pass.
+    require(current.parent == data.parent and re.fullmatch(phone.UUID, current.name) and
+            current.resolve(strict=True) == current and current.is_dir() and
+            os.path.samestat(os.fstat(held), current.lstat()), "app container was replaced")
+    if current != data:
+        try:
+            data.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise RuntimeError("stale app container")
+    require(snapshot(current / "Library/Application Support/Audio") == expected, "queue changed fixture bytes")
+
+
+def clock_receipt(export, udid):
+    manifest = intel.checked_file(export / "manifest.json", 256 << 10)
+    record, = json.loads(manifest, object_pairs_hook=intel.unique_pairs)
+    entries = record["attachments"]
+    require(phone.recorded_case(record["testIdentifier"], CASE) and len(entries) == 3,
+            "unexpected case or attachments")
+    pattern = r"Queue-Clock(?:_\d+_" + phone.UUID + r")?(?:\.json)?"
+    item, = [row for row in entries if re.fullmatch(pattern, row.get("suggestedHumanReadableName", ""))]
+    filename = item["exportedFileName"]
+    require(item["isAssociatedWithFailure"] is False and
+            (not item.get("deviceId") or item["deviceId"].upper() == udid) and
+            re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}\.json", filename), "wrong clock source")
+    raw = intel.checked_file(export / filename, 512)
+    row = json.loads(raw, object_pairs_hook=intel.unique_pairs)
+    require(set(row) == {"paused", "returned", "nextFirst", "nextAdvanced", "nextPaused", "nextSettled"} and
+            all(type(v) is int and 0 < v < 20 for v in row.values()) and row["paused"] == row["returned"] and
+            row["nextFirst"] < row["nextAdvanced"] <= row["nextPaused"] == row["nextSettled"],
+            "inconsistent playback clocks")
+    return row
 
 
 def run(work, record):
@@ -126,29 +196,40 @@ def run(work, record):
     app = work / "derived/Build/Products/Debug-iphonesimulator/EarHaven.app"
     binaries = arm.binaries(app)
     arm.require_arm_slices(app, binaries)
-    record["cleanup"] = "unconfirmed"
-    with arm.fresh_phone(work, queue_receipt=record) as udid:
+    hashes = {n: phone.sha(samples[n]) for n in FILES}
+    with queue_phone(work, record) as udid:
         with arm.lane.clean_install(udid, app, work, None) as data:
             mark(work, "seed")
-            folder = seed(data, udid, samples)
+            seed(data, udid, samples)
             bundle = work / "Queue.xcresult"
-            xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={udid}",
-                  "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{CASE}")
-            mark(work, "verify-result")
-            identifier = phone.verify_result(bundle, CASE, udid)
-            mark(work, "verify-media")
-            require(Path(phone.sim("get_app_container", udid, phone.BUNDLE, "data")) == data and
-                    snapshot(folder) == {n: phone.sha(samples[n]) for n in FILES}, "queue changed fixture bytes")
+            held = os.open(data, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={udid}",
+                      "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{CASE}")
+                mark(work, "verify-result")
+                identifier = phone.verify_result(bundle, CASE, udid)
+                mark(work, "verify-media")
+                current = Path(phone.sim("get_app_container", udid, phone.BUNDLE, "data"))
+                verify_media(data, current, held, hashes)
+                record.update(sameContainerIdentity=True, containerRenamed=current != data)
+            finally:
+                os.close(held)
+            mark(work, "verify-app")
             installed = Path(phone.sim("get_app_container", udid, phone.BUNDLE, "app"))
             require(udid in installed.parts and installed.name == "EarHaven.app" and
                     installed.resolve(strict=True) == installed and arm.binaries(installed) == binaries,
                     "app bytes changed")
-    require(record["cleanup"] == "deleted", "simulator removal not verified")
+            mark(work, "uninstall")
+        record["appUninstalled"] = True
+    require(record["cleanup"] == "confirmed-shutdown", "simulator shutdown not verified")
     mark(work, "attachments")
     export = work / "export"
     export.mkdir()
     phone.output("xcrun", "xcresulttool", "export", "attachments", "--test-id", identifier,
                  "--path", str(bundle), "--output-path", str(export), timeout=45)
+    mark(work, "verify-clocks")
+    clocks = clock_receipt(export, udid)
+    mark(work, "verify-frames")
     frames = [phone.allowed_png(export, CASE, name, udid) for name in ("Queue-Before", "Queue-After")]
     # Ignore status and navigation bars. The live ordering is asserted by the test;
     # this guard rejects repeated screenshots with a different clock.
@@ -156,7 +237,7 @@ def run(work, record):
     require(sum(abs(a - b) >= 24 for a, b in zip(frames[0][1][start:end], frames[1][1][start:end])) >= 12,
             "queue body did not change")
     check_source()
-    record.update(binarySHA256=binaries, matchedMediaSHA256={n: phone.sha(samples[n]) for n in FILES},
+    record.update(binarySHA256=binaries, matchedMediaSHA256=hashes, elapsedSeconds=clocks,
                   verifiedCase=CASE, simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
     return {name: frame[0].read_bytes() for name, frame in zip(("before.png", "after.png"), frames)}
 
@@ -166,7 +247,7 @@ def main():
     proof = temp / "earhaven-queue-18"
     proof.mkdir(mode=0o700)
     record = dict(scope="synthetic-queue-taps-zh-Hans-simulator-only", run=intel.identify_run(),
-                  appTree=APP_TREE, testSHA256=TEST_SHA, result="not-passed", cleanup="not-created")
+                  appTree=APP_TREE, testSHA256=TEST_SHA, result="not-passed", cleanup="not-started")
 
     def interrupt(*_):
         raise InterruptedError
