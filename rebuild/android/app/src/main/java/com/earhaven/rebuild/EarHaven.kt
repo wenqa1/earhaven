@@ -165,25 +165,10 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
             snackbarHost = { SnackbarHost(snack) { data -> ListeningSnackbar(data) } },
             bottomBar = {
                 if (playingPage == null) {
-                    Column(
-                        Modifier.fillMaxWidth().windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                        ).padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        NavigationSurface {
-                            Column {
-                                if (selected != null && section != Section.Listen) {
-                                    MiniPlayerShortcut(
-                                        title = model.displayTitle(selected), state = state,
-                                        open = { section = Section.Listen }, toggle = toggle,
-                                    )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
-                                }
-                                SectionTabs(section) { section = it }
-                            }
-                        }
-                    }
+                    ListeningNavigation(
+                        section, selected?.let(model::displayTitle), state,
+                        toggle = toggle, change = { section = it },
+                    )
                 }
             },
         ) { bars ->
@@ -205,9 +190,9 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     })
                     return@BoxWithConstraints
                 }
-                val hasRoom = libraryArrangement(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale) ==
-                    LibraryArrangement.WithPlaybackPreview
-                val showPlaybackPreview = hasRoom && section == Section.Library
+                val window = ListeningWindow(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+                val showPlaybackPreview = window.expanded && section == Section.Library
+                val splitSettings = window.splitSettings && section == Section.Settings
                 val tracks = model.tracks
                 val browsingPlaylists = section == Section.Library && libraryView == LibraryView.Playlists
                 val favorites = section == Section.Library && libraryView == LibraryView.Favorites
@@ -225,10 +210,12 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                     section == Section.Library -> listState
                     else -> key(section, selected?.id) { rememberLazyListState() }
                 }
-                Row(Modifier.widthIn(max = if (showPlaybackPreview) 1_120.dp else 640.dp).fillMaxSize()) {
+                Row(Modifier.widthIn(max = if (showPlaybackPreview || splitSettings) 1_120.dp else 640.dp)
+                    .fillMaxSize()) {
                     LazyColumn(
                         state = scroll,
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                        contentPadding = PaddingValues(horizontal = if (window.narrow) 12.dp else 20.dp,
+                            vertical = if (window.compactHeight) 8.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     ) {
@@ -283,7 +270,7 @@ internal fun EarHaven(model: ListeningModel, pickFolder: () -> Unit, pick: () ->
                             }
                         }
                         if (section == Section.Settings) {
-                            item("settings") { Preferences(model, playerLayout, moonlitCove) }
+                            item("settings") { Preferences(model, playerLayout, moonlitCove, splitSettings) }
                         } else if (browsingPlaylists) {
                             localPlaylistItems(
                                 model, playlistId, sortingPlaylist,
@@ -474,7 +461,45 @@ private fun ListeningSnackbar(data: SnackbarData) {
 }
 
 @Composable
-private fun SectionTabs(section: Section, change: (Section) -> Unit) {
+private fun ListeningNavigation(
+    section: Section, title: String?, state: AudioState, toggle: () -> Unit, change: (Section) -> Unit,
+) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        ).padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val density = LocalDensity.current
+        // A keyboard on a very shallow window must leave room for the focused field.
+        if (maxHeight < 208.dp && WindowInsets.ime.getBottom(density) > 0) return@BoxWithConstraints
+        val dock = listeningDock(maxWidth.value, maxHeight.value, density.fontScale)
+        val inline = title != null && dock.inline
+        val line = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+        NavigationSurface(maxWidth = if (inline) 960.dp else 600.dp) {
+            if (inline) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(.42f)) {
+                        MiniPlayerShortcut(title, state, { change(Section.Listen) }, toggle, dock.iconShortcut)
+                    }
+                    VerticalDivider(Modifier.height(28.dp), color = line)
+                    Box(Modifier.weight(.58f)) { SectionTabs(section, dock.iconTabs, change) }
+                }
+            } else {
+                Column {
+                    if (title != null) {
+                        MiniPlayerShortcut(title, state, { change(Section.Listen) }, toggle, dock.iconShortcut)
+                        HorizontalDivider(color = line)
+                    }
+                    SectionTabs(section, dock.iconTabs, change)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTabs(section: Section, iconsOnly: Boolean, change: (Section) -> Unit) {
     val tabs = Section.entries
     val labels = tabs.map { stringResource(it.title) }
     val style = MaterialTheme.typography.labelMedium
@@ -489,7 +514,8 @@ private fun SectionTabs(section: Section, change: (Section) -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp)) {
         // Unequal widths only when they prevent wrapping without making the other tabs too small.
-        val widths = if (constraints.hasBoundedWidth) fittedNavigationWidths(constraints.maxWidth, minimums) else null
+        val widths = if (!iconsOnly && constraints.hasBoundedWidth)
+            fittedNavigationWidths(constraints.maxWidth, minimums) else null
         Row(Modifier.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min)) {
             tabs.forEachIndexed { index, tab ->
                 val active = section == tab
@@ -504,12 +530,12 @@ private fun SectionTabs(section: Section, change: (Section) -> Unit) {
                 Column(
                     modifier = width.homeGlassTab(active)
                         .selectable(active, role = Role.Tab, onClick = { change(tab) })
-                        .fillMaxHeight().heightIn(min = 58.dp).padding(vertical = 7.dp),
+                        .fillMaxHeight().heightIn(min = if (iconsOnly) 48.dp else 58.dp).padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
-                    Text(labels[index], color = color, style = style, textAlign = TextAlign.Center)
+                    Icon(tab.icon, if (iconsOnly) labels[index] else null, tint = color, modifier = Modifier.size(22.dp))
+                    if (!iconsOnly) Text(labels[index], color = color, style = style, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -517,7 +543,9 @@ private fun SectionTabs(section: Section, change: (Section) -> Unit) {
 }
 
 @Composable
-private fun MiniPlayerShortcut(title: String, state: AudioState, open: () -> Unit, toggle: () -> Unit) {
+private fun MiniPlayerShortcut(
+    title: String, state: AudioState, open: () -> Unit, toggle: () -> Unit, iconOnly: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
     val openLabel = stringResource(R.string.library_open_player)
     val largeText = LocalDensity.current.fontScale >= 1.5f
@@ -529,18 +557,21 @@ private fun MiniPlayerShortcut(title: String, state: AudioState, open: () -> Uni
         Row(
             Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = openLabel, onClick = open)
                 .semantics { contentDescription = title }
-                .heightIn(min = 48.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                .heightIn(min = 48.dp).padding(start = if (iconOnly) 8.dp else 18.dp,
+                    end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(10.dp),
         ) {
-            if (!largeText) {
+            if (iconOnly || !largeText) {
                 Icon(Icons.Default.GraphicEq, null, Modifier.size(22.dp), tint = colors.primary)
             }
-            Text(
-                title, Modifier.weight(1f).clearAndSetSemantics { },
-                color = colors.onSurface, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
-            )
-            Icon(Icons.Default.NorthEast, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            if (!iconOnly) {
+                Text(
+                    title, Modifier.weight(1f).clearAndSetSemantics { },
+                    color = colors.onSurface, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Default.NorthEast, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            }
         }
         VerticalDivider(Modifier.height(24.dp), color = colors.onSurfaceVariant.copy(alpha = .22f))
         IconButton(onClick = toggle, modifier = Modifier.size(48.dp)) { PlaybackIcon(state) }
@@ -548,14 +579,14 @@ private fun MiniPlayerShortcut(title: String, state: AudioState, open: () -> Uni
 }
 
 @Composable
-private fun NavigationSurface(content: @Composable () -> Unit) {
+private fun NavigationSurface(maxWidth: Dp, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalHomeGlass.current
     val shape = MaterialTheme.shapes.extraLarge
     val alpha = if (glass.translucent) .82f + glass.finish.opacity * .17f else 1f
     val line = colors.onSurface.copy(alpha = if (glass.translucent) .07f + glass.finish.edge * .14f else .16f)
     Surface(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().border(1.dp, line, shape),
+        modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth().border(1.dp, line, shape),
         shape = shape, color = colors.surface.copy(alpha = alpha), contentColor = colors.onSurface,
         content = content,
     )
@@ -970,113 +1001,137 @@ private fun SectionMasthead(title: String, modifier: Modifier = Modifier) {
 @Composable
 private fun Preferences(
     model: ListeningModel, playerLayout: PlayerLayoutPreference, moonlitCove: MoonlitCovePreference,
+    split: Boolean,
 ) {
-    val compactLabels = LocalConfiguration.current.locales[0].language == "zh"
     DisposableEffect(model) {
         onDispose { model.saveGlass() }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingTitle(stringResource(R.string.theme_style))
-            ChoiceGrid(ThemeStyle.entries, if (compactLabels) 84.dp else 100.dp, maxColumns = 3) { option ->
-                val active = option == model.style
-                val name = stringResource(when (option) {
-                    ThemeStyle.Mist -> R.string.style_mist
-                    ThemeStyle.RecordRoom -> R.string.style_record_room
-                    ThemeStyle.Minimal -> R.string.style_minimal
-                })
-                val colors = MaterialTheme.colorScheme
-                Column(
-                    Modifier.fillMaxWidth().option(active) { model.choose(option) }.padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Box(Modifier.fillMaxWidth().height(54.dp).clip(MaterialTheme.shapes.medium)
-                        .background(colors.background), contentAlignment = Alignment.Center) {
-                        StylePreview(option, model.palette, Modifier.size(width = 74.dp, height = 45.dp))
-                        if (active) SettingCheck(Modifier.align(Alignment.TopEnd).padding(4.dp))
-                    }
-                    Text(name, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
-                        color = if (active) colors.primary else colors.onSurface,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
-                }
-            }
+    // Keep both groups at the same composition sites when changing column count.
+    // In particular, don't recreate the Files launcher or discard extension drafts.
+    // Use explicit widths, not weights: ChoiceGrid contains a BoxWithConstraints
+    // and cannot answer FlowRow's intrinsic-size queries for weighted children.
+    val pane = Modifier.fillMaxWidth(if (split) .48f else 1f)
+    FlowRow(
+        Modifier.fillMaxWidth(), maxItemsInEachRow = if (split) 2 else 1,
+        horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(pane, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AppearancePreferences(model)
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingTitle(stringResource(R.string.palette))
-            ChoiceGrid(Palette.entries, if (compactLabels) 98.dp else 147.dp, maxColumns = 3) { option ->
-                val active = option == model.palette
-                Row(
-                    Modifier.fillMaxWidth().option(active) { model.choose(option) }
-                        .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(width = 34.dp, height = 28.dp), contentAlignment = Alignment.Center) {
-                        PaletteSwatch(option, Modifier.matchParentSize())
-                        if (active) SettingCheck(Modifier.align(Alignment.BottomEnd))
-                    }
-                    Text(stringResource(option.label), style = MaterialTheme.typography.labelLarge,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
-                }
-            }
+        Column(pane, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ListeningPreferences(model, playerLayout, moonlitCove)
         }
-
-        Panel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                val tuning = model.glass
-                Row(
-                    Modifier.fillMaxWidth().toggleable(tuning.enabled, role = Role.Switch, onValueChange = model::setTranslucent)
-                        .heightIn(min = 56.dp).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(stringResource(R.string.glass), style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold)
-                        Hint(stringResource(R.string.glass_hint))
-                    }
-                    Switch(checked = tuning.enabled, onCheckedChange = null)
-                }
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .13f),
-                )
-                if (LocalDensity.current.fontScale < 1.5f && !moonlitSystemHighContrast()) {
-                    GlassFinishSample(Modifier.padding(bottom = 10.dp))
-                }
-                EffectControl(stringResource(R.string.glass_frost), tuning.frost, tuning.enabled,
-                    model::previewFrost, model::saveGlass)
-                EffectControl(stringResource(R.string.glass_highlight), tuning.highlight, tuning.enabled,
-                    model::previewHighlight, model::saveGlass)
-                TextButton(onClick = model::resetGlass, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
-                    Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.glass_reset))
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SettingTitle(stringResource(R.string.language))
-            Column(Modifier.fillMaxWidth().selectableGroup().padding(top = 2.dp)) {
-                Language.entries.forEach { option ->
-                    val name = option.autonym ?: stringResource(R.string.system_language)
-                    Choice(name, option == model.language, { model.choose(option) })
-                }
-            }
-        }
-        Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { AppVolumeControl(model) }
-        }
-        Hint(stringResource(R.string.playback_hint))
-        BuiltInExtensionsSetting(playerLayout, moonlitCove)
-        WebDavAddressPreview()
-        SettingTitle(stringResource(R.string.backup_preview_title))
-        PortableBackupPreviewCard()
     }
+}
+
+@Composable
+private fun AppearancePreferences(model: ListeningModel) {
+    val compactLabels = LocalConfiguration.current.locales[0].language == "zh"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingTitle(stringResource(R.string.theme_style))
+        ChoiceGrid(ThemeStyle.entries, if (compactLabels) 84.dp else 100.dp, maxColumns = 3) { option ->
+            val active = option == model.style
+            val name = stringResource(when (option) {
+                ThemeStyle.Mist -> R.string.style_mist
+                ThemeStyle.RecordRoom -> R.string.style_record_room
+                ThemeStyle.Minimal -> R.string.style_minimal
+            })
+            val colors = MaterialTheme.colorScheme
+            Column(
+                Modifier.fillMaxWidth().option(active) { model.choose(option) }.padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().height(54.dp).clip(MaterialTheme.shapes.medium)
+                    .background(colors.background), contentAlignment = Alignment.Center) {
+                    StylePreview(option, model.palette, Modifier.size(width = 74.dp, height = 45.dp))
+                    if (active) SettingCheck(Modifier.align(Alignment.TopEnd).padding(4.dp))
+                }
+                Text(name, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
+                    color = if (active) colors.primary else colors.onSurface,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingTitle(stringResource(R.string.palette))
+        ChoiceGrid(Palette.entries, if (compactLabels) 98.dp else 147.dp, maxColumns = 3) { option ->
+            val active = option == model.palette
+            Row(
+                Modifier.fillMaxWidth().option(active) { model.choose(option) }
+                    .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(width = 34.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+                    PaletteSwatch(option, Modifier.matchParentSize())
+                    if (active) SettingCheck(Modifier.align(Alignment.BottomEnd))
+                }
+                Text(stringResource(option.label), style = MaterialTheme.typography.labelLarge,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+            }
+        }
+    }
+
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) {
+            val tuning = model.glass
+            Row(
+                Modifier.fillMaxWidth().toggleable(tuning.enabled, role = Role.Switch, onValueChange = model::setTranslucent)
+                    .heightIn(min = 56.dp).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(stringResource(R.string.glass), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Hint(stringResource(R.string.glass_hint))
+                }
+                Switch(checked = tuning.enabled, onCheckedChange = null)
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .13f),
+            )
+            if (LocalDensity.current.fontScale < 1.5f && !moonlitSystemHighContrast()) {
+                GlassFinishSample(Modifier.padding(bottom = 10.dp))
+            }
+            EffectControl(stringResource(R.string.glass_frost), tuning.frost, tuning.enabled,
+                model::previewFrost, model::saveGlass)
+            EffectControl(stringResource(R.string.glass_highlight), tuning.highlight, tuning.enabled,
+                model::previewHighlight, model::saveGlass)
+            TextButton(onClick = model::resetGlass, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.glass_reset))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListeningPreferences(
+    model: ListeningModel, playerLayout: PlayerLayoutPreference, moonlitCove: MoonlitCovePreference,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingTitle(stringResource(R.string.language))
+        Column(Modifier.fillMaxWidth().selectableGroup().padding(top = 2.dp)) {
+            Language.entries.forEach { option ->
+                val name = option.autonym ?: stringResource(R.string.system_language)
+                Choice(name, option == model.language, { model.choose(option) })
+            }
+        }
+    }
+    Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { AppVolumeControl(model) }
+    }
+    Hint(stringResource(R.string.playback_hint))
+    BuiltInExtensionsSetting(playerLayout, moonlitCove)
+    WebDavAddressPreview()
+    SettingTitle(stringResource(R.string.backup_preview_title))
+    PortableBackupPreviewCard()
 }
 
 @Composable

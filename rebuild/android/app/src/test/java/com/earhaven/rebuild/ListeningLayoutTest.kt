@@ -23,6 +23,73 @@ class ListeningLayoutTest {
         assertEquals(LibraryArrangement.Single, libraryArrangement(1_000f, 900f, 0f))
     }
 
+    @Test fun homeUsesARealSidePanelOnlyWhenBothPanesFit() {
+        assertTrue(ListeningWindow(680f, 160f, 1f).splitHome)
+        assertTrue(ListeningWindow(800f, 230f, 1.49f).splitHome)
+        assertTrue(ListeningWindow(1_280f, 740f, 1f).splitHome)
+        assertTrue(!ListeningWindow(679f, 290f, 1f).splitHome)
+        assertTrue(!ListeningWindow(800f, 159f, 1f).splitHome)
+        assertTrue(!ListeningWindow(800f, 1_080f, 1f).splitHome)
+        assertTrue(!ListeningWindow(1_280f, 900f, 1.5f).splitHome)
+    }
+
+    @Test fun tabletSettingsReflowBeforeTheWiderLibraryPreview() {
+        val portrait = ListeningWindow(760f, 1_000f, 1.2f)
+        assertTrue(portrait.splitSettings && !portrait.expanded)
+        assertTrue(!ListeningWindow(759f, 1_000f, 1f).splitSettings)
+        assertTrue(!ListeningWindow(760f, 1_000f, 1.21f).splitSettings)
+        assertTrue(!ListeningWindow(1_280f, 519f, 1f).splitSettings)
+        assertTrue(ListeningWindow(840f, 520f, 1.49f).splitSettings)
+        assertTrue(!ListeningWindow(840f, 520f, 1.5f).splitSettings)
+    }
+
+    @Test fun dockUsesOneRowForWideAndShallowWindows() {
+        assertEquals(ListeningDock(false, false, false), listeningDock(288f, 620f, 2f))
+        assertEquals(ListeningDock(false, false, false), listeningDock(807f, 440f, 1f))
+        assertEquals(ListeningDock(true, false, false), listeningDock(808f, 440f, 1f))
+        assertEquals(ListeningDock(true, false, false), listeningDock(620f, 439f, 1f))
+        assertEquals(ListeningDock(true, true, false), listeningDock(560f, 380f, 1f))
+        assertEquals(ListeningDock(true, true, true), listeningDock(760f, 300f, 2f))
+        assertEquals(ListeningDock(false, true, true), listeningDock(271f, 318f, 1f))
+        assertEquals(ListeningDock(true, true, true), listeningDock(272f, 318f, 1f))
+    }
+
+    @Test fun resizingWithSafeInsetsAndLargeTextNeverForcesTwoPanes() {
+        for (width in listOf(320, 360, 411, 600, 720, 800, 840, 960, 1_024, 1_280, 1_600)) {
+            for (height in listOf(320, 360, 480, 600, 720, 800, 1_024, 1_280)) {
+                for (insets in listOf(0, 24, 56)) for (font in listOf(1f, 1.2f, 1.49f, 1.5f, 2f)) {
+                    val w = (width - insets).toFloat()
+                    val h = (height - 24 - 48 - 86).toFloat()
+                    val room = ListeningWindow(w, h, font)
+                    assertEquals(w < 360, room.narrow)
+                    assertEquals(w >= 840 && h >= 520 && font < 1.5f, room.expanded)
+                    if (room.splitHome) assertTrue(w * .56f >= 380f && h >= 160f)
+                    if (room.splitSettings) assertTrue((w - 40f) * .48f >= 345f && h >= 520f)
+                    if (font >= 1.5f) assertTrue(!room.splitHome && !room.splitSettings && !room.expanded)
+                }
+            }
+        }
+    }
+
+    @Test fun shallowDockAlwaysHasRoomForFiveActionsWhenInline() {
+        for (w in 224..1_280) for (font in listOf(1f, 1.3f, 2f)) {
+            if (!listeningDock(w.toFloat(), 316f, font).inline) continue
+            val free = minOf(w, 960) - 1 // divider
+            assertTrue(free * .42f >= 48 * 2 + 8 + 1)
+            assertTrue(free * .58f >= 48 * 3 + 12)
+        }
+    }
+
+    @Test fun invalidConstraintsDoNotPromoteAnySurface() {
+        for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, 0f, -1f)) {
+            for (room in listOf(ListeningWindow(bad, 900f, 1f), ListeningWindow(900f, bad, 1f),
+                    ListeningWindow(900f, 900f, bad))) {
+                assertTrue(!room.splitHome && !room.splitSettings && !room.expanded && !room.compactHeight)
+                assertEquals(ListeningDock(false, false, false), listeningDock(room.widthDp, room.heightDp, room.fontScale))
+            }
+        }
+    }
+
     @Test fun shortLabelsKeepEqualWidthsAndUseAllPixels() {
         assertEquals(listOf(LibraryFilterLine(0, listOf(157, 156, 156))),
             libraryFilterLines(481, 6, listOf(72, 143, 127)))

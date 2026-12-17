@@ -23,7 +23,8 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def appearance_frame(raw, *, dimensions=(540, 1200)):
     """Decode the bounded RGB/RGBA PNG returned by Android screencap -p."""
-    if dimensions not in ((540, 1200), (540, 1440), (420, 1200), (360, 900)):
+    if dimensions not in ((540, 1200), (540, 1440), (420, 1200), (360, 900),
+                           (1280, 900), (800, 1280), (600, 960), (800, 360), (640, 320), (720, 1600), (640, 1280)):
         raise RuntimeError("Unsupported native capture size")
     if not raw.startswith(PNG) or len(raw) > 6 * 1024 * 1024:
         raise RuntimeError("Appearance capture did not return a bounded native PNG")
@@ -1026,6 +1027,18 @@ def main(serial, apk, out):
             from android_locale_smoke import locale_proof
             locale_proof(first, second, out, sh=sh, layout=layout, wait=wait,
                          click=click, capture=capture, find=find, box=box)
+        # Add resize/rotation-shaped windows only to the standalone adaptive proof.
+        # Other lanes depend on the existing fixture, picker order and clock.
+        requested = {key for key, value in os.environ.items()
+                     if key.startswith("EARHAVEN_ANDROID_") and value == "true"}
+        if requested == {"EARHAVEN_ANDROID_ADAPTIVE_REQUESTED"}:
+            stage = "window-size-matrix"
+            from android_window_sizes import prove as prove_windows
+            prove_windows(out, first, second, adb=adb, sh=sh, layout=layout, wait=wait, click=click,
+                          find=find, box=box, resumed_package=resumed_package, appearance_frame=appearance_frame)
+            for remote, digest in wav_hashes.items():
+                if sh("sha256sum", remote).decode().split()[0] != digest:
+                    raise RuntimeError("Resize proof changed a synthetic input")
         (out / "PASS.txt").write_text("Actual selector, UI tree and native captures on isolated emulator. No sound or split-screen assertion.\n")
     except Exception as exc:
         if recents:

@@ -58,97 +58,137 @@ internal fun EditorialHome(
     val importing = model.importProgress
     val canImport = importing == null && issue == null && !model.folderCommitting
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+    BoxWithConstraints(Modifier.widthIn(max = 1_120.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scale = LocalDensity.current.fontScale
-        val stacked = maxWidth < 400.dp || scale > 1.16f
-        val gutter = if (maxWidth < 380.dp) 20.dp else 26.dp
+        val room = ListeningWindow(maxWidth.value, maxHeight.value, scale)
+        val split = room.splitHome
+        val rowWidth = if (split) maxWidth else minOf(maxWidth, 760.dp)
+        val feedWidth = if (split) rowWidth * .56f else rowWidth
+        val stacked = feedWidth < 400.dp || scale > 1.16f
+        val gutter = when {
+            feedWidth < 360.dp -> 16.dp
+            feedWidth < 380.dp -> 20.dp
+            else -> 26.dp
+        }
         val inset = Modifier.fillMaxWidth().padding(horizontal = gutter)
-        val baseSceneHeight = minOf(maxWidth * 1.27f, maxHeight * when {
+        val baseSceneHeight = minOf(rowWidth * 1.27f, maxHeight * when {
             checkpoint || importing != null -> .34f
             scale > 1.35f -> .40f
             feed.isNotEmpty() -> if (stacked) .39f else .44f
             stacked -> .54f
             else -> .63f
-        }).coerceIn(164.dp, 670.dp)
+        }).coerceIn(if (room.compactHeight) 96.dp else 164.dp, 670.dp)
         // Spend surplus on the photograph and the two section breaks, never on larger buttons.
         // Budget for a three-line lead, controls, summary, imports and regular preview rows.
         // Long credits still wrap in the scrolling feed.
-        val air = if (featured != null && importing == null && !stacked && scale <= 1f) {
+        val air = if (!split && featured != null && importing == null && !stacked && scale <= 1f) {
             val reserve = 408.dp + 96.dp * rows.size.toFloat()
             ((maxHeight - baseSceneHeight - reserve) / 6f).coerceIn(0.dp, 24.dp)
         } else 0.dp
-        val sceneHeight = minOf(baseSceneHeight + air * 4f, maxWidth * 1.27f, 670.dp)
+        val sceneHeight = minOf(baseSceneHeight + air * 4f, rowWidth * 1.27f, 670.dp)
             .coerceAtLeast(baseSceneHeight)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
-            item("scene") {
-                HomeScene(featured, sceneHeight, gutter, canImport, pickFolder)
+        Row(Modifier.width(rowWidth).fillMaxHeight()) {
+            if (split) {
+                val margin = if (room.compactHeight) 8.dp else 18.dp
+                HomeScene(featured, 0.dp, 18.dp, canImport, pickFolder,
+                    modifier = Modifier.weight(.44f).fillMaxHeight()
+                        .padding(start = margin, top = margin, bottom = margin)
+                        .clip(MaterialTheme.shapes.extraLarge), framed = true)
             }
-            importing?.let { progress ->
-                item("import-progress") { Box(inset.padding(bottom = 16.dp)) { ImportBatchProgress(model, progress) } }
-            }
-            if (blockingNotice != null) {
-                item("library-notice") { Text(stringResource(blockingNotice), inset, color = colors.onSurfaceVariant) }
-                return@LazyColumn
-            }
-            when {
-                checkpoint -> item("last-listening") { Box(inset) { ResumeCheckpointCard(model) } }
-                featured != null -> item("featured") {
-                    FeaturedTrack(model, featured, inset, compact = stacked) {
-                        model.start(featured, feed)
-                    }
+            // One feed, one set of actions, one scroll state when the window changes.
+            LazyColumn(
+                Modifier.weight(if (split) .56f else 1f).fillMaxHeight(),
+                contentPadding = if (split) PaddingValues(vertical = 18.dp) else PaddingValues(bottom = 28.dp),
+                verticalArrangement = if (split) Arrangement.Center else Arrangement.Top,
+            ) {
+                if (!split) item("scene") {
+                    HomeScene(featured, sceneHeight, gutter, canImport, pickFolder)
                 }
-                else -> item("welcome") {
-                    Column(inset, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HomeTitle(stringResource(R.string.empty_title), compact = stacked)
-                        Text(stringResource(R.string.local_hint), style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurfaceVariant)
-                    }
+                importing?.let { progress ->
+                    item("import-progress") { Box(inset.padding(bottom = 16.dp)) { ImportBatchProgress(model, progress) } }
                 }
-            }
-            if (feed.isNotEmpty()) {
-                item("summary") {
-                    Row(inset.padding(top = 20.dp + air), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(if (rows.isEmpty()) R.string.one_track else R.string.up_next),
-                            Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = openLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.all_tracks))
+                if (blockingNotice != null) {
+                    item("library-notice") { Text(stringResource(blockingNotice), inset, color = colors.onSurfaceVariant) }
+                    return@LazyColumn
+                }
+                when {
+                    checkpoint -> item("last-listening") { Box(inset) { ResumeCheckpointCard(model) } }
+                    featured != null -> item("featured") {
+                        FeaturedTrack(model, featured, inset, compact = stacked) {
+                            model.start(featured, feed)
+                        }
+                    }
+                    else -> item("welcome") {
+                        Column(inset, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HomeTitle(stringResource(R.string.empty_title), compact = stacked)
+                            Text(stringResource(R.string.local_hint), style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onSurfaceVariant)
                         }
                     }
                 }
-                items(rows, key = { it.id.value }) { track ->
-                    HomeTrackRow(model, track, inset) { model.start(track, feed) }
-                }
-            }
-            item("actions") {
-                // Once there is a lead track, Play is the only primary action.
-                val actions = inset.padding(top = 24.dp + air)
-                val audio: @Composable (Modifier) -> Unit = { modifier ->
-                    HomeAction(stringResource(R.string.add_file), Icons.Default.MusicNote, pick,
-                        modifier, primary = featured == null && !checkpoint)
-                }
-                val video: @Composable (Modifier) -> Unit = { modifier ->
-                    HomeAction(stringResource(R.string.video_open), Icons.Default.Movie, pickVideo, modifier)
-                }
-                if (stacked) {
-                    Column(actions, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        audio(Modifier.fillMaxWidth())
-                        video(Modifier.fillMaxWidth())
+                if (feed.isNotEmpty()) {
+                    item("summary") {
+                        HomeSummary(inset.padding(top = 20.dp + air), rows.isEmpty(),
+                            stacked = feedWidth < 480.dp && scale >= 1.5f, openLibrary = openLibrary)
                     }
-                } else {
-                    // Keep the two controls level when one localized label wraps.
-                    Row(actions.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        audio(Modifier.weight(1f).fillMaxHeight())
-                        video(Modifier.weight(1f).fillMaxHeight())
+                    items(rows, key = { it.id.value }) { track ->
+                        HomeTrackRow(model, track, inset) { model.start(track, feed) }
                     }
                 }
-            }
-            if (model.checkingVideo) {
-                item("checking-video") {
-                    Text(stringResource(R.string.video_checking), inset.padding(top = 8.dp), color = colors.onSurfaceVariant)
+                item("actions") {
+                    // Once there is a lead track, Play is the only primary action.
+                    val actions = inset.padding(top = 24.dp + air)
+                    val audio: @Composable (Modifier) -> Unit = { modifier ->
+                        HomeAction(stringResource(R.string.add_file), Icons.Default.MusicNote, pick,
+                            modifier, primary = featured == null && !checkpoint)
+                    }
+                    val video: @Composable (Modifier) -> Unit = { modifier ->
+                        HomeAction(stringResource(R.string.video_open), Icons.Default.Movie, pickVideo, modifier)
+                    }
+                    if (stacked) {
+                        Column(actions, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            audio(Modifier.fillMaxWidth())
+                            video(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        // Keep the two controls level when one localized label wraps.
+                        Row(actions.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            audio(Modifier.weight(1f).fillMaxHeight())
+                            video(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+                }
+                if (model.checkingVideo) {
+                    item("checking-video") {
+                        Text(stringResource(R.string.video_checking), inset.padding(top = 8.dp), color = colors.onSurfaceVariant)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeSummary(modifier: Modifier, single: Boolean, stacked: Boolean, openLibrary: () -> Unit) {
+    val title: @Composable (Modifier) -> Unit = { target ->
+        Text(stringResource(if (single) R.string.one_track else R.string.up_next),
+            target.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
+    }
+    val action: @Composable () -> Unit = {
+        TextButton(onClick = openLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.all_tracks))
+        }
+    }
+    if (stacked) {
+        Column(modifier) {
+            title(Modifier.fillMaxWidth())
+            action()
+        }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            title(Modifier.weight(1f))
+            action()
         }
     }
 }
@@ -158,22 +198,23 @@ internal fun EditorialHome(
 @Composable
 private fun HomeScene(
     track: Track?, height: Dp, gutter: Dp, canImport: Boolean, pickFolder: () -> Unit,
+    modifier: Modifier = Modifier, framed: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val canvas = colors.background
     val light = canvas.luminance() > .45f
     val mark = if (light) Color(0xFFFFD49A) else colors.primary
     val header = with(LocalDensity.current) { (76.dp + 24.dp * (fontScale - 1f).coerceAtLeast(0f)).toPx() }
-    Box(Modifier.fillMaxWidth().heightIn(min = height)) {
+    Box(modifier.fillMaxWidth().heightIn(min = height)) {
         PlayerArtwork(track, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = .72f),
             .70f to Color.Black.copy(alpha = .63f),
             1f to Color.Transparent,
             endY = header / .70f,
-        )).background(Brush.verticalGradient(
+        )).then(if (framed) Modifier else Modifier.background(Brush.verticalGradient(
             .58f to canvas.copy(alpha = 0f), .86f to canvas.copy(alpha = .72f), 1f to canvas,
-        )))
+        ))))
         Row(
             Modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

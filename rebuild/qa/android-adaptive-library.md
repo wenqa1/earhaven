@@ -2,6 +2,20 @@
 
 The adaptive pane uses available content width and height after Scaffold insets, not the device name. It opens alongside the Library at ≥840 dp wide and ≥520 dp tall, with font scale below 1.5. Short, narrow and large-text layouts stay single-pane. Phone playback remains immersive. A wide library can start tracks or playlists without leaving the list; Open player is a separate action, and neither resizing nor entering the pane acts on the playback model.
 
+## Android phone and tablet windows
+
+- Home keeps the artwork above a single scrolling feed on phones and portrait windows. With at least 680 × 160 dp in a landscape-shaped content area, or an expanded library-sized area, it puts the framed image beside that same feed. The feed gets 56% of the row. A large font (1.5× or above) restores the stacked layout. The order, import actions, favorite state and explicit Play are unchanged.
+- In 600–759 dp portrait windows Home remains a single, full-width feed. Settings and Library use a centered reading measure up to 640 dp instead of squeezing translations into narrow columns.
+- Settings groups the appearance choices beside languages and listening controls at 840 × 520 dp or larger. A portrait tablet can start at 760 dp wide if the font is no larger than 1.2×. Both groups keep a single vertical scroll. The library preview continues to require 840 × 520 dp.
+- When the navigation area inside safe insets and margins is under 440 dp tall, the mini-player and navigation share a row if at least 272 dp wide. Symbols replace labels where necessary; selectable names and the current track remain accessible. Very short keyboard windows prioritize the focused input. The immersive player, queue and media session are not re-created by this layout decision.
+- At 320 dp, narrower outer padding and a stacked large-text summary leave room for long names and import controls. A window resize is not evidence of Android multi-window lifecycle handling, hinge avoidance, unusual cutouts, real-device audio or screen-reader behavior.
+
+### Native evidence matrix
+
+The standalone `[android-adaptive]` run first exercises the original search, selection, full-player, narrow-window, 2× and restoration checks. It then pauses the two-WAV fixture through its mini-player and checks 800 × 360 dp, 640 × 320 dp at 2×, 800 × 1280 dp and 1280 × 900 dp. Tab interactions must restore the same query, selected item and upcoming item. The isolated AVD is cold-started; if a checkpoint exists, only the synthetic test session is cleared through its confirmation dialog. Both WAV files must remain unchanged.
+
+The populated home is captured in portrait and landscape, including a 600 × 960 dp single-column window, 720 × 1600 and 640 × 1280 physical pixels at 320 dpi (360 × 800 dp and 320 × 640 dp, the latter at 2× font). Only a successful run with all ten original PNGs, matching `window-sizes/screenshots.sha256` and `window-sizes/observations.json` counts as this evidence. The recorded bounds cover the selected tab and named controls, not all text. Manually review the pixels for undesirable crops, truncation and legibility before sharing. This is an acceptance procedure, not a claim of a passed run.
+
 ## Host versus native evidence
 
 The pure decision tests cover exact thresholds, split, large font and invalid dimensions. They do not verify Compose positions or a tablet render. A normal native acceptance run must:

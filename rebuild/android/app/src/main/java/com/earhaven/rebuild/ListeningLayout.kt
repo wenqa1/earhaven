@@ -2,12 +2,39 @@ package com.earhaven.rebuild
 
 internal enum class LibraryArrangement { Single, WithPlaybackPreview }
 
-/** Use available content space after insets, not the device model or raw screen pixels. */
-internal fun libraryArrangement(widthDp: Float, heightDp: Float, fontScale: Float): LibraryArrangement {
-    val valid = widthDp.isFinite() && heightDp.isFinite() && fontScale.isFinite() && fontScale > 0
-    return if (valid && widthDp >= 840f && heightDp >= 520f && fontScale < 1.5f)
-        LibraryArrangement.WithPlaybackPreview else LibraryArrangement.Single
+/** Local, inset-adjusted constraints. Re-evaluate on resize, not just on rotation. */
+internal data class ListeningWindow(val widthDp: Float, val heightDp: Float, val fontScale: Float) {
+    private val usable = widthDp.isFinite() && widthDp > 0f && heightDp.isFinite() && heightDp > 0f &&
+        fontScale.isFinite() && fontScale > 0f
+    val regularType = usable && fontScale < 1.5f
+    val expanded = regularType && widthDp >= 840f && heightDp >= 520f
+    val splitSettings = expanded || (regularType && widthDp >= 760f && heightDp >= 520f && fontScale <= 1.2f)
+    // A short landscape phone can still show the picture beside a scrolling feed.
+    // Reserve at least 380 dp for the feed; the photograph owns 44% of the row.
+    val splitHome = expanded || (regularType && widthDp >= 680f && widthDp >= heightDp && heightDp >= 160f)
+    val compactHeight = usable && heightDp < 440f
+    val narrow = usable && widthDp < 360f
 }
+
+/** The dock receives its own constraints inside the safe area and outer margins. */
+internal data class ListeningDock(val inline: Boolean, val iconTabs: Boolean, val iconShortcut: Boolean)
+
+internal fun listeningDock(widthDp: Float, heightDp: Float, fontScale: Float): ListeningDock {
+    val room = ListeningWindow(widthDp, heightDp, fontScale)
+    val short = room.compactHeight
+    // With 6 dp of inner padding on each side the tabs need at least 156 dp.
+    // A mini-player must also fit two independent 48 dp actions plus its divider.
+    val inline = (short && widthDp >= 272f) || (widthDp >= 808f && room.regularType)
+    return ListeningDock(
+        inline = inline,
+        iconTabs = short && (widthDp < 600f || fontScale > 1.2f),
+        iconShortcut = short && (widthDp < 480f || fontScale > 1.2f),
+    )
+}
+
+internal fun libraryArrangement(widthDp: Float, heightDp: Float, fontScale: Float): LibraryArrangement =
+    if (ListeningWindow(widthDp, heightDp, fontScale).expanded) LibraryArrangement.WithPlaybackPreview
+    else LibraryArrangement.Single
 
 internal data class LibraryFilterLine(val first: Int, val widths: List<Int>)
 
