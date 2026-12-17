@@ -102,14 +102,7 @@ private struct BuiltInExtensionsGallery: View {
 
     private func directoryCard(for layout: PlayerLayout) -> some View {
         NavigationLink(value: Route.detail(layout)) {
-            HStack(spacing: 12) {
-                GalleryLayoutStatus(layout: layout, applied: applied)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .surface()
+            GalleryDirectoryCard(layout: layout, active: applied == layout)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("extensionGallery.layout.\(layout.rawValue)")
@@ -213,6 +206,139 @@ private struct GalleryPage<Content: View>: View {
                 .accessibilityIdentifier("extensionGallery.close")
             }
         }
+    }
+}
+
+/// Only the directory uses a thumbnail. The player, preview routes and preferences stay separate.
+private struct GalleryDirectoryCard: View {
+    let layout: PlayerLayout
+    let active: Bool
+    @AppStorage("appearance.palette") private var palette: Palette = .pine
+    @AppStorage("appearance.style") private var style: ThemeStyle = .mist
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var accent: Color { palette.accent(in: scheme) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: style.radius, style: .continuous)
+        let showDetail = typeSize < .xxxLarge
+        let label = HStack(spacing: 12) {
+            if showDetail {
+                GalleryLayoutThumbnail(layout: layout, accent: accent)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(layout.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(layout.detail).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        builtIn
+                        status
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        builtIn
+                        status
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showDetail {
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        return Group {
+            if contrast == .increased {
+                label.padding(14)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            } else {
+                label.surface()
+            }
+        }
+        .overlay {
+            if active {
+                shape.strokeBorder(contrast == .increased ? Color.primary : accent.opacity(0.58),
+                                   lineWidth: contrast == .increased ? 2 : 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(shape)
+    }
+
+    private var builtIn: some View {
+        Text("extensionGallery.builtIn")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var status: some View {
+        HStack(spacing: 4) {
+            if active {
+                Image(systemName: "checkmark").accessibilityHidden(true)
+            }
+            Text(active ? LocalizedStringKey("extensionGallery.applied") : "extensionGallery.inactive")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption.weight(active ? .semibold : .regular))
+        .foregroundStyle(active ? Color.primary : Color.secondary)
+        .padding(.horizontal, active ? 8 : 0)
+        .padding(.vertical, 3)
+        .background {
+            if active {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.09))
+            }
+        }
+    }
+}
+
+/// Three visual diagrams, not live previews and never separate accessibility controls.
+private struct GalleryLayoutThumbnail: View {
+    let layout: PlayerLayout
+    let accent: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let x = size.width
+            let y = size.height
+            func mark(_ left: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat,
+                      color: Color, radius: CGFloat = 1) {
+                context.fill(Path(roundedRect: CGRect(x: left * x, y: top * y, width: width * x, height: height * y),
+                                  cornerRadius: radius), with: .color(color))
+            }
+            let ink = Color.primary.opacity(0.38)
+            func transport(_ top: CGFloat) {
+                mark(0.16, top, 0.68, 0.025, color: ink)
+                mark(0.30, top + 0.09, 0.08, 0.046, color: ink, radius: 1.5)
+                mark(0.43, top + 0.073, 0.14, 0.08, color: accent, radius: 2.5)
+                mark(0.62, top + 0.09, 0.08, 0.046, color: ink, radius: 1.5)
+            }
+            switch layout {
+            case .immersive:
+                mark(0.11, 0.10, 0.78, 0.48, color: accent.opacity(0.68), radius: 4)
+                mark(0.16, 0.64, 0.40, 0.04, color: ink)
+                transport(0.75)
+            case .compact:
+                mark(0.11, 0.14, 0.26, 0.24, color: accent.opacity(0.68), radius: 3)
+                mark(0.44, 0.20, 0.42, 0.035, color: ink)
+                mark(0.44, 0.28, 0.31, 0.032, color: ink)
+                transport(0.54)
+            case .lyricsFirst:
+                mark(0.16, 0.17, 0.54, 0.038, color: ink)
+                mark(0.16, 0.28, 0.68, 0.045, color: accent)
+                mark(0.16, 0.39, 0.48, 0.033, color: ink)
+                mark(0.16, 0.51, 0.36, 0.033, color: ink)
+                transport(0.73)
+            }
+        }
+        .frame(width: 52, height: 60)
+        .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
