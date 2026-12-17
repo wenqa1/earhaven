@@ -339,6 +339,43 @@ def queue_open(nodes):
     return bool(hits(nodes, "Close queue"))
 
 
+def library_frame(nodes, order):
+    """At 540dp the mini-player's action label isn't visible button text."""
+    count = single(nodes, "3 tracks")
+    if not count or labels(nodes) & {"Pause", "Player options", "Minimize to library", "Open player"}:
+        return None
+    # Library text must independently prove all three original rows, in order.
+    app = [n for n in nodes if n.get("package") == APP]
+    rows = [count]
+    for title in order:
+        found = [n for n in app if n.get("text") == title]
+        if len(found) != 1 or not (rect := box(found[0])) or rect[1] < rows[-1][3]:
+            return None
+        rows.append(rect)
+
+    # MiniPlayerShortcut exposes the title as contentDescription instead. Find
+    # the real clickable owner, separate from the adjacent Play button.
+    parents = {child: node for node in app for child in node}
+
+    def owner(node):
+        while node is not None and node.get("enabled") == "true" and node.get("package") == APP:
+            if node.get("clickable") == "true":
+                return box(node)
+            node = parents.get(node)
+
+    shortcuts = [n for n in app if n.get("content-desc") in TITLES]
+    if len(shortcuts) != 1 or shortcuts[0].get("content-desc") != order[0] or not box(shortcuts[0]):
+        return None
+    lead = owner(shortcuts[0])
+    if not lead or lead[1] < max(860, rows[-1][3]):
+        return None
+    play = [b for n in hits(app, "Play") if (b := owner(n)) and abs(b[1] + b[3] - lead[1] - lead[3]) <= 6]
+    if (len(play) != 1 or lead[2] > play[0][0]
+            or any(min(r - l, b - t) < 48 for l, t, r, b in (lead, play[0]))):
+        return None
+    return rows, lead, play[0]
+
+
 def visible_player(nodes, title, position=None, *, playing=False, next_title=None):
     wanted = {"Player options", "Minimize to library",
               "Pause" if playing else "Play", title}
@@ -531,20 +568,29 @@ def main(out, mark):
     scroll_player_to_queue(first, position, second)
     time.sleep(.6)
     scroll_player_to_queue(first, position, second)
-    mark("library-and-fixture-integrity")
+    mark("library-minimize")
     tap(read(lambda n: "Minimize to library" in labels(n)), "Minimize to library")
+    read(lambda n: {"Listen", "Library", "Settings"} <= labels(n) and "Minimize to library" not in labels(n))
+    mark("library-normal-config")
     sh("wm", "density", "160")
     sh("settings", "put", "system", "font_scale", "1.0")
     config(*FIRST)
-    tree = read(lambda n: {"3 tracks", *TITLES, "Open player"} <= labels(n)
-                and all(hits(n, t) for t in (second, third)))
-    tap(tree, "Open player")
+    mark("library-rows-and-shortcut")
+    _, shortcut, _ = stable(lambda n: library_frame(n, (first, second, third)))
+    foreground(APP)
+    mark("library-reopen-paused")
+    click(shortcut)
+    read(lambda n: visible_player(n, first, position, next_title=second))
     scroll_player_to_queue(first, position, second)
+    mark("library-same-process")
     foreground(APP)
     require(process_pid(lambda *args: adb("shell", *args, timeout=3)) == pid)
+    mark("library-locale-and-apk")
     require(locale() == start_locale and sha(APK.read_bytes()) == apk_sha)
     check_override(sh, "")
+    mark("library-source-hashes")
     verify_samples(directory, hashes)
+    mark("queue-receipt")
     receipt.update({"api": 35, "abi": "x86_64", "size_px": SIZE, "density_dpi": 240,
                     "font_scale": 2.0, "language": "en-US-system-unmodified", "apk_sha256": apk_sha,
                     "baseline_label_height": normal_h, "paused_seconds": position,
