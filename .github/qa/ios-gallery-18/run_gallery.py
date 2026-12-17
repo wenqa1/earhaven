@@ -1,4 +1,4 @@
-"""Clean iOS 18.5 Settings gallery (standard Dynamic Type), no seeded app state."""
+"""Clean iOS 18.5 Settings gallery taps; no app seed or display overrides."""
 import json
 import os
 from pathlib import Path
@@ -50,10 +50,17 @@ def checkout():
                     ".github/workflows/rebuild-ios-gallery-18.yml"), "unexpected checkout")
 
 
-def standard_size(device):
-    category = phone.sim("ui", device, "content_size", timeout=20)
-    return re.fullmatch(r"(?:Current content size(?: category)?:\s*)?(?:large|UICTContentSizeCategoryL)\.?",
-                        category) is not None
+def failure_kinds(error):
+    # Uninstall or shutdown in a finally block can mask an earlier error.
+    # Preserve the bounded exception chain, never messages, commands or paths.
+    allowed = {"CalledProcessError", "TimeoutExpired", "TimeoutError", "RuntimeError",
+               "ValueError", "OSError", "FileNotFoundError", "InterruptedError"}
+    chain = []
+    while error is not None and len(chain) < 4:
+        name = type(error).__name__
+        chain.append(name if name in allowed else "OtherError")
+        error = error.__context__
+    return chain[::-1]
 
 
 def export(work, bundle, case_id, device):
@@ -92,8 +99,8 @@ def native(work, info):
     hashes = arm.binaries(app)
     arm.require_arm_slices(app, hashes)
     with queue.queue_phone(work, info) as device:
-        mark(work, "confirm-standard-size")
-        require(standard_size(device), "not default Dynamic Type")
+        # A runner trait or simctl output is not the app window's Dynamic Type.
+        # Test all three live rows as rendered; make no font-size claim.
         with arm.lane.clean_install(device, app, work, None):
             bundle = work / "Gallery.xcresult"
             try:
@@ -111,10 +118,11 @@ def native(work, info):
             ident = phone.verify_result(bundle, CASE, device)
             installed = Path(phone.sim("get_app_container", device, phone.BUNDLE, "app"))
             require(device in installed.parts and installed.name == app.name and
-                    installed.resolve(strict=True) == installed and arm.binaries(installed) == hashes and
-                    standard_size(device), "app or standard size changed")
+                    installed.resolve(strict=True) == installed and arm.binaries(installed) == hashes,
+                    "app bytes changed")
             mark(work, "extract-originals")
             frames = export(work, bundle, ident, device)
+            mark(work, "uninstall")
         info["appUninstalled"] = True
     require(info["cleanup"] == "confirmed-shutdown", "simulator cleanup not confirmed")
     checkout()
@@ -127,7 +135,7 @@ def main():
     out = temp / "earhaven-gallery-18"
     out.mkdir(mode=0o700)
     info = dict(scope="empty-library, live Settings gallery taps only", simulator="iPhone 16 Pro Max iOS 18.5 ARM64",
-                dynamicType="standard large unchanged", run=intel.identify_run(), tree=APP_TREE, testSHA256=TEST_SHA,
+                dynamicType="unverified; no size override", run=intel.identify_run(), tree=APP_TREE, testSHA256=TEST_SHA,
                 cleanup="not-started")
 
     def interrupt(*_):
@@ -149,8 +157,9 @@ def main():
         except Exception as error:
             phase = work / "stage.txt"
             value = phase.read_text().strip() if phase.is_file() else "preflight"
+            kinds = failure_kinds(error)
             info.update(result="not-passed", stage=value if re.fullmatch("[a-z0-9-]{1,64}", value) else "unknown",
-                        error=type(error).__name__)
+                        error=kinds[-1], errorsOldestFirst=kinds)
             (out / "failure.json").write_text(json.dumps(info, sort_keys=True) + "\n", encoding="ascii")
             print("Gallery test did not pass:", info["stage"], info["error"], flush=True)
             return 1
