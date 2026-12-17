@@ -873,6 +873,16 @@ final class Playback: ObservableObject {
             player.replaceCurrentItem(with: item)
             if !movie { player.allowsExternalPlayback = true }
             observe(item)
+        } else if let previous = queueDecoder, previous.lineage != queue.lineage {
+            // Selecting the same track from another list preserves the AVPlayerItem
+            // and position. The old queue's timer was canceled by replaceQueue;
+            // explicit re-arming must nevertheless see the new queue.
+            if queue.contains(url), player.currentItem != nil {
+                queueDecoder = previous.reusingDecoder(in: queue.lineage, trackID: playlistTrackID(url),
+                                                      itemGeneration: sleepItem)
+            } else {
+                queueDecoder = nil
+            }
         }
     }
 

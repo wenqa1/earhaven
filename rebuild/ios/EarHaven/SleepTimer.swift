@@ -23,7 +23,7 @@ struct SleepTimer: Equatable {
 
     typealias Instant = ContinuousClock.Instant
 
-    /// Process-only identity captured on decoder open. Never serialize this to a checkpoint.
+    /// Process-only identity tied to a decoder open. Never serialize this to a checkpoint.
     struct QueueBinding: Equatable {
         let lineage: UUID
         let track: UUID
@@ -31,6 +31,13 @@ struct SleepTimer: Equatable {
 
         func matches(queue: UUID, trackID: UUID?, readyItem: UUID?) -> Bool {
             lineage == queue && track == trackID && item == readyItem
+        }
+
+        /// A new queue may retain the current decoder. Rebind its context, not
+        /// its identity, and never adopt a new catalog ID or decoder generation.
+        func reusingDecoder(in queue: UUID, trackID: UUID?, itemGeneration: UUID?) -> Self? {
+            guard track == trackID, item == itemGeneration else { return nil }
+            return Self(lineage: queue, track: track, item: item)
         }
     }
 

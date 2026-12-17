@@ -49,6 +49,28 @@ import Foundation
         precondition(!start.matches(queue: lineage, trackID: start.track, readyItem: b))
         precondition(!start.matches(queue: lineage, trackID: start.track, readyItem: nil))
 
+        // Same recording and decoder, explicitly selected in another queue.
+        let retainedLineage = UUID()
+        guard let retained = start.reusingDecoder(in: retainedLineage, trackID: start.track, itemGeneration: a) else {
+            preconditionFailure("Changing the queue hid a retained decoder")
+        }
+        precondition(retained.matches(queue: retainedLineage, trackID: start.track, readyItem: a))
+        precondition(!start.matches(queue: retainedLineage, trackID: start.track, readyItem: a))
+        precondition(start.reusingDecoder(in: retainedLineage, trackID: end.track, itemGeneration: a) == nil)
+        precondition(start.reusingDecoder(in: retainedLineage, trackID: start.track, itemGeneration: b) == nil)
+        precondition(start.reusingDecoder(in: retainedLineage, trackID: nil, itemGeneration: a) == nil)
+        precondition(start.reusingDecoder(in: retainedLineage, trackID: start.track, itemGeneration: nil) == nil)
+        timer.armFinishQueue(ready: start)
+        timer.keepQueue(retainedLineage)
+        precondition(timer.plan == .off) // No timer transferred by rebinding an item.
+        timer.armFinishQueue(ready: retained) // Explicitly arm from the new queue.
+        precondition(!timer.confirmQueueDecoder(start, ready: retained))
+        precondition(!timer.completeNaturally(item: a, decoder: start, exhausted: true))
+        precondition(timer.confirmQueueDecoder(retained, ready: retained))
+        precondition(!timer.completeNaturally(item: a, decoder: retained, exhausted: false))
+        precondition(timer.completeNaturally(item: a, decoder: retained, exhausted: true))
+        precondition(!timer.completeNaturally(item: a, decoder: retained, exhausted: true))
+
         timer.armFinishQueue(ready: start)
         timer.keepQueue(lineage)
         precondition(timer.finishesQueue && timer.secondsRemaining(now: epoch) == nil)
