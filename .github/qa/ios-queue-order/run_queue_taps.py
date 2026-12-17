@@ -1,4 +1,4 @@
-"""One normal-launch queue XCTest; a clean slot on the exact hosted iOS 18.5 phone only."""
+"""One exact normal-launch XCTest per opted-in job on a clean hosted iOS 18.5 phone."""
 from contextlib import contextmanager
 import json
 import os
@@ -20,50 +20,62 @@ from ios_video_18 import git, intel, mark, phone, require
 from ios_locale_smoke import available_phones, shutdown
 from make_fixtures import tone
 
-APP_TREE = "ac3f14dd46d7836aadec1a695c6487e157f7747e"
-TEST_SHA = "13da5cc39ca0c95f4984b7d9f86e72bf22812476e751ae9a4f01a681b2782128"
+APP_TREE = "be13ee3ac5422a27540e188913a6ea56b314313d"
+TEST_SHA = "a4a295f076c054d1c3475afd0d27fbe1231008d215b624dc244792ae9bb3baba"
 CASE = "QueueOrderUITests/testMoveUpcomingFromLibrary"
 MARKER = "[ios-queue-taps-18]"
 STAGES = {"home", "library-tags", "playing", "paused", "stable-pause", "queue-tags",
           "queue-before", "queue-after", "returned", "still-paused", "next-ready",
-          "next-playing", "next-advancing", "next-paused", "next-still-paused",
-          "sleep-library", "sleep-nonzero", "sleep-paused", "sleep-favorited", "sleep-favorites",
-          "sleep-original-sheet", "sleep-original-enabled", "sleep-original-armed", "sleep-old-canceled",
-          "sleep-retained-position", "sleep-favorite-sheet", "sleep-favorite-enabled", "sleep-favorite-armed"}
+          "next-playing", "next-advancing", "next-paused", "next-still-paused"}
+# Separate selection, pin, one-test result and bounded receipt. Never release
+# reorder images (or claim a reorder) for a timer-only run, or vice versa.
+SLEEP_JOB = "queue-sleep-18"
+SLEEP_MARKER = "[ios-queue-sleep-18]"
+SLEEP_CASE = "QueueSleepUITests/testQueueEndAcrossFavorites"
+SLEEP_TREE = "be13ee3ac5422a27540e188913a6ea56b314313d"
+SLEEP_SHA = "f624ee2d9a4a3467cbb701dcd1f0d346477fe944f9a241c091af67895c8d209e"
+SLEEP_STAGES = {"sleep-launch", "sleep-home", "sleep-library", "sleep-nonzero", "sleep-paused",
+                "sleep-favorited", "sleep-original-paused", "sleep-return-library", "sleep-favorites",
+                "sleep-old-canceled", "sleep-retained-position", "sleep-verified", "sleep-teardown"}
+SLEEP_STAGES.update(f"sleep-{origin}-{step}" for origin in ("original", "favorite")
+                    for step in ("open", "sheet", "enabled", "dismiss", "armed"))
 FILES = ("01-encoded.m4a", "02-encoded.m4a", "03-untagged.wav")
 
 
-def hosted():
+def hosted(*, sleep=False):
     expected = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
                 "RUNNER_ARCH": "ARM64", "GITHUB_REPOSITORY": "wenqa1/earhaven", "GITHUB_EVENT_NAME": "push",
-                "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": "queue-taps-18",
+                "GITHUB_REF": "refs/heads/6.3achonggou", "GITHUB_JOB": SLEEP_JOB if sleep else "queue-taps-18",
                 "DEVELOPER_DIR": phone.DEVELOPER}
     require(all(os.environ.get(k) == v for k, v in expected.items()) and
             sys.platform == "darwin" and platform.machine() == "arm64" and
             ROOT == arm.ROOT == phone.ROOT == Path(os.environ["GITHUB_WORKSPACE"]).resolve(), "wrong host")
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    event = json.loads(intel.checked_file(Path(os.environ["GITHUB_EVENT_PATH"]), 1 << 20),
+                       object_pairs_hook=intel.unique_pairs)
+    marker = SLEEP_MARKER if sleep else MARKER
     require(event["after"] == event["head_commit"]["id"] == intel.identify_run()["sha"] and
-            re.findall(r"\[(?:ios|android)-[^\]\n]+\]", event["head_commit"]["message"], re.I) == [MARKER],
+            re.findall(r"\[(?:ios|android|ipad)-[^\]\n]+\]", event["head_commit"]["message"], re.I) == [marker],
             "wrong push")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     require(ROOT != temp and ROOT not in temp.parents, "need separate scratch")
     return temp
 
 
-def check_source():
+def check_source(*, sleep=False):
     require(git(ROOT, "rev-parse", "HEAD").decode().strip() == intel.identify_run()["sha"] and
-            git(ROOT, "rev-parse", "HEAD:rebuild/ios").decode().strip() == APP_TREE and
+            git(ROOT, "rev-parse", "HEAD:rebuild/ios").decode().strip() == (SLEEP_TREE if sleep else APP_TREE) and
             not git(ROOT, "status", "--porcelain", "--untracked-files=all", "--",
                     "rebuild/ios", "rebuild/ci", "rebuild/qa", ".github/qa",
                     ".github/workflows/rebuild-ios-queue-taps-18.yml"), "unexpected checkout")
 
 
-def stage(work):
+def stage(work, *, sleep=False):
     # Reuse the proven temporary XCUITest host unchanged. Only the new class is
     # selected below; the shipping app and its project in the checkout are untouched.
     project = phone.stage_target(work)
-    test = (QA / "QueueOrderUITests.swift").read_bytes()
-    require(phone.sha(test) == TEST_SHA, "unexpected queue test")
+    filename = "QueueSleepUITests.swift" if sleep else "QueueOrderUITests.swift"
+    test = intel.checked_file(QA / filename, 16 << 10)
+    require(phone.sha(test) == (SLEEP_SHA if sleep else TEST_SHA), "unexpected queue test")
     with (work / "QA" / phone.SOURCE).open("ab") as handle:
         handle.write(b"\n" + test)
     return project
@@ -167,13 +179,14 @@ def verify_media(data, current, held, expected):
     require(snapshot(current / "Library/Application Support/Audio") == expected, "queue changed fixture bytes")
 
 
-def clock_receipt(export, udid):
+def clock_receipt(export, udid, *, sleep=False):
     manifest = intel.checked_file(export / "manifest.json", 256 << 10)
     record, = json.loads(manifest, object_pairs_hook=intel.unique_pairs)
     entries = record["attachments"]
-    require(phone.recorded_case(record["testIdentifier"], CASE) and len(entries) == 3,
+    case = SLEEP_CASE if sleep else CASE
+    require(phone.recorded_case(record["testIdentifier"], case) and len(entries) == (1 if sleep else 3),
             "unexpected case or attachments")
-    pattern = r"Queue-Clock(?:_\d+_" + phone.UUID + r")?(?:\.json)?"
+    pattern = ("Sleep" if sleep else "Queue") + r"-Clock(?:_\d+_" + phone.UUID + r")?(?:\.json)?"
     item, = [row for row in entries if re.fullmatch(pattern, row.get("suggestedHumanReadableName", ""))]
     filename = item["exportedFileName"]
     require(item["isAssociatedWithFailure"] is False and
@@ -181,6 +194,12 @@ def clock_receipt(export, udid):
             re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}\.json", filename), "wrong clock source")
     raw = intel.checked_file(export / filename, 512)
     row = json.loads(raw, object_pairs_hook=intel.unique_pairs)
+    if sleep:
+        require(set(row) == {"before", "after", "wallSeconds"} and
+                all(type(v) is int for v in row.values()) and 6 <= row["before"] <= row["after"] < 20 and
+                0 <= row["wallSeconds"] < row["after"] <= row["before"] + row["wallSeconds"] + 1,
+                "reset or inconsistent timer clock")
+        return row
     require(set(row) == {"paused", "returned", "nextFirst", "nextAdvanced", "nextPaused", "nextSettled"} and
             all(type(v) is int and 0 < v < 20 for v in row.values()) and row["paused"] == row["returned"] and
             row["nextFirst"] < row["nextAdvanced"] <= row["nextPaused"] == row["nextSettled"],
@@ -188,11 +207,38 @@ def clock_receipt(export, udid):
     return row
 
 
-def run(work, record):
+def sleep_checkpoint(work):
+    # Progress is diagnostic only: it never substitutes for a passing XCTest.
+    try:
+        with (work / "test-without-building.log").open("rb") as log:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 65536))
+            tail = log.read(65536).decode(errors="replace")
+    except OSError:
+        return "no-marker"
+    failures = set(re.findall(r"\[queue-tap:([a-z-]+)\]", tail))
+    if failures:
+        return failures.pop() if len(failures) == 1 and failures <= SLEEP_STAGES else "unconfirmed"
+    tags = re.findall(r"\[queue-progress:([a-z-]+)\]", tail)
+    return tags[-1] if tags and tags[-1] in SLEEP_STAGES else "no-marker"
+
+
+def failure_kinds(error):
+    # Retain the primary error even if uninstall or shutdown also fails.
+    kinds = []
+    while error is not None and len(kinds) < 4:
+        name = type(error).__name__
+        kinds.append(name if name in {"TimeoutExpired", "TimeoutError", "RuntimeError", "CalledProcessError",
+                                      "ValueError", "InterruptedError", "OSError", "FileNotFoundError"} else "OtherError")
+        error = error.__context__
+    return kinds[::-1]
+
+
+def run(work, record, *, sleep=False):
+    case = SLEEP_CASE if sleep else CASE
     mark(work, "source")
-    check_source()
+    check_source(sleep=sleep)
     arm.require_tools()
-    project = stage(work)
+    project = stage(work, sleep=sleep)
     mark(work, "synthetic-tags")
     samples = prepare(work)
     xcode(work, project, "build-for-testing", "generic/platform=iOS Simulator")
@@ -207,10 +253,17 @@ def run(work, record):
             bundle = work / "Queue.xcresult"
             held = os.open(data, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
-                xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={udid}",
-                      "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{CASE}")
+                try:
+                    xcode(work, project, "test-without-building", f"platform=iOS Simulator,id={udid}",
+                          "-resultBundlePath", str(bundle), f"-only-testing:{phone.SUITE}/{case}")
+                except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+                    if sleep:
+                        mark(work, "sleep-xctest-timeout" if isinstance(error, subprocess.TimeoutExpired)
+                             else "sleep-xctest-failed")
+                        record["lastObservedCheckpoint"] = sleep_checkpoint(work)
+                    raise
                 mark(work, "verify-result")
-                identifier = phone.verify_result(bundle, CASE, udid)
+                identifier = phone.verify_result(bundle, case, udid)
                 mark(work, "verify-media")
                 current = Path(phone.sim("get_app_container", udid, phone.BUNDLE, "data"))
                 verify_media(data, current, held, hashes)
@@ -231,7 +284,13 @@ def run(work, record):
     phone.output("xcrun", "xcresulttool", "export", "attachments", "--test-id", identifier,
                  "--path", str(bundle), "--output-path", str(export), timeout=45)
     mark(work, "verify-clocks")
-    clocks = clock_receipt(export, udid)
+    clocks = clock_receipt(export, udid, sleep=sleep)
+    if sleep:
+        check_source(sleep=True)
+        record.update(binarySHA256=binaries, matchedMediaSHA256=hashes, elapsedSeconds=clocks,
+                      verifiedCase=SLEEP_CASE, checkedQueueEndRearmAcrossFavorites=True,
+                      simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
+        return {}
     mark(work, "verify-frames")
     frames = [phone.allowed_png(export, CASE, name, udid) for name in ("Queue-Before", "Queue-After")]
     # Ignore status and navigation bars. The live ordering is asserted by the test;
@@ -241,16 +300,18 @@ def run(work, record):
             "queue body did not change")
     check_source()
     record.update(binarySHA256=binaries, matchedMediaSHA256=hashes, elapsedSeconds=clocks,
-                  verifiedCase=CASE, checkedQueueEndRearmAcrossFavorites=True, simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
+                  verifiedCase=CASE, simulator="iPhone 16 Pro Max, iOS 18.5, arm64", xcode="16.4 (16F6)")
     return {name: frame[0].read_bytes() for name, frame in zip(("before.png", "after.png"), frames)}
 
 
 def main():
-    temp = hosted()
-    proof = temp / "earhaven-queue-18"
+    sleep = os.environ.get("GITHUB_JOB") == SLEEP_JOB
+    temp = hosted(sleep=sleep)
+    proof = temp / ("earhaven-queue-sleep-18" if sleep else "earhaven-queue-18")
     proof.mkdir(mode=0o700)
-    record = dict(scope="synthetic-queue-taps-zh-Hans-simulator-only", run=intel.identify_run(),
-                  appTree=APP_TREE, testSHA256=TEST_SHA, result="not-passed", cleanup="not-started")
+    scope = "synthetic-queue-sleep-zh-Hans-simulator-only" if sleep else "synthetic-queue-taps-zh-Hans-simulator-only"
+    record = dict(scope=scope, run=intel.identify_run(), appTree=SLEEP_TREE if sleep else APP_TREE,
+                  testSHA256=SLEEP_SHA if sleep else TEST_SHA, result="not-passed", cleanup="not-started")
 
     def interrupt(*_):
         raise InterruptedError
@@ -260,7 +321,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=temp, prefix="eh-queue-") as folder:
         work = Path(folder)
         try:
-            frames = run(work, record)
+            frames = run(work, record, sleep=sleep)
             pending = work / "verified"
             pending.mkdir()
             for name, body in frames.items():
@@ -271,7 +332,8 @@ def main():
         except Exception as error:
             stage = work / "stage.txt"
             phase = stage.read_text().strip() if stage.exists() else "preflight"
-            record.update(result="not-passed", error=type(error).__name__,
+            kinds = failure_kinds(error)
+            record.update(result="not-passed", error=kinds[-1], errorsOldestFirst=kinds,
                           stage=phase if re.fullmatch("[a-z0-9-]{1,64}", phase) else "unknown")
             (proof / "failure.json").write_text(json.dumps(record, sort_keys=True) + "\n")
             print("Queue taps did not pass:", record["stage"], record["error"], flush=True)
