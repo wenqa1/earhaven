@@ -17,6 +17,22 @@ class NativeCITests(unittest.TestCase):
                               ios_exists=True, review_enabled=True, is_pr=True),
                          {"android": True, "ios": False, "dependencies": True})
 
+    def test_lint_baseline_only_plan_runs_android_and_skips_ios(self):
+        baseline = ".github/scripts/review/lint_baseline.txt"
+        self.assertEqual(plan([baseline], full=False, android_exists=True, ios_exists=True,
+                              review_enabled=True, is_pr=True),
+                         {"android": True, "ios": False, "dependencies": False})
+        self.assertEqual(plan([baseline, "docs/lint.md"], full=False, android_exists=True, ios_exists=True,
+                              review_enabled=True, is_pr=True),
+                         {"android": True, "ios": False, "dependencies": False})
+
+    def test_lint_baseline_with_ios_source_plan_runs_ios(self):
+        baseline = ".github/scripts/review/lint_baseline.txt"
+        swift = "native/ios/EarHaven/ContentView.swift"
+        self.assertEqual(plan([baseline, swift], full=False, android_exists=True, ios_exists=True,
+                              review_enabled=True, is_pr=True),
+                         {"android": True, "ios": True, "dependencies": False})
+
     def test_failed_or_skipped_required_jobs_block_gate(self):
         required = {"scope": "success", "secret-scan": "success"}
         self.assertEqual(job_gate(required, {"android": (True, "failure"), "ios": (False, "skipped")}), ["android"])

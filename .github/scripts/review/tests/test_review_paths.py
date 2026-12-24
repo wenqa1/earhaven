@@ -24,6 +24,22 @@ class PathPolicyTests(unittest.TestCase):
         self.assertTrue(platform_requested("ios", [workflow], True, full=False))
         self.assertFalse(platform_requested("android", [workflow], False, full=False))
 
+    def test_lint_baseline_only_change_skips_ios_but_runs_android(self):
+        baseline = ".github/scripts/review/lint_baseline.txt"
+        self.assertTrue(platform_requested("android", [baseline], True, full=False))
+        self.assertFalse(platform_requested("ios", [baseline], True, full=False))
+
+    def test_lint_baseline_with_ios_source_still_runs_ios(self):
+        baseline = ".github/scripts/review/lint_baseline.txt"
+        swift = "native/ios/EarHaven/ContentView.swift"
+        self.assertTrue(platform_requested("ios", [baseline, swift], True, full=False))
+        self.assertTrue(platform_requested("android", [baseline, swift], True, full=False))
+
+    def test_lint_baseline_with_docs_still_skips_ios(self):
+        baseline = ".github/scripts/review/lint_baseline.txt"
+        self.assertTrue(platform_requested("android", [baseline, "docs/lint.md"], True, full=False))
+        self.assertFalse(platform_requested("ios", [baseline, "docs/lint.md"], True, full=False))
+
     def test_dependency_and_core_changes_are_high(self):
         for path in ("native/android/gradle/libs.versions.toml", "native/android/app/playback/MusicPlayer.kt"):
             self.assertEqual(risk_level([path]), "high")
