@@ -1,0 +1,14 @@
+device=127.0.0.1:16448 wm=1080x1920@240dpi(=720dp) font_scale=2.0 locale=zh-Hans-CN sdk=35
+run=1 dump_ms=5790 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=2 dump_ms=6411 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=3 dump_ms=5061 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=4 dump_ms=5037 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=5 dump_ms=5264 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=6 dump_ms=4271 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=7 dump_ms=5043 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=8 dump_ms=4385 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=9 dump_ms=4727 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=10 dump_ms=4636 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=11 dump_ms=4854 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=12 dump_ms=4429 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+failures=0/12

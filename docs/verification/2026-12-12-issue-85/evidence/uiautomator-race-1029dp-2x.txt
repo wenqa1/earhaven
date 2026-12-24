@@ -1,0 +1,14 @@
+device=127.0.0.1:16448 wm=1544x1920@240dpi(=1029dp) font_scale=2.0 locale=zh-Hans-CN sdk=35
+run=1 dump_ms=4582 ok=yes result='UI hierchary dumped to: /sdcard/race.xml'
+run=2 dump_ms=3080 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=3 dump_ms=3662 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=4 dump_ms=3040 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=5 dump_ms=3167 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=6 dump_ms=3135 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=7 dump_ms=2832 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=8 dump_ms=2625 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=9 dump_ms=2725 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=10 dump_ms=2798 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=11 dump_ms=2722 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+run=12 dump_ms=3100 ok=no result='ERROR: null root node returned by UiTestAutomationBridge.'
+failures=11/12

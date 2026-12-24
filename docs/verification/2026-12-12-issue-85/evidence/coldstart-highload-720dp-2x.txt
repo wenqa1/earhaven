@@ -1,0 +1,20 @@
+start=2026-12-12T13:34:06+08:00 wm=Physical size: 900x1600
+Override size: 1080x1920 font=2.0
+== run 1 am_TotalTime=2737
+  +3111ms mCurrentFocus=Window{1a15b10 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=3111ms
+== run 2 am_TotalTime=2105
+  +2492ms mCurrentFocus=Window{3cfa29d u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=2492ms
+== run 3 am_TotalTime=1817
+  +2158ms mCurrentFocus=Window{6f4b3f7 u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=2158ms
+== run 4 am_TotalTime=2997
+  +3356ms mCurrentFocus=Window{5ed9e7a u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=3356ms
+== run 5 am_TotalTime=3017
+  +3425ms mCurrentFocus=Window{f6f11cd u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=3425ms
+== run 6 am_TotalTime=2594
+  +3065ms mCurrentFocus=Window{b8e5e5d u0 com.pcxx.earhaven.lastwave/com.lastwave.app.MainShellActivity}
+  result=3065ms

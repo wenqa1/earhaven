@@ -1,0 +1,106 @@
+--- launch 12-12 21:05:26.205 pid=5685
+21:05:26.208 app.attach
+21:05:26.313 app.onCreate.start
+21:05:26.338 app.onCreate.end
+21:05:26.450 activity.onCreate.start
+21:05:26.719 activity.content.set
+21:05:27.469 activity.firstFrame
+
+
+
+
+
+
+
+
+--- launch 12-12 21:05:30.112 pid=5832
+21:05:30.116 app.attach
+21:05:30.219 app.onCreate.start
+21:05:30.247 app.onCreate.end
+21:05:30.349 activity.onCreate.start
+21:05:30.636 activity.content.set
+21:05:31.393 activity.firstFrame
+
+
+
+
+
+
+
+--- launch 12-12 21:05:33.829 pid=5967
+21:05:33.833 app.attach
+21:05:33.926 app.onCreate.start
+21:05:33.960 app.onCreate.end
+21:05:34.033 activity.onCreate.start
+21:05:34.303 activity.content.set
+21:05:35.195 activity.firstFrame
+
+
+
+
+
+
+--- launch 12-12 21:06:21.069 pid=6289
+21:06:21.075 app.attach
+21:06:21.167 app.onCreate.start
+21:06:21.194 app.onCreate.end
+21:06:21.275 activity.onCreate.start
+21:06:21.572 activity.content.set
+21:06:22.427 activity.firstFrame
+
+
+
+
+
+--- launch 12-12 21:06:24.835 pid=6435
+21:06:24.838 app.attach
+21:06:24.924 app.onCreate.start
+21:06:24.947 app.onCreate.end
+21:06:25.007 activity.onCreate.start
+21:06:25.252 activity.content.set
+21:06:26.060 activity.firstFrame
+
+
+
+
+--- launch 12-12 21:06:28.427 pid=6572
+21:06:28.433 app.attach
+21:06:28.526 app.onCreate.start
+21:06:28.557 app.onCreate.end
+21:06:28.638 activity.onCreate.start
+21:06:28.896 activity.content.set
+21:06:29.655 activity.firstFrame
+
+
+
+--- launch 12-12 21:06:32.077 pid=6708
+21:06:32.082 app.attach
+21:06:32.184 app.onCreate.start
+21:06:32.214 app.onCreate.end
+21:06:32.311 activity.onCreate.start
+21:06:32.572 activity.content.set
+21:06:33.364 activity.firstFrame
+
+
+--- launch 12-12 21:06:35.812 pid=6846
+21:06:35.820 app.attach
+21:06:35.905 app.onCreate.start
+21:06:35.939 app.onCreate.end
+21:06:36.018 activity.onCreate.start
+21:06:36.297 activity.content.set
+21:06:37.082 activity.firstFrame
+
+--- launch 12-12 21:06:39.450 pid=6983
+21:06:39.455 app.attach
+21:06:39.559 app.onCreate.start
+21:06:39.599 app.onCreate.end
+21:06:39.672 activity.onCreate.start
+21:06:39.940 activity.content.set
+21:06:40.767 activity.firstFrame
+--- launch 12-12 21:08:00.915 pid=7318
+21:08:00.919 app.attach
+21:08:01.009 app.onCreate.start
+21:08:01.030 app.onCreate.end
+21:08:01.102 activity.onCreate.start
+21:08:01.375 activity.content.set
+21:08:02.221 activity.firstFrame
