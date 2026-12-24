@@ -45,9 +45,12 @@ class SegmentedDashBridge @Inject constructor(
             baseUrl.startsWith("data:application/dash+xml;base64,") -> {
                 SegmentedMpdBuilder.sanitizeMpdXml(
                     String(android.util.Base64.decode(baseUrl.substringAfter("base64,"), android.util.Base64.DEFAULT), Charsets.UTF_8)
-                )
+                ).also(SegmentedDashHttpsGuard::requireHttpsManifest)
             }
             baseUrl.startsWith("<?xml") -> SegmentedMpdBuilder.sanitizeMpdXml(baseUrl)
+                .also(SegmentedDashHttpsGuard::requireHttpsManifest)
+            // A provider-supplied MPD may point <BaseURL>/segments at cleartext
+            // HTTP; the builder refuses that before the file is written (#110).
             else -> SegmentedMpdBuilder.build(descriptor, baseUrl)
         }
         val digest = MessageDigest.getInstance("SHA-256")
