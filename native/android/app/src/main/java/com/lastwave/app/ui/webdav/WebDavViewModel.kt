@@ -1,7 +1,9 @@
 package com.lastwave.app.ui.webdav
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lastwave.app.BuildConfig
 import com.lastwave.app.data.generate.LocalAudioFormats
 import com.lastwave.app.data.webdav.WEBDAV_SCHEME
 import com.lastwave.app.data.webdav.WebDavEntry
@@ -20,10 +22,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import javax.inject.Inject
+
+private const val TAG = "WebDavViewModel"
 
 internal data class WebDavUiState(
     val address: String = "",
@@ -31,11 +34,19 @@ internal data class WebDavUiState(
     val editing: Boolean = false,
     val renaming: Boolean = false,
     val busy: Boolean = false,
+    /**
+     * True while the running operation must take precedence over row taps (folder loads,
+     * connecting, renaming, removing). A plain refresh leaves rows tappable: a tap cancels
+     * the refresh and wins, so the first tap after entering a folder is never swallowed.
+     */
+    val interactionLocked: Boolean = false,
     val playlist: WebDavPlaylist? = null,
     val folder: WebDavFolder? = null,
     val breadcrumbs: List<WebDavEntry> = emptyList(),
     val problem: WebDavProblem? = null,
 )
+
+private enum class WebDavOperation { REFRESH, NAVIGATE, CONNECT, OTHER }
 
 @HiltViewModel
 internal class WebDavViewModel @Inject constructor(
@@ -45,6 +56,8 @@ internal class WebDavViewModel @Inject constructor(
     private val _state = MutableStateFlow(WebDavUiState())
     val state = _state.asStateFlow()
     private var operation: Job? = null
+    private var operationKind: WebDavOperation? = null
+    private var operationSequence = 0L
 
     init {
         refresh()
@@ -58,14 +71,14 @@ internal class WebDavViewModel @Inject constructor(
 
     fun cancelPlaylistRename() = _state.update { it.copy(renaming = false, problem = null) }
 
-    fun renamePlaylist(name: String) = perform {
+    fun renamePlaylist(name: String) = perform(WebDavOperation.OTHER) {
         val playlist = _state.value.playlist ?: return@perform
         if (name.isBlank()) return@perform
         val renamed = repository.renamePlaylist(playlist.connectionId, name)
         _state.update { it.copy(playlist = renamed, renaming = false) }
     }
 
-    fun connect(address: String, username: String, password: String) = perform {
+    fun connect(address: String, username: String, password: String) = perform(WebDavOperation.CONNECT) {
         val folder = repository.connect(address, username, password)
         val prefix = "$WEBDAV_SCHEME://${folder.playlist.connectionId}/"
         if (player.state.value.queue.any { it.isWebDavTrack() && !it.playbackUrl.orEmpty().startsWith(prefix) }) {
@@ -81,7 +94,7 @@ internal class WebDavViewModel @Inject constructor(
         ) }
     }
 
-    fun refresh() = perform {
+    fun refresh() = perform(WebDavOperation.REFRESH) {
         val saved = repository.savedConnection()
         _state.update { current ->
             val sameConnection = saved?.playlist?.connectionId == current.playlist?.connectionId
@@ -98,10 +111,14 @@ internal class WebDavViewModel @Inject constructor(
     }
 
     fun open(entry: WebDavEntry) {
+        val current = _state.value
+        log("open kind=${entry.kind} busy=${current.busy} locked=${current.interactionLocked} depth=${current.breadcrumbs.size}")
         when (entry.kind) {
             WebDavEntryKind.FOLDER -> {
-                val path = _state.value.breadcrumbs + entry
-                perform { browse(entry.url, path) }
+                val path = current.breadcrumbs + entry
+                // A tap is an explicit user intent: let it supersede a running refresh
+                // instead of being dropped by perform's busy guard.
+                perform(WebDavOperation.NAVIGATE, replaceRunning = true) { browse(entry.url, path) }
             }
             WebDavEntryKind.AUDIO, WebDavEntryKind.VIDEO_WITH_AUDIO_PLAYBACK -> play(entry)
             WebDavEntryKind.VIDEO -> Unit
@@ -115,20 +132,22 @@ internal class WebDavViewModel @Inject constructor(
         return folder.reference(entry)
     }
 
-    fun goUp() = perform(replaceRunning = true) {
+    fun goUp() = perform(WebDavOperation.NAVIGATE, replaceRunning = true) {
         val path = _state.value.breadcrumbs.dropLast(1)
         _state.update { it.copy(folder = null, breadcrumbs = path) }
         browse(path.lastOrNull()?.url, path)
     }
 
-    fun removeConnection() = perform {
+    fun removeConnection() = perform(WebDavOperation.OTHER) {
         stopRemotePlayback()
         repository.clear()
-        _state.value = WebDavUiState(busy = false)
+        _state.value = WebDavUiState()
     }
 
     private suspend fun browse(url: HttpUrl?, path: List<WebDavEntry>) {
+        log("browse.start depth=${path.size}")
         val result = repository.browse(url)
+        log("browse.result depth=${path.size} entries=${result?.entries?.size ?: -1}")
         _state.update { it.copy(folder = result, breadcrumbs = if (result == null) emptyList() else path) }
     }
 
@@ -160,20 +179,46 @@ internal class WebDavViewModel @Inject constructor(
         if (player.state.value.queue.any(PlayableTrack::isWebDavTrack)) player.stopAndClear(clearSession = true)
     }
 
-    private fun perform(replaceRunning: Boolean = false, action: suspend () -> Unit) {
-        if (_state.value.busy && !replaceRunning) return
+    private fun perform(
+        kind: WebDavOperation = WebDavOperation.OTHER,
+        replaceRunning: Boolean = false,
+        action: suspend () -> Unit,
+    ) {
+        if (_state.value.busy && !replaceRunning) {
+            log("perform.skip kind=$kind busy=true")
+            return
+        }
+        val sequence = ++operationSequence
+        log("perform.start kind=$kind replace=$replaceRunning previous=${operationKind?.name}")
         operation?.cancel()
-        _state.update { it.copy(busy = true, problem = null) }
+        operationKind = kind
+        _state.update {
+            it.copy(busy = true, interactionLocked = kind != WebDavOperation.REFRESH, problem = null)
+        }
         operation = viewModelScope.launch {
             try {
                 action()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WebDavException) {
-                if (isActive) _state.update { it.copy(problem = e.problem) }
+                if (sequence == operationSequence) {
+                    log("perform.problem kind=$kind problem=${e.problem}")
+                    _state.update { it.copy(problem = e.problem) }
+                } else {
+                    log("perform.problem.stale kind=$kind problem=${e.problem}")
+                }
             } finally {
-                if (isActive) _state.update { it.copy(busy = false) }
+                if (sequence == operationSequence) {
+                    log("perform.done kind=$kind")
+                    _state.update { it.copy(busy = false, interactionLocked = false) }
+                } else {
+                    log("perform.done.stale kind=$kind")
+                }
             }
         }
+    }
+
+    private fun log(event: String) {
+        if (BuildConfig.DEBUG) Log.d(TAG, event)
     }
 }

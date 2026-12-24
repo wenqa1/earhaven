@@ -15,6 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -153,7 +154,16 @@ internal class WebDavClient(
                 .method("PROPFIND", PROPFIND.toRequestBody("application/xml; charset=utf-8".toMediaType()))
                 .apply { authorization?.let { header("Authorization", it) } }
                 .build()
-            val call = transport.newBuilder().callTimeout(25, TimeUnit.SECONDS).build().newCall(request)
+            // A PROPFIND carries an XML body. Some servers (and WebDAV test doubles) do not
+            // drain that body before parsing the next request on a kept-alive connection, so
+            // the leftover XML breaks the following request and the request never reaches
+            // the server's handler. Listings are infrequent: use a throwaway connection
+            // instead of risking a poisoned pooled one.
+            val call = transport.newBuilder()
+                .callTimeout(25, TimeUnit.SECONDS)
+                .connectionPool(ConnectionPool(0, 1, TimeUnit.NANOSECONDS))
+                .build()
+                .newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
