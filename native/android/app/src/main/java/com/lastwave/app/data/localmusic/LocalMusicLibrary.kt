@@ -140,7 +140,12 @@ class LocalMusicLibrary @Inject constructor(
     val filterNonMusicAudio: StateFlow<Boolean> = _filterNonMusicAudio.asStateFlow()
 
     init {
-        if (_folders.value.isNotEmpty() || (_autoScanEnabled.value && hasAudioPermission())) {
+        val autoScan = _folders.value.isNotEmpty() || (_autoScanEnabled.value && hasAudioPermission())
+        com.lastwave.app.StartupTrail.mark(
+            "library.init",
+            "autoScan=$autoScan folders=${_folders.value.size}",
+        )
+        if (autoScan) {
             rescanAll()
         }
     }
@@ -709,13 +714,22 @@ class LocalMusicLibrary @Inject constructor(
             mutex.withLock {
                 _state.value = ImportState.Scanning(0)
                 val report = try {
-                    runImport(folders, includeMediaStore)
+                    com.lastwave.app.StartupTrail.timedSuspend("library.scan") {
+                        runImport(folders, includeMediaStore)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Local import failed", e)
                     ImportReport(failed = 1)
                 }
+                com.lastwave.app.StartupTrail.mark(
+                    "library.scan.result",
+                    "added=${report.added} updated=${report.updated} " +
+                        "unchanged=${report.unchanged} removed=${report.removed} " +
+                        "failed=${report.failed} unsupported=${report.unsupported.size} " +
+                        "unreachable=${report.unreachableFolders}",
+                )
                 _state.value = ImportState.Finished(report)
             }
         }

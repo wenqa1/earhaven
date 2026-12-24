@@ -67,21 +67,23 @@ class ArtworkRepository @Inject constructor(
 
     init {
         scope.launch {
-            try {
-                val now = System.currentTimeMillis()
-                // Only prewarm what the in-memory cache can retain. Reading
-                // all 1,000 rows just to discard 400 on the first new cover
-                // inflated startup DB work and the first map copy.
-                val cachedEntities = cacheDao.getNewest(MAX_ARTWORK_MEMORY_ENTRIES).asReversed()
-                val validMap = cachedEntities
-                    .filter { it.url.isNotBlank() && now - it.timestampMillis < DISK_CACHE_TTL_MILLIS && it.provider in ArtworkNormalizer.HIGH_RES_PROVIDERS }
-                    .associate { it.cacheKey to ArtworkNormalizer.upgradeLastFm(it.url) }
-                _resolved.update { validMap + it }
-                Log.d(TAG, "Pre-warmed memory cache with ${validMap.size} high-res artwork entries")
-                cacheDao.deleteOlderThan(now - DISK_CACHE_TTL_MILLIS)
-                cacheDao.trimToNewest(MAX_ARTWORK_DB_ENTRIES)
-            } catch (e: Exception) {
-                Log.e(CRASH_TAG, "Error pre-warming artwork cache from DB", e)
+            com.lastwave.app.StartupTrail.timedSuspend("artwork.prewarm") {
+                try {
+                    val now = System.currentTimeMillis()
+                    // Only prewarm what the in-memory cache can retain. Reading
+                    // all 1,000 rows just to discard 400 on the first new cover
+                    // inflated startup DB work and the first map copy.
+                    val cachedEntities = cacheDao.getNewest(MAX_ARTWORK_MEMORY_ENTRIES).asReversed()
+                    val validMap = cachedEntities
+                        .filter { it.url.isNotBlank() && now - it.timestampMillis < DISK_CACHE_TTL_MILLIS && it.provider in ArtworkNormalizer.HIGH_RES_PROVIDERS }
+                        .associate { it.cacheKey to ArtworkNormalizer.upgradeLastFm(it.url) }
+                    _resolved.update { validMap + it }
+                    Log.d(TAG, "Pre-warmed memory cache with ${validMap.size} high-res artwork entries")
+                    cacheDao.deleteOlderThan(now - DISK_CACHE_TTL_MILLIS)
+                    cacheDao.trimToNewest(MAX_ARTWORK_DB_ENTRIES)
+                } catch (e: Exception) {
+                    Log.e(CRASH_TAG, "Error pre-warming artwork cache from DB", e)
+                }
             }
         }
     }
